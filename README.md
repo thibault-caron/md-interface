@@ -15,6 +15,7 @@ UI framework behind Zed.
 > a temporary markdown Preview. Live mode, the git panel and the terminal are
 > placeholders. See [docs/status.md](docs/status.md) for the current state and
 > [docs/architecture.md](docs/architecture.md) for the design and the roadmap.
+> Contributing or hacking on it: [docs/development.md](docs/development.md).
 
 ## Build & run
 
@@ -78,7 +79,8 @@ crates/main_area/     tabs, mode switcher, views
 crates/panel_tree/    folder tree
 crates/panel_git/     git panel
 crates/panel_terminal/ terminal panel
-docs/                 design notes (architecture.md) and current state (status.md)
+docs/                 design (architecture.md), current state (status.md),
+                      day-to-day commands and conventions (development.md)
 ```
 
 Feature crates depend only on `core` and `shared`, never on each other. Details

@@ -1,0 +1,105 @@
+# Development guide
+
+Day-to-day commands and conventions. For the design, see
+[architecture.md](architecture.md); for what works today, see
+[status.md](status.md).
+
+## Toolchain
+
+- **Rust 1.100 or newer** (needed by `gpui-kit` 0.13). The workspace declares
+  `rust-version = "1.100"`, so an older compiler fails with a clear message.
+- Use a single rustup-managed `stable` toolchain and update it in place with
+  `rustup update stable`. There is deliberately no `rust-toolchain.toml`,
+  because pinning a version would install a second toolchain.
+- Linux system libraries for GPUI: Vulkan, Wayland and/or X11 (xcb,
+  xkbcommon), fontconfig.
+
+## Building and running
+
+| Command | Use it for |
+|---|---|
+| `cargo run` | Run the debug build on the current folder |
+| `cargo run -- path/to/file.md` | Open a file (its folder becomes the project) |
+| `./target/debug/mdi README.md` | Run the last debug build without checking for changes |
+| `cargo build --release` | Optimized binary at `target/release/mdi` |
+| `cargo check` | Fastest way to find compile errors |
+
+**Debug vs release:**
+- The debug build is fine for checking looks and behavior. Dependencies are
+  still optimized (`[profile.dev.package."*"]` in `Cargo.toml`), so it stays
+  usable.
+- Judge **speed, memory and binary size only on a release build**. Its first
+  build is slow because it fully optimizes GPUI; later builds are quick.
+
+## Building with fewer panels
+
+Each panel is a Cargo feature of the `app` crate, all on by default:
+
+```sh
+cargo build --no-default-features                  # core + main area only
+cargo build --no-default-features -F file-tree     # plus the file tree
+cargo build --no-default-features -F git,terminal  # plus git and terminal
+```
+
+Before committing a change to `app/src/workspace.rs` or `app/src/keymap.rs`,
+check at least the default build and `--no-default-features`, since the
+`#[cfg(feature = ...)]` code lives there.
+
+`cargo build -p <crate>` compiles one crate alone, e.g. `-p mdi_core`.
+
+## Tests and code quality
+
+```sh
+cargo test --workspace     # all tests
+cargo test -p mdi_core     # one crate
+cargo fmt --all            # format (run before committing)
+cargo clippy --workspace   # lints
+```
+
+Tests live next to the code (`#[cfg(test)] mod tests`). Good candidates are
+pure logic that doesn't need a window: settings parsing, JSONC, file kinds,
+view-mode rules, and later the markdown parser and model.
+
+## Testing settings without touching your own config
+
+The app reads `$XDG_CONFIG_HOME/md-interface/settings.json`. Point
+`XDG_CONFIG_HOME` at a throwaway folder to try a settings file:
+
+```sh
+mkdir -p /tmp/mdi-config/md-interface
+echo '{ "theme": "light", "unknown": 1 }' > /tmp/mdi-config/md-interface/settings.json
+XDG_CONFIG_HOME=/tmp/mdi-config cargo run
+```
+
+Warnings about the file are printed in the terminal.
+
+## Learning GPUI
+
+GPUI's own documentation is thin. Useful sources, in order:
+
+1. The `gpui-component` source in `~/.cargo/registry/src/*/gpui-component-*`.
+   Its components show real usage (tabs, lists, dock, text view, input).
+2. The `gpui-kit` crate docs (`cargo doc -p gpui-kit --open`) and
+   <https://gpui-kit.com>.
+3. Zed's source (github.com/zed-industries/zed), especially
+   `crates/markdown_preview`, `crates/terminal_view` and `crates/git_ui`. These
+   are GPL: read them for ideas, don't copy code.
+
+## Commits
+
+- [Conventional Commits](https://www.conventionalcommits.org/) prefixes:
+  `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
+- A short subject line, then a blank line, then bullet points for the details
+  when there are several.
+- One commit per logical change; keep `cargo fmt` and docs updates in the
+  commit they belong to.
+- Update `docs/status.md` when a feature starts working or a limitation goes
+  away.
+
+## Repository
+
+- Git uses the **SHA-1** object format, locally and on GitHub. Both sides must
+  use the same format, or pushing fails with "the receiving end does not
+  support this repository's hash algorithm". SHA-1 is kept because many tools
+  (including `gix`, planned for the git panel) support SHA-256 only partially.
+- `Cargo.lock` is committed (this is an application); `target/` is ignored.

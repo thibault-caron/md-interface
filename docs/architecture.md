@@ -92,6 +92,61 @@ Natively it needs a custom text element that:
 
 It is built on the same block model as the Preview, so the Preview comes first.
 
+## Markdown: base and extensions
+
+Markdown comes in several flavors, but they overlap. GitHub Flavored Markdown
+(GFM) is CommonMark plus a few extensions, and other flavors reuse some of
+those (footnotes, for example) and add their own. So the code is split by
+**extension**, not by flavor: a `github/` folder next to an `obsidian/` folder
+would end up duplicating code.
+
+### Planned crate (`crates/markdown`, created with the real Preview work)
+
+```
+crates/markdown/src/
+├── lib.rs            # Flavor, Extensions, public API
+├── model.rs          # blocks & inlines, each with its source byte range
+├── parse.rs          # CommonMark base parser -> model
+└── extensions/
+    ├── gfm/          # GitHub group (see below)
+    ├── math.rs       # low priority
+    └── wikilinks.rs  # low priority
+```
+
+- **`model`** is the block/inline tree shared by Preview and Live. Every node
+  keeps its **source range**. Live mode needs it to reveal the markup under the
+  cursor, and mode switching needs it to keep the scroll position.
+- **`parse`** handles CommonMark only. It must be able to re-parse a region
+  after an edit (see "Big files"). Parser choice, `tree-sitter-md` (built for
+  incremental re-parsing) or `pulldown-cmark` (fast, gives source ranges), is
+  decided when this crate is created.
+- **Extensions** hook into the parser and add node types. The views in
+  `main_area` know how to draw them. A view never depends on which flavor is
+  active, only on which node types it gets.
+- **A flavor is just a named set of extensions**, e.g.
+  `Flavor::CommonMark` (none) or `Flavor::Gfm` (the `gfm` group). It could later
+  become a setting (`"markdown_flavor": "gfm"`).
+
+### Extension groups
+
+| Group | Contents | Priority |
+|---|---|---|
+| base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML blocks shown as text | first |
+| `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, autolinks, footnotes, alerts `> [!NOTE]` | right after base |
+| `frontmatter` | YAML block at the top of the file, shown folded | medium |
+| `math` | `$inline$` and `$$block$$` | low |
+| `wikilinks` | Obsidian-style `[[page]]` and `[[page\|label]]` | low |
+
+Mermaid diagrams and similar ones are out of scope for now; they render as code
+blocks.
+
+### Compile-time options
+
+Like the panels, each group except base is a Cargo feature of the `markdown`
+crate (`gfm`, `frontmatter`, `math`, `wikilinks`). The `app` crate passes them
+through (e.g. `app` feature `markdown-gfm = ["markdown/gfm"]`), so a build with
+only CommonMark is possible. `gfm` will be on by default.
+
 ## Crate layout
 
 ```
@@ -99,10 +154,11 @@ md-interface/
 ├── Cargo.toml              # workspace
 ├── app/                    # binary `mdi`: main(), keymap, Workspace view (wiring)
 └── crates/
-    ├── shared/             # app-agnostic helpers: file-kind detection, UI helpers
+    ├── shared/             # app-agnostic helpers: file kinds, JSONC, UI helpers
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
-    │                       # Document, ViewMode, events
+    │                       # Document, ViewMode, events, Settings
     ├── main_area/          # tabs, mode switcher, views (preview/source/live)
+    ├── markdown/           # (planned) parser + model + extensions (gfm, ...)
     ├── panel_tree/         # folder tree
     ├── panel_git/          # git panel
     └── panel_terminal/     # terminal panel
@@ -172,14 +228,17 @@ features of a future `markdown` crate (e.g. `gfm`).
 
 ## Roadmap
 
-1. **Shell:** window, `core`, docks with toggleable panels, tabs. *(done)*
+1. **Shell:** window, `core`, docks with toggleable panels, tabs, optional
+   panels at build time, dark theme, minimal `settings.json`. *(done)*
 2. **Basic features:** folder tree *(done)*, Source view *(read-only,
    virtualized)*. Next: rope buffer, editing, saving, syntax highlighting.
-3. **Markdown preview:** our own virtualized, incrementally parsed block
-   renderer, replacing the temporary `TextView`.
+3. **Markdown preview:** create `crates/markdown` (CommonMark base, then the
+   `gfm` group) and our own virtualized, incrementally parsed block renderer,
+   replacing the temporary `TextView`.
 4. **Terminal panel:** `alacritty_terminal`.
 5. **Git panel:** `gix` status/diff, stage/unstage, commit.
 6. **Live mode:** built on the block model from step 3.
 
 Later: drag-to-resize docks, file watching, saved layout and open tabs, scroll
-sync between modes, settings file.
+sync between modes, settings reload on save, low-priority markdown extensions
+(`math`, `wikilinks`).
