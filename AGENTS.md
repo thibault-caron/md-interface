@@ -1,0 +1,46 @@
+# Agent notes
+
+Markdown-first editor in Rust on GPUI (via `gpui-kit`). Read
+`docs/status.md` first (what works), `docs/architecture.md` for design,
+`docs/development.md` for commands. Don't re-read them unless needed.
+
+## Layout & rules
+
+- `app/` = binary `mdi` and the only place crates are wired together.
+- `crates/{shared,core,main_area,panel_*}`. Folder `core` = crate `mdi_core`
+  (a crate named `core` shadows Rust's `core`).
+- Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
+  Feature crates never depend on each other. `shared` knows nothing of the app.
+- Import GPUI only through the facade: `use gpui_kit::*;`, components via
+  `gpui_kit::component::...`. Never add `gpui` directly.
+- Panels are Cargo features of `app` (`file-tree`, `git`, `terminal`);
+  `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`.
+
+## Commands (keep output small)
+
+- `cargo check -q --message-format=short` first; `cargo build -q` to link.
+- `cargo test -q --workspace`, `cargo fmt --all`, `cargo clippy -q --workspace`.
+- If `app/src/workspace.rs`/`keymap.rs` changed, also
+  `cargo check -q --no-default-features`.
+- Filter long output (`2>&1 | grep -E '^(error|warning)' -A8 | head`).
+- zsh: a variable holding several cargo args must be expanded as `${=f}`.
+- Builds can take 10 min: run long ones in the background.
+
+## Don'ts
+
+- Never `cargo clean` or delete `target/` while any cargo process runs
+  (`pgrep -a cargo`); the user may have a build or editor check going.
+- Don't run release builds or many feature combos without need: disk is tight.
+- Don't change the git object format (SHA-1 on purpose).
+- Don't copy code from Zed (GPL); read it for ideas only.
+
+## GPUI APIs
+
+Docs are thin: look up APIs in the downloaded source. Use the
+`gpui-api-lookup` skill.
+
+## Commits
+
+Conventional prefixes (`feat:`, `fix:`, `docs:`, `chore:`...), short subject,
+bullet body. Commit only when asked. Update `docs/status.md` when a feature
+starts working or a limitation goes away.
