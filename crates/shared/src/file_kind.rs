@@ -41,8 +41,14 @@ mod tests {
 
     #[test]
     fn detects_kinds() {
-        assert_eq!(FileKind::from_path(Path::new("a/README.MD")), FileKind::Markdown);
+        assert_eq!(
+            FileKind::from_path(Path::new("a/README.MD")),
+            FileKind::Markdown
+        );
         assert_eq!(FileKind::from_path(Path::new("c.yml")), FileKind::Yaml);
-        assert_eq!(FileKind::from_path(Path::new("Makefile")), FileKind::OtherText);
+        assert_eq!(
+            FileKind::from_path(Path::new("Makefile")),
+            FileKind::OtherText
+        );
     }
 }

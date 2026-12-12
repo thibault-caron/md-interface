@@ -130,9 +130,26 @@ app ──► main_area, panel_* ──► mdi_core ──► shared ──► g
 1. Create `crates/panel_xxx`, depending on `gpui-kit`, `shared`, `mdi_core`.
 2. Implement `Render` and `mdi_core::Panel` (`panel_id`, `title`,
    `default_position`).
-3. In `app/src/workspace.rs`, create it and `add_panel` it to a dock.
-4. Optional: add a `ToggleXxx` action in `core/src/actions.rs` and a binding in
-   `app/src/keymap.rs`.
+3. In `app/Cargo.toml`, add it as an **optional** dependency with a feature
+   (`xxx = ["dep:panel_xxx"]`), and add the feature to `default`.
+4. In `app/src/workspace.rs`, inside a `#[cfg(feature = "xxx")]` block, create
+   it and `add_panel` it to a dock.
+5. Optional: add a `ToggleXxx` action in `core/src/actions.rs`, a binding in
+   `app/src/keymap.rs`, and its handler in `Workspace::render`, also behind
+   `#[cfg(feature = "xxx")]`.
+
+### Compiling only part of the app
+
+Each panel is a Cargo feature of the `app` crate: `file-tree`, `git`,
+`terminal` (all on by default). `cargo build --no-default-features` builds core,
+shared and the main area only. The `#[cfg(feature = ...)]` lines live only in
+`app/src/workspace.rs`, which is why feature crates must never depend on each
+other.
+
+Today the panels are tiny, so leaving them out saves little: most of the build
+time and binary size is GPUI. That changes once the terminal (`alacritty_terminal`)
+and git (`gix`) panels are real. Markdown extensions will work the same way, as
+features of a future `markdown` crate (e.g. `gfm`).
 
 ## Roadmap
 

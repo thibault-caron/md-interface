@@ -96,7 +96,9 @@ impl FileTreePanel {
 /// Appends `dir`'s children (dirs first, then files, alphabetically), and
 /// recurses into expanded folders.
 fn push_children(dir: &Path, depth: usize, expanded: &HashSet<PathBuf>, rows: &mut Vec<Row>) {
-    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut entries: Vec<(bool, String, PathBuf)> = read
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -105,7 +107,10 @@ fn push_children(dir: &Path, depth: usize, expanded: &HashSet<PathBuf>, rows: &m
             (!(is_dir && IGNORED.contains(&name.as_str()))).then(|| (is_dir, name, e.path()))
         })
         .collect();
-    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    entries.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+    });
 
     for (is_dir, name, path) in entries {
         let open = is_dir && expanded.contains(&path);

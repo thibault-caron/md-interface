@@ -16,6 +16,15 @@ anyhow.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
 main_area.workspace = true
-panel_tree.workspace = true
-panel_git.workspace = true
-panel_terminal.workspace = true
+panel_tree = { workspace = true, optional = true }
+panel_git = { workspace = true, optional = true }
+panel_terminal = { workspace = true, optional = true }
+
+# Each panel can be left out of the build:
+#   cargo build --no-default-features                  # core + main area only
+#   cargo build --no-default-features -F file-tree     # ... plus the file tree
+[features]
+default = ["file-tree", "git", "terminal"]
+file-tree = ["dep:panel_tree"]
+git = ["dep:panel_git"]
+terminal = ["dep:panel_terminal"]

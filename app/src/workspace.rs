@@ -1,14 +1,12 @@
 //! The window's root view: wires the docks, panels and main area together.
 //! This is the only place where feature crates meet.
 
-use std::{path::PathBuf, rc::Rc};
+use std::path::PathBuf;
 
 use gpui_kit::*;
 use main_area::MainArea;
+#[allow(unused_imports)] // `OpenFile` is unused when no panel emits it.
 use mdi_core::{Dock, DockPosition, OpenFile, ViewMode, actions::*};
-use panel_git::GitPanel;
-use panel_terminal::TerminalPanel;
-use panel_tree::FileTreePanel;
 
 pub struct Workspace {
     focus: FocusHandle,
@@ -19,32 +17,40 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(root: PathBuf, file: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        root: PathBuf,
+        file: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let main = cx.new(|_| MainArea::new());
-        let tree = cx.new(|_| FileTreePanel::new(root.clone()));
-        let git = cx.new(|_| GitPanel::new(root.clone()));
-        let terminal = cx.new(|_| TerminalPanel::new(root.clone()));
+        let left = cx.new(|_| Dock::new(DockPosition::Left));
+        let bottom = cx.new(|_| Dock::new(DockPosition::Bottom));
+        #[allow(unused_mut)] // Empty when every panel is compiled out.
+        let mut subscriptions = Vec::new();
 
-        let left = cx.new(|cx| {
-            let mut dock = Dock::new(DockPosition::Left);
-            dock.add_panel(Rc::new(tree.clone()), cx);
-            dock.add_panel(Rc::new(git.clone()), cx);
-            dock
-        });
-        let bottom = cx.new(|cx| {
-            let mut dock = Dock::new(DockPosition::Bottom);
-            dock.add_panel(Rc::new(terminal.clone()), cx);
-            dock.toggle(cx); // start hidden, like Zed
-            dock
-        });
-
-        let open_in_main = |this: &mut Self, ev: &OpenFile, cx: &mut Context<Self>| {
-            this.main.update(cx, |main, cx| main.open(ev.0.clone(), cx));
-        };
-        let subscriptions = vec![
-            cx.subscribe(&tree, move |this, _, ev: &OpenFile, cx| open_in_main(this, ev, cx)),
-            cx.subscribe(&git, move |this, _, ev: &OpenFile, cx| open_in_main(this, ev, cx)),
-        ];
+        // Each panel is optional at compile time (see app/Cargo.toml features).
+        #[cfg(feature = "file-tree")]
+        {
+            let tree = cx.new(|_| panel_tree::FileTreePanel::new(root.clone()));
+            subscriptions.push(cx.subscribe(&tree, Self::on_open_file));
+            left.update(cx, |dock, cx| dock.add_panel(std::rc::Rc::new(tree), cx));
+        }
+        #[cfg(feature = "git")]
+        {
+            let git = cx.new(|_| panel_git::GitPanel::new(root.clone()));
+            subscriptions.push(cx.subscribe(&git, Self::on_open_file));
+            left.update(cx, |dock, cx| dock.add_panel(std::rc::Rc::new(git), cx));
+        }
+        #[cfg(feature = "terminal")]
+        {
+            let terminal = cx.new(|_| panel_terminal::TerminalPanel::new(root.clone()));
+            bottom.update(cx, |dock, cx| {
+                dock.add_panel(std::rc::Rc::new(terminal), cx);
+                dock.toggle(cx); // start hidden, like Zed
+            });
+        }
+        let _ = &root; // Unused when every panel is compiled out.
 
         if let Some(file) = file {
             main.update(cx, |main, cx| main.open(file, cx));
@@ -62,14 +68,24 @@ impl Workspace {
         }
     }
 
-    fn with_main(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut MainArea, &mut Context<MainArea>)) {
+    #[allow(dead_code)] // Unused when no panel emits `OpenFile`.
+    fn on_open_file<E>(&mut self, _emitter: Entity<E>, event: &OpenFile, cx: &mut Context<Self>) {
+        self.main
+            .update(cx, |main, cx| main.open(event.0.clone(), cx));
+    }
+
+    fn with_main(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut MainArea, &mut Context<MainArea>),
+    ) {
         self.main.update(cx, f);
     }
 }
 
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let root = div()
             .id("workspace")
             .key_context("Workspace")
             .track_focus(&self.focus)
@@ -79,15 +95,6 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
                 this.bottom.update(cx, |d, cx| d.toggle(cx))
-            }))
-            .on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
-                this.left.update(cx, |d, cx| d.toggle_panel(panel_tree::PANEL_ID, cx))
-            }))
-            .on_action(cx.listener(|this, _: &ToggleGitPanel, _, cx| {
-                this.left.update(cx, |d, cx| d.toggle_panel(panel_git::PANEL_ID, cx))
-            }))
-            .on_action(cx.listener(|this, _: &ToggleTerminal, _, cx| {
-                this.bottom.update(cx, |d, cx| d.toggle_panel(panel_terminal::PANEL_ID, cx))
             }))
             // Main area
             .on_action(cx.listener(|this, _: &ShowPreview, _, cx| {
@@ -99,14 +106,38 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowLivePreview, _, cx| {
                 this.with_main(cx, |m, cx| m.set_mode(ViewMode::LivePreview, cx))
             }))
-            .on_action(cx.listener(|this, _: &CycleViewMode, _, cx| this.with_main(cx, |m, cx| m.cycle_mode(cx))))
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.with_main(cx, |m, cx| m.activate_offset(1, cx))))
+            .on_action(cx.listener(|this, _: &CycleViewMode, _, cx| {
+                this.with_main(cx, |m, cx| m.cycle_mode(cx))
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, _, cx| {
+                this.with_main(cx, |m, cx| m.activate_offset(1, cx))
+            }))
             .on_action(cx.listener(|this, _: &PreviousTab, _, cx| {
                 this.with_main(cx, |m, cx| m.activate_offset(-1, cx))
             }))
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.with_main(cx, |m, cx| m.close_active(cx))))
-            // Layout:  [left dock | [main area / bottom dock]]
-            .size_full()
+            .on_action(cx.listener(|this, _: &CloseTab, _, cx| {
+                this.with_main(cx, |m, cx| m.close_active(cx))
+            }));
+
+        // Panel toggles exist only for the panels compiled in.
+        #[cfg(feature = "file-tree")]
+        let root = root.on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
+            this.left
+                .update(cx, |d, cx| d.toggle_panel(panel_tree::PANEL_ID, cx))
+        }));
+        #[cfg(feature = "git")]
+        let root = root.on_action(cx.listener(|this, _: &ToggleGitPanel, _, cx| {
+            this.left
+                .update(cx, |d, cx| d.toggle_panel(panel_git::PANEL_ID, cx))
+        }));
+        #[cfg(feature = "terminal")]
+        let root = root.on_action(cx.listener(|this, _: &ToggleTerminal, _, cx| {
+            this.bottom
+                .update(cx, |d, cx| d.toggle_panel(panel_terminal::PANEL_ID, cx))
+        }));
+
+        // Layout:  [left dock | [main area / bottom dock]]
+        root.size_full()
             .flex()
             .flex_row()
             .child(self.left.clone())

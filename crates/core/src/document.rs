@@ -88,7 +88,10 @@ mod tests {
     #[test]
     fn cycling_skips_unavailable_modes() {
         assert_eq!(ViewMode::Preview.next(FileKind::Markdown), ViewMode::Source);
-        assert_eq!(ViewMode::LivePreview.next(FileKind::Markdown), ViewMode::Preview);
+        assert_eq!(
+            ViewMode::LivePreview.next(FileKind::Markdown),
+            ViewMode::Preview
+        );
         assert_eq!(ViewMode::Source.next(FileKind::Json), ViewMode::Source);
     }
 }

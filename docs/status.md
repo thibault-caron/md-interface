@@ -39,6 +39,9 @@ _Last updated: 2026-12-12_
 
 ## Things to know
 
+- **Panels are optional at build time:** features `file-tree`, `git`,
+  `terminal` (all on by default). `cargo build --no-default-features` builds
+  core + main area only.
 - **Folder name vs crate name:** the folder is `crates/core`, but the crate is
   named `mdi_core`. A crate called `core` would clash with Rust's own built-in
   `core`.

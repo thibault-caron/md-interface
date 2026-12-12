@@ -15,7 +15,10 @@ fn main() -> anyhow::Result<()> {
         None => std::env::current_dir()?,
     };
     let (root, file) = if target.is_file() {
-        let root = target.parent().map(PathBuf::from).unwrap_or_else(|| target.clone());
+        let root = target
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| target.clone());
         (root, Some(target))
     } else {
         (target, None)
@@ -30,7 +33,9 @@ fn main() -> anyhow::Result<()> {
 
             let title = format!(
                 "{} — md-interface",
-                root.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+                root.file_name()
+                    .map(|n| n.to_string_lossy())
+                    .unwrap_or_default()
             );
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {

@@ -28,6 +28,15 @@ cargo run -- notes/todo.md    # opens a file (its folder becomes the project)
 cargo build --release         # optimized binary at target/release/mdi
 ```
 
+Panels can be left out of the build (all are on by default):
+
+```sh
+cargo build --no-default-features                      # core + main area only
+cargo build --no-default-features -F file-tree,git     # without the terminal
+```
+
+Features: `file-tree`, `git`, `terminal`.
+
 ## Keybindings
 
 | Keys | Action |
