@@ -29,7 +29,14 @@ pub struct MainArea {
     active: usize,
     /// Last open/save error, shown above the content until the next success.
     error: Option<SharedString>,
+    /// A save/discard prompt is open: ignore requests that would open another.
+    prompting: bool,
 }
+
+/// Buttons of the unsaved-changes prompt, by index.
+const PROMPT_SAVE: usize = 0;
+const PROMPT_DISCARD: usize = 1;
+const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them.";
 
 impl MainArea {
     pub fn new() -> Self {
@@ -37,6 +44,7 @@ impl MainArea {
             tabs: Vec::new(),
             active: 0,
             error: None,
+            prompting: false,
         }
     }
 
@@ -127,25 +135,130 @@ impl MainArea {
         }
     }
 
-    /// Closes the active tab. Unsaved changes are lost for now (no prompt yet).
+    /// Closes the active tab, asking first if it has unsaved changes.
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active < self.tabs.len() {
-            self.tabs.remove(self.active);
-            self.active = self.active.min(self.tabs.len().saturating_sub(1));
-            self.focus_active(window, cx);
-            cx.notify();
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if !tab.document.dirty {
+            self.close_tab(self.active, window, cx);
+            return;
         }
+        if self.prompting {
+            return;
+        }
+        self.prompting = true;
+        let editor = tab.document.editor.clone();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Save changes to {}?", tab.document.file_name()),
+            Some(UNSAVED_DETAIL),
+            &["Save", "Don't Save", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await.ok();
+            this.update_in(cx, |this, window, cx| {
+                this.prompting = false;
+                // Find the tab again: others may have been closed meanwhile.
+                let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) else {
+                    return;
+                };
+                match answer {
+                    Some(PROMPT_SAVE) if this.save_tab(ix, cx) => this.close_tab(ix, window, cx),
+                    Some(PROMPT_DISCARD) => this.close_tab(ix, window, cx),
+                    _ => {}
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(ix);
+        if ix < self.active {
+            self.active -= 1;
+        }
+        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    /// Before quitting: resolves to `true` if it's fine to go on, after asking
+    /// to save the unsaved files, if any. Saving them all, or choosing
+    /// "Don't Save", gives `true`; "Cancel" or a failed save gives `false`.
+    pub fn confirm_unsaved(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        let names: Vec<String> = self
+            .tabs
+            .iter()
+            .filter(|t| t.document.dirty)
+            .map(|t| t.document.file_name())
+            .collect();
+        if names.is_empty() {
+            return Task::ready(true);
+        }
+        if self.prompting {
+            return Task::ready(false);
+        }
+        self.prompting = true;
+        let (message, save) = match names.as_slice() {
+            [one] => (format!("Save changes to {one}?"), "Save"),
+            _ => (
+                format!("Save changes to {} files?", names.len()),
+                "Save All",
+            ),
+        };
+        let detail = if names.len() > 1 {
+            format!("{}\n\n{UNSAVED_DETAIL}", names.join("\n"))
+        } else {
+            UNSAVED_DETAIL.to_string()
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &message,
+            Some(&detail),
+            &[save, "Don't Save", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await.ok();
+            this.update_in(cx, |this, _, cx| {
+                this.prompting = false;
+                match answer {
+                    Some(PROMPT_SAVE) => {
+                        let dirty: Vec<usize> = (0..this.tabs.len())
+                            .filter(|&ix| this.tabs[ix].document.dirty)
+                            .collect();
+                        dirty.into_iter().all(|ix| this.save_tab(ix, cx))
+                    }
+                    Some(PROMPT_DISCARD) => true,
+                    _ => false,
+                }
+            })
+            .unwrap_or(false)
+        })
     }
 
     pub fn save_active(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return;
+        self.save_tab(self.active, cx);
+    }
+
+    /// Saves one tab; on failure shows the error and returns `false`.
+    fn save_tab(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        let Some(tab) = self.tabs.get_mut(ix) else {
+            return false;
         };
-        self.error = match tab.document.save(cx) {
-            Ok(()) => None,
-            Err(err) => Some(format!("Save failed: {}: {err}", tab.document.path.display()).into()),
-        };
+        let result = tab.document.save(cx);
+        self.error = result
+            .as_ref()
+            .err()
+            .map(|err| format!("Save failed: {}: {err}", tab.document.path.display()).into());
         cx.notify();
+        result.is_ok()
     }
 
     fn render_mode_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {

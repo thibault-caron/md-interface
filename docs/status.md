@@ -30,6 +30,10 @@ _Last updated: 2026-12-12_
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions).
   The tab shows `•` after any edit until saved. Save errors show in red above
   the editor.
+- **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
+  Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
+  for all modified files (Save All / Don't Save / Cancel). A failed save
+  cancels the close or quit.
 - **Edit API:** `mdi_core::Transaction` (a list of `Edit`s) applied as one
   undo step, plus `map_offset` to move positions through it. Not used by any
   command yet.
@@ -67,7 +71,6 @@ _Last updated: 2026-12-12_
   later.
 - **Dirty marker:** set by any edit and cleared only by saving; undoing back to
   the saved text keeps the `•`.
-- **Closing a tab with unsaved changes** discards them without asking.
 - **No syntax highlighting yet** in Source mode: the editor supports it
   through `gpui-component`'s `tree-sitter` features, not enabled yet (disk).
 - **The project folder** is the folder given on the command line, the parent
@@ -75,9 +78,8 @@ _Last updated: 2026-12-12_
 
 ## Next step
 
-Close the gaps of the first editing step: ask before closing a tab with
-unsaved changes (and before quitting), a `Ctrl+S` "Saved" feedback, and
-undo-aware dirty tracking. Then the first markdown commands (bold, italic,
+Close the last gaps of the first editing step: a `Ctrl+S` "Saved" feedback
+and undo-aware dirty tracking. Then the first markdown commands (bold, italic,
 toggle task) on top of `Transaction`, which also settles the `Ctrl+B` key
 context question.
 

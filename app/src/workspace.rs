@@ -67,6 +67,15 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
 
+        // Closing the window quits, after asking about unsaved files.
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            // Never close directly: `quit` closes once the user has answered.
+            this.update(cx, |ws, cx| ws.quit(window, cx))
+                .map(|_| false)
+                .unwrap_or(true)
+        });
+
         Self {
             focus,
             main,
@@ -86,6 +95,17 @@ impl Workspace {
     ) {
         self.main
             .update(cx, |main, cx| main.open(event.0.clone(), window, cx));
+    }
+
+    /// Quits the app, after asking to save unsaved files (if any).
+    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let confirmed = self.main.update(cx, |m, cx| m.confirm_unsaved(window, cx));
+        cx.spawn(async move |_, cx| {
+            if confirmed.await {
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
     }
 
     fn with_main(
