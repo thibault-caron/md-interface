@@ -107,6 +107,8 @@ crates/markdown/src/
 ├── lib.rs            # Flavor, Extensions, public API
 ├── model.rs          # blocks & inlines, each with its source byte range
 ├── parse.rs          # CommonMark base parser -> model
+├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
+├── lint/             # rules -> diagnostics + fixes (feature `lint`)
 └── extensions/
     ├── gfm/          # GitHub group (see below)
     ├── math.rs       # low priority
@@ -146,6 +148,74 @@ Like the panels, each group except base is a Cargo feature of the `markdown`
 crate (`gfm`, `frontmatter`, `math`, `wikilinks`). The `app` crate passes them
 through (e.g. `app` feature `markdown-gfm = ["markdown/gfm"]`), so a build with
 only CommonMark is possible. `gfm` will be on by default.
+
+## Editing commands, lint and auto-fix
+
+The long-term goal includes the markdown tooling of these VS Code extensions,
+built in:
+
+- [Markdown All in One](https://github.com/yzhang-gh/vscode-markdown):
+  shortcuts and commands (bold, italic, strikethrough, inline code, heading
+  level up/down, toggle task `- [ ]`, insert/format table, table of contents),
+  list continuation on `Enter`, `Tab`/`Shift+Tab` to indent list items,
+  renumbering ordered lists, pasting a URL over a selection to make a link.
+- [markdownlint](https://github.com/DavidAnson/vscode-markdownlint): lint rules
+  `MD001`...`MD0xx` shown as diagnostics (underline + gutter + list), with
+  "fix this" and "fix all" for the rules that can be fixed automatically.
+- [rumdl](https://github.com/rvben/rumdl): a fast markdownlint-compatible
+  linter written in Rust. Candidate to use as a library instead of writing the
+  rules ourselves (check its license, its dependency weight, and whether its
+  library API is stable before deciding).
+
+All three are MIT-style projects, but we still only reuse ideas and rule
+definitions, not code, unless we take a crate as a dependency.
+
+### What this requires from the editor (designed in from the first edit)
+
+These features don't change the order of work, but they constrain how the
+text buffer is built, so they are part of the first editing step:
+
+1. **One edit API.** Every change, whether typed, pasted, a formatting
+   command or a lint fix, goes through one call such as
+   `Document::apply(Transaction)`, where a transaction is a list of
+   `(byte range, new text)` edits plus the selection after it. Never mutate
+   the rope from elsewhere.
+2. **One transaction = one undo step.** "Fix all" or "format table" touches
+   many places but must undo with a single `Ctrl+Z`.
+3. **Selections as byte ranges** (several possible later for multi-cursor),
+   so commands receive and return plain ranges.
+4. **Positions that survive edits.** Diagnostics and selections are stored as
+   offsets and shifted by each transaction, so they stay on the right text
+   until the next lint run.
+5. **Overridable keys in the editor.** `Enter`, `Tab` and `Shift+Tab` are
+   actions, not hard-coded, so markdown commands can replace their behaviour
+   (list continuation, list indent, moving between table cells).
+6. **Edit notifications** with the changed range, used by the incremental
+   parser, the preview and the linter.
+
+### Where the code goes
+
+- **Commands are pure functions** `(text, selections) -> Transaction`, in the
+  planned `markdown` crate (`commands/`). They need no UI, so they are unit
+  tested on strings.
+- **Lint rules** run on the parsed model (or on rumdl's) and return
+  diagnostics, each with an optional fix (a `Transaction`). They live in
+  `markdown` (`lint/`) or a separate `lint` crate if rumdl is used, as a Cargo
+  feature so a build can leave them out.
+- **Lint runs off the UI thread**, debounced after typing stops, and on save.
+  Results for an old version of the text are dropped.
+- **Config:** read the project's `.markdownlint.json` / `.markdownlint.jsonc`
+  (and `.rumdl.toml` if rumdl is used) so the rules match CI and other
+  editors; a `"lint"` key in `settings.json` can turn linting off.
+- `main_area` only draws diagnostics and maps keys to commands.
+
+### Open decision: `Ctrl+B`
+
+`Ctrl+B` toggles the left dock today (like Zed and VS Code), and is also the
+usual "bold" shortcut. Planned answer, as in VS Code with Markdown All in One:
+GPUI key contexts. Inside a markdown editor `Ctrl+B` means bold; elsewhere it
+toggles the dock (still reachable with `Ctrl+Shift+E`). Same check for
+`Ctrl+I`, `Ctrl+Shift+V` and the others when they are added.
 
 ## Crate layout
 
@@ -231,14 +301,21 @@ features of a future `markdown` crate (e.g. `gfm`).
 1. **Shell:** window, `core`, docks with toggleable panels, tabs, optional
    panels at build time, dark theme, minimal `settings.json`. *(done)*
 2. **Basic features:** folder tree *(done)*, Source view *(read-only,
-   virtualized)*. Next: rope buffer, editing, saving, syntax highlighting.
+   virtualized)*. Next: rope buffer, editing, saving, syntax highlighting,
+   with the edit API described in
+   [Editing commands, lint and auto-fix](#editing-commands-lint-and-auto-fix).
 3. **Markdown preview:** create `crates/markdown` (CommonMark base, then the
    `gfm` group) and our own virtualized, incrementally parsed block renderer,
    replacing the temporary `TextView`.
-4. **Terminal panel:** `alacritty_terminal`.
-5. **Git panel:** `gix` status/diff, stage/unstage, commit.
-6. **Live mode:** built on the block model from step 3.
+4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
+   insert/format, TOC. They need only the edit API, so the simple ones can
+   start right after step 2.
+5. **Lint and auto-fix:** decide rumdl vs own rules, diagnostics in Source
+   view, fix one / fix all, `.markdownlint.json` support.
+6. **Terminal panel:** `alacritty_terminal`.
+7. **Git panel:** `gix` status/diff, stage/unstage, commit.
+8. **Live mode:** built on the block model from step 3.
 
 Later: drag-to-resize docks, file watching, saved layout and open tabs, scroll
-sync between modes, settings reload on save, low-priority markdown extensions
-(`math`, `wikilinks`).
+sync between modes, settings reload on save, multiple cursors, find/replace,
+low-priority markdown extensions (`math`, `wikilinks`).

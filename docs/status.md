@@ -67,5 +67,11 @@ A real text buffer (`ropey`) so Source mode can **edit and save**: cursor,
 selection, undo/redo, `Ctrl+S`, and the dirty marker on tabs (the `•` is
 already wired to `Document::dirty`).
 
+Build it around a single transaction-based edit API (one undo step per
+transaction, selections as byte ranges, `Enter`/`Tab` as overridable actions),
+so markdown commands and lint auto-fix can plug in later without a rewrite. See
+[Editing commands, lint and auto-fix](architecture.md#editing-commands-lint-and-auto-fix).
+
 After that, following the [roadmap](architecture.md#roadmap): the fast markdown
-preview, then the terminal, the git panel, and Live mode.
+preview, markdown commands, lint and auto-fix, then the terminal, the git
+panel, and Live mode.
