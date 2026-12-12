@@ -1,0 +1,12 @@
+[package]
+name = "panel_tree"
+description = "Folder tree of the open project."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+shared.workspace = true
+mdi_core.workspace = true

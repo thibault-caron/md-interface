@@ -1,0 +1,60 @@
+# md-interface
+
+A fast, markdown-first editor written in Rust on [GPUI](https://gpui.rs), the
+UI framework behind Zed.
+
+- **Tabs**, each with three view modes switched in place:
+  **Preview**, **Source** and **Live** (rendered and editable, Obsidian-style).
+- **Toggleable panels**, Zed-style: folder tree and git on the left, terminal
+  at the bottom.
+- Opens other text formats too (txt, yaml, json, toml, ...) in Source mode.
+
+> Early scaffold. What works today: the window, docks and panel switching, the
+> folder tree, tabs, the mode switcher, a virtualized read-only Source view, and
+> a temporary markdown Preview. Live mode, the git panel and the terminal are
+> placeholders. See [docs/status.md](docs/status.md) for the current state and
+> [docs/architecture.md](docs/architecture.md) for the design and the roadmap.
+
+## Build & run
+
+Needs **Rust 1.100+** (`rustup update stable`). On Linux, you also need the
+usual GPUI system libraries: Vulkan, Wayland and/or X11 (xcb, xkbcommon),
+fontconfig.
+
+```sh
+cargo run                     # opens the current folder
+cargo run -- path/to/folder   # opens a folder
+cargo run -- notes/todo.md    # opens a file (its folder becomes the project)
+cargo build --release         # optimized binary at target/release/mdi
+```
+
+## Keybindings
+
+| Keys | Action |
+|---|---|
+| `Ctrl+B` | Toggle left dock |
+| `Ctrl+J` | Toggle bottom dock |
+| `Ctrl+Shift+E` | Toggle file tree |
+| `Ctrl+Shift+G` | Toggle git panel |
+| `` Ctrl+` `` | Toggle terminal |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Preview / Source / Live |
+| `Ctrl+Shift+V` | Cycle view mode |
+| `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab |
+| `Ctrl+W` | Close tab |
+| `Ctrl+Q` | Quit |
+
+## Project layout
+
+```
+app/                  binary `mdi`: entry point, keymap, wiring
+crates/shared/        app-agnostic helpers (file kinds, UI helpers)
+crates/core/          app contracts: actions, Dock/Panel, Document, ViewMode
+crates/main_area/     tabs, mode switcher, views
+crates/panel_tree/    folder tree
+crates/panel_git/     git panel
+crates/panel_terminal/ terminal panel
+docs/                 design notes (architecture.md) and current state (status.md)
+```
+
+Feature crates depend only on `core` and `shared`, never on each other. Details
+in [docs/architecture.md](docs/architecture.md).

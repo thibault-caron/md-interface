@@ -1,0 +1,12 @@
+[package]
+name = "main_area"
+description = "Central area: tabs, the view-mode switcher, and the views (preview, source, live preview)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+shared.workspace = true
+mdi_core.workspace = true

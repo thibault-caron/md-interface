@@ -1,0 +1,12 @@
+[package]
+name = "panel_git"
+description = "Git panel: changes, staging, commit (Zed-like)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+shared.workspace = true
+mdi_core.workspace = true

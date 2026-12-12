@@ -1,0 +1,12 @@
+//! The app's "spine". Every feature crate (main area, panels) depends on this
+//! crate, and on nothing else of ours except `shared`. Feature crates never
+//! depend on each other: the `app` binary wires them together.
+
+pub mod actions;
+pub mod dock;
+pub mod document;
+pub mod events;
+
+pub use dock::{Dock, DockPosition, Panel, PanelHandle};
+pub use document::{Document, ViewMode};
+pub use events::OpenFile;

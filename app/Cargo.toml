@@ -1,0 +1,21 @@
+[package]
+name = "md-interface"
+description = "A fast markdown-first editor: tabs, three view modes, file tree, git and terminal panels."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "mdi"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+anyhow.workspace = true
+shared.workspace = true
+mdi_core.workspace = true
+main_area.workspace = true
+panel_tree.workspace = true
+panel_git.workspace = true
+panel_terminal.workspace = true

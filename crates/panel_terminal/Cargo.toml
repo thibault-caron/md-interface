@@ -1,0 +1,12 @@
+[package]
+name = "panel_terminal"
+description = "Terminal panel: shells opened in the project folder."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+shared.workspace = true
+mdi_core.workspace = true

@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["app", "crates/*"]
+default-members = ["app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.100"
+
+[workspace.dependencies]
+# UI: GPUI (Zed's framework) + styled components, through one facade crate.
+gpui-kit = "0.13"
+anyhow = "1"
+
+# Internal crates
+shared = { path = "crates/shared" }
+# Folder is `core`, crate is `mdi_core`: a crate named `core` would shadow Rust's built-in `core`.
+mdi_core = { path = "crates/core" }
+main_area = { path = "crates/main_area" }
+panel_tree = { path = "crates/panel_tree" }
+panel_git = { path = "crates/panel_git" }
+panel_terminal = { path = "crates/panel_terminal" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Keep dev builds usable: optimize dependencies, not our own crates.
+[profile.dev.package."*"]
+opt-level = 2
