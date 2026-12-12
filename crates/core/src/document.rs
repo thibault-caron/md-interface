@@ -1,5 +1,10 @@
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
+use gpui_kit::component::input::EditorState;
+use gpui_kit::*;
 use shared::FileKind;
 
 /// The three ways to look at a file. Switching mode never changes the tab or
@@ -50,27 +55,46 @@ impl ViewMode {
     }
 }
 
-/// An open file. For now the text is a plain `String`; it will become a rope
-/// (with undo history) once editing lands.
-#[derive(Debug, Clone)]
+/// An open file. The text lives in the editor component's state (a rope with
+/// undo history, selections and search), shared by every view of the tab.
 pub struct Document {
     pub path: PathBuf,
     pub kind: FileKind,
-    pub text: String,
+    pub editor: Entity<EditorState>,
+    /// Changed since the last load or save.
     pub dirty: bool,
 }
 
 impl Document {
-    pub fn load(path: PathBuf) -> io::Result<Self> {
+    pub fn load(path: PathBuf, window: &mut Window, cx: &mut App) -> io::Result<Self> {
         let bytes = std::fs::read(&path)?;
         let text = String::from_utf8(bytes)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not a UTF-8 text file"))?;
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .line_number(true)
+                .soft_wrap(true)
+                .default_value(text)
+        });
         Ok(Self {
             kind: FileKind::from_path(&path),
             path,
-            text,
+            editor,
             dirty: false,
         })
+    }
+
+    /// The whole text. Copies it: fine for saving, avoid in hot paths.
+    pub fn text(&self, cx: &App) -> SharedString {
+        self.editor.read(cx).value()
+    }
+
+    /// Writes the text to disk, through a temporary file renamed over the
+    /// original, so a crash never leaves a half-written file.
+    pub fn save(&mut self, cx: &App) -> io::Result<()> {
+        write_atomic(&self.path, self.text(cx).as_bytes())?;
+        self.dirty = false;
+        Ok(())
     }
 
     pub fn file_name(&self) -> String {
@@ -81,9 +105,30 @@ impl Document {
     }
 }
 
+/// Writes `bytes` to `path` via a sibling temporary file and a rename.
+/// Follows symlinks (the link stays a link) and keeps the file's permissions.
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.mdi-tmp"));
+
+    let result = (|| {
+        std::fs::write(&tmp, bytes)?;
+        if let Ok(meta) = std::fs::metadata(&target) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
+        }
+        std::fs::rename(&tmp, &target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{FileKind, ViewMode, write_atomic};
 
     #[test]
     fn cycling_skips_unavailable_modes() {
@@ -93,5 +138,28 @@ mod tests {
             ViewMode::Preview
         );
         assert_eq!(ViewMode::Source.next(FileKind::Json), ViewMode::Source);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn atomic_write_keeps_symlinks_and_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("mdi-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.md");
+        let link = dir.join("link.md");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+
+        write_atomic(&link, b"new").unwrap();
+
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        assert!(!dir.join(".a.md.mdi-tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -15,7 +15,7 @@ pub(super) fn render(tab: &TabItem, _cx: &mut Context<MainArea>) -> AnyElement {
         .px_8()
         .py_4()
         .child(
-            TextView::markdown("md-preview", tab.document.text.clone())
+            TextView::markdown("md-preview", tab.preview_text.clone().unwrap_or_default())
                 .selectable(true)
                 .scrollable(true),
         )

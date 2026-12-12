@@ -24,8 +24,15 @@ _Last updated: 2026-12-12_
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source.
-- **Source mode:** read-only, with line numbers. Only the visible lines are
-  drawn, so big files stay fast.
+- **Source mode: editing and saving.** Uses `gpui-component`'s code editor
+  (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
+  search, soft wrap, line numbers; only the visible lines are laid out.
+  `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions).
+  The tab shows `•` after any edit until saved. Save errors show in red above
+  the editor.
+- **Edit API:** `mdi_core::Transaction` (a list of `Edit`s) applied as one
+  undo step, plus `map_offset` to move positions through it. Not used by any
+  command yet.
 - **Theme & settings:** dark theme by default. An optional
   `~/.config/md-interface/settings.json` (comments and trailing commas allowed)
   has one key so far, `"theme": "dark" | "light" | "system"`. `system` follows
@@ -41,7 +48,7 @@ _Last updated: 2026-12-12_
 - **Live mode:** shows a "not implemented yet" message.
 - **Terminal panel:** shows a "not implemented yet" message.
 - **Git panel:** only shows the current branch (read from `.git/HEAD`).
-- **Editing and saving:** files are read-only in every mode.
+- **Editing in Preview and Live:** only Source mode edits.
 
 ## Things to know
 
@@ -58,20 +65,22 @@ _Last updated: 2026-12-12_
   Warnings go to the terminal, not to the window yet.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.
+- **Dirty marker:** set by any edit and cleared only by saving; undoing back to
+  the saved text keeps the `•`.
+- **Closing a tab with unsaved changes** discards them without asking.
+- **No syntax highlighting yet** in Source mode: the editor supports it
+  through `gpui-component`'s `tree-sitter` features, not enabled yet (disk).
 - **The project folder** is the folder given on the command line, the parent
   folder of a file given on the command line, or else the current folder.
 
 ## Next step
 
-A real text buffer (`ropey`) so Source mode can **edit and save**: cursor,
-selection, undo/redo, `Ctrl+S`, and the dirty marker on tabs (the `•` is
-already wired to `Document::dirty`).
-
-Build it around a single transaction-based edit API (one undo step per
-transaction, selections as byte ranges, `Enter`/`Tab` as overridable actions),
-so markdown commands and lint auto-fix can plug in later without a rewrite. See
-[Editing commands, lint and auto-fix](architecture.md#editing-commands-lint-and-auto-fix).
+Close the gaps of the first editing step: ask before closing a tab with
+unsaved changes (and before quitting), a `Ctrl+S` "Saved" feedback, and
+undo-aware dirty tracking. Then the first markdown commands (bold, italic,
+toggle task) on top of `Transaction`, which also settles the `Ctrl+B` key
+context question.
 
 After that, following the [roadmap](architecture.md#roadmap): the fast markdown
-preview, markdown commands, lint and auto-fix, then the terminal, the git
+preview, more markdown commands, lint and auto-fix, then the terminal, the git
 panel, and Live mode.

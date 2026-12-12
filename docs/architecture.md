@@ -40,7 +40,7 @@ goals.)
 | Tabs, buttons, theme, markdown viewer, virtual lists | `gpui-component` (via `gpui-kit`) | in use |
 | Terminal | `alacritty_terminal` (Zed's terminal uses it too) | planned |
 | Git | `gix` for status/diff; `git` CLI for commit/push, so user hooks and config apply | planned |
-| Text buffer | `ropey` | planned |
+| Text editor (Source mode) | `gpui-component`'s `EditorState` / `Editor` (rope via `ropey`, undo, selections, search, diagnostics, code actions) | in use |
 | Markdown parsing | `tree-sitter-md` (re-parses only what changed) or `pulldown-cmark` (gives source ranges) | planned |
 | Highlighting for txt/yaml/json/... | tree-sitter grammars | planned |
 | File watching | `notify` | planned |
@@ -170,6 +170,22 @@ built in:
 All three are MIT-style projects, but we still only reuse ideas and rule
 definitions, not code, unless we take a crate as a dependency.
 
+### Source editor: reuse, don't rewrite
+
+Source mode uses `gpui-component`'s code editor rather than our own. It
+already has the hard parts (IME, multi-cursor, undo grouping, soft wrap,
+search, big files) and hooks we need later: diagnostics with hover popups,
+code actions (for "fix this"), range decorations and a highlighter
+interface. It comes with `gpui-kit`, so it costs no extra dependency.
+`Document` owns the `Entity<EditorState>`; every view of the tab reads the
+same one. Live mode still needs its own element (see below), built on the
+same text.
+
+Its public API has no "several edits, one undo step" call, so
+`Transaction::apply` composes the edits into a single replacement of the span
+they cover and sends that. For a "fix all" spread over a big file the span can
+be most of the file; that is one string build per command, not per keystroke.
+
 ### What this requires from the editor (designed in from the first edit)
 
 These features don't change the order of work, but they constrain how the
@@ -188,8 +204,10 @@ text buffer is built, so they are part of the first editing step:
    offsets and shifted by each transaction, so they stay on the right text
    until the next lint run.
 5. **Overridable keys in the editor.** `Enter`, `Tab` and `Shift+Tab` are
-   actions, not hard-coded, so markdown commands can replace their behaviour
-   (list continuation, list indent, moving between table cells).
+   actions bound in the editor's `Input` key context, so markdown commands can
+   replace them with bindings in a more specific context (e.g.
+   `"MarkdownEditor > Input"`): list continuation, list indent, moving between
+   table cells.
 6. **Edit notifications** with the changed range, used by the incremental
    parser, the preview and the linter.
 
@@ -300,9 +318,9 @@ features of a future `markdown` crate (e.g. `gfm`).
 
 1. **Shell:** window, `core`, docks with toggleable panels, tabs, optional
    panels at build time, dark theme, minimal `settings.json`. *(done)*
-2. **Basic features:** folder tree *(done)*, Source view *(read-only,
-   virtualized)*. Next: rope buffer, editing, saving, syntax highlighting,
-   with the edit API described in
+2. **Basic features:** folder tree *(done)*, Source view editing and saving
+   *(done)*. Next: unsaved-changes prompts, syntax highlighting, using the
+   edit API described in
    [Editing commands, lint and auto-fix](#editing-commands-lint-and-auto-fix).
 3. **Markdown preview:** create `crates/markdown` (CommonMark base, then the
    `gfm` group) and our own virtualized, incrementally parsed block renderer,

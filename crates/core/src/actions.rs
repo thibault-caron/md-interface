@@ -18,5 +18,7 @@ gpui_kit::actions!(
         NextTab,
         PreviousTab,
         CloseTab,
+        // Files
+        Save,
     ]
 );

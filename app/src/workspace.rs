@@ -32,13 +32,13 @@ impl Workspace {
         #[cfg(feature = "file-tree")]
         {
             let tree = cx.new(|_| panel_tree::FileTreePanel::new(root.clone()));
-            subscriptions.push(cx.subscribe(&tree, Self::on_open_file));
+            subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open_file));
             left.update(cx, |dock, cx| dock.add_panel(std::rc::Rc::new(tree), cx));
         }
         #[cfg(feature = "git")]
         {
             let git = cx.new(|_| panel_git::GitPanel::new(root.clone()));
-            subscriptions.push(cx.subscribe(&git, Self::on_open_file));
+            subscriptions.push(cx.subscribe_in(&git, window, Self::on_open_file));
             left.update(cx, |dock, cx| dock.add_panel(std::rc::Rc::new(git), cx));
         }
         #[cfg(feature = "terminal")]
@@ -52,7 +52,7 @@ impl Workspace {
         let _ = &root; // Unused when every panel is compiled out.
 
         if let Some(file) = file {
-            main.update(cx, |main, cx| main.open(file, cx));
+            main.update(cx, |main, cx| main.open(file, window, cx));
         }
 
         let theme = cx.global::<Settings>().theme;
@@ -77,55 +77,74 @@ impl Workspace {
     }
 
     #[allow(dead_code)] // Unused when no panel emits `OpenFile`.
-    fn on_open_file<E>(&mut self, _emitter: Entity<E>, event: &OpenFile, cx: &mut Context<Self>) {
+    fn on_open_file<E>(
+        &mut self,
+        _emitter: &Entity<E>,
+        event: &OpenFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.main
-            .update(cx, |main, cx| main.open(event.0.clone(), cx));
+            .update(cx, |main, cx| main.open(event.0.clone(), window, cx));
     }
 
     fn with_main(
         &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&mut MainArea, &mut Context<MainArea>),
+        f: impl FnOnce(&mut MainArea, &mut Window, &mut Context<MainArea>),
     ) {
-        self.main.update(cx, f);
+        self.main.update(cx, |main, cx| f(main, window, cx));
     }
 }
 
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root = div()
-            .id("workspace")
-            .key_context("Workspace")
-            .track_focus(&self.focus)
-            // Docks
-            .on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
-                this.left.update(cx, |d, cx| d.toggle(cx))
-            }))
-            .on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
-                this.bottom.update(cx, |d, cx| d.toggle(cx))
-            }))
-            // Main area
-            .on_action(cx.listener(|this, _: &ShowPreview, _, cx| {
-                this.with_main(cx, |m, cx| m.set_mode(ViewMode::Preview, cx))
-            }))
-            .on_action(cx.listener(|this, _: &ShowSource, _, cx| {
-                this.with_main(cx, |m, cx| m.set_mode(ViewMode::Source, cx))
-            }))
-            .on_action(cx.listener(|this, _: &ShowLivePreview, _, cx| {
-                this.with_main(cx, |m, cx| m.set_mode(ViewMode::LivePreview, cx))
-            }))
-            .on_action(cx.listener(|this, _: &CycleViewMode, _, cx| {
-                this.with_main(cx, |m, cx| m.cycle_mode(cx))
-            }))
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| {
-                this.with_main(cx, |m, cx| m.activate_offset(1, cx))
-            }))
-            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| {
-                this.with_main(cx, |m, cx| m.activate_offset(-1, cx))
-            }))
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| {
-                this.with_main(cx, |m, cx| m.close_active(cx))
-            }));
+        let root =
+            div()
+                .id("workspace")
+                .key_context("Workspace")
+                .track_focus(&self.focus)
+                // Docks
+                .on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
+                    this.left.update(cx, |d, cx| d.toggle(cx))
+                }))
+                .on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
+                    this.bottom.update(cx, |d, cx| d.toggle(cx))
+                }))
+                // Main area
+                .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.set_mode(ViewMode::Preview, window, cx)
+                    })
+                }))
+                .on_action(cx.listener(|this, _: &ShowSource, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.set_mode(ViewMode::Source, window, cx)
+                    })
+                }))
+                .on_action(cx.listener(|this, _: &ShowLivePreview, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.set_mode(ViewMode::LivePreview, window, cx)
+                    })
+                }))
+                .on_action(cx.listener(|this, _: &CycleViewMode, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| m.cycle_mode(window, cx))
+                }))
+                .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| m.activate_offset(1, window, cx))
+                }))
+                .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.activate_offset(-1, window, cx)
+                    })
+                }))
+                .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| m.close_active(window, cx))
+                }))
+                .on_action(cx.listener(|this, _: &Save, _, cx| {
+                    this.main.update(cx, |m, cx| m.save_active(cx))
+                }));
 
         // Panel toggles exist only for the panels compiled in.
         #[cfg(feature = "file-tree")]

@@ -5,10 +5,12 @@
 pub mod actions;
 pub mod dock;
 pub mod document;
+pub mod edit;
 pub mod events;
 pub mod settings;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
 pub use document::{Document, ViewMode};
+pub use edit::{Edit, Transaction};
 pub use events::OpenFile;
 pub use settings::{Settings, ThemeSetting};
