@@ -6,7 +6,9 @@ pub mod actions;
 pub mod dock;
 pub mod document;
 pub mod events;
+pub mod settings;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
 pub use document::{Document, ViewMode};
 pub use events::OpenFile;
+pub use settings::{Settings, ThemeSetting};

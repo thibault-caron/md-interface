@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui_kit::*;
 use main_area::MainArea;
 #[allow(unused_imports)] // `OpenFile` is unused when no panel emits it.
-use mdi_core::{Dock, DockPosition, OpenFile, ViewMode, actions::*};
+use mdi_core::{Dock, DockPosition, OpenFile, Settings, ThemeSetting, ViewMode, actions::*};
 
 pub struct Workspace {
     focus: FocusHandle,
@@ -26,7 +26,6 @@ impl Workspace {
         let main = cx.new(|_| MainArea::new());
         let left = cx.new(|_| Dock::new(DockPosition::Left));
         let bottom = cx.new(|_| Dock::new(DockPosition::Bottom));
-        #[allow(unused_mut)] // Empty when every panel is compiled out.
         let mut subscriptions = Vec::new();
 
         // Each panel is optional at compile time (see app/Cargo.toml features).
@@ -54,6 +53,15 @@ impl Workspace {
 
         if let Some(file) = file {
             main.update(cx, |main, cx| main.open(file, cx));
+        }
+
+        let theme = cx.global::<Settings>().theme;
+        crate::theme::apply(theme, window, cx);
+        if theme == ThemeSetting::System {
+            // Follow the desktop when it switches between light and dark.
+            subscriptions.push(cx.observe_window_appearance(window, |_, window, cx| {
+                crate::theme::apply(ThemeSetting::System, window, cx)
+            }));
         }
 
         let focus = cx.focus_handle();

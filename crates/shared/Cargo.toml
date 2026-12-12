@@ -8,3 +8,6 @@ rust-version.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

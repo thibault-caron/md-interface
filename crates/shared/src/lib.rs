@@ -8,6 +8,7 @@
 //! - "Is this about *our* app's state, actions or contracts?" -> `core`
 
 pub mod file_kind;
+pub mod jsonc;
 pub mod ui;
 
 pub use file_kind::FileKind;

@@ -7,6 +7,7 @@ UI framework behind Zed.
   **Preview**, **Source** and **Live** (rendered and editable, Obsidian-style).
 - **Toggleable panels**, Zed-style: folder tree and git on the left, terminal
   at the bottom.
+- **Dark theme** by default, light or system as options in `settings.json`.
 - Opens other text formats too (txt, yaml, json, toml, ...) in Source mode.
 
 > Early scaffold. What works today: the window, docks and panel switching, the
@@ -36,6 +37,21 @@ cargo build --no-default-features -F file-tree,git     # without the terminal
 ```
 
 Features: `file-tree`, `git`, `terminal`.
+
+## Settings
+
+Optional file: `~/.config/md-interface/settings.json` (or
+`$XDG_CONFIG_HOME/md-interface/settings.json`). Comments and trailing commas
+are allowed; every key is optional. Read at startup.
+
+```jsonc
+{
+  // "dark" (default), "light", or "system" (follows the desktop)
+  "theme": "dark",
+}
+```
+
+Unknown keys and invalid values are reported in the terminal and ignored.
 
 ## Keybindings
 

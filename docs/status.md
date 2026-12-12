@@ -26,6 +26,12 @@ _Last updated: 2026-12-12_
   only offer Source.
 - **Source mode:** read-only, with line numbers. Only the visible lines are
   drawn, so big files stay fast.
+- **Theme & settings:** dark theme by default. An optional
+  `~/.config/md-interface/settings.json` (comments and trailing commas allowed)
+  has one key so far, `"theme": "dark" | "light" | "system"`. `system` follows
+  the desktop and switches live. Unknown keys and bad values print a warning
+  in the terminal and fall back to the default; the app never fails to start
+  because of the file.
 - **Preview mode:** uses `gpui-component`'s markdown viewer **for now**. It
   processes the whole file at once, so it will be replaced by the fast block
   renderer described in [architecture.md](architecture.md#big-files-staying-fast).
@@ -48,6 +54,8 @@ _Last updated: 2026-12-12_
 - **Rust version:** `gpui-kit` 0.13 needs Rust 1.100 or newer. The workspace
   declares `rust-version = "1.100"`, so an older compiler gives a clear error.
   Update with `rustup update stable`.
+- **Settings are read at startup only**: restart after editing the file.
+  Warnings go to the terminal, not to the window yet.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.
 - **The project folder** is the folder given on the command line, the parent

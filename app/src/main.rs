@@ -1,12 +1,13 @@
 //! Entry point. Usage: `mdi [FOLDER | FILE]` (defaults to the current folder).
 
 mod keymap;
+mod theme;
 mod workspace;
 
 use std::path::PathBuf;
 
 use gpui_kit::*;
-use mdi_core::actions::Quit;
+use mdi_core::{Settings, actions::Quit};
 
 fn main() -> anyhow::Result<()> {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
@@ -28,6 +29,13 @@ fn main() -> anyhow::Result<()> {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+
+            let (settings, warnings) = Settings::load();
+            for warning in warnings {
+                eprintln!("settings: {warning}");
+            }
+            cx.set_global(settings);
+
             keymap::bind(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
 
