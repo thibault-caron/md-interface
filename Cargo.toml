@@ -31,6 +31,13 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# Keep dev builds usable: optimize dependencies, not our own crates.
+# Debug builds: keep only file:line info (enough for readable backtraces).
+# Full debug info made target/ grow by ~600 MB per test/feature build.
+[profile.dev]
+debug = "line-tables-only"
+
+# Keep dev builds usable: optimize dependencies, not our own crates,
+# and drop their debug info entirely.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false

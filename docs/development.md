@@ -31,6 +31,30 @@ Day-to-day commands and conventions. For the design, see
 - Judge **speed, memory and binary size only on a release build**. Its first
   build is slow because it fully optimizes GPUI; later builds are quick.
 
+## Disk space (`target/`)
+
+`target/` holds build output only: one shared folder for the whole workspace,
+ignored by git, and safe to delete at any time (`cargo clean`). The source code
+itself is well under 1 MB.
+
+It grows because each kind of build keeps its own linked copy of the program:
+the debug build, each test binary, clippy/check, the release build, and each
+feature combination. To keep it small:
+
+- Debug builds keep only file:line debug info, and dependencies keep none (see
+  `[profile.dev]` in `Cargo.toml`). With full debug info, each copy was
+  ~600 MB and `target/` reached 26 GB after a few test runs.
+- Run `cargo clean` from time to time, especially after trying several
+  feature combinations or a release build.
+- `cargo check` and `cargo clippy` produce metadata only, not linked
+  binaries, so they're cheap.
+- Each crate has a `Cargo.toml` and a `src/` folder; nothing is built inside
+  them. `target/` at the root is the only build folder.
+
+Measured sizes: about **2 GB** for `target/` after a clean default debug
+build (the `mdi` binary itself is ~81 MB). Each extra test, feature or release
+build adds to that until the next `cargo clean`.
+
 ## Building with fewer panels
 
 Each panel is a Cargo feature of the `app` crate, all on by default:
