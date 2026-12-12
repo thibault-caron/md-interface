@@ -1,5 +1,8 @@
 # Project status
 
+Start here. Design: [architecture.md](architecture.md) (and the topic files it
+lists). Commands: [development.md](development.md).
+
 _Last updated: 2026-12-12_
 
 ## State of the build
@@ -45,7 +48,7 @@ _Last updated: 2026-12-12_
   because of the file.
 - **Preview mode:** uses `gpui-component`'s markdown viewer **for now**. It
   processes the whole file at once, so it will be replaced by the fast block
-  renderer described in [architecture.md](architecture.md#big-files-staying-fast).
+  renderer described in [architecture.md](markdown.md#preview-staying-fast-on-big-files).
 
 ## Placeholders (not built yet)
 
@@ -83,6 +86,6 @@ and undo-aware dirty tracking. Then the first markdown commands (bold, italic,
 toggle task) on top of `Transaction`, which also settles the `Ctrl+B` key
 context question.
 
-After that, following the [roadmap](architecture.md#roadmap): the fast markdown
+After that, following the [roadmap](roadmap.md): the fast markdown
 preview, more markdown commands, lint and auto-fix, then the terminal, the git
 panel, and Live mode.

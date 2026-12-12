@@ -1,0 +1,112 @@
+# Editor: documents, Source mode, edit API, Live mode
+
+## Document and tabs
+
+- `mdi_core::Document` (`crates/core/src/document.rs`): `path`, `kind`
+  (`shared::FileKind`), `editor: Entity<EditorState>`, `dirty`.
+- `Document::load(path, window, cx)` reads the file (UTF-8 only) and creates
+  the editor state. Creating it **needs the `Window`**, which is why
+  `MainArea::open` and the `OpenFile` subscriptions take a window
+  (`cx.subscribe_in`).
+- `Document::save` writes through a temporary file `.<name>.mdi-tmp` renamed
+  over the original; follows symlinks and keeps permissions.
+- `Document::text(cx)` copies the whole text: use it for saving and the
+  preview, not per keystroke.
+- `main_area::TabItem` = `Document` + `ViewMode` + a cached preview text
+  (rebuilt only after an edit, only when Preview is shown) + the
+  subscription to the editor's `InputEvent::Change` (sets `dirty`).
+- Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
+  (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
+  through `window.prompt`. On Linux GPUI draws that dialog itself.
+
+## Source mode: gpui-component's editor
+
+Source mode uses `gpui-component`'s code editor rather than our own. It
+already has the hard parts (IME, multi-cursor, undo grouping, soft wrap,
+search, big files) and hooks we need later: diagnostics with hover popups,
+code actions (for "fix this"), range decorations and a highlighter
+interface. It comes with `gpui-kit`, so it costs no extra dependency.
+`Document` owns the `Entity<EditorState>`; every view of the tab reads the
+same one. Live mode still needs its own element (see below), built on the
+same text.
+
+Its public API has no "several edits, one undo step" call, so
+`Transaction::apply` composes the edits into a single replacement of the span
+they cover and sends that. For a "fix all" spread over a big file the span can
+be most of the file; that is one string build per command, not per keystroke.
+
+API entry points (in `$R/gpui-base-0.13.0/src/input/`, see the
+`gpui-api-lookup` skill): `EditorState` builder methods (`line_number`,
+`soft_wrap`, `language`, `searchable`, `tab_size`) and `value`, `text`
+(rope), `selected_range`, `set_selected_range`, `replace`, `insert`,
+`selections`, `diagnostics_mut`; the `Editor` element (`appearance`, `h`,
+`readonly`). Key bindings live in the `Input` key context.
+
+### Measured cost (debug build, 2026-12-12)
+
+Text files opened in Source mode, memory after load:
+
+| File | RSS | Above the 1 KB case |
+|---|---|---|
+| 1 KB | 193 MB | (GPUI baseline: GPU, fonts, window) |
+| 10 MB | 231 MB | +39 MB |
+| 50 MB | 403 MB | +211 MB |
+
+About **4× the file size**, vs ~1.2× for a bare rope: line and wrap layout,
+undo history, maybe a second copy of the text. Fine for normal markdown
+files. If huge files matter: turn soft wrap off above a size threshold, or
+look for the duplicate copy. Loading 50 MB costs ~1.4 s of CPU; idle CPU is
+~1% (probably the cursor blink).
+
+## Requirements from markdown commands and lint
+
+Markdown commands and lint auto-fix (see [markdown.md](markdown.md)) need
+these from the editor. Status in brackets.
+
+1. **One edit API** *(done)*. Every change made by code (formatting command,
+   lint fix) goes through `Transaction::apply`; typing goes through the editor
+   itself. Never change the text another way.
+2. **One transaction = one undo step** *(done)*. "Fix all" or "format
+   table" touches many places but must undo with a single `Ctrl+Z`.
+3. **Selections as byte ranges** *(one range today)*, so commands receive
+   and return plain ranges. Multi-cursor commands later can read
+   `EditorState::selections()`.
+4. **Positions that survive edits** *(`Transaction::map_offset` done)*.
+   Diagnostics and selections are stored as offsets and shifted by each
+   transaction, so they stay on the right text until the next lint run. The
+   editor's own `DiagnosticSet` may already do this; check before duplicating.
+5. **Overridable keys in the editor** *(to do, with the first list
+   command)*. `Enter`, `Tab` and `Shift+Tab` are actions bound in the
+   editor's `Input` key context, so markdown commands can replace them with bindings in a more specific context (e.g.
+   `"MarkdownEditor > Input"`): list continuation, list indent, moving between
+   table cells.
+6. **Edit notifications** with the changed range *(available, not used
+   yet)*: subscribe to `InputEditsEvent` on the editor entity. `MainArea`
+   uses the simpler `InputEvent::Change` for the dirty flag.
+
+## Edit API: `Transaction`
+
+`mdi_core::edit` (`crates/core/src/edit.rs`):
+
+- `Edit { range, text }`: byte range in the text *before* the transaction.
+- `Transaction { edits, selection }`: non-overlapping edits in any order,
+  optional selection (byte range in the *new* text) to set afterwards.
+- `compose(old)` returns the covering span and its replacement (pure, tested).
+- `map_offset(offset)` moves a position through the transaction (pure, tested).
+- `apply(&editor, window, cx)` selects the covering span and calls
+  `EditorState::replace`, an atomic edit, so it is one undo step.
+
+## Live mode (the hard part, not started)
+
+Obsidian gets this from CodeMirror 6 decorations, inside a browser engine.
+Natively it needs a custom text element that:
+
+- draws headings, code blocks and quotes with their own fonts and sizes;
+- hides markdown symbols except on the line or node where the cursor is;
+- maps cursor and selection positions between the source text and the rendered
+  layout.
+
+It is built on the same block model as the Preview, so the Preview comes first.
+
+Live mode is a different element from the Source editor, but works on the
+same `EditorState` text, so undo and the dirty flag stay shared.

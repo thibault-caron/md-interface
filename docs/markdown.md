@@ -1,0 +1,123 @@
+# Markdown: parsing, preview, commands, lint
+
+## Parser and extensions
+
+Markdown comes in several flavors, but they overlap. GitHub Flavored Markdown
+(GFM) is CommonMark plus a few extensions, and other flavors reuse some of
+those (footnotes, for example) and add their own. So the code is split by
+**extension**, not by flavor: a `github/` folder next to an `obsidian/` folder
+would end up duplicating code.
+
+### Planned crate (`crates/markdown`, created with the real Preview work)
+
+```
+crates/markdown/src/
+├── lib.rs            # Flavor, Extensions, public API
+├── model.rs          # blocks & inlines, each with its source byte range
+├── parse.rs          # CommonMark base parser -> model
+├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
+├── lint/             # rules -> diagnostics + fixes (feature `lint`)
+└── extensions/
+    ├── gfm/          # GitHub group (see below)
+    ├── math.rs       # low priority
+    └── wikilinks.rs  # low priority
+```
+
+- **`model`** is the block/inline tree shared by Preview and Live. Every node
+  keeps its **source range**. Live mode needs it to reveal the markup under the
+  cursor, and mode switching needs it to keep the scroll position.
+- **`parse`** handles CommonMark only. It must be able to re-parse a region
+  after an edit (see "Big files"). Parser choice, `tree-sitter-md` (built for
+  incremental re-parsing) or `pulldown-cmark` (fast, gives source ranges), is
+  decided when this crate is created.
+- **Extensions** hook into the parser and add node types. The views in
+  `main_area` know how to draw them. A view never depends on which flavor is
+  active, only on which node types it gets.
+- **A flavor is just a named set of extensions**, e.g.
+  `Flavor::CommonMark` (none) or `Flavor::Gfm` (the `gfm` group). It could later
+  become a setting (`"markdown_flavor": "gfm"`).
+
+### Extension groups
+
+| Group | Contents | Priority |
+|---|---|---|
+| base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML blocks shown as text | first |
+| `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, autolinks, footnotes, alerts `> [!NOTE]` | right after base |
+| `frontmatter` | YAML block at the top of the file, shown folded | medium |
+| `math` | `$inline$` and `$$block$$` | low |
+| `wikilinks` | Obsidian-style `[[page]]` and `[[page\|label]]` | low |
+
+Mermaid diagrams and similar ones are out of scope for now; they render as code
+blocks.
+
+### Compile-time options
+
+Like the panels, each group except base is a Cargo feature of the `markdown`
+crate (`gfm`, `frontmatter`, `math`, `wikilinks`). The `app` crate passes them
+through (e.g. `app` feature `markdown-gfm = ["markdown/gfm"]`), so a build with
+only CommonMark is possible. `gfm` will be on by default.
+
+## Preview: staying fast on big files
+
+Zed's markdown preview lags on large files. Two design choices from day one
+avoid that:
+
+1. **Virtualization:** split the document into blocks (heading, paragraph,
+   list, code block, table, ...) with known or estimated heights. Only lay out
+   and paint the blocks in the viewport.
+2. **Incremental parsing:** on each edit, re-parse only the affected region and
+   update only the blocks that changed. Never re-parse the whole document.
+
+The Source editor already lays out only visible lines (see
+[editor.md](editor.md)). The Preview currently uses `gpui-component`'s `TextView` as a **temporary**
+renderer. It handles the whole document at once and will be replaced by the
+block renderer described above.
+
+## Commands, lint and auto-fix (goal)
+
+The long-term goal includes the markdown tooling of these VS Code extensions,
+built in:
+
+- [Markdown All in One](https://github.com/yzhang-gh/vscode-markdown):
+  shortcuts and commands (bold, italic, strikethrough, inline code, heading
+  level up/down, toggle task `- [ ]`, insert/format table, table of contents),
+  list continuation on `Enter`, `Tab`/`Shift+Tab` to indent list items,
+  renumbering ordered lists, pasting a URL over a selection to make a link.
+- [markdownlint](https://github.com/DavidAnson/vscode-markdownlint): lint rules
+  `MD001`...`MD0xx` shown as diagnostics (underline + gutter + list), with
+  "fix this" and "fix all" for the rules that can be fixed automatically.
+- [rumdl](https://github.com/rvben/rumdl): a fast markdownlint-compatible
+  linter written in Rust. Candidate to use as a library instead of writing the
+  rules ourselves (check its license, its dependency weight, and whether its
+  library API is stable before deciding).
+
+All three are MIT-style projects, but we still only reuse ideas and rule
+definitions, not code, unless we take a crate as a dependency.
+
+
+The editor-side requirements (one edit API, one undo step per command, ...)
+are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
+
+### Where the code goes
+
+- **Commands are pure functions** `(text, selections) -> Transaction`, in the
+  planned `markdown` crate (`commands/`). They need no UI, so they are unit
+  tested on strings.
+- **Lint rules** run on the parsed model (or on rumdl's) and return
+  diagnostics, each with an optional fix (a `Transaction`). They live in
+  `markdown` (`lint/`) or a separate `lint` crate if rumdl is used, as a Cargo
+  feature so a build can leave them out.
+- **Lint runs off the UI thread**, debounced after typing stops, and on save.
+  Results for an old version of the text are dropped.
+- **Config:** read the project's `.markdownlint.json` / `.markdownlint.jsonc`
+  (and `.rumdl.toml` if rumdl is used) so the rules match CI and other
+  editors; a `"lint"` key in `settings.json` can turn linting off.
+- `main_area` only draws diagnostics and maps keys to commands.
+
+### Open decision: `Ctrl+B`
+
+`Ctrl+B` toggles the left dock today (like Zed and VS Code), and is also the
+usual "bold" shortcut. Planned answer, as in VS Code with Markdown All in One:
+GPUI key contexts. Inside a markdown editor `Ctrl+B` means bold; elsewhere it
+toggles the dock (still reachable with `Ctrl+Shift+E`). Same check for
+`Ctrl+I`, `Ctrl+Shift+V` and the others when they are added.

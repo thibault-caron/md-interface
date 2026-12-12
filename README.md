@@ -10,11 +10,13 @@ UI framework behind Zed.
 - **Dark theme** by default, light or system as options in `settings.json`.
 - Opens other text formats too (txt, yaml, json, toml, ...) in Source mode.
 
-> Early scaffold. What works today: the window, docks and panel switching, the
-> folder tree, tabs, the mode switcher, a virtualized read-only Source view, and
-> a temporary markdown Preview. Live mode, the git panel and the terminal are
-> placeholders. See [docs/status.md](docs/status.md) for the current state and
-> [docs/architecture.md](docs/architecture.md) for the design and the roadmap.
+> Early stage. What works today: the window, docks and panel switching, the
+> folder tree, tabs, the mode switcher, editing and saving in Source mode (with
+> a prompt before losing unsaved changes), and a temporary markdown Preview.
+> Live mode, the git panel and the terminal are placeholders. See
+> [docs/status.md](docs/status.md) for the current state,
+> [docs/architecture.md](docs/architecture.md) for the design and
+> [docs/roadmap.md](docs/roadmap.md) for what comes next.
 > Contributing or hacking on it: [docs/development.md](docs/development.md).
 
 ## Build & run
@@ -66,8 +68,9 @@ Unknown keys and invalid values are reported in the terminal and ignored.
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Preview / Source / Live |
 | `Ctrl+Shift+V` | Cycle view mode |
 | `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab |
-| `Ctrl+W` | Close tab |
-| `Ctrl+Q` | Quit |
+| `Ctrl+S` | Save |
+| `Ctrl+W` | Close tab (asks if unsaved) |
+| `Ctrl+Q` | Quit (asks if unsaved) |
 
 ## Project layout
 
@@ -79,8 +82,9 @@ crates/main_area/     tabs, mode switcher, views
 crates/panel_tree/    folder tree
 crates/panel_git/     git panel
 crates/panel_terminal/ terminal panel
-docs/                 design (architecture.md), current state (status.md),
-                      day-to-day commands and conventions (development.md)
+docs/                 current state (status.md), design (architecture.md,
+                      editor.md, markdown.md), plan (roadmap.md),
+                      commands, how-tos and gotchas (development.md)
 ```
 
 Feature crates depend only on `core` and `shared`, never on each other. Details

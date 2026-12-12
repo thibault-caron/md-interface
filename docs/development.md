@@ -1,6 +1,6 @@
 # Development guide
 
-Day-to-day commands and conventions. For the design, see
+Day-to-day commands, how-tos and gotchas. For the design, see
 [architecture.md](architecture.md); for what works today, see
 [status.md](status.md).
 
@@ -83,6 +83,56 @@ cargo clippy --workspace   # lints
 Tests live next to the code (`#[cfg(test)] mod tests`). Good candidates are
 pure logic that doesn't need a window: settings parsing, JSONC, file kinds,
 view-mode rules, and later the markdown parser and model.
+
+## How-tos
+
+### Add a panel
+
+1. Create `crates/panel_xxx`, depending on `gpui-kit`, `shared`, `mdi_core`.
+2. Implement `Render` and `mdi_core::Panel` (`panel_id`, `title`,
+   `default_position`).
+3. In `app/Cargo.toml`, add it as an **optional** dependency with a feature
+   (`xxx = ["dep:panel_xxx"]`), and add the feature to `default`.
+4. In `app/src/workspace.rs`, inside a `#[cfg(feature = "xxx")]` block, create
+   it and `add_panel` it to a dock.
+5. Optional: add a `ToggleXxx` action in `core/src/actions.rs`, a binding in
+   `app/src/keymap.rs`, and its handler in `Workspace::render`, also behind
+   `#[cfg(feature = "xxx")]`.
+
+### Add a setting
+
+Add the field to `mdi_core::Settings` (`crates/core/src/settings.rs`) with its
+default, its name to `KNOWN_KEYS`, and a line in the `match` in
+`Settings::parse`. Apply it in the `app` crate (see `app/src/theme.rs` for
+`theme`). Document it in `docs/status.md`.
+
+### Add an action and a shortcut
+
+Add it to `gpui_kit::actions!` in `crates/core/src/actions.rs`, bind it in
+`app/src/keymap.rs`, and handle it with `.on_action(cx.listener(..))` in
+`Workspace::render` (`app/src/workspace.rs`). Bindings with context `None`
+work everywhere; check the editor's own bindings (`Input` context, in
+`gpui-base-*/src/input/`) for clashes on Linux.
+
+## Gotchas
+
+- **`use super::*` in a test module breaks `#[test]`** when the parent
+  module has `use gpui_kit::*;`: that glob brings GPUI's `test` attribute
+  macro, which shadows Rust's and fails with "recursion limit reached while
+  expanding `#[test]`". Import the needed items by name instead.
+- **Creating an `EditorState` needs a `&mut Window`**, so any code path that
+  opens a document must carry the window (`cx.subscribe_in`,
+  `cx.listener(|this, _, window, cx| ..)`).
+- **Prompts:** `window.prompt(..)` returns a receiver; await it in
+  `cx.spawn_in(window, async move |this, cx| ..)` and find the target again
+  by entity (not by index) when the answer comes. Opening a second prompt
+  while one is shown is guarded by `MainArea::prompting`.
+- **Closing the window** goes through `window.on_window_should_close`, which
+  always returns `false` and lets `Workspace::quit` call `cx.quit()` after
+  the unsaved-changes check.
+- **Measuring RAM/CPU:** launch `./target/debug/mdi file.txt &`, then read
+  `VmRSS` in `/proc/<pid>/status`. Use `.txt` files to measure the editor,
+  since `.md` opens in Preview. Debug numbers overstate release ones.
 
 ## Testing settings without touching your own config
 

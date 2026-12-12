@@ -1,8 +1,16 @@
 # Agent notes
 
 Markdown-first editor in Rust on GPUI (via `gpui-kit`). Read
-`docs/status.md` first (what works), `docs/architecture.md` for design,
-`docs/development.md` for commands. Don't re-read them unless needed.
+`docs/status.md` first (what works, next step). Then only the doc your task
+needs; don't re-read them unless needed:
+
+| Task | Read |
+|---|---|
+| Crates, dependency rules, settings, features | `docs/architecture.md` |
+| Documents, Source editor, `Transaction`, saving, Live mode | `docs/editor.md` |
+| Markdown parser, preview, commands (bold, tables...), lint | `docs/markdown.md` |
+| What comes after the next step | `docs/roadmap.md` |
+| Commands, add a panel/setting/action, gotchas | `docs/development.md` |
 
 ## Layout & rules
 
