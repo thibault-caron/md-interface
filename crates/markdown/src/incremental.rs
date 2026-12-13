@@ -85,7 +85,9 @@ impl Parsed {
                 .expect("in the unchanged tail")
         };
 
-        // Start: the last safe block starting at or before the change.
+        // Start: the last safe block starting at or before the change. Not
+        // right after a list: the edit may turn the block into an item that
+        // joins that list (items can be separated by blank lines).
         let mut first = self.blocks.partition_point(|b| b.range.start <= head);
         let start = loop {
             if first == 0 {
@@ -93,7 +95,8 @@ impl Parsed {
             }
             first -= 1;
             let b = &self.blocks[first];
-            if top_level(b) && blank_line_before(text, b.range.start).is_some() {
+            let after_list = first > 0 && self.blocks[first - 1].depth > 0;
+            if top_level(b) && !after_list && blank_line_before(text, b.range.start).is_some() {
                 break b.range.start;
             }
         };
@@ -315,6 +318,14 @@ mod tests {
             gave_up * 5 < total,
             "gave up {gave_up} times out of {total}"
         );
+    }
+
+    #[test]
+    fn new_item_joins_the_list_before() {
+        let doc = "1. x\n\n1. y\n\nz\n\n- a\n\nw\n";
+        for (pos, s) in [(12, "1. "), (12, "- "), (21, "- "), (21, "1. ")] {
+            assert!(check(doc, pos..pos, s), "gave up: {pos} {s:?}");
+        }
     }
 
     #[test]
