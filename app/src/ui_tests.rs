@@ -48,21 +48,27 @@ impl Drop for TempFile {
     }
 }
 
-/// Opens `input` (with `^` for the cursor) in Source mode, runs `steps`,
-/// saves, and returns the file's text with `^` where the cursor is.
-fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
-    let cursor = input.find('^').expect("no cursor in input");
-    let file = TempFile::new(&input.replacen('^', "", 1));
+/// The real app (settings, keymap, `Workspace`) in a headless window,
+/// with `file` open.
+fn open(cx: &mut TestAppContext, file: &TempFile) -> WindowHandle<Root> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Settings::default());
         crate::keymap::bind(cx);
     });
     let (root, path) = (file.0.parent().unwrap().to_path_buf(), file.0.clone());
-    let window: WindowHandle<Root> = cx.add_window(|window, cx| {
+    cx.add_window(|window, cx| {
         let view = cx.new(|cx| Workspace::new(root, Some(path), window, cx));
         Root::new(view, window, cx)
-    });
+    })
+}
+
+/// Opens `input` (with `^` for the cursor) in Source mode, runs `steps`,
+/// saves, and returns the file's text with `^` where the cursor is.
+fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
+    let cursor = input.find('^').expect("no cursor in input");
+    let file = TempFile::new(&input.replacen('^', "", 1));
+    let window = open(cx, &file);
 
     let press = |key: &str, cx: &mut TestAppContext| {
         cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
@@ -163,4 +169,23 @@ fn toc_key(cx: &mut TestAppContext) {
         run(cx, "# A\n^", &[Key("alt-shift-t")]),
         "# A\n\n<!-- toc -->\n\n- [A](#a)\n\n<!-- tocstop -->\n^"
     );
+}
+
+#[gpui_kit::test]
+fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
+    let file = TempFile::new("a");
+    let window = open(cx, &file);
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+    };
+    press("ctrl-2", cx); // Source mode
+    cx.update_window(window.into(), |_, window, cx| window.input("b", cx))
+        .unwrap();
+    press("ctrl-q", cx);
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt(), "Ctrl+Q must ask before quitting");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a");
 }

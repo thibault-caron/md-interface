@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
-use mdi_core::{Settings, actions::Quit};
+use mdi_core::Settings;
 
 fn main() -> anyhow::Result<()> {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
@@ -48,7 +48,6 @@ fn main() -> anyhow::Result<()> {
             cx.set_global(settings);
 
             keymap::bind(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
 
             let title = format!(
                 "{} — md-interface",

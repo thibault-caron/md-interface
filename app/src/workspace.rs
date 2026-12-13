@@ -125,6 +125,8 @@ impl Render for Workspace {
                 .id("workspace")
                 .key_context("Workspace")
                 .track_focus(&self.focus)
+                // Asks about unsaved files first, like the window's close button.
+                .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
                 // Docks
                 .on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
                     this.left.update(cx, |d, cx| d.toggle(cx))
