@@ -44,10 +44,11 @@ _Last updated: 2026-12-13_
   undo step, plus `map_offset` to move positions through it. Not used by any
   command yet.
 - **Theme & settings:** dark theme by default. An optional
-  `~/.config/md-interface/settings.json` (comments and trailing commas allowed)
+  `~/.config/md-interface/settings.json` (Windows:
+  `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   has one key so far, `"theme": "dark" | "light" | "system"`. `system` follows
-  the desktop and switches live. Unknown keys and bad values print a warning
-  in the terminal and fall back to the default; the app never fails to start
+  the desktop and switches live. Unknown keys and bad values show a warning
+  in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
 - **Preview mode:** uses `gpui-component`'s markdown viewer **for now**. It
   processes the whole file at once, so it will be replaced by the fast block

@@ -25,4 +25,12 @@ xxh3 hash of the content to ignore same-content changes and our own saves), save
 sync between modes, settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`).
 
+Windows (builds via CI, not yet run by hand):
+- Run the app on Windows and review: window, IME, dialogs, DPI scaling.
+- `main()` errors (e.g. a bad path argument) are invisible in Windows
+  release builds (no console): show them in a message box.
+- Terminal panel (step 6): default shell `pwsh`/`cmd.exe`, not `$SHELL`.
+- Packaging: app icon and version info in the `.exe` (`embed-resource`),
+  then an installer or a zip.
+
 Current state and the immediate next step: [status.md](status.md).

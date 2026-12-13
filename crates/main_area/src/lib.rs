@@ -55,7 +55,11 @@ impl MainArea {
 
     /// Opens `path` in a new tab, or focuses its tab if already open.
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.tabs.iter().position(|t| t.document.path == path) {
+        let open_ix = self
+            .tabs
+            .iter()
+            .position(|t| shared::path::same_file(&t.document.path, &path));
+        if let Some(ix) = open_ix {
             self.active = ix;
         } else {
             match Document::load(path.clone(), window, cx) {

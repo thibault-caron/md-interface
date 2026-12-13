@@ -21,8 +21,10 @@
 - `Document::save` writes through a temporary file `.<name>.mdi-tmp` renamed
   over the original; follows symlinks and keeps permissions. Refuses
   read-only files. On Windows the rename is retried for ~150 ms, since
-  antivirus/indexers briefly lock files. (`ReplaceFileW` would also keep the
-  creation date and ACLs there; not done yet.)
+  antivirus/indexers briefly lock files, and uses `ReplaceFileW` (keeps the
+  creation date, ACLs and attributes) instead of a plain rename.
+- `MainArea::open` matches already-open tabs with `shared::path::same_file`
+  (canonical paths: symlinks, `..`, and letter case on Windows).
 - `Document::text(cx)` copies the whole text: use it for saving and the
   preview, not per keystroke.
 - `main_area::TabItem` = `Document` + `ViewMode` + a cached preview text

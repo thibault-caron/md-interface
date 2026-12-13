@@ -1,18 +1,26 @@
 //! Entry point. Usage: `mdi [FOLDER | FILE]` (defaults to the current folder).
 
+// Release builds on Windows: no console window next to the app. Anything
+// printed to stderr is then lost, so user-facing messages go in the window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod keymap;
 mod theme;
 mod workspace;
 
 use std::path::PathBuf;
 
+use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::{Settings, actions::Quit};
 
 fn main() -> anyhow::Result<()> {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     let target = match arg {
-        Some(p) => p.canonicalize()?,
+        Some(p) => {
+            anyhow::ensure!(p.exists(), "{}: no such file or folder", p.display());
+            shared::path::canonical(&p)
+        }
         None => std::env::current_dir()?,
     };
     let (root, file) = if target.is_file() {
@@ -31,7 +39,7 @@ fn main() -> anyhow::Result<()> {
             gpui_kit::init(cx);
 
             let (settings, warnings) = Settings::load();
-            for warning in warnings {
+            for warning in &warnings {
                 eprintln!("settings: {warning}");
             }
             cx.set_global(settings);
@@ -52,8 +60,23 @@ fn main() -> anyhow::Result<()> {
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| workspace::Workspace::new(root, file, window, cx))
+            });
+            // Settings warnings also show in the window (stays until closed):
+            // the terminal may not be visible (no console on Windows).
+            cx.spawn(async move |cx| {
+                let (handle, _) = opened.await?;
+                if !warnings.is_empty() {
+                    handle.update(cx, |_, window, cx| {
+                        for warning in warnings {
+                            let note = Notification::warning(format!("Settings: {warning}"))
+                                .autohide(false);
+                            window.push_notification(note, cx);
+                        }
+                    })?;
+                }
+                anyhow::Ok(())
             })
             .detach_and_log_err(cx);
         });

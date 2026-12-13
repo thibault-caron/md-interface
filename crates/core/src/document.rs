@@ -197,20 +197,57 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// `rename`, retried briefly on Windows: there, replacing a file fails while
-/// another program (antivirus, indexer, cloud sync) holds it open for a
-/// moment. Waits at most ~150 ms in total.
+/// Moves `from` over `to`. On Windows, retried briefly: replacing a file
+/// fails while another program (antivirus, indexer, cloud sync) holds it
+/// open for a moment. Waits at most ~150 ms in total.
 fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     for delay_ms in [10, 20, 40, 80] {
-        match std::fs::rename(from, to) {
+        match replace_file(from, to) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 std::thread::sleep(std::time::Duration::from_millis(delay_ms));
             }
             other => return other,
         }
     }
+    replace_file(from, to)
+}
+
+#[cfg(not(windows))]
+fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
+}
+
+/// `ReplaceFileW` keeps what a plain rename would lose on Windows: the
+/// original's creation date, ACLs, attributes and alternate data streams.
+/// New files (nothing to replace) fall back to a rename.
+#[cfg(windows)]
+fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+
+    if !to.exists() {
+        return std::fs::rename(from, to);
+    }
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let (to_w, from_w) = (wide(to), wide(from));
+    // SAFETY: both pointers are NUL-terminated UTF-16 strings that outlive
+    // the call; the backup name, exclude and reserved arguments may be null.
+    let ok = unsafe {
+        ReplaceFileW(
+            to_w.as_ptr(),
+            from_w.as_ptr(),
+            std::ptr::null(),
+            REPLACEFILE_IGNORE_MERGE_ERRORS,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 #[cfg(test)]

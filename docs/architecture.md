@@ -115,17 +115,18 @@ app ──► main_area, panel_* ──► mdi_core ──► shared ──► g
 Zed-style, deliberately minimal until the core features exist:
 
 - One hand-edited file, `~/.config/md-interface/settings.json`, located with
-  the `dirs` crate (follows `XDG_CONFIG_HOME`).
+  the `dirs` crate (follows `XDG_CONFIG_HOME`; `%APPDATA%` on Windows).
 - JSON with comments and trailing commas: `shared::jsonc::strip` turns it into
   strict JSON for `serde_json`.
 - `mdi_core::Settings` holds the values and is stored as a GPUI global. Every
   key has a default. Keys are parsed one at a time, so a bad value only resets
   that key, and unknown keys produce warnings instead of errors.
+- Warnings go to stderr and to window notifications (`app/src/main.rs`,
+  after the window opens): release builds on Windows have no console.
 - The `app` crate applies settings (`app/src/theme.rs` maps `theme` to
   gpui-component's light/dark themes).
 
-Later: reload when the file changes, a command to open the file, show warnings
-in the window.
+Later: reload when the file changes, a command to open the file.
 
 ### Optional panels (Cargo features)
 
