@@ -46,7 +46,7 @@ same one. Live mode still needs its own element (see below), built on the
 same text.
 
 Its public API has no "several edits, one undo step" call, so
-`Transaction::apply` composes the edits into a single replacement of the span
+`TransactionExt::apply` composes the edits into a single replacement of the span
 they cover and sends that. For a "fix all" spread over a big file the span can
 be most of the file; that is one string build per command, not per keystroke.
 
@@ -79,7 +79,7 @@ Markdown commands and lint auto-fix (see [markdown.md](markdown.md)) need
 these from the editor. Status in brackets.
 
 1. **One edit API** *(done)*. Every change made by code (formatting command,
-   lint fix) goes through `Transaction::apply`; typing goes through the editor
+   lint fix) goes through `TransactionExt::apply`; typing goes through the editor
    itself. Never change the text another way.
 2. **One transaction = one undo step** *(done)*. "Fix all" or "format
    table" touches many places but must undo with a single `Ctrl+Z`.
@@ -101,7 +101,8 @@ these from the editor. Status in brackets.
 
 ## Edit API: `Transaction`
 
-`mdi_core::edit` (`crates/core/src/edit.rs`):
+`mdi_text` (`crates/text`, no dependencies, so `mdi_markdown` stays free
+of GPUI: see [portability.md](portability.md)), re-exported by `mdi_core`:
 
 - `Edit { range, text }`: byte range in the text *before* the transaction.
 - `Transaction { edits, selection }`: non-overlapping edits in any order,
@@ -111,7 +112,8 @@ these from the editor. Status in brackets.
   `map_offset_after` is the same, except text inserted exactly at the
   offset ends up before it (a cursor where `- [ ] ` is inserted moves
   after it).
-- `apply(&editor, window, cx)` selects the covering span and calls
+- `apply(&editor, window, cx)`, from the `mdi_core::TransactionExt` trait
+  (`crates/core/src/edit.rs`, the only part that needs GPUI), selects the covering span and calls
   `EditorState::replace`, an atomic edit, so it is one undo step.
 
 ## Live mode (the hard part, not started)

@@ -41,7 +41,8 @@ _Last updated: 2026-12-13_
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
   cancels the close or quit.
-- **Edit API:** `mdi_core::Transaction` (a list of `Edit`s) applied as one
+- **Edit API:** `mdi_text::Transaction` (a list of `Edit`s, re-exported by
+  `mdi_core`) applied as one
   undo step, plus `map_offset` / `map_offset_after` to move positions
   through it.
 - **Markdown commands** (Source mode, markdown files, one undo step each):
@@ -103,6 +104,9 @@ _Last updated: 2026-12-13_
 - **Panels are optional at build time:** features `file-tree`, `git`,
   `terminal` (all on by default). `cargo build --no-default-features` builds
   core + main area only.
+- **Portable markdown code:** `mdi_markdown` and `mdi_text` don't depend on
+  GPUI (tests enforce it), so other editors could reuse them; see
+  [portability.md](portability.md).
 - **Folder name vs crate name:** the folder is `crates/core`, but the crate is
   named `mdi_core`. A crate called `core` would clash with Rust's own built-in
   `core`. Same for `crates/markdown` = `mdi_markdown`: a `markdown` crate is
@@ -123,6 +127,12 @@ _Last updated: 2026-12-13_
   through `gpui-component`'s `tree-sitter` features, not enabled yet (disk).
 - **The project folder** is the folder given on the command line, the parent
   folder of a file given on the command line, or else the current folder.
+
+## Next review
+
+Broader code review ([code-review.md](code-review.md)): due after roadmap
+step 4 (markdown commands), or at ~7,000 lines of Rust (4,100 on
+2026-12-13), whichever comes first.
 
 ## Next step
 

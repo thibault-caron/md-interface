@@ -13,6 +13,8 @@ would end up duplicating code.
 Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark) and
 `incremental.rs`; lint and `extensions/` are planned. The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
+Dependencies: only `mdi_text` (edits) and `pulldown-cmark`, no GPUI, so
+other editors can reuse it ([portability.md](portability.md)).
 
 ```
 crates/markdown/src/

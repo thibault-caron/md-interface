@@ -11,6 +11,8 @@ in topic files:
 | [roadmap.md](roadmap.md) | The order of work |
 | [development.md](development.md) | Commands, disk space, how-tos (add a panel, a setting), gotchas |
 | [icon.md](icon.md) | App logo, `.desktop` file, how the desktop finds the icon |
+| [portability.md](portability.md) | Keeping the markdown code reusable by other editors (e.g. Zed) |
+| [code-review.md](code-review.md) | When and how to review/refactor the codebase, checklist |
 
 ## Goal
 
@@ -88,8 +90,9 @@ md-interface/
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
     │                       # Document, ViewMode, events, Settings
     ├── main_area/          # tabs, mode switcher, views (preview/source/live)
-    ├── markdown/           # crate `mdi_markdown`: commands; (planned) parser,
-    │                       # model, extensions, lint
+    ├── text/               # crate `mdi_text`: Edit, Transaction (no deps)
+    ├── markdown/           # crate `mdi_markdown`: parser, block model,
+    │                       # incremental re-parse, commands; (planned) lint
     ├── panel_tree/         # folder tree
     ├── panel_git/          # git panel
     └── panel_terminal/     # terminal panel
@@ -99,7 +102,8 @@ md-interface/
 
 ```
 app ──► main_area, panel_* ──► mdi_core ──► shared ──► gpui-kit
-main_area ──► mdi_markdown ──► mdi_core
+main_area ──► mdi_markdown ──► mdi_text
+mdi_core ──► mdi_text
 ```
 
 - **`shared`** knows nothing about the app. Generic, reusable code only: pure
@@ -111,7 +115,12 @@ main_area ──► mdi_markdown ──► mdi_core
   `shared` and library crates, **never on each other**.
 - **`mdi_markdown`** (folder `crates/markdown`) is a library crate, not a
   feature: markdown logic with no UI (commands now; parser, model, lint
-  later). Any feature crate may use it.
+  later). Any feature crate may use it. It depends only on `mdi_text` and
+  `pulldown-cmark`, never on GPUI or `mdi_core`, so other editors can reuse
+  it ([portability.md](portability.md)); a test enforces this.
+- **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
+  dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`
+  (the GPUI part).
 - **`app`** is the only place where feature crates meet. It builds the panels,
   puts them in docks, and routes events (for example, the tree emits
   `OpenFile`, and the app forwards it to the main area).
