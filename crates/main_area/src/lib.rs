@@ -4,7 +4,7 @@
 
 mod views;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::{
@@ -31,12 +31,16 @@ pub struct MainArea {
     error: Option<SharedString>,
     /// A save/discard prompt is open: ignore requests that would open another.
     prompting: bool,
+    /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
+    saved_flash: Option<Task<()>>,
 }
 
 /// Buttons of the unsaved-changes prompt, by index.
 const PROMPT_SAVE: usize = 0;
 const PROMPT_DISCARD: usize = 1;
 const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them.";
+/// How long "Saved" stays visible after `Ctrl+S`.
+const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
 impl MainArea {
     pub fn new() -> Self {
@@ -45,6 +49,7 @@ impl MainArea {
             active: 0,
             error: None,
             prompting: false,
+            saved_flash: None,
         }
     }
 
@@ -81,8 +86,9 @@ impl MainArea {
         if let InputEvent::Change = event
             && let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor)
         {
-            tab.document.dirty = true;
+            tab.document.refresh_dirty(cx);
             tab.preview_text = None;
+            self.saved_flash = None;
             cx.notify();
         }
     }
@@ -122,6 +128,7 @@ impl MainArea {
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() {
             self.active = ix;
+            self.saved_flash = None;
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -180,6 +187,7 @@ impl MainArea {
             return;
         }
         self.tabs.remove(ix);
+        self.saved_flash = None;
         if ix < self.active {
             self.active -= 1;
         }
@@ -244,7 +252,18 @@ impl MainArea {
     }
 
     pub fn save_active(&mut self, cx: &mut Context<Self>) {
-        self.save_tab(self.active, cx);
+        if !self.save_tab(self.active, cx) {
+            self.saved_flash = None;
+            return;
+        }
+        self.saved_flash = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVED_FLASH).await;
+            this.update(cx, |this, cx| {
+                this.saved_flash = None;
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Saves one tab; on failure shows the error and returns `false`.
@@ -263,10 +282,18 @@ impl MainArea {
 
     fn render_mode_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs.get(self.active);
+        let saved = self.saved_flash.is_some().then(|| {
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child("Saved")
+        });
         div()
             .flex()
+            .items_center()
             .gap_1()
             .px_2()
+            .children(saved)
             .children(ViewMode::ALL.into_iter().map(|mode| {
                 let available = tab.is_some_and(|t| mode.available_for(t.document.kind));
                 Button::new(mode.label())

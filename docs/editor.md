@@ -3,7 +3,10 @@
 ## Document and tabs
 
 - `mdi_core::Document` (`crates/core/src/document.rs`): `path`, `kind`
-  (`shared::FileKind`), `editor: Entity<EditorState>`, `dirty`.
+  (`shared::FileKind`), `editor: Entity<EditorState>`, `dirty`, and a private
+  `saved: Rope` snapshot (cheap clone). `refresh_dirty` compares the text with
+  it, so undoing back to the saved text clears `dirty`. The editor's undo
+  manager is private, so there is no version number to compare instead.
 - `Document::load(path, window, cx)` reads the file (UTF-8 only) and creates
   the editor state. Creating it **needs the `Window`**, which is why
   `MainArea::open` and the `OpenFile` subscriptions take a window
@@ -14,7 +17,7 @@
   preview, not per keystroke.
 - `main_area::TabItem` = `Document` + `ViewMode` + a cached preview text
   (rebuilt only after an edit, only when Preview is shown) + the
-  subscription to the editor's `InputEvent::Change` (sets `dirty`).
+  subscription to the editor's `InputEvent::Change` (calls `refresh_dirty`).
 - Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
   (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
   through `window.prompt`. On Linux GPUI draws that dialog itself.

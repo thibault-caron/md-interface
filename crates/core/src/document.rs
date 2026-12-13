@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use gpui_kit::component::input::EditorState;
+use gpui_kit::component::input::{EditorState, Rope};
 use gpui_kit::*;
 use shared::FileKind;
 
@@ -61,8 +61,11 @@ pub struct Document {
     pub path: PathBuf,
     pub kind: FileKind,
     pub editor: Entity<EditorState>,
-    /// Changed since the last load or save.
+    /// Text differs from what is on disk (as of the last load or save).
     pub dirty: bool,
+    /// The text as last loaded or saved. Cloning a rope is cheap (shared
+    /// nodes), and comparing checks the length first, so most edits cost O(1).
+    saved: Rope,
 }
 
 impl Document {
@@ -76,11 +79,13 @@ impl Document {
                 .soft_wrap(true)
                 .default_value(text)
         });
+        let saved = editor.read(cx).text().clone();
         Ok(Self {
             kind: FileKind::from_path(&path),
             path,
             editor,
             dirty: false,
+            saved,
         })
     }
 
@@ -92,9 +97,17 @@ impl Document {
     /// Writes the text to disk, through a temporary file renamed over the
     /// original, so a crash never leaves a half-written file.
     pub fn save(&mut self, cx: &App) -> io::Result<()> {
-        write_atomic(&self.path, self.text(cx).as_bytes())?;
+        let state = self.editor.read(cx);
+        write_atomic(&self.path, state.value().as_bytes())?;
+        self.saved = state.text().clone();
         self.dirty = false;
         Ok(())
+    }
+
+    /// Recomputes `dirty` after an edit: undoing back to the saved text
+    /// makes the document clean again.
+    pub fn refresh_dirty(&mut self, cx: &App) {
+        self.dirty = *self.editor.read(cx).text() != self.saved;
     }
 
     pub fn file_name(&self) -> String {

@@ -3,7 +3,7 @@
 Start here. Design: [architecture.md](architecture.md) (and the topic files it
 lists). Commands: [development.md](development.md).
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 ## State of the build
 
@@ -31,8 +31,9 @@ _Last updated: 2026-12-12_
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   search, soft wrap, line numbers; only the visible lines are laid out.
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions).
-  The tab shows `•` after any edit until saved. Save errors show in red above
-  the editor.
+  The tab shows `•` while the text differs from the file on disk (undoing
+  back to the saved text removes it). After `Ctrl+S`, "Saved" shows next to
+  the mode switcher for 1.5 s. Save errors show in red above the editor.
 - **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
@@ -72,8 +73,9 @@ _Last updated: 2026-12-12_
   Warnings go to the terminal, not to the window yet.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.
-- **Dirty marker:** set by any edit and cleared only by saving; undoing back to
-  the saved text keeps the `•`.
+- **Dirty marker:** compares the text with a snapshot of the saved rope after
+  each edit. The length is checked first, so only same-length edits compare
+  the full text.
 - **No syntax highlighting yet** in Source mode: the editor supports it
   through `gpui-component`'s `tree-sitter` features, not enabled yet (disk).
 - **The project folder** is the folder given on the command line, the parent
@@ -81,10 +83,8 @@ _Last updated: 2026-12-12_
 
 ## Next step
 
-Close the last gaps of the first editing step: a `Ctrl+S` "Saved" feedback
-and undo-aware dirty tracking. Then the first markdown commands (bold, italic,
-toggle task) on top of `Transaction`, which also settles the `Ctrl+B` key
-context question.
+The first markdown commands (bold, italic, toggle task) on top of
+`Transaction`, which also settles the `Ctrl+B` key context question.
 
 After that, following the [roadmap](roadmap.md): the fast markdown
 preview, more markdown commands, lint and auto-fix, then the terminal, the git
