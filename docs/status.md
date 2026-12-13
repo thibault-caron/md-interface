@@ -74,6 +74,14 @@ _Last updated: 2026-12-13_
   ~1 ms for a small edit in that file) and spliced into the list; a window
   over 256 KB, or a changed link reference definition, falls back to a full
   parse off the UI thread, with the old blocks shown meanwhile.
+- **Preview: selection, links, keys.** Drag to select across blocks and
+  table cells (double-click: word, triple-click: paragraph/cell,
+  `Shift`+click: extend); `Ctrl+C` copies it as plain text (tabs between
+  cells), `Ctrl+A` selects all; on Linux the selection is also the primary
+  selection. Links open on click: `#heading` scrolls to it (GitHub anchors),
+  `http(s)`/`mailto` go to the system, relative files open in a tab
+  (`other.md#heading` too). Keys: arrows, `PageUp`/`PageDown`,
+  `Space`/`Shift+Space`, `Home`/`End`.
 - **Bold with variable UI fonts:** GPUI on Linux ignores the weight axis of
   variable fonts, so with Adwaita Sans (one file for all weights) bold drew
   as regular. `app/src/theme.rs` switches the UI font to an installed family
@@ -86,9 +94,12 @@ _Last updated: 2026-12-13_
   file opens and on each Preview <-> Source switch; smooth once in a mode.
   The Preview part is now parsed off the UI thread; the Source editor still
   sets itself up for the whole file. Measure again on that file.
-- **Preview limits:** no text selection/copy, links not clickable, images
-  show their alt text, no keyboard scrolling, no syntax colors in code
-  blocks, a huge code block is one block (laid out whole). Updating after
+- **Preview limits:** images show their alt text, no syntax colors in code
+  blocks, a huge code block is one block (laid out whole). Selecting does
+  not auto-scroll when dragging past the edge (scroll with the wheel while
+  dragging), and an edit in Source clears the Preview's selection. Mouse
+  selection and link clicks were not yet tried by hand (no input tool in
+  the agent's session); the highlight drawing was checked on a screenshot. Updating after
   edits still copies the whole text once and shifts the ranges of every
   block after the edit (O(n), ~1 ms on 240k blocks).
 
@@ -131,14 +142,15 @@ _Last updated: 2026-12-13_
 ## Next review
 
 Broader code review ([code-review.md](code-review.md)): due after roadmap
-step 4 (markdown commands), or at ~7,000 lines of Rust (4,100 on
+step 4 (markdown commands), or at ~7,000 lines of Rust (5,000 on
 2026-12-13), whichever comes first.
 
 ## Next step
 
-Finish the preview ([roadmap](roadmap.md) step 3): text selection and
-copy, clickable links, keyboard scrolling.
+Try the Preview's selection, copy and links by hand (see Known problems).
+Then more markdown commands ([roadmap](roadmap.md) step 4): strikethrough,
+inline code, headings, list continuation on `Enter`; then the code review
+checkpoint.
 
-After that: more markdown commands (strikethrough, inline code, headings,
-list continuation on `Enter`), lint and auto-fix, then the terminal, the git
-panel, and Live mode.
+After that: lint and auto-fix, then the terminal, the git panel, and Live
+mode.

@@ -10,8 +10,8 @@ would end up duplicating code.
 
 ### Crate (`crates/markdown`, crate name `mdi_markdown`)
 
-Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark) and
-`incremental.rs`; lint and `extensions/` are planned. The crate name
+Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark),
+`incremental.rs`, `selection.rs` and `anchor.rs`; lint and `extensions/` are planned. The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
 Dependencies: only `mdi_text` (edits) and `pulldown-cmark`, no GPUI, so
 other editors can reuse it ([portability.md](portability.md)).
@@ -22,6 +22,8 @@ crates/markdown/src/
 ├── model.rs          # flat blocks & inline spans, each block with its source range
 ├── parse.rs          # pulldown-cmark -> model (`Parsed`: blocks + link ref definitions)
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
+├── selection.rs      # `TextPos` in the rendered text, copy text, words
+├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
 ├── lint/             # rules -> diagnostics + fixes (feature `lint`)
 └── extensions/
@@ -38,6 +40,14 @@ crates/markdown/src/
   separate blocks with `depth` / `quote` numbers) so the preview list can
   virtualize long lists. The GFM options (tables, task lists, strikethrough)
   are behind the `gfm` feature (default on).
+- **Links** keep their url in `Inlines::links` (byte ranges of the
+  inline text). Reference links (`[x][label]`) get the definition's url,
+  also in a re-parsed window: the definitions outside it are passed in
+  with their urls, and a changed url inside it forces a full parse.
+- **Selection** in the preview is a pair of `selection::TextPos` (block,
+  table cell, byte of the rendered text), so copying is a pure function
+  (`Parsed::text_between`) tested on strings; the view only maps mouse
+  positions to `TextPos` through GPUI's text layouts.
 - **Extensions** hook into the parser and add node types. The views in
   `main_area` know how to draw them. A view never depends on which flavor is
   active, only on which node types it gets.

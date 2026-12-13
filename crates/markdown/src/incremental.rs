@@ -12,10 +12,13 @@
 //!
 //! Link reference definitions (`[x]: url`) are not blocks but change which
 //! `[x]` are links anywhere in the text: the window is parsed knowing the
-//! labels defined outside it, and if the labels defined inside it changed,
+//! labels (and urls) defined outside it, and if the ones inside it changed,
 //! the caller has to parse the whole text again.
 
-use std::{collections::HashSet, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 use crate::Parsed;
 use crate::model::Block;
@@ -127,12 +130,13 @@ impl Parsed {
             let old_window = start..self.blocks.get(end_ix).map_or(old_len, |b| b.range.start);
             let inside =
                 |d: &&RefDef| d.range.start >= old_window.start && d.range.start < old_window.end;
-            let known: HashSet<String> = self
-                .defs
-                .iter()
-                .filter(|d| !inside(d))
-                .map(|d| d.label.clone())
-                .collect();
+            // The first definition of a label wins.
+            let mut known: HashMap<String, String> = HashMap::new();
+            for d in self.defs.iter().filter(|d| !inside(d)) {
+                known
+                    .entry(d.label.clone())
+                    .or_insert_with(|| d.url.clone());
+            }
 
             let window = parse_window(&text[start..end], start, &known);
             let open_at_end = window.blocks.iter().any(|b| b.range.end >= end);
@@ -142,13 +146,17 @@ impl Parsed {
                 continue;
             }
 
-            let old_labels: HashSet<&str> = self
+            let old_labels: HashSet<(&str, &str)> = self
                 .defs
                 .iter()
                 .filter(|d| inside(d))
-                .map(|d| d.label.as_str())
+                .map(|d| (d.label.as_str(), d.url.as_str()))
                 .collect();
-            let new_labels: HashSet<&str> = window.defs.iter().map(|d| d.label.as_str()).collect();
+            let new_labels: HashSet<(&str, &str)> = window
+                .defs
+                .iter()
+                .map(|d| (d.label.as_str(), d.url.as_str()))
+                .collect();
             if old_labels != new_labels {
                 return None;
             }

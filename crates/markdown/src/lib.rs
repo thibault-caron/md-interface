@@ -5,10 +5,12 @@
 //! not depend on GPUI or `mdi_core`, so other editors (e.g. Zed) can reuse
 //! it: see `docs/portability.md`.
 
+pub mod anchor;
 pub mod commands;
 mod incremental;
 pub mod model;
 mod parse;
+pub mod selection;
 
 pub use incremental::{Change, Splice};
 pub use parse::{Parsed, parse};

@@ -24,5 +24,14 @@ gpui_kit::actions!(
         ToggleBold,
         ToggleItalic,
         ToggleTask,
+        // Preview (key context `MarkdownPreview`)
+        Copy,
+        SelectAll,
+        ScrollUp,
+        ScrollDown,
+        PageUp,
+        PageDown,
+        ScrollToTop,
+        ScrollToBottom,
     ]
 );

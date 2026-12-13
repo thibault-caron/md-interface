@@ -4,13 +4,13 @@
 //! [`parse`] does the whole text; `Parsed::reparse` (in `incremental.rs`)
 //! re-parses only a window of it after an edit, via [`parse_window`].
 
-use std::{collections::HashSet, ops::Range};
+use std::{collections::HashMap, ops::Range};
 
 use pulldown_cmark::{
-    Alignment, BrokenLink, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd,
+    Alignment, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd,
 };
 
-use crate::model::{Align, Block, BlockKind, Inlines, ListMarker, Style, Table};
+use crate::model::{Align, Block, BlockKind, Inlines, Link, ListMarker, Style, Table};
 
 fn options() -> Options {
     #[allow(unused_mut)]
@@ -40,22 +40,27 @@ pub(crate) struct RefDef {
     pub(crate) range: Range<usize>,
     /// Normalized (see [`normalize_label`]).
     pub(crate) label: String,
+    pub(crate) url: String,
 }
 
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
-    parse_window(text, 0, &HashSet::new())
+    parse_window(text, 0, &HashMap::new())
 }
 
 /// Parses `window`, a slice of a bigger text starting at byte `offset`;
 /// the ranges in the result are in the bigger text. `known_labels` are the
-/// reference definitions found outside the window, so `[label]` inside it
-/// is still a link.
-pub(crate) fn parse_window(window: &str, offset: usize, known_labels: &HashSet<String>) -> Parsed {
+/// reference definitions found outside the window (normalized label ->
+/// url), so `[label]` inside it is still a link, to the right url.
+pub(crate) fn parse_window(
+    window: &str,
+    offset: usize,
+    known_labels: &HashMap<String, String>,
+) -> Parsed {
     let callback = |link: BrokenLink| {
         known_labels
-            .contains(&normalize_label(&link.reference))
-            .then_some((CowStr::Borrowed(""), CowStr::Borrowed("")))
+            .get(&normalize_label(&link.reference))
+            .map(|url| (CowStr::Borrowed(url.as_str()), CowStr::Borrowed("")))
     };
     let parser = Parser::new_with_broken_link_callback(window, options(), Some(callback));
     let mut defs: Vec<RefDef> = parser
@@ -64,6 +69,7 @@ pub(crate) fn parse_window(window: &str, offset: usize, known_labels: &HashSet<S
         .map(|(label, def)| RefDef {
             range: def.span.start + offset..def.span.end + offset,
             label: normalize_label(label),
+            url: def.dest.to_string(),
         })
         .collect();
     defs.sort_by_key(|d| d.range.start);
@@ -116,6 +122,10 @@ struct Builder {
     marker_range: Range<usize>,
     /// Open inline styles (emphasis, links...), innermost last.
     styles: Vec<Style>,
+    /// The open link: its url, and where its text starts in the inlines it
+    /// goes to (set by the first text, as a tight list item's block only
+    /// opens then).
+    link: Option<(Option<usize>, String)>,
 }
 
 impl Builder {
@@ -176,15 +186,42 @@ impl Builder {
     /// Inline text goes to the open table cell, or else to the open block
     /// (opening a paragraph for tight list items, which have none).
     fn text(&mut self, s: &str, style: Style, range: Range<usize>) {
-        if let Some(cell) = self.table.as_mut().and_then(|t| t.cell.as_mut()) {
-            cell.push(s, style);
-            return;
+        let inlines = if let Some(cell) = self.table.as_mut().and_then(|t| t.cell.as_mut()) {
+            cell
+        } else {
+            self.start(BlockKind::Paragraph, range.clone());
+            let open = self.open.as_mut().expect("just started");
+            open.range.start = open.range.start.min(range.start);
+            open.range.end = open.range.end.max(range.end);
+            &mut open.inlines
+        };
+        if let Some((start @ None, _)) = self.link.as_mut() {
+            *start = Some(inlines.text.len());
         }
-        self.start(BlockKind::Paragraph, range.clone());
-        let open = self.open.as_mut().expect("just started");
-        open.range.start = open.range.start.min(range.start);
-        open.range.end = open.range.end.max(range.end);
-        open.inlines.push(s, style);
+        inlines.push(s, style);
+    }
+
+    /// The inlines text currently goes to: the open table cell or block.
+    fn inlines(&mut self) -> Option<&mut Inlines> {
+        match self.table.as_mut().and_then(|t| t.cell.as_mut()) {
+            Some(cell) => Some(cell),
+            None => self.open.as_mut().map(|o| &mut o.inlines),
+        }
+    }
+
+    fn end_link(&mut self) {
+        let Some((Some(start), url)) = self.link.take() else {
+            return;
+        };
+        if let Some(inlines) = self.inlines() {
+            let end = inlines.text.len();
+            if start < end {
+                inlines.links.push(Link {
+                    range: start..end,
+                    url,
+                });
+            }
+        }
     }
 
     fn event(&mut self, event: Event, range: Range<usize>) {
@@ -304,7 +341,19 @@ impl Builder {
             Tag::Emphasis => self.styles.push(Style::ITALIC),
             Tag::Strong => self.styles.push(Style::BOLD),
             Tag::Strikethrough => self.styles.push(Style::STRIKE),
-            Tag::Link { .. } | Tag::Image { .. } => self.styles.push(Style::LINK),
+            Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            } => {
+                self.styles.push(Style::LINK);
+                let url = match link_type {
+                    LinkType::Email => format!("mailto:{dest_url}"),
+                    _ => dest_url.to_string(),
+                };
+                self.link = Some((None, url));
+            }
+            Tag::Image { .. } => self.styles.push(Style::LINK),
             Tag::Superscript | Tag::Subscript => self.styles.push(Style::PLAIN),
             Tag::FootnoteDefinition(_)
             | Tag::DefinitionList
@@ -353,10 +402,13 @@ impl Builder {
                     row.push(cell);
                 }
             }
+            TagEnd::Link => {
+                self.styles.pop();
+                self.end_link();
+            }
             TagEnd::Emphasis
             | TagEnd::Strong
             | TagEnd::Strikethrough
-            | TagEnd::Link
             | TagEnd::Image
             | TagEnd::Superscript
             | TagEnd::Subscript => {
@@ -396,6 +448,30 @@ mod tests {
             &"# Title\n\nSome *em* and **bold**.\n"[p.range.clone()],
             "Some *em* and **bold**.\n"
         );
+    }
+
+    #[test]
+    fn links_keep_their_url() {
+        let text = "- See [the *docs*](a.md#x) and <me@x.org>.\n\n| [t](#y) |\n|---|\n\n[r]: https://r.io\n\n[ref][r]\n";
+        let blocks = parse(text).blocks;
+        let links = |ix: usize| -> Vec<(String, String)> {
+            let inlines = blocks[ix].texts().next().unwrap();
+            inlines
+                .links
+                .iter()
+                .map(|l| (inlines.text[l.range.clone()].to_string(), l.url.clone()))
+                .collect()
+        };
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            links(0),
+            vec![
+                pair("the docs", "a.md#x"),
+                pair("me@x.org", "mailto:me@x.org")
+            ]
+        );
+        assert_eq!(links(1), vec![pair("t", "#y")]);
+        assert_eq!(links(2), vec![pair("ref", "https://r.io")]);
     }
 
     #[test]

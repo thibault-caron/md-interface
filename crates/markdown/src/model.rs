@@ -63,6 +63,18 @@ pub struct Table {
 pub struct Inlines {
     pub text: String,
     pub spans: Vec<Span>,
+    /// Link targets, sorted by position. Their text also has a
+    /// `Style::LINK` span.
+    pub links: Vec<Link>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// Bytes of `Inlines::text`.
+    pub range: Range<usize>,
+    /// As written (`https://...`, `other.md#part`, `#part`), except that
+    /// email autolinks get `mailto:`.
+    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +105,18 @@ impl std::ops::BitOr for Style {
     type Output = Style;
     fn bitor(self, rhs: Style) -> Style {
         Style(self.0 | rhs.0)
+    }
+}
+
+impl Block {
+    /// The texts shown for this block, in reading order: a table's cells row
+    /// by row, or else the block's own inlines (empty for a rule).
+    pub fn texts(&self) -> impl Iterator<Item = &Inlines> {
+        let (own, rows): (Option<&Inlines>, &[Vec<Inlines>]) = match &self.kind {
+            BlockKind::Table(table) => (None, &table.rows),
+            _ => (Some(&self.inlines), &[]),
+        };
+        own.into_iter().chain(rows.iter().flatten())
     }
 }
 

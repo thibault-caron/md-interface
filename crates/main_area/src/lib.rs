@@ -15,11 +15,15 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
+use mdi_markdown::selection::TextPos;
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
 /// markdown command bindings (`Ctrl+B` = bold there, not the dock).
 pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
+
+/// Key context of the Preview: scrolling keys, copy, select all.
+pub const PREVIEW_CONTEXT: &str = "MarkdownPreview";
 
 /// A markdown command: `(text, selection) -> Transaction`.
 type Command = fn(&str, Range<usize>) -> Transaction;
@@ -36,6 +40,8 @@ pub struct MainArea {
     /// Focused when the active view has no editor (Preview, Live, no tab),
     /// so key bindings still reach the workspace.
     focus: FocusHandle,
+    /// Focused while the Preview is shown, for its own keys.
+    preview_focus: FocusHandle,
     tabs: Vec<TabItem>,
     active: usize,
     /// Last open/save error, shown above the content until the next success.
@@ -57,6 +63,7 @@ impl MainArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
+            preview_focus: cx.focus_handle(),
             tabs: Vec::new(),
             active: 0,
             error: None,
@@ -160,7 +167,127 @@ impl MainArea {
                 let editor = tab.document.editor.clone();
                 editor.update(cx, |state, cx| state.focus(window, cx));
             }
+            Some(tab) if tab.mode == ViewMode::Preview => window.focus(&self.preview_focus, cx),
             _ => window.focus(&self.focus, cx),
+        }
+    }
+
+    /// Runs `f` on the active tab's Preview state and redraws.
+    fn with_preview(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut views::PreviewState)) {
+        if let Some(preview) = self.active_tab().and_then(|t| t.preview.as_mut()) {
+            f(preview);
+            cx.notify();
+        }
+    }
+
+    fn preview_mouse_down(
+        &mut self,
+        pos: TextPos,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.preview_focus, cx);
+        let (clicks, shift) = (event.click_count, event.modifiers.shift);
+        self.with_preview(cx, |p| p.mouse_down(pos, clicks, shift));
+    }
+
+    fn preview_mouse_drag(&mut self, pos: TextPos, pressed: bool, cx: &mut Context<Self>) {
+        if let Some(preview) = self.active_tab().and_then(|t| t.preview.as_mut())
+            && preview.mouse_drag(pos, pressed)
+        {
+            cx.notify();
+        }
+    }
+
+    /// Ends a drag; on Linux the selection becomes the primary selection
+    /// (middle-click paste).
+    fn preview_mouse_up(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.active_tab().and_then(|t| t.preview.as_mut()) else {
+            return;
+        };
+        preview.mouse_up();
+        if let Some(text) = preview.selected_text() {
+            cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn preview_copy(&mut self, cx: &mut Context<Self>) {
+        let text = self
+            .active_tab()
+            .and_then(|t| t.preview.as_ref())
+            .and_then(|p| p.selected_text());
+        if let Some(text) = text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    /// A click on a link: opens it, unless the click selected text.
+    fn preview_link_clicked(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let selecting = self
+            .active_tab()
+            .and_then(|t| t.preview.as_ref())
+            .is_some_and(|p| p.has_selection());
+        if !selecting {
+            self.open_link(url, window, cx);
+        }
+    }
+
+    /// Opens a link of the active document: `#heading` scrolls to it, web
+    /// and mail links go to the system, and other links are files relative
+    /// to the document, opened in a tab (`other.md#heading` also scrolls).
+    fn open_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if let Some(anchor) = url.strip_prefix('#') {
+            let found = tab
+                .preview
+                .as_mut()
+                .is_some_and(|p| p.scroll_to_anchor(&percent_decode(anchor)));
+            if !found {
+                self.error = Some(format!("No heading for the link {url}").into());
+            }
+            cx.notify();
+            return;
+        }
+        let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
+        match scheme.as_deref() {
+            Some("http" | "https" | "mailto") => return cx.open_url(url),
+            // Not a Windows drive letter (`C:\...`): an unknown kind of link.
+            Some(s)
+                if s.len() > 1
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) =>
+            {
+                self.error = Some(format!("Can't open this kind of link: {url}").into());
+                cx.notify();
+                return;
+            }
+            _ => {}
+        }
+        let (path, anchor) = match url.split_once('#') {
+            Some((path, anchor)) => (path, Some(percent_decode(anchor))),
+            None => (url, None),
+        };
+        let base = tab
+            .document
+            .path
+            .parent()
+            .unwrap_or(std::path::Path::new("."));
+        let target = base.join(percent_decode(path));
+        if !target.is_file() {
+            self.error = Some(format!("Link target not found: {}", target.display()).into());
+            cx.notify();
+            return;
+        }
+        self.open(target, window, cx);
+        if let Some(anchor) = anchor
+            && let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.mode == ViewMode::Preview
+        {
+            let preview = tab.preview.get_or_insert_with(views::PreviewState::new);
+            preview.scroll_to_anchor(&anchor);
         }
     }
 
@@ -382,6 +509,29 @@ impl MainArea {
     }
 }
 
+/// Decodes `%XX` escapes (e.g. `my%20notes.md`); leaves bad ones as is.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(Some(hi)), Some(Some(lo))) = (
+                bytes.get(i + 1).map(|&b| hex(b)),
+                bytes.get(i + 2).map(|&b| hex(b)),
+            )
+        {
+            out.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
 impl Render for MainArea {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
@@ -396,7 +546,7 @@ impl Render for MainArea {
                 .unwrap_or_else(|| "Open a file from the tree (Ctrl+B)".into());
             shared::ui::placeholder(msg, cx).into_any_element()
         } else {
-            views::render(&self.tabs[self.active], cx)
+            views::render(&self.tabs[self.active], &self.preview_focus, cx)
         };
         let banner = (!self.tabs.is_empty())
             .then(|| self.error.clone())
@@ -422,5 +572,21 @@ impl Render for MainArea {
             .child(tab_bar)
             .children(banner)
             .child(div().flex_1().min_h_0().overflow_hidden().child(content))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percent_decode;
+
+    #[test]
+    fn decodes_percent_escapes() {
+        assert_eq!(
+            percent_decode("my%20notes.md"),
+            "my%20notes.md".replace("%20", " ")
+        );
+        assert_eq!(percent_decode("caf%C3%A9"), "café");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("%zz%4"), "%zz%4");
     }
 }
