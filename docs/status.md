@@ -173,6 +173,8 @@ Last one: [checkpoint-report-step4.md](checkpoint-report-step4.md).
 
 ## Next step
 
+**To resume:** do step 5 of docs/checkpoint-report-step4.md
+
 Finish the step-4 checkpoint: make the Preview its own entity and split
 it into `mdi_markdown_view` (plan step 5 in
 [checkpoint-report-step4.md](checkpoint-report-step4.md)). Then lint and
