@@ -8,7 +8,8 @@ _Last updated: 2026-12-13_
 ## State of the build
 
 - The workspace builds with no errors or warnings (`cargo build`).
-- The tests pass (`cargo test --workspace`).
+- The tests pass (`cargo test --workspace`), including UI tests that press
+  the markdown shortcuts in a headless window (`app/src/ui_tests.rs`).
 - The app launches and runs (`cargo run -- README.md`) with no errors logged.
   The Preview was checked on screenshots (dark theme); the rest of the
   window has not been reviewed yet.

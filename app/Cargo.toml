@@ -28,3 +28,9 @@ default = ["file-tree", "git", "terminal"]
 file-tree = ["dep:panel_tree"]
 git = ["dep:panel_git"]
 terminal = ["dep:panel_terminal"]
+
+# UI tests (`app/src/ui_tests.rs`): headless windows and simulated keys.
+# Dev-dependency features are only enabled for `cargo test`, never in
+# `cargo build` / `--release`.
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

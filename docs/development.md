@@ -96,7 +96,20 @@ cargo clippy --workspace   # lints
 
 Tests live next to the code (`#[cfg(test)] mod tests`). Good candidates are
 pure logic that doesn't need a window: settings parsing, JSONC, file kinds,
-view-mode rules, and later the markdown parser and model.
+view-mode rules, the markdown parser, model and commands.
+
+**UI tests** (`app/src/ui_tests.rs`, `cargo test -p md-interface`) run the
+real `Workspace` and keymap in a headless window (no display needed):
+open a temp `.md` file in Source mode, place the cursor with real keys,
+press keys or type text, `Ctrl+S`, and compare the saved file. Use them to
+check that a shortcut is bound and reaches its command; test the command's
+logic itself with pure tests in its crate. They come from `gpui-kit`'s
+`test-support` feature, a dev-dependency of `app` only: `cargo build`
+(and release builds) don't compile it, but the first `cargo test` builds
+some extra crates (criterion, proptest, ...). Write them with
+`#[gpui_kit::test]` and `gpui_kit::test::TestWindowExt` (`press`, `input`,
+`click`, `find`...). They can't check pixels: drawing still needs a
+screenshot.
 
 ## How-tos
 

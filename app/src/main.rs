@@ -8,6 +8,9 @@ mod keymap;
 mod theme;
 mod workspace;
 
+#[cfg(test)]
+mod ui_tests;
+
 use std::path::PathBuf;
 
 use gpui_kit::component::{WindowExt as _, notification::Notification};

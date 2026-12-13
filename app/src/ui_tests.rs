@@ -1,0 +1,142 @@
+//! Keyboard tests on the real app: a headless window with the real
+//! `Workspace` and keymap, a markdown file in a temp folder, simulated key
+//! presses, then `Ctrl+S` and the file read back. So they check that each
+//! key is bound and reaches its command, which the pure command tests in
+//! `mdi_markdown` don't.
+//!
+//! The text notation is the one of the command tests: `|` is the cursor.
+//! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use gpui_kit::base::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AppContext as _, TestAppContext, WindowHandle};
+use mdi_core::Settings;
+
+use crate::workspace::Workspace;
+
+/// One step: press a key (GPUI syntax, e.g. `"ctrl-b"`), or type text.
+enum Step<'a> {
+    Key(&'a str),
+    Type(&'a str),
+}
+use Step::{Key, Type};
+
+/// A markdown file in its own temp folder, removed on drop.
+struct TempFile(PathBuf);
+
+impl TempFile {
+    fn new(text: &str) -> Self {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "mdi-ui-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("test.md");
+        std::fs::write(&file, text).unwrap();
+        Self(file)
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+    }
+}
+
+/// Opens `input` (with `|` for the cursor) in Source mode, runs `steps`,
+/// saves, and returns the file's text with `|` where the cursor is.
+fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
+    let cursor = input.find('|').expect("no cursor in input");
+    let file = TempFile::new(&input.replacen('|', "", 1));
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_global(Settings::default());
+        crate::keymap::bind(cx);
+    });
+    let (root, path) = (file.0.parent().unwrap().to_path_buf(), file.0.clone());
+    let window: WindowHandle<Root> = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| Workspace::new(root, Some(path), window, cx));
+        Root::new(view, window, cx)
+    });
+
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+    };
+    press("ctrl-2", cx); // Source mode
+    // Put the cursor at `cursor`: row by row, then column by column.
+    press("ctrl-home", cx);
+    let before = &input[..cursor];
+    for _ in 0..before.matches('\n').count() {
+        press("down", cx);
+    }
+    press("home", cx);
+    let column = before.rsplit('\n').next().unwrap();
+    for _ in column.chars() {
+        press("right", cx);
+    }
+    // Mark the cursor with `|` so the saved file shows where it was,
+    // then save and remove it again from the text.
+    for step in steps {
+        match step {
+            Key(key) => press(key, cx),
+            Type(text) => cx
+                .update_window(window.into(), |_, window, cx| window.input(text, cx))
+                .unwrap(),
+        }
+    }
+    cx.update_window(window.into(), |_, window, cx| window.input("|", cx))
+        .unwrap();
+    press("ctrl-s", cx);
+    cx.run_until_parked();
+    std::fs::read_to_string(&file.0).unwrap()
+}
+
+#[gpui_kit::test]
+fn enter_continues_a_list(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "- a|", &[Key("enter")]), "- a\n- |");
+}
+
+#[gpui_kit::test]
+fn enter_on_an_empty_item_ends_the_list(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "- a\n- |", &[Key("enter")]), "- a\n|");
+}
+
+#[gpui_kit::test]
+fn enter_outside_a_list_is_a_line_break(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "plain|", &[Key("enter")]), "plain\n|");
+}
+
+#[gpui_kit::test]
+fn enter_renumbers(cx: &mut TestAppContext) {
+    assert_eq!(
+        run(cx, "1. a|\n2. b", &[Key("enter"), Type("x")]),
+        "1. a\n2. x|\n3. b"
+    );
+}
+
+#[gpui_kit::test]
+fn tab_and_shift_tab_move_list_items(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "- a\n- b|", &[Key("tab")]), "- a\n  - b|");
+    assert_eq!(run(cx, "- a\n  - b|", &[Key("shift-tab")]), "- a\n- b|");
+}
+
+#[gpui_kit::test]
+fn emphasis_keys(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "wo|rd", &[Key("ctrl-b")]), "**wo|rd**");
+    assert_eq!(run(cx, "wo|rd", &[Key("ctrl-i")]), "*wo|rd*");
+    assert_eq!(run(cx, "wo|rd", &[Key("alt-s")]), "~~wo|rd~~");
+    assert_eq!(run(cx, "wo|rd", &[Key("ctrl-e")]), "`wo|rd`");
+}
+
+#[gpui_kit::test]
+fn task_and_heading_keys(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "a|", &[Key("alt-c")]), "- [ ] a|");
+    assert_eq!(run(cx, "a|", &[Key("ctrl-shift-]")]), "# a|");
+    assert_eq!(run(cx, "## a|", &[Key("ctrl-shift-[")]), "# a|");
+}

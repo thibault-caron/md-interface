@@ -21,7 +21,6 @@ pub struct Edit {
 impl Edit {
     pub fn new(range: Range<usize>, text: impl Into<String>) -> Self {
         Self {
-            
             range,
             text: text.into(),
         }
