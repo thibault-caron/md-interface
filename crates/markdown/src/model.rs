@@ -1,0 +1,118 @@
+//! The block model shared by Preview (and later Live): a **flat** list of
+//! blocks, each with its source byte range. Flat on purpose: the preview is a
+//! virtualized list, so a 10 000-item list must be 10 000 rows, not one.
+//! Nesting is kept as numbers (`depth`, `quote`) on each block.
+
+use std::ops::Range;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub kind: BlockKind,
+    /// Bytes of the source text this block comes from.
+    pub range: Range<usize>,
+    /// List nesting: 0 outside lists, 1 inside a top-level list item, ...
+    pub depth: u8,
+    /// Block quote nesting: 0 outside quotes.
+    pub quote: u8,
+    /// Text to show with inline styles. Code blocks keep their raw text;
+    /// tables keep theirs in `BlockKind::Table`.
+    pub inlines: Inlines,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockKind {
+    /// Level 1 to 6.
+    Heading(u8),
+    Paragraph,
+    /// The first paragraph of a list item, drawn after its marker.
+    /// Following paragraphs of the item are `Paragraph`s with the same `depth`.
+    ListItem(ListMarker),
+    CodeBlock {
+        lang: Option<String>,
+    },
+    /// Raw HTML, shown as text.
+    Html,
+    Rule,
+    Table(Table),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListMarker {
+    Bullet,
+    Number(u64),
+    Task(bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    None,
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Table {
+    pub aligns: Vec<Align>,
+    /// The first row is the header.
+    pub rows: Vec<Vec<Inlines>>,
+}
+
+/// Text with non-overlapping style spans, sorted by position.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Inlines {
+    pub text: String,
+    pub spans: Vec<Span>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    /// Bytes of `Inlines::text`.
+    pub range: Range<usize>,
+    pub style: Style,
+}
+
+/// Inline style flags, combined with `|`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Style(pub u8);
+
+impl Style {
+    pub const PLAIN: Style = Style(0);
+    pub const BOLD: Style = Style(1);
+    pub const ITALIC: Style = Style(1 << 1);
+    pub const STRIKE: Style = Style(1 << 2);
+    pub const CODE: Style = Style(1 << 3);
+    pub const LINK: Style = Style(1 << 4);
+
+    pub fn has(self, other: Style) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl std::ops::BitOr for Style {
+    type Output = Style;
+    fn bitor(self, rhs: Style) -> Style {
+        Style(self.0 | rhs.0)
+    }
+}
+
+impl Inlines {
+    /// Appends text; merges with the previous span if the style is the same.
+    /// Plain text gets no span.
+    pub fn push(&mut self, s: &str, style: Style) {
+        let start = self.text.len();
+        self.text.push_str(s);
+        if style == Style::PLAIN || s.is_empty() {
+            return;
+        }
+        match self.spans.last_mut() {
+            Some(last) if last.style == style && last.range.end == start => {
+                last.range.end = self.text.len()
+            }
+            _ => self.spans.push(Span {
+                range: start..self.text.len(),
+                style,
+            }),
+        }
+    }
+}

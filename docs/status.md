@@ -61,20 +61,31 @@ _Last updated: 2026-12-13_
   the desktop and switches live. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
-- **Preview mode:** uses `gpui-component`'s markdown viewer **for now**. It
-  processes the whole file at once, so it will be replaced by the fast block
-  renderer described in [architecture.md](markdown.md#preview-staying-fast-on-big-files).
+- **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
+  CommonMark + GFM tables, task lists, strikethrough) turns the text into a
+  **flat** list of blocks with source ranges; GPUI's `list` lays out and
+  paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
+  inline code, links (styled, not clickable), nested lists, tasks, ordered
+  lists, quotes, code blocks, tables (with alignment), rules. The parse runs
+  off the UI thread (6.5 MB / 240k blocks: ~0.2 s in a debug build); after
+  an edit the old blocks stay shown until the new parse is done, and the
+  scroll position is kept by block index.
+- **Bold with variable UI fonts:** GPUI on Linux ignores the weight axis of
+  variable fonts, so with Adwaita Sans (one file for all weights) bold drew
+  as regular. `app/src/theme.rs` switches the UI font to an installed family
+  with a real bold face (Noto Sans, DejaVu Sans, ...) when needed.
 
 ## Known problems
 
 - **Big markdown files are slow to open and to switch modes** (seen
   2026-12-13 on an 8.5 MB `.md`, debug build): a noticeable pause when the
   file opens and on each Preview <-> Source switch; smooth once in a mode.
-  Likely causes: the temporary Preview processes the whole file, and the
-  Source editor sets itself up for the whole file. The fast preview (next
-  step) should fix the first part; measure both on that file afterwards.
-- **Preview shows no bold/italic** (markers are hidden but text is plain):
-  the temporary `TextView`; not investigated, it is being replaced.
+  The Preview part is now parsed off the UI thread; the Source editor still
+  sets itself up for the whole file. Measure again on that file.
+- **Preview limits:** no text selection/copy, links not clickable, images
+  show their alt text, no keyboard scrolling, no syntax colors in code
+  blocks, a huge code block is one block (laid out whole). Each edit
+  re-parses the whole file (off the UI thread).
 
 ## Placeholders (not built yet)
 
@@ -111,9 +122,9 @@ _Last updated: 2026-12-13_
 
 ## Next step
 
-The fast markdown preview ([roadmap](roadmap.md) step 3): the parser and
-block model in `crates/markdown`, and a virtualized block renderer replacing
-the temporary `TextView`.
+Finish the preview ([roadmap](roadmap.md) step 3): incremental re-parse
+(only the blocks an edit touched, `ListState::splice`), text selection and
+copy, clickable links, keyboard scrolling.
 
 After that: more markdown commands (strikethrough, inline code, headings,
 list continuation on `Enter`), lint and auto-fix, then the terminal, the git

@@ -27,8 +27,8 @@ type Command = fn(&str, Range<usize>) -> Transaction;
 pub struct TabItem {
     pub document: Document,
     pub mode: ViewMode,
-    /// Text handed to the (temporary) preview, rebuilt only after an edit.
-    preview_text: Option<SharedString>,
+    /// Parsed blocks for the Preview, made the first time it is shown.
+    preview: Option<views::PreviewState>,
     _changes: Subscription,
 }
 
@@ -80,7 +80,7 @@ impl MainArea {
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
                         document,
-                        preview_text: None,
+                        preview: None,
                         _changes: changes,
                     });
                     self.active = self.tabs.len() - 1;
@@ -101,9 +101,48 @@ impl MainArea {
     ) {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) {
             tab.document.note_edits(event.edits());
-            tab.preview_text = None;
+            if let Some(preview) = tab.preview.as_mut() {
+                preview.stale = true;
+            }
             self.saved_flash = None;
             cx.notify();
+        }
+    }
+
+    /// Starts parsing the active tab's text off the UI thread if its Preview
+    /// is shown and out of date. Edits made during a parse mark it stale
+    /// again, so another parse follows.
+    fn update_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.mode != ViewMode::Preview {
+            return;
+        }
+        let preview = tab.preview.get_or_insert_with(views::PreviewState::new);
+        if !preview.stale || preview.parsing.is_some() {
+            return;
+        }
+        preview.stale = false;
+        let text = tab.document.text(cx);
+        let editor = tab.document.editor.clone();
+        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text) });
+        let task = cx.spawn(async move |this, cx| {
+            let blocks = parsed.await;
+            this.update(cx, |this, cx| {
+                let Some(tab) = this.tabs.iter_mut().find(|t| t.document.editor == editor) else {
+                    return;
+                };
+                if let Some(preview) = tab.preview.as_mut() {
+                    preview.parsing = None;
+                    preview.set_blocks(blocks);
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        if let Some(preview) = tab.preview.as_mut() {
+            preview.parsing = Some(task);
         }
     }
 
@@ -347,12 +386,7 @@ impl Render for MainArea {
         let theme = cx.theme();
         let (bg, danger) = (theme.background, theme.danger);
 
-        if let Some(tab) = self.tabs.get_mut(self.active)
-            && tab.mode == ViewMode::Preview
-            && tab.preview_text.is_none()
-        {
-            tab.preview_text = Some(tab.document.text(cx));
-        }
+        self.update_preview(cx);
 
         let content: AnyElement = if self.tabs.is_empty() {
             let msg = self

@@ -9,7 +9,8 @@
    [editor.md](editor.md#edit-api-transaction).
 3. **Markdown preview:** create `crates/markdown` (CommonMark base, then the
    `gfm` group) and our own virtualized, incrementally parsed block renderer,
-   replacing the temporary `TextView`. Idea: a hash per block (`xxhash-rust`,
+   replacing the temporary `TextView`. Parser, flat block model and
+   virtualized renderer *(done)*; incremental re-parse next. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
    insert/format, TOC. They need only the edit API. Bold, italic and toggle

@@ -3,6 +3,8 @@
 
 mod live_preview;
 mod preview;
+
+pub(crate) use preview::PreviewState;
 mod source;
 
 use gpui_kit::*;

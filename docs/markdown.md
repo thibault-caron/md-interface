@@ -10,13 +10,14 @@ would end up duplicating code.
 
 ### Crate (`crates/markdown`, crate name `mdi_markdown`)
 
-Exists with `commands/` only; the rest below is planned. The crate name
+Has `commands/`, `model.rs` and `parse.rs` (pulldown-cmark); lint and
+`extensions/` are planned. The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
 
 ```
 crates/markdown/src/
 ├── lib.rs            # Flavor, Extensions, public API
-├── model.rs          # blocks & inlines, each with its source byte range
+├── model.rs          # flat blocks & inline spans, each block with its source range
 ├── parse.rs          # CommonMark base parser -> model
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
 ├── lint/             # rules -> diagnostics + fixes (feature `lint`)
@@ -29,10 +30,13 @@ crates/markdown/src/
 - **`model`** is the block/inline tree shared by Preview and Live. Every node
   keeps its **source range**. Live mode needs it to reveal the markup under the
   cursor, and mode switching needs it to keep the scroll position.
-- **`parse`** handles CommonMark only. It must be able to re-parse a region
-  after an edit (see "Big files"). Parser choice, `tree-sitter-md` (built for
-  incremental re-parsing) or `pulldown-cmark` (fast, gives source ranges), is
-  decided when this crate is created.
+- **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
+  features). The model is **flat** (list items and quoted paragraphs are
+  separate blocks with `depth` / `quote` numbers) so the preview list can
+  virtualize long lists. Re-parsing only a region after an edit is still to
+  do: restart at the block boundary before the edit, stop once blocks match
+  the old ones again. The GFM options (tables, task lists, strikethrough)
+  are behind the `gfm` feature (default on).
 - **Extensions** hook into the parser and add node types. The views in
   `main_area` know how to draw them. A view never depends on which flavor is
   active, only on which node types it gets.
@@ -72,9 +76,10 @@ avoid that:
    update only the blocks that changed. Never re-parse the whole document.
 
 The Source editor already lays out only visible lines (see
-[editor.md](editor.md)). The Preview currently uses `gpui-component`'s `TextView` as a **temporary**
-renderer. It handles the whole document at once and will be replaced by the
-block renderer described above.
+[editor.md](editor.md)). The Preview (`main_area/src/views/preview.rs`)
+does point 1: GPUI's `list` (variable heights, measures only what it
+shows). Point 2 is not done yet: each edit re-parses the whole file, off
+the UI thread.
 
 ## Commands, lint and auto-fix (goal)
 
