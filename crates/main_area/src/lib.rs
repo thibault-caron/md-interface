@@ -14,7 +14,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
-use mdi_core::{Document, Transaction, ViewMode};
+use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the

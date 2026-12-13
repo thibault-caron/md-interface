@@ -13,7 +13,7 @@
 
 use std::ops::Range;
 
-use mdi_core::{Edit, Transaction};
+use mdi_text::{Edit, Transaction};
 
 #[derive(Clone, Copy)]
 enum Style {

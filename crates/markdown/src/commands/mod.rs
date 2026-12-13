@@ -12,7 +12,7 @@ pub use task::toggle_task;
 pub(crate) mod test_util {
     use std::ops::Range;
 
-    use mdi_core::Transaction;
+    use mdi_text::Transaction;
 
     /// Runs `command` on `input`, where `|` marks the cursor or `«...»` the
     /// selection, and returns the new text in the same notation.

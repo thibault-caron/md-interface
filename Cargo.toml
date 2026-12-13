@@ -27,6 +27,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 shared = { path = "crates/shared" }
 # Folder is `core`, crate is `mdi_core`: a crate named `core` would shadow Rust's built-in `core`.
 mdi_core = { path = "crates/core" }
+# Edit/Transaction with no dependencies, so `mdi_markdown` stays free of GPUI.
+mdi_text = { path = "crates/text" }
 main_area = { path = "crates/main_area" }
 # Folder is `markdown`, crate is `mdi_markdown`: a `markdown` crate is already in the dependency tree.
 mdi_markdown = { path = "crates/markdown" }

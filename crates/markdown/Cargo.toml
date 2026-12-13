@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-mdi_core.workspace = true
+mdi_text.workspace = true
 pulldown-cmark.workspace = true
 
 [features]

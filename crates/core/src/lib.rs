@@ -12,7 +12,7 @@ pub mod settings;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
 pub use document::{Document, ViewMode};
-pub use edit::{Edit, Transaction};
+pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::OpenFile;
 pub use file_format::FileFormat;
 pub use settings::{Settings, ThemeSetting};
