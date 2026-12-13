@@ -28,6 +28,8 @@ gpui_kit::actions!(
         ToggleCode,
         HeadingUp,
         HeadingDown,
+        FormatTable,
+        InsertToc,
         // Preview (key context `MarkdownPreview`)
         Copy,
         SelectAll,

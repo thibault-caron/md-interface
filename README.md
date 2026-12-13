@@ -58,19 +58,19 @@ Unknown keys and invalid values are reported in the terminal and ignored.
 
 ## Keybindings
 
-| Keys | Action |
-|---|---|
-| `Ctrl+B` | Toggle left dock |
-| `Ctrl+J` | Toggle bottom dock |
-| `Ctrl+Shift+E` | Toggle file tree |
-| `Ctrl+Shift+G` | Toggle git panel |
-| `` Ctrl+` `` | Toggle terminal |
-| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Preview / Source / Live |
-| `Ctrl+Shift+V` | Cycle view mode |
-| `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab |
-| `Ctrl+S` | Save |
-| `Ctrl+W` | Close tab (asks if unsaved) |
-| `Ctrl+Q` | Quit (asks if unsaved) |
+| Keys                                                    | Action                      |
+| ------------------------------------------------------- | --------------------------- |
+| `Ctrl+B`                                                | Toggle left dock            |
+| `Ctrl+J`                                                | Toggle bottom dock          |
+| `Ctrl+Shift+E`                                          | Toggle file tree            |
+| `Ctrl+Shift+G`                                          | Toggle git panel            |
+| `` Ctrl+` ``                                            | Toggle terminal             |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3`                          | Preview / Source / Live     |
+| `Ctrl+Shift+V`                                          | Cycle view mode             |
+| `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab         |
+| `Ctrl+S`                                                | Save                        |
+| `Ctrl+W`                                                | Close tab (asks if unsaved) |
+| `Ctrl+Q`                                                | Quit (asks if unsaved)      |
 
 ## Project layout
 

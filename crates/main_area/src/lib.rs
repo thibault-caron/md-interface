@@ -28,10 +28,10 @@ pub const PREVIEW_CONTEXT: &str = "MarkdownPreview";
 /// A markdown command: `(text, selection) -> Transaction`.
 type Command = fn(&str, Range<usize>) -> Transaction;
 
-/// Lines above and below the cursor that list commands see: enough to find
-/// a nested item's parent and to renumber an ordered list (longer lists are
-/// renumbered only that far).
-const LIST_CONTEXT: usize = 200;
+/// Lines above and below the cursor that list and table commands see:
+/// enough to find a nested item's parent, renumber an ordered list or
+/// format a table (longer ones are handled only that far).
+const CONTEXT_LINES: usize = 200;
 
 pub struct TabItem {
     pub document: Document,
@@ -312,18 +312,32 @@ impl MainArea {
     /// List continuation on `Enter`. Returns false when it does not apply,
     /// so the editor inserts a plain line break.
     fn continue_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.run_command_with(LIST_CONTEXT, commands::continue_list, window, cx)
+        self.run_command_with(CONTEXT_LINES, commands::continue_list, window, cx)
     }
 
-    /// `Tab` / `Shift+Tab` on list items. Returns false when the cursor is
-    /// not in a list item, so the editor indents as usual.
-    fn indent_list(&mut self, outdent: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let command = if outdent {
+    /// `Tab` / `Shift+Tab`: next/previous cell in a table, else indent or
+    /// outdent list items. Returns false elsewhere, so the editor indents
+    /// as usual.
+    fn tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let list = if back {
             commands::outdent_list
         } else {
             commands::indent_list
         };
-        self.run_command_with(LIST_CONTEXT, command, window, cx)
+        let command = |text: &str, sel: Range<usize>| {
+            commands::next_cell(text, sel.clone(), back).or_else(|| list(text, sel))
+        };
+        self.run_command_with(CONTEXT_LINES, command, window, cx)
+    }
+
+    fn format_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command_with(CONTEXT_LINES, commands::format_table, window, cx);
+    }
+
+    /// Needs every heading: sees the whole document.
+    fn insert_toc(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let toc = |text: &str, sel| Some(commands::toc(text, sel));
+        self.run_command_with(usize::MAX, toc, window, cx);
     }
 
     /// Runs `command` on the lines of the selection plus `around` lines
@@ -350,7 +364,9 @@ impl MainArea {
             let first = rope.offset_to_point(selection.start).row;
             let last = rope.offset_to_point(selection.end).row;
             let start = rope.line_start_offset(first.saturating_sub(around));
-            let last = (last + around).min(rope.lines_len().saturating_sub(1));
+            let last = last
+                .saturating_add(around)
+                .min(rope.lines_len().saturating_sub(1));
             let end = rope.line_end_offset(last);
             let text = rope.slice(start..end).to_string();
             (start, text, selection.start - start..selection.end - start)

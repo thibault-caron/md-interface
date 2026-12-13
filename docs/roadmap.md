@@ -17,7 +17,7 @@
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list
    continuation on `Enter`, `Tab`/`Shift+Tab` on list items, renumbering
-   ordered lists *(done)*. Then: code review checkpoint
+   ordered lists, table format and cell navigation, TOC *(done)*. Then: code review checkpoint
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** decide rumdl vs own rules, diagnostics in Source
    view, fix one / fix all, `.markdownlint.json` support.

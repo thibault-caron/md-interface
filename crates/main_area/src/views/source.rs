@@ -4,7 +4,8 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    HeadingDown, HeadingUp, ToggleBold, ToggleCode, ToggleItalic, ToggleStrikethrough, ToggleTask,
+    FormatTable, HeadingDown, HeadingUp, InsertToc, ToggleBold, ToggleCode, ToggleItalic,
+    ToggleStrikethrough, ToggleTask,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -40,6 +41,8 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
         .on_action(cx.listener(|this, _: &HeadingDown, window, cx| {
             this.run_command(commands::heading_down, window, cx)
         }))
+        .on_action(cx.listener(|this, _: &FormatTable, window, cx| this.format_table(window, cx)))
+        .on_action(cx.listener(|this, _: &InsertToc, window, cx| this.insert_toc(window, cx)))
         // Runs before the editor's own `Enter` (capture phase); when it
         // continues a list, the editor never sees the key.
         .capture_action(cx.listener(|this, action: &Enter, window, cx| {
@@ -49,12 +52,12 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
             }
         }))
         .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-            if this.single_cursor(cx) && this.indent_list(false, window, cx) {
+            if this.single_cursor(cx) && this.tab(false, window, cx) {
                 cx.stop_propagation();
             }
         }))
         .capture_action(cx.listener(|this, _: &OutdentInline, window, cx| {
-            if this.single_cursor(cx) && this.indent_list(true, window, cx) {
+            if this.single_cursor(cx) && this.tab(true, window, cx) {
                 cx.stop_propagation();
             }
         }))

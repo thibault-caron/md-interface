@@ -7,7 +7,9 @@ mod heading;
 mod indent;
 mod list;
 mod renumber;
+mod table;
 mod task;
+mod toc;
 
 use std::ops::Range;
 
@@ -17,7 +19,9 @@ pub use emphasis::{toggle_bold, toggle_code, toggle_italic, toggle_strikethrough
 pub use heading::{heading_down, heading_up};
 pub use indent::{indent_list, outdent_list};
 pub use list::continue_list;
+pub use table::{format_table, next_cell};
 pub use task::toggle_task;
+pub use toc::toc;
 
 /// The lines touched by `selection`, each with the offset of its start
 /// (without its `\n`). A selection ending at the start of a line does not

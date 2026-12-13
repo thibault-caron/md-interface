@@ -20,23 +20,29 @@ pub fn slug(heading: &str) -> String {
 }
 
 impl Parsed {
+    /// Every heading block with its anchor id, in order: GitHub numbers
+    /// repeated ones `-1`, `-2`...
+    pub fn heading_ids(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        let mut seen: std::collections::HashMap<String, usize> = Default::default();
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| matches!(block.kind, BlockKind::Heading(_)))
+            .map(move |(ix, block)| {
+                let base = slug(&block.inlines.text);
+                let n = seen.entry(base.clone()).or_insert(0);
+                let id = if *n == 0 { base } else { format!("{base}-{n}") };
+                *n += 1;
+                (ix, id)
+            })
+    }
+
     /// The heading block `#anchor` points to (`anchor` without the `#`).
     pub fn find_anchor(&self, anchor: &str) -> Option<usize> {
         let anchor = anchor.to_lowercase();
-        let mut seen: std::collections::HashMap<String, usize> = Default::default();
-        for (ix, block) in self.blocks.iter().enumerate() {
-            if !matches!(block.kind, BlockKind::Heading(_)) {
-                continue;
-            }
-            let base = slug(&block.inlines.text);
-            let n = seen.entry(base.clone()).or_insert(0);
-            let id = if *n == 0 { base } else { format!("{base}-{n}") };
-            *n += 1;
-            if id == anchor {
-                return Some(ix);
-            }
-        }
-        None
+        self.heading_ids()
+            .find(|(_, id)| *id == anchor)
+            .map(|(ix, _)| ix)
     }
 }
 

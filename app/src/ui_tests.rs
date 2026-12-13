@@ -4,7 +4,7 @@
 //! key is bound and reaches its command, which the pure command tests in
 //! `mdi_markdown` don't.
 //!
-//! The text notation is the one of the command tests: `|` is the cursor.
+//! `^` is the cursor (`|` is a table pipe).
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
 use std::path::PathBuf;
@@ -48,11 +48,11 @@ impl Drop for TempFile {
     }
 }
 
-/// Opens `input` (with `|` for the cursor) in Source mode, runs `steps`,
-/// saves, and returns the file's text with `|` where the cursor is.
+/// Opens `input` (with `^` for the cursor) in Source mode, runs `steps`,
+/// saves, and returns the file's text with `^` where the cursor is.
 fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
-    let cursor = input.find('|').expect("no cursor in input");
-    let file = TempFile::new(&input.replacen('|', "", 1));
+    let cursor = input.find('^').expect("no cursor in input");
+    let file = TempFile::new(&input.replacen('^', "", 1));
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Settings::default());
@@ -80,8 +80,6 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
     for _ in column.chars() {
         press("right", cx);
     }
-    // Mark the cursor with `|` so the saved file shows where it was,
-    // then save and remove it again from the text.
     for step in steps {
         match step {
             Key(key) => press(key, cx),
@@ -90,7 +88,8 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
                 .unwrap(),
         }
     }
-    cx.update_window(window.into(), |_, window, cx| window.input("|", cx))
+    // Type `^` at the cursor so the saved file shows where it is.
+    cx.update_window(window.into(), |_, window, cx| window.input("^", cx))
         .unwrap();
     press("ctrl-s", cx);
     cx.run_until_parked();
@@ -99,44 +98,69 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
 
 #[gpui_kit::test]
 fn enter_continues_a_list(cx: &mut TestAppContext) {
-    assert_eq!(run(cx, "- a|", &[Key("enter")]), "- a\n- |");
+    assert_eq!(run(cx, "- a^", &[Key("enter")]), "- a\n- ^");
 }
 
 #[gpui_kit::test]
 fn enter_on_an_empty_item_ends_the_list(cx: &mut TestAppContext) {
-    assert_eq!(run(cx, "- a\n- |", &[Key("enter")]), "- a\n|");
+    assert_eq!(run(cx, "- a\n- ^", &[Key("enter")]), "- a\n^");
 }
 
 #[gpui_kit::test]
 fn enter_outside_a_list_is_a_line_break(cx: &mut TestAppContext) {
-    assert_eq!(run(cx, "plain|", &[Key("enter")]), "plain\n|");
+    assert_eq!(run(cx, "plain^", &[Key("enter")]), "plain\n^");
 }
 
 #[gpui_kit::test]
 fn enter_renumbers(cx: &mut TestAppContext) {
     assert_eq!(
-        run(cx, "1. a|\n2. b", &[Key("enter"), Type("x")]),
-        "1. a\n2. x|\n3. b"
+        run(cx, "1. a^\n2. b", &[Key("enter"), Type("x")]),
+        "1. a\n2. x^\n3. b"
     );
 }
 
 #[gpui_kit::test]
 fn tab_and_shift_tab_move_list_items(cx: &mut TestAppContext) {
-    assert_eq!(run(cx, "- a\n- b|", &[Key("tab")]), "- a\n  - b|");
-    assert_eq!(run(cx, "- a\n  - b|", &[Key("shift-tab")]), "- a\n- b|");
+    assert_eq!(run(cx, "- a\n- b^", &[Key("tab")]), "- a\n  - b^");
+    assert_eq!(run(cx, "- a\n  - b^", &[Key("shift-tab")]), "- a\n- b^");
 }
 
 #[gpui_kit::test]
 fn emphasis_keys(cx: &mut TestAppContext) {
-    assert_eq!(run(cx, "wo|rd", &[Key("ctrl-b")]), "**wo|rd**");
-    assert_eq!(run(cx, "wo|rd", &[Key("ctrl-i")]), "*wo|rd*");
-    assert_eq!(run(cx, "wo|rd", &[Key("alt-s")]), "~~wo|rd~~");
-    assert_eq!(run(cx, "wo|rd", &[Key("ctrl-e")]), "`wo|rd`");
+    assert_eq!(run(cx, "wo^rd", &[Key("ctrl-b")]), "**wo^rd**");
+    assert_eq!(run(cx, "wo^rd", &[Key("ctrl-i")]), "*wo^rd*");
+    assert_eq!(run(cx, "wo^rd", &[Key("alt-s")]), "~~wo^rd~~");
+    assert_eq!(run(cx, "wo^rd", &[Key("ctrl-e")]), "`wo^rd`");
 }
 
 #[gpui_kit::test]
 fn task_and_heading_keys(cx: &mut TestAppContext) {
-    assert_eq!(run(cx, "a|", &[Key("alt-c")]), "- [ ] a|");
-    assert_eq!(run(cx, "a|", &[Key("ctrl-shift-]")]), "# a|");
-    assert_eq!(run(cx, "## a|", &[Key("ctrl-shift-[")]), "# a|");
+    assert_eq!(run(cx, "a^", &[Key("alt-c")]), "- [ ] a^");
+    assert_eq!(run(cx, "a^", &[Key("ctrl-shift-]")]), "# a^");
+    assert_eq!(run(cx, "## a^", &[Key("ctrl-shift-[")]), "# a^");
+}
+
+#[gpui_kit::test]
+fn table_keys(cx: &mut TestAppContext) {
+    let table = "a^|b\n-|-";
+    assert_eq!(
+        run(cx, table, &[Key("alt-shift-f")]),
+        "| a^   | b   |\n| --- | --- |"
+    );
+    assert_eq!(
+        run(cx, table, &[Key("tab")]),
+        "| a   | b^   |\n| --- | --- |"
+    );
+    assert_eq!(
+        run(cx, "| a   | b^   |\n| --- | --- |", &[Key("shift-tab")]),
+        "| a^   | b   |\n| --- | --- |"
+    );
+}
+
+#[gpui_kit::test]
+fn toc_key(cx: &mut TestAppContext) {
+    assert_eq!(
+        run(cx, "# A\n^", &[Key("alt-shift-t")]),
+        "# A\n\n<!-- toc -->\n\n- [A](#a)\n\n<!-- tocstop -->\n^"
+    );
 }

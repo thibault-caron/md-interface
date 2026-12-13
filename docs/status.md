@@ -61,7 +61,15 @@ _Last updated: 2026-12-13_
   lines) nests it under the item above / moves it to its parent's level.
   After `Enter`, `Tab` and `Shift+Tab`, ordered lists around are
   **renumbered** (a nested list starts at 1, a top-level one keeps its
-  first number). Outside lists, `Tab` / `Shift+Tab` work as before. They live in
+  first number). **Tables:** `Alt+Shift+F` formats the GFM table at the
+  cursor (pipes aligned, cells padded, `:---:` alignment kept, cursor
+  stays in its cell); `Tab` / `Shift+Tab` in a table format it and move
+  to the next/previous cell, `Tab` in the last cell adds a row. **Table of
+  contents:** `Alt+Shift+T` inserts a linked list of the headings between
+  `<!-- toc -->` and `<!-- tocstop -->` at the cursor's line, or updates
+  it where those markers already are (`<!-- omit from toc -->` on a heading
+  leaves it out). Outside lists and tables, `Tab` / `Shift+Tab` work as
+  before. They live in
   `crates/markdown` (crate `mdi_markdown`) as pure functions, and only see
   the lines they touch (plus 200 lines around for list commands, so a
   longer ordered list is renumbered only that far), so they don't
@@ -137,8 +145,11 @@ _Last updated: 2026-12-13_
   already in the dependency tree.
 - **Markdown commands use one selection:** with several cursors, only the
   active one is used (`Enter` with several cursors is a plain line break).
-  Not done yet: skipping list commands inside fenced code blocks, and
-  re-aligning children when a number gets wider (`9.` -> `10.`). `Ctrl+Shift+[`/`]` need those keys on the
+  Not done yet: skipping list commands inside fenced code blocks,
+  re-aligning children when a number gets wider (`9.` -> `10.`), tables
+  inside quotes or list items, column widths for wide (CJK) chars and
+  emoji, updating the TOC on save, and an "insert table" command (type a
+  header row and `-|-`, then `Alt+Shift+F`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
 - **Rust version:** `gpui-kit` 0.13 needs Rust 1.100 or newer. The workspace
   declares `rust-version = "1.100"`, so an older compiler gives a clear error.
@@ -163,8 +174,8 @@ step 4 (markdown commands), or at ~7,000 lines of Rust (5,500 on
 
 ## Next step
 
-The rest of [roadmap](roadmap.md) step 4: table insert/format, TOC; then the code
-review checkpoint.
+Code review checkpoint ([code-review.md](code-review.md)): roadmap step 4
+is done and the code is at ~6,700 lines. Then lint and auto-fix
+([roadmap](roadmap.md) step 5).
 
-After that: lint and auto-fix, then the terminal, the git panel, and Live
-mode.
+After that: the terminal, the git panel, and Live mode.
