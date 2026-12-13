@@ -4,7 +4,9 @@
 //! Sits between `mdi_core` and the views: `main_area -> mdi_markdown -> mdi_core`.
 
 pub mod commands;
+mod incremental;
 pub mod model;
 mod parse;
 
-pub use parse::parse;
+pub use incremental::{Change, Splice};
+pub use parse::{Parsed, parse};

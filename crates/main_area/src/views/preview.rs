@@ -2,8 +2,10 @@
 //! UI thread) into a flat list of blocks (`mdi_markdown::model`), and GPUI's
 //! `list` lays out and paints only the blocks in view.
 //!
-//! After an edit, the old blocks stay on screen until the new parse is done.
-//! The parse is still whole-document; incremental re-parse comes later.
+//! After edits, only a window of text around them is parsed again, on the UI
+//! thread (`Parsed::reparse`), and spliced into the list. When the window
+//! would be big, the whole text is parsed off the UI thread instead, with
+//! the old blocks shown meanwhile.
 
 use std::{ops::Range, rc::Rc};
 
@@ -11,6 +13,7 @@ use gpui_kit::component::{ActiveTheme as _, scroll::Scrollbar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_markdown::model::{Align, Block, BlockKind, Inlines, ListMarker, Style, Table};
+use mdi_markdown::{Change, Parsed};
 
 use crate::{MainArea, TabItem};
 
@@ -19,31 +22,71 @@ const COLUMN_WIDTH: f32 = 820.;
 /// Indent per list or quote level.
 const INDENT: f32 = 24.;
 
+/// Above this many bytes, a re-parse runs off the UI thread.
+const MAX_SYNC_WINDOW: usize = 256 * 1024;
+
 /// The preview of one tab: parsed blocks and the list's scroll state.
 pub(crate) struct PreviewState {
-    blocks: Rc<Vec<Block>>,
+    parsed: Rc<Parsed>,
+    /// `parsed` matches some text: false until the first parse is done.
+    ready: bool,
     list: ListState,
-    /// The text changed since `blocks` were parsed.
-    pub(crate) stale: bool,
-    /// A parse is running; its result replaces `blocks`.
-    pub(crate) parsing: Option<Task<()>>,
+    /// Edits since the text `parsed` came from (or since the text handed to
+    /// the running parse).
+    change: Change,
+    /// A whole-text parse is running; its result replaces `parsed`.
+    parsing: Option<Task<()>>,
 }
 
 impl PreviewState {
     pub(crate) fn new() -> Self {
         Self {
-            blocks: Rc::new(Vec::new()),
+            parsed: Rc::default(),
+            ready: false,
             list: ListState::new(0, ListAlignment::Top, px(600.)),
-            stale: true,
+            change: Change::NONE,
             parsing: None,
         }
     }
 
-    /// Shows newly parsed blocks, keeping the scroll position (by block index).
-    pub(crate) fn set_blocks(&mut self, blocks: Vec<Block>) {
+    pub(crate) fn note_edit(&mut self, start: usize, new_end: usize, len: usize) {
+        self.change.note(start, new_end, len);
+    }
+
+    /// The blocks are out of date and no parse is running.
+    pub(crate) fn needs_update(&self) -> bool {
+        self.parsing.is_none() && (!self.ready || !self.change.is_none())
+    }
+
+    /// Re-parses around the edits; `false` if the whole text must be
+    /// parsed instead (then call [`Self::start_full_parse`]).
+    pub(crate) fn reparse(&mut self, text: &str) -> bool {
+        if !self.ready {
+            return false;
+        }
+        let change = std::mem::replace(&mut self.change, Change::NONE);
+        match Rc::make_mut(&mut self.parsed).reparse(text, change, MAX_SYNC_WINDOW) {
+            Some(splice) => {
+                self.list.splice(splice.old, splice.new_count);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Edits from now on are relative to the text handed to `task`.
+    pub(crate) fn start_full_parse(&mut self, task: Task<()>) {
+        self.change = Change::NONE;
+        self.parsing = Some(task);
+    }
+
+    /// Shows a whole-text parse, keeping the scroll position (by block index).
+    pub(crate) fn finish_full_parse(&mut self, parsed: Parsed) {
         let top = self.list.logical_scroll_top();
-        let count = blocks.len();
-        self.blocks = Rc::new(blocks);
+        let count = parsed.blocks.len();
+        self.parsed = Rc::new(parsed);
+        self.ready = true;
+        self.parsing = None;
         self.list.reset(count);
         if top != ListOffset::default() && top.item_ix < count {
             self.list.scroll_to(top);
@@ -73,11 +116,11 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     let Some(preview) = tab.preview.as_ref() else {
         return div().into_any_element();
     };
-    let blocks = preview.blocks.clone();
+    let parsed = preview.parsed.clone();
     let list_state = preview.list.clone();
-    let count = blocks.len();
+    let count = parsed.blocks.len();
     let items = list(list_state.clone(), move |ix, _, _| {
-        let block = &blocks[ix];
+        let block = &parsed.blocks[ix];
         div()
             .w_full()
             .flex()

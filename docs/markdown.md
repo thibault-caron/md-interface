@@ -10,15 +10,16 @@ would end up duplicating code.
 
 ### Crate (`crates/markdown`, crate name `mdi_markdown`)
 
-Has `commands/`, `model.rs` and `parse.rs` (pulldown-cmark); lint and
-`extensions/` are planned. The crate name
+Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark) and
+`incremental.rs`; lint and `extensions/` are planned. The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
 
 ```
 crates/markdown/src/
 ├── lib.rs            # Flavor, Extensions, public API
 ├── model.rs          # flat blocks & inline spans, each block with its source range
-├── parse.rs          # CommonMark base parser -> model
+├── parse.rs          # pulldown-cmark -> model (`Parsed`: blocks + link ref definitions)
+├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
 ├── lint/             # rules -> diagnostics + fixes (feature `lint`)
 └── extensions/
@@ -33,9 +34,7 @@ crates/markdown/src/
 - **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
   features). The model is **flat** (list items and quoted paragraphs are
   separate blocks with `depth` / `quote` numbers) so the preview list can
-  virtualize long lists. Re-parsing only a region after an edit is still to
-  do: restart at the block boundary before the edit, stop once blocks match
-  the old ones again. The GFM options (tables, task lists, strikethrough)
+  virtualize long lists. The GFM options (tables, task lists, strikethrough)
   are behind the `gfm` feature (default on).
 - **Extensions** hook into the parser and add node types. The views in
   `main_area` know how to draw them. A view never depends on which flavor is
@@ -78,8 +77,23 @@ avoid that:
 The Source editor already lays out only visible lines (see
 [editor.md](editor.md)). The Preview (`main_area/src/views/preview.rs`)
 does point 1: GPUI's `list` (variable heights, measures only what it
-shows). Point 2 is not done yet: each edit re-parses the whole file, off
-the UI thread.
+shows). Point 2 is `incremental.rs`:
+
+- `Change` keeps the unchanged prefix/suffix since the last parse (the same
+  trick as the dirty marker), updated from the editor's edit events.
+- The window starts and ends at **safe points**: a top-level block (no list,
+  no quote) at column 0 right after a blank line. Lists, quotes and
+  paragraphs can't run past such a point, so its parse doesn't depend on
+  what comes before. Unclosed code fences / HTML blocks can: if a block of
+  the window reaches its end, the window grows to the next safe point.
+- Link reference definitions (`[x]: url`) aren't blocks but affect links
+  anywhere: the window is parsed knowing the labels defined outside it
+  (pulldown-cmark's broken-link callback), and if the labels defined inside
+  it change, it gives up and the caller parses the whole text.
+- The new blocks replace the old window's, later blocks are shifted, and
+  `ListState::splice` keeps the measured heights of the others.
+- Tests apply thousands of inserts/deletions to a sample document and
+  compare with a full parse.
 
 ## Commands, lint and auto-fix (goal)
 

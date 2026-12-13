@@ -102,16 +102,18 @@ impl MainArea {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) {
             tab.document.note_edits(event.edits());
             if let Some(preview) = tab.preview.as_mut() {
-                preview.stale = true;
+                for (edit, after) in event.edits() {
+                    preview.note_edit(edit.start_byte, edit.new_end_byte, after.len());
+                }
             }
             self.saved_flash = None;
             cx.notify();
         }
     }
 
-    /// Starts parsing the active tab's text off the UI thread if its Preview
-    /// is shown and out of date. Edits made during a parse mark it stale
-    /// again, so another parse follows.
+    /// Brings the active tab's Preview up to date if it is shown: re-parses
+    /// around the edits, or else parses the whole text off the UI thread.
+    /// Edits made during that parse are re-parsed once it is done.
     fn update_preview(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
@@ -120,30 +122,29 @@ impl MainArea {
             return;
         }
         let preview = tab.preview.get_or_insert_with(views::PreviewState::new);
-        if !preview.stale || preview.parsing.is_some() {
+        if !preview.needs_update() {
             return;
         }
-        preview.stale = false;
         let text = tab.document.text(cx);
+        if preview.reparse(&text) {
+            return;
+        }
         let editor = tab.document.editor.clone();
         let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text) });
         let task = cx.spawn(async move |this, cx| {
-            let blocks = parsed.await;
+            let parsed = parsed.await;
             this.update(cx, |this, cx| {
                 let Some(tab) = this.tabs.iter_mut().find(|t| t.document.editor == editor) else {
                     return;
                 };
                 if let Some(preview) = tab.preview.as_mut() {
-                    preview.parsing = None;
-                    preview.set_blocks(blocks);
+                    preview.finish_full_parse(parsed);
                 }
                 cx.notify();
             })
             .ok();
         });
-        if let Some(preview) = tab.preview.as_mut() {
-            preview.parsing = Some(task);
-        }
+        preview.start_full_parse(task);
     }
 
     fn active_tab(&mut self) -> Option<&mut TabItem> {

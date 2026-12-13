@@ -1,12 +1,14 @@
 //! Markdown text -> flat list of [`Block`]s, using `pulldown-cmark` (fast,
 //! CommonMark-compliant, gives source ranges).
 //!
-//! Whole-document parse for now. Incremental re-parse (only the blocks an
-//! edit touched) comes later; the source ranges are there for it.
+//! [`parse`] does the whole text; `Parsed::reparse` (in `incremental.rs`)
+//! re-parses only a window of it after an edit, via [`parse_window`].
 
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
-use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    Alignment, BrokenLink, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd,
+};
 
 use crate::model::{Align, Block, BlockKind, Inlines, ListMarker, Style, Table};
 
@@ -21,14 +23,70 @@ fn options() -> Options {
     options
 }
 
-/// Parses `text` into blocks, in document order.
-pub fn parse(text: &str) -> Vec<Block> {
+/// A parsed document: its blocks, plus what an incremental re-parse needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Parsed {
+    /// In document order.
+    pub blocks: Vec<Block>,
+    /// Link reference definitions (`[label]: url`), sorted by position.
+    /// They are not blocks, but they decide which `[label]`s are links.
+    pub(crate) defs: Vec<RefDef>,
+    /// Length of the parsed text.
+    pub(crate) len: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RefDef {
+    pub(crate) range: Range<usize>,
+    /// Normalized (see [`normalize_label`]).
+    pub(crate) label: String,
+}
+
+/// Parses the whole `text`.
+pub fn parse(text: &str) -> Parsed {
+    parse_window(text, 0, &HashSet::new())
+}
+
+/// Parses `window`, a slice of a bigger text starting at byte `offset`;
+/// the ranges in the result are in the bigger text. `known_labels` are the
+/// reference definitions found outside the window, so `[label]` inside it
+/// is still a link.
+pub(crate) fn parse_window(window: &str, offset: usize, known_labels: &HashSet<String>) -> Parsed {
+    let callback = |link: BrokenLink| {
+        known_labels
+            .contains(&normalize_label(&link.reference))
+            .then_some((CowStr::Borrowed(""), CowStr::Borrowed("")))
+    };
+    let parser = Parser::new_with_broken_link_callback(window, options(), Some(callback));
+    let mut defs: Vec<RefDef> = parser
+        .reference_definitions()
+        .iter()
+        .map(|(label, def)| RefDef {
+            range: def.span.start + offset..def.span.end + offset,
+            label: normalize_label(label),
+        })
+        .collect();
+    defs.sort_by_key(|d| d.range.start);
+
     let mut b = Builder::default();
-    for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
-        b.event(event, range);
+    for (event, range) in parser.into_offset_iter() {
+        b.event(event, range.start + offset..range.end + offset);
     }
     b.flush();
-    b.blocks
+    Parsed {
+        blocks: b.blocks,
+        defs,
+        len: window.len(),
+    }
+}
+
+/// Link labels match case-insensitively, with runs of whitespace as one space.
+pub(crate) fn normalize_label(label: &str) -> String {
+    label
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// A block being filled.
@@ -315,6 +373,7 @@ mod tests {
 
     fn kinds(text: &str) -> Vec<(BlockKind, u8, u8, String)> {
         parse(text)
+            .blocks
             .into_iter()
             .map(|b| (b.kind, b.depth, b.quote, b.inlines.text))
             .collect()
@@ -322,7 +381,7 @@ mod tests {
 
     #[test]
     fn headings_and_paragraphs() {
-        let blocks = parse("# Title\n\nSome *em* and **bold**.\n");
+        let blocks = parse("# Title\n\nSome *em* and **bold**.\n").blocks;
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].kind, BlockKind::Heading(1));
         assert_eq!(blocks[0].inlines.text, "Title");
@@ -341,7 +400,7 @@ mod tests {
 
     #[test]
     fn nested_styles_make_separate_spans() {
-        let b = &parse("***a*** `c`")[0];
+        let b = &parse("***a*** `c`").blocks[0];
         assert_eq!(b.inlines.text, "a c");
         assert_eq!(b.inlines.spans[0].style, Style::BOLD | Style::ITALIC);
         assert_eq!(b.inlines.spans[1].style, Style::CODE);
@@ -408,7 +467,7 @@ mod tests {
     #[cfg(feature = "gfm")]
     #[test]
     fn table() {
-        let blocks = parse("| a | **b** |\n|:--|--:|\n| 1 | 2 |\n");
+        let blocks = parse("| a | **b** |\n|:--|--:|\n| 1 | 2 |\n").blocks;
         let BlockKind::Table(t) = &blocks[0].kind else {
             panic!("not a table: {:?}", blocks[0].kind)
         };
@@ -421,7 +480,7 @@ mod tests {
 
     #[test]
     fn soft_break_is_space_hard_break_is_newline() {
-        assert_eq!(parse("a\nb")[0].inlines.text, "a b");
-        assert_eq!(parse("a  \nb")[0].inlines.text, "a\nb");
+        assert_eq!(parse("a\nb").blocks[0].inlines.text, "a b");
+        assert_eq!(parse("a  \nb").blocks[0].inlines.text, "a\nb");
     }
 }

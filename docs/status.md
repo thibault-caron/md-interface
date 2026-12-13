@@ -10,7 +10,8 @@ _Last updated: 2026-12-13_
 - The workspace builds with no errors or warnings (`cargo build`).
 - The tests pass (`cargo test --workspace`).
 - The app launches and runs (`cargo run -- README.md`) with no errors logged.
-  How the window looks has not been reviewed yet.
+  The Preview was checked on screenshots (dark theme); the rest of the
+  window has not been reviewed yet.
 
 ## What works
 
@@ -66,10 +67,12 @@ _Last updated: 2026-12-13_
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links (styled, not clickable), nested lists, tasks, ordered
-  lists, quotes, code blocks, tables (with alignment), rules. The parse runs
-  off the UI thread (6.5 MB / 240k blocks: ~0.2 s in a debug build); after
-  an edit the old blocks stay shown until the new parse is done, and the
-  scroll position is kept by block index.
+  lists, quotes, code blocks, tables (with alignment), rules. The first
+  parse runs off the UI thread (6.5 MB / 240k blocks: ~0.2 s, debug build).
+  After edits, only a window around them is re-parsed (`Parsed::reparse`,
+  ~1 ms for a small edit in that file) and spliced into the list; a window
+  over 256 KB, or a changed link reference definition, falls back to a full
+  parse off the UI thread, with the old blocks shown meanwhile.
 - **Bold with variable UI fonts:** GPUI on Linux ignores the weight axis of
   variable fonts, so with Adwaita Sans (one file for all weights) bold drew
   as regular. `app/src/theme.rs` switches the UI font to an installed family
@@ -84,8 +87,9 @@ _Last updated: 2026-12-13_
   sets itself up for the whole file. Measure again on that file.
 - **Preview limits:** no text selection/copy, links not clickable, images
   show their alt text, no keyboard scrolling, no syntax colors in code
-  blocks, a huge code block is one block (laid out whole). Each edit
-  re-parses the whole file (off the UI thread).
+  blocks, a huge code block is one block (laid out whole). Updating after
+  edits still copies the whole text once and shifts the ranges of every
+  block after the edit (O(n), ~1 ms on 240k blocks).
 
 ## Placeholders (not built yet)
 
@@ -122,8 +126,7 @@ _Last updated: 2026-12-13_
 
 ## Next step
 
-Finish the preview ([roadmap](roadmap.md) step 3): incremental re-parse
-(only the blocks an edit touched, `ListState::splice`), text selection and
+Finish the preview ([roadmap](roadmap.md) step 3): text selection and
 copy, clickable links, keyboard scrolling.
 
 After that: more markdown commands (strikethrough, inline code, headings,
