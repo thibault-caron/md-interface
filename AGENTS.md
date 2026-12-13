@@ -1,12 +1,13 @@
 # Agent notes
 
 Markdown-first editor in Rust on GPUI (via `gpui-kit`). Read
-`docs/status.md` first (what works, next step). Then only the doc your task
-needs; don't re-read them unless needed:
+`docs/status.md` first (next step, known problems; short). Then only the doc
+your task needs; don't re-read them unless needed:
 
 | Task | Read |
 |---|---|
-| Crates, dependency rules, settings, features | `docs/architecture.md` |
+| What a feature does today, its limits, keys | `docs/features.md` |
+| Crates, dependency rules, settings, Cargo features | `docs/architecture.md` |
 | Documents, Source editor, `Transaction`, saving, Live mode | `docs/editor.md` |
 | Markdown parser, preview, commands (bold, tables...), lint | `docs/markdown.md` |
 | What comes after the next step | `docs/roadmap.md` |
@@ -19,7 +20,7 @@ needs; don't re-read them unless needed:
 
 - `app/` = binary `mdi` and the only place crates are wired together.
 - `crates/{shared,text,core,markdown,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
-  (a crate named `core` shadows Rust's `core`).
+  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`.
 - Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
   `mdi_markdown`, `mdi_core` -> `mdi_text` (no deps). Feature crates never
   depend on each other. `shared` knows nothing of the app.
@@ -57,5 +58,6 @@ Docs are thin: look up APIs in the downloaded source. Use the
 ## Commits
 
 Conventional prefixes (`feat:`, `fix:`, `docs:`, `chore:`...), short subject,
-bullet body. Commit only when asked. Update `docs/status.md` when a feature
-starts working or a limitation goes away.
+bullet body. Commit only when asked. Update `docs/features.md` when a feature
+starts working or a limit goes away; `docs/status.md` when the next step or
+a known problem changes.

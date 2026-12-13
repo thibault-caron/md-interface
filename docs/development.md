@@ -2,7 +2,7 @@
 
 Day-to-day commands, how-tos and gotchas. For the design, see
 [architecture.md](architecture.md); for what works today, see
-[status.md](status.md).
+[features.md](features.md).
 
 ## Toolchain
 
@@ -131,7 +131,7 @@ screenshot.
 Add the field to `mdi_core::Settings` (`crates/core/src/settings.rs`) with its
 default, its name to `KNOWN_KEYS`, and a line in the `match` in
 `Settings::parse`. Apply it in the `app` crate (see `app/src/theme.rs` for
-`theme`). Document it in `docs/status.md`.
+`theme`). Document it in `docs/features.md` ("Theme & settings").
 
 ### Add an action and a shortcut
 
@@ -200,8 +200,8 @@ GPUI's own documentation is thin. Useful sources, in order:
   when there are several.
 - One commit per logical change; keep `cargo fmt` and docs updates in the
   commit they belong to.
-- Update `docs/status.md` when a feature starts working or a limitation goes
-  away.
+- Update `docs/features.md` when a feature starts working or a limit goes
+  away; `docs/status.md` when the next step or a known problem changes.
 
 ## Repository
 

@@ -44,7 +44,7 @@ separate commits.
    incremental parse on a big file (the 6.5 MB / 8.5 MB test files), check
    peak RSS (`/usr/bin/time -v target/debug/mdi big.md`), and look for
    per-frame or per-keystroke work that is O(file size). Compare with the
-   numbers in status.md.
+   numbers in features.md.
 4. **Correctness hot spots** (optional): saving, `Transaction`, incremental
    re-parse edge cases; missing tests for pure logic.
 

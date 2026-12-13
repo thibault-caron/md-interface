@@ -5,7 +5,8 @@ in topic files:
 
 | File | Read it for |
 |---|---|
-| [status.md](status.md) | What works today, known limits, the next step |
+| [status.md](status.md) | State of the build, the next step, known problems |
+| [features.md](features.md) | What works today, with its limits |
 | [editor.md](editor.md) | Documents, the Source editor, the edit API (`Transaction`), Live mode |
 | [markdown.md](markdown.md) | Markdown parsing and extensions, the fast preview, commands, lint and auto-fix |
 | [roadmap.md](roadmap.md) | The order of work |
