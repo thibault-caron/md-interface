@@ -6,7 +6,7 @@ mod views;
 
 use std::{ops::Range, path::PathBuf, time::Duration};
 
-use gpui_kit::component::input::EditorState;
+use gpui_kit::component::input::{EditorState, RopeExt as _};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
-use mdi_markdown::selection::TextPos;
+use mdi_markdown::{commands, selection::TextPos};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
@@ -293,18 +293,57 @@ impl MainArea {
 
     /// Runs a markdown command on the active tab's editor, as one undo step.
     fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command_with(0, |text, sel| Some(command(text, sel)), window, cx);
+    }
+
+    /// Whether the active editor has one cursor/selection (list continuation
+    /// leaves multi-cursor `Enter` to the editor).
+    fn single_cursor(&self, cx: &App) -> bool {
+        self.tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.document.editor.read(cx).selections().len() == 1)
+    }
+
+    /// List continuation on `Enter`. Returns false when it does not apply,
+    /// so the editor inserts a plain line break.
+    fn continue_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Enough lines above to find the parent of a nested item.
+        self.run_command_with(200, commands::continue_list, window, cx)
+    }
+
+    /// Runs `command` on the lines of the selection plus `lines_above`, so a
+    /// command never copies the whole document. Commands only look at the
+    /// lines they change (and lines above, for `lines_above`).
+    fn run_command_with(
+        &mut self,
+        lines_above: usize,
+        command: impl FnOnce(&str, Range<usize>) -> Option<Transaction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(tab) = self.tabs.get(self.active) else {
-            return;
+            return false;
         };
         if tab.document.kind != FileKind::Markdown {
-            return;
+            return false;
         }
         let editor = tab.document.editor.clone();
-        let (text, selection) = {
+        let (start, text, selection) = {
             let state = editor.read(cx);
-            (state.value(), state.selected_range())
+            let rope = state.text();
+            let selection = state.selected_range();
+            let first = rope.offset_to_point(selection.start).row;
+            let last = rope.offset_to_point(selection.end).row;
+            let start = rope.line_start_offset(first.saturating_sub(lines_above));
+            let end = rope.line_end_offset(last);
+            let text = rope.slice(start..end).to_string();
+            (start, text, selection.start - start..selection.end - start)
         };
-        command(&text, selection).apply(&editor, window, cx);
+        let Some(tx) = command(&text, selection) else {
+            return false;
+        };
+        tx.shifted(start as isize).apply(&editor, window, cx);
+        true
     }
 
     pub fn set_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {

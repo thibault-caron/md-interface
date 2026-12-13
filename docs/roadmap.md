@@ -14,8 +14,9 @@
    links and keyboard scrolling *(done)*. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
-   insert/format, TOC. They need only the edit API. Bold, italic and toggle
-   task *(done)*. Then: code review checkpoint
+   insert/format, TOC. They need only the edit API. Bold, italic,
+   strikethrough, inline code, toggle task, heading up/down, list
+   continuation on `Enter` *(done)*. Then: code review checkpoint
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** decide rumdl vs own rules, diagnostics in Source
    view, fix one / fix all, `.markdownlint.json` support.

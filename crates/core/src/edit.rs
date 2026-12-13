@@ -15,8 +15,12 @@ pub trait TransactionExt {
 impl TransactionExt for Transaction {
     fn apply(&self, editor: &Entity<EditorState>, window: &mut Window, cx: &mut App) {
         editor.update(cx, |state, cx| {
-            let old = state.value();
-            let Some((span, text)) = self.compose(&old) else {
+            let Some(span) = self.span() else {
+                return;
+            };
+            // Copy only the touched span, not the whole document.
+            let old = state.text().slice(span.clone()).to_string();
+            let Some((_, text)) = self.clone().shifted(-(span.start as isize)).compose(&old) else {
                 return;
             };
             state.set_selected_range(span, cx);

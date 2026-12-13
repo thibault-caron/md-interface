@@ -35,6 +35,12 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-b", ToggleBold, Some(MARKDOWN)),
         KeyBinding::new("ctrl-i", ToggleItalic, Some(MARKDOWN)),
         KeyBinding::new("alt-c", ToggleTask, Some(MARKDOWN)),
+        KeyBinding::new("alt-s", ToggleStrikethrough, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-e", ToggleCode, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-shift-]", HeadingUp, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-shift-[", HeadingDown, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-}", HeadingUp, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-{", HeadingDown, Some(MARKDOWN)),
         // Preview
         KeyBinding::new("ctrl-c", Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", Copy, Some(PREVIEW)),

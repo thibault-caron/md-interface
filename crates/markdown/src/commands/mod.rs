@@ -3,10 +3,51 @@
 //! line breaks (the editor never holds `\r\n`).
 
 mod emphasis;
+mod heading;
+mod list;
 mod task;
 
-pub use emphasis::{toggle_bold, toggle_italic};
+use std::ops::Range;
+
+use mdi_text::Transaction;
+
+pub use emphasis::{toggle_bold, toggle_code, toggle_italic, toggle_strikethrough};
+pub use heading::{heading_down, heading_up};
+pub use list::continue_list;
 pub use task::toggle_task;
+
+/// The lines touched by `selection`, each with the offset of its start
+/// (without its `\n`). A selection ending at the start of a line does not
+/// include that line.
+fn lines_touched(text: &str, selection: Range<usize>) -> Vec<(usize, &str)> {
+    let first = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
+    let mut last = selection.end;
+    if selection.end > selection.start && text[..last].ends_with('\n') {
+        last -= 1;
+    }
+    let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
+    let mut offset = first;
+    text[first..end]
+        .split('\n')
+        .map(|line| {
+            let at = offset;
+            offset += line.len() + 1;
+            (at, line)
+        })
+        .collect()
+}
+
+/// `tx` with the selection moved through it (a cursor where text is
+/// inserted ends up after it).
+fn keep_selection(tx: Transaction, selection: Range<usize>) -> Transaction {
+    let new_selection = if selection.is_empty() {
+        let cursor = tx.map_offset_after(selection.start);
+        cursor..cursor
+    } else {
+        tx.map_offset(selection.start)..tx.map_offset_after(selection.end)
+    };
+    tx.with_selection(new_selection)
+}
 
 #[cfg(test)]
 pub(crate) mod test_util {

@@ -50,6 +50,29 @@ impl Transaction {
         self
     }
 
+    /// The span of the old text touched by the edits (`None` if none).
+    pub fn span(&self) -> Option<Range<usize>> {
+        let start = self.edits.iter().map(|e| e.range.start).min()?;
+        let end = self.edits.iter().map(|e| e.range.end).max()?;
+        Some(start..end)
+    }
+
+    /// The same transaction on a text that starts `start` bytes earlier
+    /// (or later if `start` is negative), e.g. a window of a bigger text.
+    /// Panics if an offset would go below 0.
+    pub fn shifted(mut self, start: isize) -> Self {
+        let shift = |o: &mut usize| *o = o.checked_add_signed(start).expect("offset below 0");
+        for edit in &mut self.edits {
+            shift(&mut edit.range.start);
+            shift(&mut edit.range.end);
+        }
+        if let Some(sel) = &mut self.selection {
+            shift(&mut sel.start);
+            shift(&mut sel.end);
+        }
+        self
+    }
+
     /// The span of the old text touched by the edits, and the text that
     /// replaces it. `None` if there are no edits.
     ///
@@ -131,6 +154,17 @@ mod tests {
         let tx = Transaction::new(vec![Edit::new(2..3, "X"), Edit::new(5..5, "Y")]);
         assert_eq!(tx.compose("abcdefg"), Some((2..5, "XdeY".into())));
         assert_eq!(Transaction::default().compose("abc"), None);
+    }
+
+    #[test]
+    fn shifts_to_a_window() {
+        let tx =
+            Transaction::new(vec![Edit::new(2..3, "X"), Edit::new(5..5, "Y")]).with_selection(6..6);
+        assert_eq!(tx.span(), Some(2..5));
+        let tx = tx.shifted(10);
+        assert_eq!(tx.span(), Some(12..15));
+        assert_eq!(tx.selection, Some(16..16));
+        assert_eq!(tx.shifted(-12).compose("cde"), Some((0..3, "XdeY".into())));
     }
 
     #[test]

@@ -46,13 +46,21 @@ _Last updated: 2026-12-13_
   undo step, plus `map_offset` / `map_offset_after` to move positions
   through it.
 - **Markdown commands** (Source mode, markdown files, one undo step each):
-  `Ctrl+B` bold, `Ctrl+I` italic, `Alt+C` toggle task. Bold/italic wrap the
-  selection or the word at the cursor, or unwrap it if already wrapped
-  (`*`, `**`, `***`, and existing `_` emphasis). Toggle task checks/unchecks
-  tasks, or turns list items and plain lines into `- [ ]` tasks. They live
-  in `crates/markdown` (crate `mdi_markdown`) as pure functions. `Ctrl+B`
-  only means bold inside a markdown editor (key context `MarkdownEditor`);
-  elsewhere it still toggles the left dock.
+  `Ctrl+B` bold, `Ctrl+I` italic, `Alt+S` strikethrough, `Ctrl+E` inline
+  code, `Alt+C` toggle task, `Ctrl+Shift+]` / `Ctrl+Shift+[` heading level
+  up/down. The wrapping ones wrap the selection or the word at the cursor,
+  or unwrap it if already wrapped (`*`, `**`, `***`, `_`, `~~`/`~`, any
+  backtick run; inline code uses a longer run if the text has backticks).
+  Toggle task checks/unchecks tasks, or turns list items and plain lines
+  into `- [ ]` tasks. Heading up adds a `#` (plain line -> `# `), down
+  removes one. **`Enter` in a list item** continues the list (same indent,
+  quote markers, bullet or next number, `[ ] ` for tasks); on an empty item
+  it outdents to the parent's level, or ends the list. They live in
+  `crates/markdown` (crate `mdi_markdown`) as pure functions, and only see
+  the lines they touch (plus 200 lines above for `Enter`), so they don't
+  copy big documents. These shortcuts only apply inside a markdown editor
+  (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
+  left dock.
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
   icon.md), Wayland shows the MI logo instead of the generic one.
@@ -97,9 +105,7 @@ _Last updated: 2026-12-13_
 - **Preview limits:** images show their alt text, no syntax colors in code
   blocks, a huge code block is one block (laid out whole). Selecting does
   not auto-scroll when dragging past the edge (scroll with the wheel while
-  dragging), and an edit in Source clears the Preview's selection. Mouse
-  selection and link clicks were not yet tried by hand (no input tool in
-  the agent's session); the highlight drawing was checked on a screenshot. Updating after
+  dragging), and an edit in Source clears the Preview's selection. Updating after
   edits still copies the whole text once and shifts the ranges of every
   block after the edit (O(n), ~1 ms on 240k blocks).
 
@@ -123,7 +129,11 @@ _Last updated: 2026-12-13_
   `core`. Same for `crates/markdown` = `mdi_markdown`: a `markdown` crate is
   already in the dependency tree.
 - **Markdown commands use one selection:** with several cursors, only the
-  active one is used.
+  active one is used (`Enter` with several cursors is a plain line break).
+  Not done yet: renumbering the rest of an ordered list after `Enter`,
+  `Tab`/`Shift+Tab` on list items, and skipping list continuation inside
+  fenced code blocks. `Ctrl+Shift+[`/`]` need those keys on the
+  layout (`Ctrl+{`/`}` are also bound).
 - **Rust version:** `gpui-kit` 0.13 needs Rust 1.100 or newer. The workspace
   declares `rust-version = "1.100"`, so an older compiler gives a clear error.
   Update with `rustup update stable`.
@@ -142,14 +152,14 @@ _Last updated: 2026-12-13_
 ## Next review
 
 Broader code review ([code-review.md](code-review.md)): due after roadmap
-step 4 (markdown commands), or at ~7,000 lines of Rust (5,000 on
+step 4 (markdown commands), or at ~7,000 lines of Rust (5,500 on
 2026-12-13), whichever comes first.
 
 ## Next step
 
-Try the Preview's selection, copy and links by hand (see Known problems).
-Then more markdown commands ([roadmap](roadmap.md) step 4): strikethrough,
-inline code, headings, list continuation on `Enter`; then the code review
+The rest of
+[roadmap](roadmap.md) step 4: `Tab`/`Shift+Tab` on list items,
+renumbering ordered lists, table insert/format, TOC; then the code review
 checkpoint.
 
 After that: lint and auto-fix, then the terminal, the git panel, and Live

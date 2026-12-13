@@ -24,6 +24,10 @@ gpui_kit::actions!(
         ToggleBold,
         ToggleItalic,
         ToggleTask,
+        ToggleStrikethrough,
+        ToggleCode,
+        HeadingUp,
+        HeadingDown,
         // Preview (key context `MarkdownPreview`)
         Copy,
         SelectAll,

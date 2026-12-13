@@ -32,20 +32,10 @@ enum Line {
 }
 
 pub fn toggle_task(text: &str, selection: Range<usize>) -> Transaction {
-    let first = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
-    // A selection ending at the start of a line does not include that line.
-    let mut last = selection.end;
-    if selection.end > selection.start && text[..last].ends_with('\n') {
-        last -= 1;
-    }
-    let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
-
-    let mut lines = Vec::new();
-    let mut offset = first;
-    for line in text[first..end].split('\n') {
-        lines.push(parse_line(line, offset));
-        offset += line.len() + 1;
-    }
+    let lines: Vec<Line> = super::lines_touched(text, selection.clone())
+        .into_iter()
+        .map(|(offset, line)| parse_line(line, offset))
+        .collect();
 
     let insert = |at: usize, s: &str| Edit::new(at..at, s);
     let tasks: Vec<(usize, bool)> = lines
@@ -86,14 +76,7 @@ pub fn toggle_task(text: &str, selection: Range<usize>) -> Transaction {
             .collect()
     };
 
-    let tx = Transaction::new(edits);
-    let new_selection = if selection.is_empty() {
-        let cursor = tx.map_offset_after(selection.start);
-        cursor..cursor
-    } else {
-        tx.map_offset(selection.start)..tx.map_offset_after(selection.end)
-    };
-    tx.with_selection(new_selection)
+    super::keep_selection(Transaction::new(edits), selection)
 }
 
 /// Classifies one line (without its `\n`) starting at byte `offset`.

@@ -1,15 +1,18 @@
-//! Bold and italic toggles, as in Markdown All in One.
+//! Bold, italic, strikethrough and inline code toggles, as in Markdown All
+//! in One.
 //!
 //! - With a selection: wraps it (leading/trailing spaces stay outside), or
 //!   unwraps it when it is already wrapped, whether the markers sit just
 //!   outside the selection or are included in it.
 //! - With a cursor in a word: the same, on that word.
-//! - With a cursor elsewhere: inserts `****` (or `**`) with the cursor in the
-//!   middle; between empty markers (`**|**`), removes them.
+//! - With a cursor elsewhere: inserts `****` (or `**`, `~~~~`, ` `` `) with
+//!   the cursor in the middle; between empty markers (`**|**`), removes them.
 //!
-//! A run of `n` markers around the text means: bold if `n >= 2`, italic if
-//! `n` is odd. So italic on `**a**` gives `***a***`, and bold on `***a***`
+//! A run of `n` `*` (or `_`) around the text means: bold if `n >= 2`, italic
+//! if `n` is odd. So italic on `**a**` gives `***a***`, and bold on `***a***`
 //! gives `*a*`. New markers use `*`; existing `_` emphasis is kept.
+//! Strikethrough adds `~~` and removes `~~` or `~`. Inline code removes the
+//! whole backtick run, and adds a run longer than any inside the text.
 
 use std::ops::Range;
 
@@ -19,6 +22,8 @@ use mdi_text::{Edit, Transaction};
 enum Style {
     Bold,
     Italic,
+    Strike,
+    Code,
 }
 
 pub fn toggle_bold(text: &str, selection: Range<usize>) -> Transaction {
@@ -29,44 +34,61 @@ pub fn toggle_italic(text: &str, selection: Range<usize>) -> Transaction {
     toggle(text, selection, Style::Italic)
 }
 
+pub fn toggle_strikethrough(text: &str, selection: Range<usize>) -> Transaction {
+    toggle(text, selection, Style::Strike)
+}
+
+pub fn toggle_code(text: &str, selection: Range<usize>) -> Transaction {
+    toggle(text, selection, Style::Code)
+}
+
 fn toggle(text: &str, selection: Range<usize>, style: Style) -> Transaction {
     let target = if selection.is_empty() {
         word_at(text, selection.start)
     } else {
         trim(text, selection.clone())
     };
-    let (marker, content, n) = b"*_"
+    let candidates: &[u8] = match style {
+        Style::Bold | Style::Italic => b"*_",
+        Style::Strike => b"~",
+        Style::Code => b"`",
+    };
+    let (marker, content, n) = candidates
         .iter()
         .map(|&m| {
             let (content, n) = marker_run(text, target.clone(), m);
             (m, content, n)
         })
         .find(|(_, _, n)| *n > 0)
-        .unwrap_or((b'*', target, 0));
+        .unwrap_or((candidates[0], target, 0));
 
-    let n = n.min(3);
-    let (present, k) = match style {
-        Style::Bold => (n >= 2, 2),
-        Style::Italic => (n % 2 == 1, 1),
+    // How many markers to remove on each side (0: none), or else to add.
+    let (remove, add) = match style {
+        Style::Bold => (if n >= 2 { 2 } else { 0 }, 2),
+        Style::Italic => (if n.min(3) % 2 == 1 { 1 } else { 0 }, 1),
+        Style::Strike => (n.min(2), 2),
+        Style::Code => (n, longest_run(&text[content.clone()], b'`') + 1),
     };
-    let markers = (marker as char).to_string().repeat(k);
-    let (edits, shift) = if present {
+    let (edits, shift) = if remove > 0 {
         let edits = vec![
-            Edit::new(content.start - k..content.start, ""),
-            Edit::new(content.end..content.end + k, ""),
+            Edit::new(content.start - remove..content.start, ""),
+            Edit::new(content.end..content.end + remove, ""),
         ];
-        (edits, -(k as isize))
-    } else if content.is_empty() {
-        (
-            vec![Edit::new(content.clone(), markers.repeat(2))],
-            k as isize,
-        )
+        (edits, -(remove as isize))
     } else {
-        let edits = vec![
-            Edit::new(content.start..content.start, markers.clone()),
-            Edit::new(content.end..content.end, markers),
-        ];
-        (edits, k as isize)
+        let markers = (marker as char).to_string().repeat(add);
+        if content.is_empty() {
+            (
+                vec![Edit::new(content.clone(), markers.repeat(2))],
+                add as isize,
+            )
+        } else {
+            let edits = vec![
+                Edit::new(content.start..content.start, markers.clone()),
+                Edit::new(content.end..content.end, markers),
+            ];
+            (edits, add as isize)
+        }
     };
 
     let shifted = |offset: usize| (offset as isize + shift) as usize;
@@ -77,6 +99,15 @@ fn toggle(text: &str, selection: Range<usize>, style: Style) -> Transaction {
         shifted(content.start)..shifted(content.end)
     };
     Transaction::new(edits).with_selection(new_selection)
+}
+
+/// The longest run of `m` in `s`.
+fn longest_run(s: &str, m: u8) -> usize {
+    s.as_bytes()
+        .split(|&c| c != m)
+        .map(<[u8]>::len)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Letters, digits and `_` (so `snake_case` is one word, and `_a_` is a
@@ -216,5 +247,29 @@ mod tests {
     fn multibyte_text() {
         assert_eq!(run(toggle_bold, "héllo wö|rld"), "héllo **wö|rld**");
         assert_eq!(run(toggle_italic, "é «ü» é"), "é *«ü»* é");
+    }
+
+    #[test]
+    fn strikethrough() {
+        assert_eq!(run(toggle_strikethrough, "a wo|rd"), "a ~~wo|rd~~");
+        assert_eq!(run(toggle_strikethrough, "a ~~wo|rd~~"), "a wo|rd");
+        assert_eq!(run(toggle_strikethrough, "a ~wo|rd~"), "a wo|rd");
+        assert_eq!(run(toggle_strikethrough, "«~~a b~~»"), "«a b»");
+        assert_eq!(run(toggle_strikethrough, "|"), "~~|~~");
+        assert_eq!(run(toggle_strikethrough, "~~|~~"), "|");
+        // Bold markers are not strikethrough markers.
+        assert_eq!(run(toggle_strikethrough, "**a|**"), "**~~a|~~**");
+    }
+
+    #[test]
+    fn inline_code() {
+        assert_eq!(run(toggle_code, "call fo|o now"), "call `fo|o` now");
+        assert_eq!(run(toggle_code, "call `fo|o` now"), "call fo|o now");
+        assert_eq!(run(toggle_code, "«a.b()»"), "`«a.b()»`");
+        assert_eq!(run(toggle_code, "`«a.b()»`"), "«a.b()»");
+        assert_eq!(run(toggle_code, "«``x``»"), "«x»");
+        // A backtick inside needs a longer run around.
+        assert_eq!(run(toggle_code, "«a`b»"), "``«a`b»``");
+        assert_eq!(run(toggle_code, "|"), "`|`");
     }
 }
