@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <defs><clipPath id="box"><rect x="-100" y="0" width="400" height="132"/></clipPath><clipPath id="glyph"><rect x="0" y="0" width="126" height="132"/></clipPath></defs>
+  <defs><clipPath id="glyph"><rect x="0" y="0" width="126" height="132"/></clipPath></defs>
   <rect x="8" y="8" width="240" height="240" rx="52" fill="#262626"/>
-  <g transform="translate(56.41 53.00) scale(1.1364)" fill="#CE422B" stroke="#CE422B">
-    <polyline clip-path="url(#box)" fill="none" stroke-width="22" stroke-linejoin="miter" stroke-miterlimit="10" points="11.0,162 11.0,0 63.0,96 115.0,0 115.0,162"/>
+  <g transform="translate(56.41 53.00) scale(1.1364)" fill="#CE422B">
+    <polygon points="0.00,132.00 0.00,0.00 23.51,0.00 63.00,72.90 63.00,119.10 22.00,43.40 22.00,132.00"/>
+    <polygon points="126.00,132.00 126.00,0.00 102.49,0.00 63.00,72.90 63.00,119.10 104.00,43.40 104.00,132.00"/>
     <rect x="46.0" y="0" width="34" height="132" fill="#262626" stroke="none"/>
     <rect x="49.0" y="0" width="28" height="132" stroke="none"/>
   </g>

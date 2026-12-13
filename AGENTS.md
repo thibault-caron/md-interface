@@ -11,6 +11,7 @@ needs; don't re-read them unless needed:
 | Markdown parser, preview, commands (bold, tables...), lint | `docs/markdown.md` |
 | What comes after the next step | `docs/roadmap.md` |
 | Commands, add a panel/setting/action, gotchas | `docs/development.md` |
+| App logo, `.desktop` file, desktop icon | `docs/icon.md` |
 
 ## Layout & rules
 

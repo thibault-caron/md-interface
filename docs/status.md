@@ -53,7 +53,7 @@ _Last updated: 2026-12-13_
   elsewhere it still toggles the left dock.
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
-  development.md), Wayland shows the MI logo instead of the generic one.
+  icon.md), Wayland shows the MI logo instead of the generic one.
 - **Theme & settings:** dark theme by default. An optional
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)

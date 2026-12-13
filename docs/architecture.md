@@ -10,6 +10,7 @@ in topic files:
 | [markdown.md](markdown.md) | Markdown parsing and extensions, the fast preview, commands, lint and auto-fix |
 | [roadmap.md](roadmap.md) | The order of work |
 | [development.md](development.md) | Commands, disk space, how-tos (add a panel, a setting), gotchas |
+| [icon.md](icon.md) | App logo, `.desktop` file, how the desktop finds the icon |
 
 ## Goal
 

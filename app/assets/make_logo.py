@@ -11,9 +11,20 @@ C = (Lx + Rx + w) / 2           # centre line
 vy = 96                         # where the M's diagonals reach the centre
 gap = 3                         # dark gap each side of the I
 Iw = w + 2 * gap                # the I is widened by the gap, so it looks as thick as the legs
+# The M as two plain polygons (no clipPath/miter tricks: Qt's SVG renderer,
+# used by KDE for icons, doesn't support them).
+L = math.hypot(C - (Lx + w / 2), vy)
+nx, ny = vy / L, -(C - (Lx + w / 2)) / L      # normal of the left diagonal, towards its top side
+def on_diag(off, x):                          # y of the diagonal edge offset by `off` at abscissa x
+    x0, y0 = Lx + w / 2 + nx * off, ny * off
+    return y0 + (x - x0) * vy / (C - (Lx + w / 2))
+x_top = Lx + w / 2 + nx * w / 2 - ny * w / 2 * (C - (Lx + w / 2)) / vy  # upper edge meets y=0
+left = [(Lx, H), (Lx, 0), (x_top, 0), (C, on_diag(w / 2, C)),
+        (C, on_diag(-w / 2, C)), (Lx + w, on_diag(-w / 2, Lx + w)), (Lx + w, H)]
+right = [(2 * C - x, y) for x, y in left]
+poly = lambda pts: f'<polygon points="{" ".join(f"{x:.2f},{y:.2f}" for x, y in pts)}"/>'
 parts = [
-    f'<polyline clip-path="url(#box)" fill="none" stroke-width="{w}" stroke-linejoin="miter" stroke-miterlimit="10" '
-    f'points="{Lx+w/2},{H+30} {Lx+w/2},0 {C},{vy} {Rx+w/2},0 {Rx+w/2},{H+30}"/>',
+    poly(left), poly(right),
     # the gap: a background-coloured band behind the I (no paint-order: not all viewers support it)
     f'<rect x="{C-Iw/2-gap}" y="0" width="{Iw+2*gap}" height="{H}" fill="{bg}" stroke="none"/>',
     f'<rect x="{C-Iw/2}" y="0" width="{Iw}" height="{H}" stroke="none"/>',
@@ -40,9 +51,9 @@ S = 150 / max(x1 - x0, y1 - y0)
 tx = 128 - (x0 + x1) / 2 * S
 ty = 128 - (y0 + y1) / 2 * S
 print(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <defs><clipPath id="box"><rect x="-100" y="0" width="400" height="{H}"/></clipPath><clipPath id="glyph"><rect x="{Lx}" y="0" width="{Rx+w-Lx}" height="{H}"/></clipPath></defs>
+  <defs><clipPath id="glyph"><rect x="{Lx}" y="0" width="{Rx+w-Lx}" height="{H}"/></clipPath></defs>
   <rect x="8" y="8" width="240" height="240" rx="52" fill="{bg}"/>
-  <g transform="translate({tx:.2f} {ty:.2f}) scale({S:.4f})" fill="{color}" stroke="{color}">
+  <g transform="translate({tx:.2f} {ty:.2f}) scale({S:.4f})" fill="{color}">
     {(chr(10) + "    ").join(parts)}
   </g>
 </svg>''')
