@@ -7,6 +7,8 @@ use gpui_kit::component::input::{EditorState, InputEdit, Rope};
 use gpui_kit::*;
 use shared::FileKind;
 
+use crate::FileFormat;
+
 /// The three ways to look at a file. Switching mode never changes the tab or
 /// the buffer: it only swaps the view drawn over the same `Document`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,6 +65,8 @@ pub struct Document {
     pub editor: Entity<EditorState>,
     /// Text differs from what is on disk (as of the last load or save).
     pub dirty: bool,
+    /// Line endings and BOM of the file on disk, restored when saving.
+    pub format: FileFormat,
     saved: SavedText,
 }
 
@@ -109,9 +113,7 @@ impl SavedText {
 
 impl Document {
     pub fn load(path: PathBuf, window: &mut Window, cx: &mut App) -> io::Result<Self> {
-        let bytes = std::fs::read(&path)?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not a UTF-8 text file"))?;
+        let (text, format) = FileFormat::decode(std::fs::read(&path)?)?;
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .line_number(true)
@@ -124,6 +126,7 @@ impl Document {
             path,
             editor,
             dirty: false,
+            format,
             saved,
         })
     }
@@ -134,10 +137,12 @@ impl Document {
     }
 
     /// Writes the text to disk, through a temporary file renamed over the
-    /// original, so a crash never leaves a half-written file.
+    /// original, so a crash never leaves a half-written file. Line endings
+    /// and BOM are written back as the file had them.
     pub fn save(&mut self, cx: &App) -> io::Result<()> {
         let state = self.editor.read(cx);
-        write_atomic(&self.path, state.value().as_bytes())?;
+        let value = state.value();
+        write_atomic(&self.path, self.format.encode(&value).as_bytes())?;
         self.saved = SavedText::new(state.text().clone());
         self.dirty = false;
         Ok(())
@@ -165,23 +170,47 @@ impl Document {
 
 /// Writes `bytes` to `path` via a sibling temporary file and a rename.
 /// Follows symlinks (the link stays a link) and keeps the file's permissions.
+/// Refuses read-only files rather than silently replacing them.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let meta = std::fs::metadata(&target).ok();
+    if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the file is read-only",
+        ));
+    }
     let dir = target.parent().unwrap_or(Path::new("."));
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let tmp = dir.join(format!(".{name}.mdi-tmp"));
 
     let result = (|| {
         std::fs::write(&tmp, bytes)?;
-        if let Ok(meta) = std::fs::metadata(&target) {
+        if let Some(meta) = &meta {
             std::fs::set_permissions(&tmp, meta.permissions())?;
         }
-        std::fs::rename(&tmp, &target)
+        rename_over(&tmp, &target)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     result
+}
+
+/// `rename`, retried briefly on Windows: there, replacing a file fails while
+/// another program (antivirus, indexer, cloud sync) holds it open for a
+/// moment. Waits at most ~150 ms in total.
+fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    for delay_ms in [10, 20, 40, 80] {
+        match std::fs::rename(from, to) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            other => return other,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 #[cfg(test)]
@@ -250,6 +279,27 @@ mod tests {
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
         assert!(!dir.join(".a.md.mdi-tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_write_refuses_read_only_files() {
+        let dir = std::env::temp_dir().join(format!("mdi-test-ro-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ro.md");
+        std::fs::write(&file, "old").unwrap();
+        let mut perms = std::fs::metadata(&file).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&file, perms.clone()).unwrap();
+
+        let err = write_atomic(&file, b"new").unwrap_err();
+
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert!(!dir.join(".ro.md.mdi-tmp").exists());
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&file, perms).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

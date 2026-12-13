@@ -30,7 +30,9 @@ _Last updated: 2026-12-13_
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   search, soft wrap, line numbers; only the visible lines are laid out.
-  `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions).
+  `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
+  refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
+  the file had them (the editor works on `\n` text internally).
   The tab shows `•` while the text differs from the file on disk (undoing
   back to the saved text removes it). After `Ctrl+S`, "Saved" shows next to
   the mode switcher for 1.5 s. Save errors show in red above the editor.

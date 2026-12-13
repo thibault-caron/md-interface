@@ -13,8 +13,16 @@
   the editor state. Creating it **needs the `Window`**, which is why
   `MainArea::open` and the `OpenFile` subscriptions take a window
   (`cx.subscribe_in`).
+- Line endings and BOM: `mdi_core::FileFormat` (`file_format.rs`). `load`
+  turns `\r\n` into `\n` and strips a UTF-8 BOM, so the editor, the dirty
+  check and future commands only ever see `\n`. `save` writes the file's
+  style back (the first line break decides; mixed files get unified). Text
+  pasted with `\r\n` is normalized at save time, not in the buffer.
 - `Document::save` writes through a temporary file `.<name>.mdi-tmp` renamed
-  over the original; follows symlinks and keeps permissions.
+  over the original; follows symlinks and keeps permissions. Refuses
+  read-only files. On Windows the rename is retried for ~150 ms, since
+  antivirus/indexers briefly lock files. (`ReplaceFileW` would also keep the
+  creation date and ACLs there; not done yet.)
 - `Document::text(cx)` copies the whole text: use it for saving and the
   preview, not per keystroke.
 - `main_area::TabItem` = `Document` + `ViewMode` + a cached preview text
