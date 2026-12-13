@@ -9,7 +9,7 @@ use std::{
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use mdi_core::{DockPosition, OpenFile, Panel};
+use mdi_core::{OpenFile, Panel};
 
 pub const PANEL_ID: &str = "file_tree";
 
@@ -132,9 +132,6 @@ impl Panel for FileTreePanel {
     }
     fn title(&self) -> SharedString {
         "Files".into()
-    }
-    fn default_position(&self) -> DockPosition {
-        DockPosition::Left
     }
 }
 

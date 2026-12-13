@@ -51,11 +51,11 @@ goals.)
 | Need | Crate | Status |
 |---|---|---|
 | UI framework | `gpui`, through the `gpui-kit` facade crate | in use |
-| Tabs, buttons, theme, markdown viewer, virtual lists | `gpui-component` (via `gpui-kit`) | in use |
+| Tabs, buttons, theme, virtual lists | `gpui-component` (via `gpui-kit`) | in use |
 | Terminal | `alacritty_terminal` (Zed's terminal uses it too) | planned |
 | Git | `gix` for status/diff; `git` CLI for commit/push, so user hooks and config apply | planned |
 | Text editor (Source mode) | `gpui-component`'s `EditorState` / `Editor` (rope via `ropey`, undo, selections, search, diagnostics, code actions) | in use |
-| Markdown parsing | `tree-sitter-md` (re-parses only what changed) or `pulldown-cmark` (gives source ranges) | planned |
+| Markdown parsing | `pulldown-cmark` (gives source ranges), re-parsed around edits by our own code | in use |
 | Highlighting for txt/yaml/json/... | tree-sitter grammars | planned |
 | File watching | `notify` | planned |
 
@@ -76,8 +76,9 @@ drawn over the same document, so unsaved edits, undo history and the tab itself
 stay put. Only markdown files get Preview and Live; other text files open in
 Source.
 
-To keep your place when switching, each view converts its scroll position to a
-**source line** and back.
+To keep your place when switching, each view will convert its scroll position
+to a **source line** and back (not built yet: switching keeps each view's own
+position).
 
 ## Crate layout
 
@@ -114,8 +115,8 @@ mdi_core ──► mdi_text
 - **Feature crates** (`main_area`, `panel_*`) depend only on `core`,
   `shared` and library crates, **never on each other**.
 - **`mdi_markdown`** (folder `crates/markdown`) is a library crate, not a
-  feature: markdown logic with no UI (commands now; parser, model, lint
-  later). Any feature crate may use it. It depends only on `mdi_text` and
+  feature: markdown logic with no UI (parser, block model, incremental
+  re-parse, commands; lint later). Any feature crate may use it. It depends only on `mdi_text` and
   `pulldown-cmark`, never on GPUI or `mdi_core`, so other editors can reuse
   it ([portability.md](portability.md)); a test enforces this.
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no

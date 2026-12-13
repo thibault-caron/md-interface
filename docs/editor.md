@@ -27,8 +27,9 @@
   (canonical paths: symlinks, `..`, and letter case on Windows).
 - `Document::text(cx)` copies the whole text: use it for saving and the
   preview, not per keystroke.
-- `main_area::TabItem` = `Document` + `ViewMode` + a cached preview text
-  (rebuilt only after an edit, only when Preview is shown) + the
+- `main_area::TabItem` = `Document` + `ViewMode` + a `PreviewState`
+  (parsed blocks, list scroll state, selection; made the first time the
+  Preview is shown, updated around edits only while shown) + the
   subscription to the editor's `InputEditsEvent` (calls `note_edits`).
 - Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
   (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
@@ -90,11 +91,11 @@ these from the editor. Status in brackets.
    Diagnostics and selections are stored as offsets and shifted by each
    transaction, so they stay on the right text until the next lint run. The
    editor's own `DiagnosticSet` may already do this; check before duplicating.
-5. **Overridable keys in the editor** *(to do, with the first list
-   command)*. `Enter`, `Tab` and `Shift+Tab` are actions bound in the
-   editor's `Input` key context, so markdown commands can replace them with bindings in a more specific context (e.g.
-   `"MarkdownEditor > Input"`): list continuation, list indent, moving between
-   table cells.
+5. **Overridable keys in the editor** *(done)*. `Enter`, `Tab` and
+   `Shift+Tab` are the editor's own actions; `views/source.rs` intercepts
+   them with `capture_action` and runs list continuation, list indent or
+   table-cell moves, falling back to the editor's action when the command
+   does not apply.
 6. **Edit notifications** with the changed range *(used by the dirty
    flag)*: `InputEditsEvent` on the editor
    entity gives each `InputEdit` and the rope after it.

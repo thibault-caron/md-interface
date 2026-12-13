@@ -90,7 +90,7 @@ _Last updated: 2026-12-13_
   CommonMark + GFM tables, task lists, strikethrough) turns the text into a
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
-  inline code, links (styled, not clickable), nested lists, tasks, ordered
+  inline code, links, nested lists, tasks, ordered
   lists, quotes, code blocks, tables (with alignment), rules. The first
   parse runs off the UI thread (6.5 MB / 240k blocks: ~0.2 s, debug build).
   After edits, only a window around them is re-parsed (`Parsed::reparse`,
@@ -155,7 +155,6 @@ _Last updated: 2026-12-13_
   declares `rust-version = "1.100"`, so an older compiler gives a clear error.
   Update with `rustup update stable`.
 - **Settings are read at startup only**: restart after editing the file.
-  Warnings go to the terminal, not to the window yet.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.
 - **Dirty marker:** after each edit, compares with a snapshot of the saved
@@ -168,14 +167,15 @@ _Last updated: 2026-12-13_
 
 ## Next review
 
-Broader code review ([code-review.md](code-review.md)): due after roadmap
-step 4 (markdown commands), or at ~7,000 lines of Rust (5,500 on
-2026-12-13), whichever comes first.
+Broader code review ([code-review.md](code-review.md)): before roadmap
+step 8 (Live mode), or at ~9,700 lines of Rust, whichever comes first.
+Last one: [checkpoint-report-step4.md](checkpoint-report-step4.md).
 
 ## Next step
 
-Code review checkpoint ([code-review.md](code-review.md)): roadmap step 4
-is done and the code is at ~6,700 lines. Then lint and auto-fix
-([roadmap](roadmap.md) step 5).
+Finish the step-4 checkpoint: make the Preview its own entity and split
+it into `mdi_markdown_view` (plan step 5 in
+[checkpoint-report-step4.md](checkpoint-report-step4.md)). Then lint and
+auto-fix ([roadmap](roadmap.md) step 5).
 
 After that: the terminal, the git panel, and Live mode.

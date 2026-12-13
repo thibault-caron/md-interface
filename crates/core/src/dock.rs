@@ -1,8 +1,7 @@
 //! Docks are the toggleable side/bottom areas. Each holds one or more panels;
 //! one panel is visible at a time and a small header switches between them.
 
-use std::rc::Rc;
-
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::{
     ActiveTheme as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -20,14 +19,12 @@ pub trait Panel: Render {
     /// Stable id, used to activate the panel from an action.
     fn panel_id(&self) -> &'static str;
     fn title(&self) -> SharedString;
-    fn default_position(&self) -> DockPosition;
 }
 
 /// Type-erased handle so a `Dock` can store panels of different types.
 pub trait PanelHandle: 'static {
     fn panel_id(&self, cx: &App) -> &'static str;
     fn title(&self, cx: &App) -> SharedString;
-    fn default_position(&self, cx: &App) -> DockPosition;
     fn view(&self) -> AnyView;
 }
 
@@ -38,9 +35,6 @@ impl<T: Panel> PanelHandle for Entity<T> {
     fn title(&self, cx: &App) -> SharedString {
         self.read(cx).title()
     }
-    fn default_position(&self, cx: &App) -> DockPosition {
-        self.read(cx).default_position()
-    }
     fn view(&self) -> AnyView {
         self.clone().into()
     }
@@ -48,7 +42,7 @@ impl<T: Panel> PanelHandle for Entity<T> {
 
 pub struct Dock {
     position: DockPosition,
-    panels: Vec<Rc<dyn PanelHandle>>,
+    panels: Vec<Box<dyn PanelHandle>>,
     active: usize,
     open: bool,
 }
@@ -63,11 +57,7 @@ impl Dock {
         }
     }
 
-    pub fn position(&self) -> DockPosition {
-        self.position
-    }
-
-    pub fn add_panel(&mut self, panel: Rc<dyn PanelHandle>, cx: &mut Context<Self>) {
+    pub fn add_panel(&mut self, panel: Box<dyn PanelHandle>, cx: &mut Context<Self>) {
         self.panels.push(panel);
         cx.notify();
     }
@@ -148,12 +138,4 @@ impl Render for Dock {
             DockPosition::Bottom => dock.h(px(240.)).w_full().flex_shrink_0().border_t_1(),
         }
     }
-}
-
-fn h_flex() -> Div {
-    div().flex().flex_row().items_center()
-}
-
-fn v_flex() -> Div {
-    div().flex().flex_col()
 }

@@ -33,24 +33,27 @@ impl Workspace {
         {
             let tree = cx.new(|_| panel_tree::FileTreePanel::new(root.clone()));
             subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open_file));
-            left.update(cx, |dock, cx| dock.add_panel(std::rc::Rc::new(tree), cx));
+            left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
         }
         #[cfg(feature = "git")]
         {
             let git = cx.new(|_| panel_git::GitPanel::new(root.clone()));
             subscriptions.push(cx.subscribe_in(&git, window, Self::on_open_file));
-            left.update(cx, |dock, cx| dock.add_panel(std::rc::Rc::new(git), cx));
+            left.update(cx, |dock, cx| dock.add_panel(Box::new(git), cx));
         }
         #[cfg(feature = "terminal")]
         {
             let terminal = cx.new(|_| panel_terminal::TerminalPanel::new(root.clone()));
             bottom.update(cx, |dock, cx| {
-                dock.add_panel(std::rc::Rc::new(terminal), cx);
+                dock.add_panel(Box::new(terminal), cx);
                 dock.toggle(cx); // start hidden, like Zed
             });
         }
         let _ = &root; // Unused when every panel is compiled out.
 
+        // Before opening the file, which focuses its view.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         if let Some(file) = file {
             main.update(cx, |main, cx| main.open(file, window, cx));
         }
@@ -63,9 +66,6 @@ impl Workspace {
                 crate::theme::apply(ThemeSetting::System, window, cx)
             }));
         }
-
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
 
         // Closing the window quits, after asking about unsaved files.
         let this = cx.entity().downgrade();

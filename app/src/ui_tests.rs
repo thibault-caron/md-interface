@@ -29,6 +29,10 @@ struct TempFile(PathBuf);
 
 impl TempFile {
     fn new(text: &str) -> Self {
+        Self::named("test.md", text)
+    }
+
+    fn named(name: &str, text: &str) -> Self {
         static N: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "mdi-ui-test-{}-{}",
@@ -36,7 +40,7 @@ impl TempFile {
             N.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("test.md");
+        let file = dir.join(name);
         std::fs::write(&file, text).unwrap();
         Self(file)
     }
@@ -188,4 +192,19 @@ fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a");
+}
+
+/// A file given on the command line gets the keyboard focus (a text file
+/// opens in Source mode: typing goes straight to it).
+#[gpui_kit::test]
+fn opened_file_has_focus(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.input("b", cx);
+        window.press("ctrl-s", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "ba");
 }

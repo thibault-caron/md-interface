@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::*;
-use mdi_core::{DockPosition, Panel};
+use mdi_core::Panel;
 
 pub const PANEL_ID: &str = "terminal";
 
@@ -26,9 +26,6 @@ impl Panel for TerminalPanel {
     }
     fn title(&self) -> SharedString {
         "Terminal".into()
-    }
-    fn default_position(&self) -> DockPosition {
-        DockPosition::Bottom
     }
 }
 

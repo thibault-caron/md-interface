@@ -24,6 +24,7 @@ Due at the **first** of these that comes up. The next one is written in
 | Date | Lines of Rust | Notes |
 |---|---|---|
 | 2026-12-13 | ~4,100 | Baseline (no review yet); `mdi_text` split out for portability. |
+| 2026-12-13 | ~6,700 | After step 4: [checkpoint-report-step4.md](checkpoint-report-step4.md). |
 
 ## How to run one
 

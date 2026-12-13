@@ -137,12 +137,22 @@ impl MainArea {
         if !preview.needs_update() {
             return;
         }
-        let text = tab.document.text(cx);
-        if preview.reparse(&text) {
-            return;
-        }
+        // Cloning the rope is cheap; the first parse copies it to a string
+        // off the UI thread.
+        let rope = tab.document.editor.read(cx).text().clone();
+        let text = if preview.is_ready() {
+            let text = rope.to_string();
+            if preview.reparse(&text) {
+                return;
+            }
+            Some(text)
+        } else {
+            None
+        };
         let editor = tab.document.editor.clone();
-        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text) });
+        let parsed = cx.background_spawn(async move {
+            mdi_markdown::parse(&text.unwrap_or_else(|| rope.to_string()))
+        });
         let task = cx.spawn(async move |this, cx| {
             let parsed = parsed.await;
             this.update(cx, |this, cx| {
@@ -422,22 +432,14 @@ impl MainArea {
             self.close_tab(self.active, window, cx);
             return;
         }
-        if self.prompting {
-            return;
-        }
-        self.prompting = true;
         let editor = tab.document.editor.clone();
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &format!("Save changes to {}?", tab.document.file_name()),
-            Some(UNSAVED_DETAIL),
-            &["Save", "Don't Save", "Cancel"],
-            cx,
-        );
+        let message = format!("Save changes to {}?", tab.document.file_name());
+        let Some(answer) = self.ask_to_save(&message, UNSAVED_DETAIL, "Save", window, cx) else {
+            return;
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await.ok();
+            let answer = answer.await;
             this.update_in(cx, |this, window, cx| {
-                this.prompting = false;
                 // Find the tab again: others may have been closed meanwhile.
                 let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) else {
                     return;
@@ -480,10 +482,6 @@ impl MainArea {
         if names.is_empty() {
             return Task::ready(true);
         }
-        if self.prompting {
-            return Task::ready(false);
-        }
-        self.prompting = true;
         let (message, save) = match names.as_slice() {
             [one] => (format!("Save changes to {one}?"), "Save"),
             _ => (
@@ -496,30 +494,51 @@ impl MainArea {
         } else {
             UNSAVED_DETAIL.to_string()
         };
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &message,
-            Some(&detail),
-            &[save, "Don't Save", "Cancel"],
-            cx,
-        );
+        let Some(answer) = self.ask_to_save(&message, &detail, save, window, cx) else {
+            return Task::ready(false);
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await.ok();
-            this.update_in(cx, |this, _, cx| {
-                this.prompting = false;
-                match answer {
-                    Some(PROMPT_SAVE) => {
-                        let dirty: Vec<usize> = (0..this.tabs.len())
-                            .filter(|&ix| this.tabs[ix].document.dirty)
-                            .collect();
-                        dirty.into_iter().all(|ix| this.save_tab(ix, cx))
-                    }
-                    Some(PROMPT_DISCARD) => true,
-                    _ => false,
+            let answer = answer.await;
+            this.update_in(cx, |this, _, cx| match answer {
+                Some(PROMPT_SAVE) => {
+                    let dirty: Vec<usize> = (0..this.tabs.len())
+                        .filter(|&ix| this.tabs[ix].document.dirty)
+                        .collect();
+                    dirty.into_iter().all(|ix| this.save_tab(ix, cx))
                 }
+                Some(PROMPT_DISCARD) => true,
+                _ => false,
             })
             .unwrap_or(false)
         })
+    }
+
+    /// Asks Save (`save` label) / Don't Save / Cancel; resolves to the
+    /// button's index. `None` if a prompt is already open.
+    fn ask_to_save(
+        &mut self,
+        message: &str,
+        detail: &str,
+        save: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<usize>>> {
+        if self.prompting {
+            return None;
+        }
+        self.prompting = true;
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            message,
+            Some(detail),
+            &[save, "Don't Save", "Cancel"],
+            cx,
+        );
+        Some(cx.spawn(async move |this, cx| {
+            let answer = answer.await.ok();
+            this.update(cx, |this, _| this.prompting = false).ok();
+            answer
+        }))
     }
 
     pub fn save_active(&mut self, cx: &mut Context<Self>) {

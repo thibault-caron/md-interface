@@ -3,27 +3,30 @@
 //! Planned implementation: `gix` for status/diff, falling back to the `git`
 //! CLI for write operations (commit, push) to respect user hooks and config.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
-use mdi_core::{DockPosition, OpenFile, Panel};
+use mdi_core::{OpenFile, Panel};
 
 pub const PANEL_ID: &str = "git";
 
 pub struct GitPanel {
-    root: PathBuf,
+    /// Read once: `render` runs on every frame while the panel is shown.
+    branch: Option<String>,
 }
 
 impl EventEmitter<OpenFile> for GitPanel {}
 
 impl GitPanel {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            branch: Self::branch(&root),
+        }
     }
 
     /// Reads `.git/HEAD` to show the current branch. Placeholder until gix.
-    fn branch(&self) -> Option<String> {
-        let head = std::fs::read_to_string(self.root.join(".git/HEAD")).ok()?;
+    fn branch(root: &Path) -> Option<String> {
+        let head = std::fs::read_to_string(root.join(".git/HEAD")).ok()?;
         Some(match head.trim().strip_prefix("ref: refs/heads/") {
             Some(branch) => branch.to_string(),
             None => format!("detached at {}", &head.trim()[..head.trim().len().min(8)]),
@@ -38,14 +41,11 @@ impl Panel for GitPanel {
     fn title(&self) -> SharedString {
         "Git".into()
     }
-    fn default_position(&self) -> DockPosition {
-        DockPosition::Left
-    }
 }
 
 impl Render for GitPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let text = match self.branch() {
+        let text = match &self.branch {
             Some(branch) => format!("Branch: {branch}\n(changes list: not implemented yet)"),
             None => "Not a git repository".to_string(),
         };

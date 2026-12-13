@@ -83,6 +83,11 @@ impl PreviewState {
         self.parsing.is_none() && (!self.ready || !self.change.is_none())
     }
 
+    /// A first parse is done: [`Self::reparse`] can work.
+    pub(crate) fn is_ready(&self) -> bool {
+        self.ready
+    }
+
     /// Re-parses around the edits; `false` if the whole text must be
     /// parsed instead (then call [`Self::start_full_parse`]).
     pub(crate) fn reparse(&mut self, text: &str) -> bool {
