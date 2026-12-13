@@ -4,7 +4,9 @@
 
 mod emphasis;
 mod heading;
+mod indent;
 mod list;
+mod renumber;
 mod task;
 
 use std::ops::Range;
@@ -13,6 +15,7 @@ use mdi_text::Transaction;
 
 pub use emphasis::{toggle_bold, toggle_code, toggle_italic, toggle_strikethrough};
 pub use heading::{heading_down, heading_up};
+pub use indent::{indent_list, outdent_list};
 pub use list::continue_list;
 pub use task::toggle_task;
 

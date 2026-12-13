@@ -28,6 +28,11 @@ pub const PREVIEW_CONTEXT: &str = "MarkdownPreview";
 /// A markdown command: `(text, selection) -> Transaction`.
 type Command = fn(&str, Range<usize>) -> Transaction;
 
+/// Lines above and below the cursor that list commands see: enough to find
+/// a nested item's parent and to renumber an ordered list (longer lists are
+/// renumbered only that far).
+const LIST_CONTEXT: usize = 200;
+
 pub struct TabItem {
     pub document: Document,
     pub mode: ViewMode,
@@ -307,16 +312,26 @@ impl MainArea {
     /// List continuation on `Enter`. Returns false when it does not apply,
     /// so the editor inserts a plain line break.
     fn continue_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // Enough lines above to find the parent of a nested item.
-        self.run_command_with(200, commands::continue_list, window, cx)
+        self.run_command_with(LIST_CONTEXT, commands::continue_list, window, cx)
     }
 
-    /// Runs `command` on the lines of the selection plus `lines_above`, so a
-    /// command never copies the whole document. Commands only look at the
-    /// lines they change (and lines above, for `lines_above`).
+    /// `Tab` / `Shift+Tab` on list items. Returns false when the cursor is
+    /// not in a list item, so the editor indents as usual.
+    fn indent_list(&mut self, outdent: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let command = if outdent {
+            commands::outdent_list
+        } else {
+            commands::indent_list
+        };
+        self.run_command_with(LIST_CONTEXT, command, window, cx)
+    }
+
+    /// Runs `command` on the lines of the selection plus `around` lines
+    /// above and below, so a command never copies the whole document.
+    /// Commands only look at the lines they change (and the lines around).
     fn run_command_with(
         &mut self,
-        lines_above: usize,
+        around: usize,
         command: impl FnOnce(&str, Range<usize>) -> Option<Transaction>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -334,7 +349,8 @@ impl MainArea {
             let selection = state.selected_range();
             let first = rope.offset_to_point(selection.start).row;
             let last = rope.offset_to_point(selection.end).row;
-            let start = rope.line_start_offset(first.saturating_sub(lines_above));
+            let start = rope.line_start_offset(first.saturating_sub(around));
+            let last = (last + around).min(rope.lines_len().saturating_sub(1));
             let end = rope.line_end_offset(last);
             let text = rope.slice(start..end).to_string();
             (start, text, selection.start - start..selection.end - start)

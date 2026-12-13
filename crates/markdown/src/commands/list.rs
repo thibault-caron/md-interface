@@ -9,13 +9,21 @@
 //! - Anywhere else (not a list item, cursor in the marker, selection over
 //!   several lines): `None`, the editor inserts a plain line break.
 //!
-//! Following items of an ordered list are not renumbered.
+//! Then the ordered list(s) around the cursor are renumbered
+//! ([`super::renumber`]).
 
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
 
 pub fn continue_list(text: &str, selection: Range<usize>) -> Option<Transaction> {
+    let tx = continue_only(text, selection)?;
+    Some(super::renumber::after(text, tx, |tx| {
+        tx.selection.iter().map(|s| s.start).collect()
+    }))
+}
+
+fn continue_only(text: &str, selection: Range<usize>) -> Option<Transaction> {
     let line_start = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
     let line_end = text[selection.start..]
         .find('\n')
@@ -67,20 +75,21 @@ pub fn continue_list(text: &str, selection: Range<usize>) -> Option<Transaction>
 }
 
 /// A list item line, as byte positions in the line.
-struct Item {
+pub(super) struct Item {
     /// The bullet or the number with its `.`/`)`.
-    marker: Range<usize>,
+    pub marker: Range<usize>,
     /// End of the spaces after the marker (before a task box).
-    after_marker: usize,
+    pub after_marker: usize,
     /// Where the item's text starts (after the box of a task).
-    content: usize,
-    task: bool,
-    /// Width of the indent and quote markers before the marker.
-    indent: usize,
+    pub content: usize,
+    pub task: bool,
+    /// Width of the indent and quote markers before the marker (a tab
+    /// counts as 4).
+    pub indent: usize,
 }
 
 impl Item {
-    fn parse(line: &str) -> Option<Item> {
+    pub fn parse(line: &str) -> Option<Item> {
         let b = line.as_bytes();
         let blank = |c: u8| c == b' ' || c == b'\t';
         let mut i = 0;
@@ -135,6 +144,11 @@ impl Item {
         })
     }
 
+    /// The number of an ordered item.
+    pub fn number(&self, line: &str) -> Option<u64> {
+        line[self.marker.start..self.marker.end - 1].parse().ok()
+    }
+
     /// The marker of the item that follows this one.
     fn next_marker(&self, line: &str) -> String {
         let m = &line[self.marker.clone()];
@@ -155,7 +169,7 @@ fn is_thematic_break(s: &str) -> bool {
 /// Start of the closest line above `line_start` that is a list item less
 /// indented than `indent`, if `indent > 0`. Stops at an unindented line that
 /// is not an item.
-fn parent(text: &str, line_start: usize, indent: usize) -> Option<usize> {
+pub(super) fn parent(text: &str, line_start: usize, indent: usize) -> Option<usize> {
     if indent == 0 {
         return None;
     }
@@ -198,6 +212,16 @@ mod tests {
         assert_eq!(enter("9) a|"), "9) a\n10) |");
         assert_eq!(enter("-   a|"), "-   a\n-   |");
         assert_eq!(enter("> - a|"), "> - a\n> - |");
+    }
+
+    #[test]
+    fn renumbers_ordered_lists() {
+        assert_eq!(enter("1. a|\n2. b"), "1. a\n2. |\n3. b");
+        assert_eq!(enter("1. ab|cd\n2. e"), "1. ab\n2. |cd\n3. e");
+        assert_eq!(
+            enter("1. a\n   1. x\n   2. |\n2. b"),
+            "1. a\n   1. x\n2. |\n3. b"
+        );
     }
 
     #[test]

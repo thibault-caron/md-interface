@@ -16,7 +16,8 @@
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list
-   continuation on `Enter` *(done)*. Then: code review checkpoint
+   continuation on `Enter`, `Tab`/`Shift+Tab` on list items, renumbering
+   ordered lists *(done)*. Then: code review checkpoint
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** decide rumdl vs own rules, diagnostics in Source
    view, fix one / fix all, `.markdownlint.json` support.
@@ -26,7 +27,13 @@
    checkpoint, and move the preview into its own portable crate
    ([portability.md](portability.md)).
 
-Later: drag-to-resize docks, file watching (size+mtime first, then an
+Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
+each tab (a `•` dot while modified, `×` on hover), middle-click, a tab
+context menu (Close, Close Others, Close to the Right, Close Saved, Close
+All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
+context menus on the panels (file tree, git, terminal), the tab bar and
+the editor/preview (cut/copy/paste, markdown commands, ...);
+drag-to-resize docks, file watching (size+mtime first, then an
 xxh3 hash of the content to ignore same-content changes and our own saves), saved layout and open tabs, scroll
 sync between modes, settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`).

@@ -1,7 +1,7 @@
 //! Raw text editor: gpui-component's code editor (rope, undo, selections,
 //! search, soft wrap; only visible lines are laid out).
 
-use gpui_kit::component::input::{Editor, Enter};
+use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
     HeadingDown, HeadingUp, ToggleBold, ToggleCode, ToggleItalic, ToggleStrikethrough, ToggleTask,
@@ -45,6 +45,16 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
         .capture_action(cx.listener(|this, action: &Enter, window, cx| {
             let plain = !action.secondary && !action.shift;
             if plain && this.single_cursor(cx) && this.continue_list(window, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+            if this.single_cursor(cx) && this.indent_list(false, window, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+            if this.single_cursor(cx) && this.indent_list(true, window, cx) {
                 cx.stop_propagation();
             }
         }))

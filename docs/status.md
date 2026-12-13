@@ -55,9 +55,15 @@ _Last updated: 2026-12-13_
   into `- [ ]` tasks. Heading up adds a `#` (plain line -> `# `), down
   removes one. **`Enter` in a list item** continues the list (same indent,
   quote markers, bullet or next number, `[ ] ` for tasks); on an empty item
-  it outdents to the parent's level, or ends the list. They live in
+  it outdents to the parent's level, or ends the list. **`Tab` /
+  `Shift+Tab` in a list item** (anywhere in the line, or on all selected
+  lines) nests it under the item above / moves it to its parent's level.
+  After `Enter`, `Tab` and `Shift+Tab`, ordered lists around are
+  **renumbered** (a nested list starts at 1, a top-level one keeps its
+  first number). Outside lists, `Tab` / `Shift+Tab` work as before. They live in
   `crates/markdown` (crate `mdi_markdown`) as pure functions, and only see
-  the lines they touch (plus 200 lines above for `Enter`), so they don't
+  the lines they touch (plus 200 lines around for list commands, so a
+  longer ordered list is renumbered only that far), so they don't
   copy big documents. These shortcuts only apply inside a markdown editor
   (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
   left dock.
@@ -130,9 +136,8 @@ _Last updated: 2026-12-13_
   already in the dependency tree.
 - **Markdown commands use one selection:** with several cursors, only the
   active one is used (`Enter` with several cursors is a plain line break).
-  Not done yet: renumbering the rest of an ordered list after `Enter`,
-  `Tab`/`Shift+Tab` on list items, and skipping list continuation inside
-  fenced code blocks. `Ctrl+Shift+[`/`]` need those keys on the
+  Not done yet: skipping list commands inside fenced code blocks, and
+  re-aligning children when a number gets wider (`9.` -> `10.`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
 - **Rust version:** `gpui-kit` 0.13 needs Rust 1.100 or newer. The workspace
   declares `rust-version = "1.100"`, so an older compiler gives a clear error.
@@ -157,10 +162,8 @@ step 4 (markdown commands), or at ~7,000 lines of Rust (5,500 on
 
 ## Next step
 
-The rest of
-[roadmap](roadmap.md) step 4: `Tab`/`Shift+Tab` on list items,
-renumbering ordered lists, table insert/format, TOC; then the code review
-checkpoint.
+The rest of [roadmap](roadmap.md) step 4: table insert/format, TOC; then the code
+review checkpoint.
 
 After that: lint and auto-fix, then the terminal, the git panel, and Live
 mode.
