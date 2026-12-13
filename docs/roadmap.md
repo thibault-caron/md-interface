@@ -12,8 +12,8 @@
    replacing the temporary `TextView`. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
-   insert/format, TOC. They need only the edit API, so the simple ones can
-   start right after step 2.
+   insert/format, TOC. They need only the edit API. Bold, italic and toggle
+   task *(done)*.
 5. **Lint and auto-fix:** decide rumdl vs own rules, diagnostics in Source
    view, fix one / fix all, `.markdownlint.json` support.
 6. **Terminal panel:** `alacritty_terminal`.

@@ -20,5 +20,9 @@ gpui_kit::actions!(
         CloseTab,
         // Files
         Save,
+        // Markdown editing (key context `MarkdownEditor`)
+        ToggleBold,
+        ToggleItalic,
+        ToggleTask,
     ]
 );

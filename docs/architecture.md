@@ -87,7 +87,8 @@ md-interface/
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
     │                       # Document, ViewMode, events, Settings
     ├── main_area/          # tabs, mode switcher, views (preview/source/live)
-    ├── markdown/           # (planned) parser, model, extensions, commands, lint
+    ├── markdown/           # crate `mdi_markdown`: commands; (planned) parser,
+    │                       # model, extensions, lint
     ├── panel_tree/         # folder tree
     ├── panel_git/          # git panel
     └── panel_terminal/     # terminal panel
@@ -97,6 +98,7 @@ md-interface/
 
 ```
 app ──► main_area, panel_* ──► mdi_core ──► shared ──► gpui-kit
+main_area ──► mdi_markdown ──► mdi_core
 ```
 
 - **`shared`** knows nothing about the app. Generic, reusable code only: pure
@@ -104,8 +106,11 @@ app ──► main_area, panel_* ──► mdi_core ──► shared ──► g
 - **`core`** (crate name `mdi_core`, because a crate called `core` would shadow
   Rust's built-in `core`) holds the app's contracts and state types: actions,
   the `Panel` trait, `Dock`, `Document`, `ViewMode`, events.
-- **Feature crates** (`main_area`, `panel_*`) depend only on `core` and
-  `shared`, **never on each other**.
+- **Feature crates** (`main_area`, `panel_*`) depend only on `core`,
+  `shared` and library crates, **never on each other**.
+- **`mdi_markdown`** (folder `crates/markdown`) is a library crate, not a
+  feature: markdown logic with no UI (commands now; parser, model, lint
+  later). Any feature crate may use it.
 - **`app`** is the only place where feature crates meet. It builds the panels,
   puts them in docks, and routes events (for example, the tree emits
   `OpenFile`, and the app forwards it to the main area).

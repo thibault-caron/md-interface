@@ -108,6 +108,9 @@ these from the editor. Status in brackets.
   optional selection (byte range in the *new* text) to set afterwards.
 - `compose(old)` returns the covering span and its replacement (pure, tested).
 - `map_offset(offset)` moves a position through the transaction (pure, tested).
+  `map_offset_after` is the same, except text inserted exactly at the
+  offset ends up before it (a cursor where `- [ ] ` is inserted moves
+  after it).
 - `apply(&editor, window, cx)` selects the covering span and calls
   `EditorState::replace`, an atomic edit, so it is one undo step.
 

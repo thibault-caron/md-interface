@@ -4,7 +4,7 @@
 
 mod views;
 
-use std::{path::PathBuf, time::Duration};
+use std::{ops::Range, path::PathBuf, time::Duration};
 
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::{
@@ -14,7 +14,15 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
-use mdi_core::{Document, ViewMode};
+use mdi_core::{Document, Transaction, ViewMode};
+use shared::FileKind;
+
+/// Key context around the Source editor of a markdown file, for the
+/// markdown command bindings (`Ctrl+B` = bold there, not the dock).
+pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
+
+/// A markdown command: `(text, selection) -> Transaction`.
+type Command = fn(&str, Range<usize>) -> Transaction;
 
 pub struct TabItem {
     pub document: Document,
@@ -107,6 +115,22 @@ impl MainArea {
             let editor = tab.document.editor.clone();
             editor.update(cx, |state, cx| state.focus(window, cx));
         }
+    }
+
+    /// Runs a markdown command on the active tab's editor, as one undo step.
+    fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if tab.document.kind != FileKind::Markdown {
+            return;
+        }
+        let editor = tab.document.editor.clone();
+        let (text, selection) = {
+            let state = editor.read(cx);
+            (state.value(), state.selected_range())
+        };
+        command(&text, selection).apply(&editor, window, cx);
     }
 
     pub fn set_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {

@@ -8,7 +8,10 @@ those (footnotes, for example) and add their own. So the code is split by
 **extension**, not by flavor: a `github/` folder next to an `obsidian/` folder
 would end up duplicating code.
 
-### Planned crate (`crates/markdown`, created with the real Preview work)
+### Crate (`crates/markdown`, crate name `mdi_markdown`)
+
+Exists with `commands/` only; the rest below is planned. The crate name
+avoids a clash with the `markdown` crate already in the dependency tree.
 
 ```
 crates/markdown/src/
@@ -114,10 +117,21 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   editors; a `"lint"` key in `settings.json` can turn linting off.
 - `main_area` only draws diagnostics and maps keys to commands.
 
-### Open decision: `Ctrl+B`
+### Done so far
 
-`Ctrl+B` toggles the left dock today (like Zed and VS Code), and is also the
-usual "bold" shortcut. Planned answer, as in VS Code with Markdown All in One:
-GPUI key contexts. Inside a markdown editor `Ctrl+B` means bold; elsewhere it
-toggles the dock (still reachable with `Ctrl+Shift+E`). Same check for
-`Ctrl+I`, `Ctrl+Shift+V` and the others when they are added.
+`commands::{toggle_bold, toggle_italic, toggle_task}`. Each takes the text
+and one selection; tests use `|` / `«...»` notation
+(`commands::test_util::run`). `MainArea::run_command` reads the active
+editor's text and selection, runs the command and applies the transaction.
+
+### Keys: `Ctrl+B` and key contexts
+
+`Ctrl+B` toggles the left dock (like Zed and VS Code) and is also the usual
+"bold" shortcut. As in VS Code with Markdown All in One, GPUI key contexts
+decide: the Source view of a markdown file is wrapped in the
+`MarkdownEditor` context (`main_area::MARKDOWN_CONTEXT`), and the bindings in
+`app/src/keymap.rs` with that context win there, since GPUI prefers the
+deepest matching context. Elsewhere `Ctrl+B` toggles the dock (also
+`Ctrl+Shift+E`). Check new shortcuts against `Input`'s own bindings
+(`gpui-base` `input/base/state.rs`). Preview and Live will need the same
+context once they edit.

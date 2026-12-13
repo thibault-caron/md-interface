@@ -1,0 +1,10 @@
+[package]
+name = "mdi_markdown"
+description = "Markdown logic with no UI: commands (bold, italic, tasks...) as pure functions returning a Transaction. Parser, model and lint come later."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mdi_core.workspace = true

@@ -4002,6 +4002,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "mdi_core",
+ "mdi_markdown",
  "shared",
 ]
 
@@ -4094,6 +4095,13 @@ dependencies = [
  "serde_json",
  "shared",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mdi_markdown"
+version = "0.1.0"
+dependencies = [
+ "mdi_core",
 ]
 
 [[package]]

@@ -3,6 +3,9 @@
 use gpui_kit::*;
 use mdi_core::actions::*;
 
+/// Set by `main_area` around the editor of a markdown file.
+const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
+
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, None),
@@ -21,5 +24,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-s", Save, None),
+        // Only in a markdown Source editor: elsewhere Ctrl+B still toggles
+        // the left dock (the deeper key context wins).
+        KeyBinding::new("ctrl-b", ToggleBold, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-i", ToggleItalic, Some(MARKDOWN)),
+        KeyBinding::new("alt-c", ToggleTask, Some(MARKDOWN)),
     ]);
 }

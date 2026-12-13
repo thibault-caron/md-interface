@@ -76,11 +76,22 @@ impl Transaction {
     /// Where `offset` (in the old text) ends up after the transaction.
     /// Offsets inside a replaced range move to the end of its new text.
     pub fn map_offset(&self, offset: usize) -> usize {
+        self.map(offset, false)
+    }
+
+    /// Like [`Self::map_offset`], but text inserted exactly at `offset` ends
+    /// up before it: a cursor where `- [ ] ` is inserted moves after it.
+    pub fn map_offset_after(&self, offset: usize) -> usize {
+        self.map(offset, true)
+    }
+
+    fn map(&self, offset: usize, after_inserts: bool) -> usize {
         let mut edits: Vec<&Edit> = self.edits.iter().collect();
         edits.sort_by_key(|e| (e.range.start, e.range.end));
         let mut delta: isize = 0;
         for edit in edits {
-            if edit.range.end <= offset && !(edit.range.is_empty() && edit.range.start == offset) {
+            let insert_here = edit.range.is_empty() && edit.range.start == offset;
+            if edit.range.end <= offset && (after_inserts || !insert_here) {
                 delta += edit.text.len() as isize - edit.range.len() as isize;
             } else if edit.range.start < offset {
                 // Inside the replaced range.
@@ -146,5 +157,14 @@ mod tests {
         let tx = Transaction::new(vec![Edit::new(2..6, "xy")]);
         assert_eq!(tx.map_offset(4), 4);
         assert_eq!(tx.map_offset(7), 5);
+    }
+
+    #[test]
+    fn map_offset_after_moves_past_inserts() {
+        let tx = Transaction::new(vec![Edit::new(0..0, "- [ ] "), Edit::new(4..5, "")]);
+        assert_eq!(tx.map_offset(0), 0);
+        assert_eq!(tx.map_offset_after(0), 6);
+        assert_eq!(tx.map_offset_after(3), 9);
+        assert_eq!(tx.map_offset_after(6), 11);
     }
 }

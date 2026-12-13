@@ -41,8 +41,16 @@ _Last updated: 2026-12-13_
   for all modified files (Save All / Don't Save / Cancel). A failed save
   cancels the close or quit.
 - **Edit API:** `mdi_core::Transaction` (a list of `Edit`s) applied as one
-  undo step, plus `map_offset` to move positions through it. Not used by any
-  command yet.
+  undo step, plus `map_offset` / `map_offset_after` to move positions
+  through it.
+- **Markdown commands** (Source mode, markdown files, one undo step each):
+  `Ctrl+B` bold, `Ctrl+I` italic, `Alt+C` toggle task. Bold/italic wrap the
+  selection or the word at the cursor, or unwrap it if already wrapped
+  (`*`, `**`, `***`, and existing `_` emphasis). Toggle task checks/unchecks
+  tasks, or turns list items and plain lines into `- [ ]` tasks. They live
+  in `crates/markdown` (crate `mdi_markdown`) as pure functions. `Ctrl+B`
+  only means bold inside a markdown editor (key context `MarkdownEditor`);
+  elsewhere it still toggles the left dock.
 - **Theme & settings:** dark theme by default. An optional
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
@@ -68,7 +76,10 @@ _Last updated: 2026-12-13_
   core + main area only.
 - **Folder name vs crate name:** the folder is `crates/core`, but the crate is
   named `mdi_core`. A crate called `core` would clash with Rust's own built-in
-  `core`.
+  `core`. Same for `crates/markdown` = `mdi_markdown`: a `markdown` crate is
+  already in the dependency tree.
+- **Markdown commands use one selection:** with several cursors, only the
+  active one is used.
 - **Rust version:** `gpui-kit` 0.13 needs Rust 1.100 or newer. The workspace
   declares `rust-version = "1.100"`, so an older compiler gives a clear error.
   Update with `rustup update stable`.
@@ -86,9 +97,10 @@ _Last updated: 2026-12-13_
 
 ## Next step
 
-The first markdown commands (bold, italic, toggle task) on top of
-`Transaction`, which also settles the `Ctrl+B` key context question.
+The fast markdown preview ([roadmap](roadmap.md) step 3): the parser and
+block model in `crates/markdown`, and a virtualized block renderer replacing
+the temporary `TextView`.
 
-After that, following the [roadmap](roadmap.md): the fast markdown
-preview, more markdown commands, lint and auto-fix, then the terminal, the git
+After that: more markdown commands (strikethrough, inline code, headings,
+list continuation on `Enter`), lint and auto-fix, then the terminal, the git
 panel, and Live mode.
