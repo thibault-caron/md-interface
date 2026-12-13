@@ -27,10 +27,13 @@
   (canonical paths: symlinks, `..`, and letter case on Windows).
 - `Document::text(cx)` copies the whole text: use it for saving and the
   preview, not per keystroke.
-- `main_area::TabItem` = `Document` + `ViewMode` + a `PreviewState`
-  (parsed blocks, list scroll state, selection; made the first time the
-  Preview is shown, updated around edits only while shown) + the
-  subscription to the editor's `InputEditsEvent` (calls `note_edits`).
+- `main_area::TabItem` = `Document` + `ViewMode` + the Preview, an
+  `Entity<mdi_markdown_view::MarkdownView>` (parsed blocks, list scroll
+  state, selection; made the first time the Preview is shown, re-parsed
+  around edits only while shown) + the subscription to the editor's
+  `InputEditsEvent` (calls `note_edits`, and the Preview's `note_edit`).
+  `MainArea` feeds it text in `render` (`MarkdownView::sync`) and opens
+  the links it emits (`PreviewEvent::LinkClicked`).
 - Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
   (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
   through `window.prompt`. On Linux GPUI draws that dialog itself.

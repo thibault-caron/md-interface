@@ -1,0 +1,388 @@
+//! Builds the elements: one list row per block, styled texts with the
+//! selection and clickable links, and mouse handling per row.
+
+use std::{ops::Range, rc::Rc};
+
+use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use mdi_markdown::model::{Align, Block, BlockKind, Inlines, ListMarker, Style, Table};
+use mdi_markdown::selection::{TextPos, selected_range};
+
+use crate::actions::{
+    Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
+    SelectAll,
+};
+use crate::{KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
+
+/// Max width of the text column, like a book page.
+const COLUMN_WIDTH: f32 = 820.;
+/// Indent per list or quote level.
+const INDENT: f32 = 24.;
+
+impl Render for MarkdownView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.style.clone();
+        let parsed = self.parsed.clone();
+        let list_state = self.list.clone();
+        let selection = self.ordered_selection();
+        let this = cx.entity().downgrade();
+        let count = parsed.blocks.len();
+        let items = list(list_state.clone(), move |ix, _, _| {
+            let block = &parsed.blocks[ix];
+            let mut texts = Texts {
+                p: &style,
+                this: &this,
+                block: ix,
+                cell: 0,
+                selection,
+                layouts: Vec::new(),
+            };
+            let body = block_element(block, &mut texts);
+            let layouts = Rc::new(texts.layouts);
+            div()
+                .id(ix)
+                .w_full()
+                .flex()
+                .justify_center()
+                .px_8()
+                .when(ix == 0, |d| d.pt_6())
+                .when(ix + 1 == count, |d| d.pb_16())
+                .cursor(CursorStyle::IBeam)
+                .on_mouse_down(MouseButton::Left, {
+                    let (this, layouts) = (this.clone(), layouts.clone());
+                    move |event, window, cx| {
+                        let pos = hit(ix, &layouts, event.position);
+                        this.update(cx, |this, cx| this.mouse_down(pos, event, window, cx))
+                            .ok();
+                    }
+                })
+                .on_mouse_move({
+                    let this = this.clone();
+                    move |event, _, cx| {
+                        let pressed = event.pressed_button == Some(MouseButton::Left);
+                        let pos = hit(ix, &layouts, event.position);
+                        this.update(cx, |this, cx| this.mouse_drag(pos, pressed, cx))
+                            .ok();
+                    }
+                })
+                .child(div().w_full().max_w(px(COLUMN_WIDTH)).child(body))
+                .into_any_element()
+        })
+        .size_full();
+
+        div()
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .key_context(KEY_CONTEXT)
+            .font_family(self.style.font_family.clone())
+            .text_color(self.style.text)
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.mouse_up(cx)),
+            )
+            .on_action(cx.listener(|this, _: &CopyText, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
+            .on_action(scroll::<ScrollUp>(Scroll::Line(-1.), cx))
+            .on_action(scroll::<ScrollDown>(Scroll::Line(1.), cx))
+            .on_action(scroll::<PageUp>(Scroll::Page(-1.), cx))
+            .on_action(scroll::<PageDown>(Scroll::Page(1.), cx))
+            .on_action(scroll::<ScrollToTop>(Scroll::Top, cx))
+            .on_action(scroll::<ScrollToBottom>(Scroll::Bottom, cx))
+            .child(items)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(Scrollbar::vertical(&list_state)),
+            )
+    }
+}
+
+/// The action listener for one scroll action.
+fn scroll<A: Action>(
+    scroll: Scroll,
+    cx: &mut Context<MarkdownView>,
+) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+    cx.listener(move |this, _: &A, _, cx| this.scroll(scroll, cx))
+}
+
+/// Which place of block `block` a mouse position points to: the closest
+/// text of the row (`layouts`, one per cell), and the closest byte in it.
+fn hit(block: usize, layouts: &[TextLayout], position: Point<Pixels>) -> TextPos {
+    let distance = |bounds: Bounds<Pixels>| {
+        let dx = (bounds.left() - position.x)
+            .max(position.x - bounds.right())
+            .max(px(0.));
+        let dy = (bounds.top() - position.y)
+            .max(position.y - bounds.bottom())
+            .max(px(0.));
+        // Rows of a table first, then the column.
+        (dy, dx)
+    };
+    let closest = layouts.iter().enumerate().min_by(|(_, a), (_, b)| {
+        distance(a.bounds())
+            .partial_cmp(&distance(b.bounds()))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    match closest {
+        Some((cell, layout)) => {
+            let offset = layout
+                .index_for_position(position)
+                .unwrap_or_else(|closest| closest);
+            TextPos::new(block, cell, offset)
+        }
+        None => TextPos::new(block, 0, 0),
+    }
+}
+
+/// Builds the texts of one block, in the order of `Block::texts()`, and
+/// keeps their layouts for [`hit`].
+struct Texts<'a> {
+    p: &'a PreviewStyle,
+    this: &'a WeakEntity<MarkdownView>,
+    block: usize,
+    /// Index of the next text.
+    cell: usize,
+    selection: Option<(TextPos, TextPos)>,
+    layouts: Vec<TextLayout>,
+}
+
+impl Texts<'_> {
+    /// Text with its inline styles (bold, italic, code, links...), the
+    /// selection, and clickable links.
+    fn styled(&mut self, inlines: &Inlines) -> AnyElement {
+        let p = self.p;
+        let spans: Vec<(Range<usize>, HighlightStyle)> = inlines
+            .spans
+            .iter()
+            .map(|span| (span.range.clone(), highlight(span.style, p)))
+            .collect();
+        let selected = self.selection.map_or(0..0, |(a, b)| {
+            selected_range(a, b, self.block, self.cell, inlines.text.len())
+        });
+        let selected_style = HighlightStyle {
+            background_color: Some(p.selection),
+            ..Default::default()
+        };
+        let highlights = with_selection(spans, selected, selected_style, |mut s| {
+            s.background_color = Some(p.selection);
+            s
+        });
+        self.cell += 1;
+        let text = StyledText::new(inlines.text.clone()).with_highlights(highlights);
+        self.layouts.push(text.layout().clone());
+        if inlines.links.is_empty() {
+            return text.into_any_element();
+        }
+        let urls: Rc<[String]> = inlines.links.iter().map(|l| l.url.clone()).collect();
+        let ranges = inlines.links.iter().map(|l| l.range.clone()).collect();
+        let this = self.this.clone();
+        InteractiveText::new(self.cell - 1, text)
+            .on_click(ranges, move |ix, _, cx| {
+                this.update(cx, |this, cx| this.link_clicked(&urls[ix], cx))
+                    .ok();
+            })
+            .into_any_element()
+    }
+}
+
+/// Adds the selected range `sel` to sorted, non-overlapping highlights:
+/// the parts of spans inside it get `merge`d, the gaps get `plain`.
+fn with_selection<T: Copy>(
+    spans: Vec<(Range<usize>, T)>,
+    sel: Range<usize>,
+    plain: T,
+    merge: impl Fn(T) -> T,
+) -> Vec<(Range<usize>, T)> {
+    if sel.is_empty() {
+        return spans;
+    }
+    let mut out = Vec::with_capacity(spans.len() + 3);
+    // Start of the selected part not covered yet.
+    let mut cursor = sel.start;
+    for (range, style) in spans {
+        let gap_end = range.start.min(sel.end);
+        if cursor < gap_end {
+            out.push((cursor..gap_end, plain));
+        }
+        let (start, end) = (range.start.max(sel.start), range.end.min(sel.end));
+        if start < end {
+            if range.start < start {
+                out.push((range.start..start, style));
+            }
+            out.push((start..end, merge(style)));
+            if end < range.end {
+                out.push((end..range.end, style));
+            }
+        } else {
+            out.push((range.clone(), style));
+        }
+        cursor = cursor.max(range.end.min(sel.end));
+    }
+    if cursor < sel.end {
+        out.push((cursor..sel.end, plain));
+    }
+    out
+}
+
+fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
+    let p = t.p;
+    let body: AnyElement = match &block.kind {
+        BlockKind::Heading(level) => {
+            let d = div()
+                .pt_4()
+                .pb_2()
+                .font_weight(FontWeight::BOLD)
+                .child(t.styled(&block.inlines));
+            match level {
+                1 => d.text_3xl().border_b_1().border_color(p.border).mb_2(),
+                2 => d.text_2xl().border_b_1().border_color(p.border).mb_2(),
+                3 => d.text_xl(),
+                4 => d.text_lg(),
+                _ => d.text_base(),
+            }
+            .into_any_element()
+        }
+        BlockKind::Paragraph => div()
+            .pb_3()
+            .child(t.styled(&block.inlines))
+            .into_any_element(),
+        BlockKind::ListItem(marker) => {
+            let marker = match marker {
+                ListMarker::Bullet => "•".to_string(),
+                ListMarker::Number(n) => format!("{n}."),
+                ListMarker::Task(true) => "☑".to_string(),
+                ListMarker::Task(false) => "☐".to_string(),
+            };
+            div()
+                .flex()
+                .pb_1()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(INDENT))
+                        .text_color(p.muted_text)
+                        .child(marker),
+                )
+                .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
+                .into_any_element()
+        }
+        BlockKind::CodeBlock { .. } | BlockKind::Html => div()
+            .mb_3()
+            .p_3()
+            .rounded_md()
+            .bg(p.code_background)
+            .font_family(p.mono_font_family.clone())
+            .text_sm()
+            .child(t.styled(&block.inlines))
+            .into_any_element(),
+        BlockKind::Rule => div().my_4().h(px(1.)).bg(p.border).into_any_element(),
+        BlockKind::Table(table) => table_element(table, t),
+    };
+
+    // Lists: the item's marker sits in the parent level's indent column.
+    let levels = match block.kind {
+        BlockKind::ListItem(_) => block.depth.saturating_sub(1),
+        _ => block.depth,
+    };
+    let mut el = div().pl(px(INDENT * levels as f32)).child(body);
+    for _ in 0..block.quote {
+        el = div()
+            .border_l_2()
+            .border_color(p.border)
+            .pl_3()
+            .text_color(p.muted_text)
+            .child(el);
+    }
+    el.into_any_element()
+}
+
+fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
+    let p = t.p;
+    let align = |col: usize| table.aligns.get(col).copied().unwrap_or(Align::None);
+    let mut rows = Vec::with_capacity(table.rows.len());
+    for (row_ix, row) in table.rows.iter().enumerate() {
+        let mut cells = Vec::with_capacity(row.len());
+        for (col, cell) in row.iter().enumerate() {
+            let d = div()
+                .flex_1()
+                .min_w_0()
+                .px_2()
+                .py_1()
+                .when(col > 0, |d| d.border_l_1().border_color(p.border));
+            let d = match align(col) {
+                Align::Center => d.text_center(),
+                Align::Right => d.text_right(),
+                Align::Left | Align::None => d,
+            };
+            cells.push(d.child(t.styled(cell)));
+        }
+        rows.push(
+            div()
+                .flex()
+                .when(row_ix > 0, |d| d.border_t_1().border_color(p.border))
+                .when(row_ix == 0, |d| d.font_weight(FontWeight::BOLD))
+                .children(cells),
+        );
+    }
+    div()
+        .mb_3()
+        .flex()
+        .flex_col()
+        .border_1()
+        .border_color(p.border)
+        .children(rows)
+        .into_any_element()
+}
+
+fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
+    let mut h = HighlightStyle::default();
+    if style.has(Style::BOLD) {
+        h.font_weight = Some(FontWeight::BOLD);
+    }
+    if style.has(Style::ITALIC) {
+        h.font_style = Some(FontStyle::Italic);
+    }
+    if style.has(Style::STRIKE) {
+        h.strikethrough = Some(StrikethroughStyle {
+            thickness: px(1.),
+            color: None,
+        });
+    }
+    if style.has(Style::CODE) {
+        h.background_color = Some(p.code_background);
+    }
+    if style.has(Style::LINK) {
+        h.color = Some(p.link);
+        h.underline = Some(UnderlineStyle {
+            thickness: px(1.),
+            color: Some(p.link),
+            wavy: false,
+        });
+    }
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_selection;
+
+    #[test]
+    fn selection_splits_spans_and_fills_gaps() {
+        // Spans styled 1 and 2; selected parts get +10, gaps get 0.
+        let spans = vec![(2..4, 1), (6..9, 2)];
+        let got = with_selection(spans.clone(), 3..8, 0, |s| s + 10);
+        assert_eq!(
+            got,
+            vec![(2..3, 1), (3..4, 11), (4..6, 0), (6..8, 12), (8..9, 2)]
+        );
+        assert_eq!(with_selection(spans.clone(), 5..5, 0, |s| s + 10), spans);
+        assert_eq!(
+            with_selection(spans, 0..12, 0, |s| s + 10),
+            vec![(0..2, 0), (2..4, 11), (4..6, 0), (6..9, 12), (9..12, 0)]
+        );
+        assert_eq!(with_selection(vec![], 1..3, 0, |s| s), vec![(1..3, 0)]);
+    }
+}

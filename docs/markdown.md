@@ -48,8 +48,8 @@ crates/markdown/src/
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
   positions to `TextPos` through GPUI's text layouts.
-- **Extensions** hook into the parser and add node types. The views in
-  `main_area` know how to draw them. A view never depends on which flavor is
+- **Extensions** hook into the parser and add node types. The views
+  (`mdi_markdown_view`, later Live) know how to draw them. A view never depends on which flavor is
   active, only on which node types it gets.
 - **A flavor is just a named set of extensions**, e.g.
   `Flavor::CommonMark` (none) or `Flavor::Gfm` (the `gfm` group). It could later
@@ -87,7 +87,7 @@ avoid that:
    update only the blocks that changed. Never re-parse the whole document.
 
 The Source editor already lays out only visible lines (see
-[editor.md](editor.md)). The Preview (`main_area/src/views/preview.rs`)
+[editor.md](editor.md)). The Preview (`crates/markdown_view`, crate `mdi_markdown_view`)
 does point 1: GPUI's `list` (variable heights, measures only what it
 shows). Point 2 is `incremental.rs`:
 

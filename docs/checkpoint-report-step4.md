@@ -18,9 +18,11 @@ open: pick them up when touching that code.
    whole-text copy before a Preview parse (P2).
 4. [x] Cleanup (C1-C2; C3 dropped: the inline `get_mut` lets the borrow
    checker split `self.tabs` from `self.error`) and docs (D1-D3).
-5. [ ] Preview as its own entity, then its own crate `mdi_markdown_view`
-   ([portability.md](portability.md#before-live-mode-roadmap-step-8-split-out-the-preview)).
-   Start this in a fresh session: this file is the context it needs.
+5. [x] Preview as its own entity (`MarkdownView`: owns its state and focus,
+   emits `PreviewEvent::LinkClicked`), in its own crate `mdi_markdown_view`
+   with a `PreviewStyle` and its own actions
+   ([portability.md](portability.md#the-preview-mdi_markdown_view)).
+   Splitting `main_area/src/lib.rs` into modules is left for later.
 
 ## Findings
 

@@ -90,10 +90,11 @@ md-interface/
     ├── shared/             # app-agnostic helpers: file kinds, JSONC, UI helpers
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
     │                       # Document, ViewMode, events, Settings
-    ├── main_area/          # tabs, mode switcher, views (preview/source/live)
+    ├── main_area/          # tabs, mode switcher, views (source/live), links
     ├── text/               # crate `mdi_text`: Edit, Transaction (no deps)
     ├── markdown/           # crate `mdi_markdown`: parser, block model,
     │                       # incremental re-parse, commands; (planned) lint
+    ├── markdown_view/      # crate `mdi_markdown_view`: the Preview (GPUI)
     ├── panel_tree/         # folder tree
     ├── panel_git/          # git panel
     └── panel_terminal/     # terminal panel
@@ -103,7 +104,8 @@ md-interface/
 
 ```
 app ──► main_area, panel_* ──► mdi_core ──► shared ──► gpui-kit
-main_area ──► mdi_markdown ──► mdi_text
+main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
+                 └──► gpui-kit
 mdi_core ──► mdi_text
 ```
 
@@ -119,6 +121,11 @@ mdi_core ──► mdi_text
   re-parse, commands; lint later). Any feature crate may use it. It depends only on `mdi_text` and
   `pulldown-cmark`, never on GPUI or `mdi_core`, so other editors can reuse
   it ([portability.md](portability.md)); a test enforces this.
+- **`mdi_markdown_view`** (folder `crates/markdown_view`): the Preview,
+  a GPUI entity (`MarkdownView`) fed text + edits, styled by a
+  `PreviewStyle` (no theme reads), emitting `PreviewEvent`s; its actions
+  and key context are its own. Depends only on `gpui-kit` and
+  `mdi_markdown`, never on `mdi_core`/`shared` (a test enforces this).
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
   dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`
   (the GPUI part).

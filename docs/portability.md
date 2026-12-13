@@ -10,7 +10,7 @@ rest of the app (docks, tabs, file tree, git, terminal, settings).
 |---|---|---|
 | Edits: `Edit`, `Transaction`, offset mapping | `crates/text` (`mdi_text`) | Yes: no dependencies. |
 | Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark`. |
-| Preview renderer (virtualized list of blocks) | `crates/main_area/src/views/preview.rs` | No, not yet (see "Before Live mode"). |
+| Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
 License: Apache-2.0, which may be included in Zed (GPL-3). The reverse is
@@ -33,19 +33,28 @@ not true: never copy code from Zed.
 Check by hand: `cargo tree -q -p mdi_markdown -e normal | grep gpui`
 (must print nothing).
 
-## Before Live mode (roadmap step 8): split out the preview
+## The preview: `mdi_markdown_view`
 
-Live mode will reuse the preview renderer, so this is the right moment to
-make it portable too:
+Split out of `main_area` after roadmap step 4, before Live mode reuses it.
 
-- Move `views/preview.rs` into its own crate (e.g. `crates/markdown_view`,
-  crate `mdi_markdown_view`), depending on `mdi_markdown` and GPUI only.
-  `main_area` uses it; it must not know `MainArea`, `TabItem` or `Document`.
-- Replace the reads of gpui-component's `ActiveTheme` with a small
-  `PreviewStyle` struct (colors, fonts, sizes) passed in. Zed has its own
-  theme and does not use gpui-component.
-- Keep its input as "text + `Change`s", its output as a GPUI element, and
-  scroll position as a source byte offset/line.
+5. **`mdi_markdown_view` depends only on `gpui-kit` and `mdi_markdown`**
+   (test `no_app_dependencies`). It never knows `MainArea`, `TabItem`,
+   `Document` or the editor.
+6. **No theme reads:** colors and fonts come in a `PreviewStyle` (the app
+   maps its theme to it in `main_area::preview_style`).
+7. **Its own actions and key context** (`actions::*`, `KEY_CONTEXT`); the
+   host binds the keys.
 
-What Zed would still have to do: map its theme to `PreviewStyle`, feed
-buffer edits as `Change`s, and match the GPUI version (`gpui-kit` pins one).
+API: `MarkdownView::new(style)`, `note_edit(start, new_end, len)` per
+edit, `sync(|| text)` before each render (re-parses around the edits, or
+the whole text in the background), `scroll_to_anchor`, `selected_text`;
+it emits `PreviewEvent::LinkClicked(url)` and the host opens the link.
+
+Left to do: the scrollbar is gpui-component's (`Scrollbar` reads
+gpui-component's theme), and the column width, indents and text sizes are
+constants, not in `PreviewStyle`. Scroll position is a block index, not a
+source offset yet.
+
+What Zed would still have to do: replace the scrollbar (or init
+gpui-component), map its theme to `PreviewStyle`, feed buffer edits to
+`note_edit`, and match the GPUI version (`gpui-kit` pins one).

@@ -1,6 +1,7 @@
 //! Default keybindings (Zed-like where it makes sense).
 
 use gpui_kit::*;
+use main_area::markdown_view::actions as preview;
 use mdi_core::actions::*;
 
 /// Set on the workspace root. App-wide bindings need a context: GPUI treats
@@ -9,8 +10,8 @@ use mdi_core::actions::*;
 const WORKSPACE: &str = "Workspace";
 /// Set by `main_area` around the editor of a markdown file.
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
-/// Set by `main_area` on the Preview.
-const PREVIEW: &str = main_area::PREVIEW_CONTEXT;
+/// Set by the Preview (`mdi_markdown_view`).
+const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
@@ -44,18 +45,18 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-f", FormatTable, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
         // Preview
-        KeyBinding::new("ctrl-c", Copy, Some(PREVIEW)),
-        KeyBinding::new("ctrl-insert", Copy, Some(PREVIEW)),
-        KeyBinding::new("ctrl-a", SelectAll, Some(PREVIEW)),
-        KeyBinding::new("up", ScrollUp, Some(PREVIEW)),
-        KeyBinding::new("down", ScrollDown, Some(PREVIEW)),
-        KeyBinding::new("pageup", PageUp, Some(PREVIEW)),
-        KeyBinding::new("pagedown", PageDown, Some(PREVIEW)),
-        KeyBinding::new("shift-space", PageUp, Some(PREVIEW)),
-        KeyBinding::new("space", PageDown, Some(PREVIEW)),
-        KeyBinding::new("home", ScrollToTop, Some(PREVIEW)),
-        KeyBinding::new("ctrl-home", ScrollToTop, Some(PREVIEW)),
-        KeyBinding::new("end", ScrollToBottom, Some(PREVIEW)),
-        KeyBinding::new("ctrl-end", ScrollToBottom, Some(PREVIEW)),
+        KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
+        KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),
+        KeyBinding::new("ctrl-a", preview::SelectAll, Some(PREVIEW)),
+        KeyBinding::new("up", preview::ScrollUp, Some(PREVIEW)),
+        KeyBinding::new("down", preview::ScrollDown, Some(PREVIEW)),
+        KeyBinding::new("pageup", preview::PageUp, Some(PREVIEW)),
+        KeyBinding::new("pagedown", preview::PageDown, Some(PREVIEW)),
+        KeyBinding::new("shift-space", preview::PageUp, Some(PREVIEW)),
+        KeyBinding::new("space", preview::PageDown, Some(PREVIEW)),
+        KeyBinding::new("home", preview::ScrollToTop, Some(PREVIEW)),
+        KeyBinding::new("ctrl-home", preview::ScrollToTop, Some(PREVIEW)),
+        KeyBinding::new("end", preview::ScrollToBottom, Some(PREVIEW)),
+        KeyBinding::new("ctrl-end", preview::ScrollToBottom, Some(PREVIEW)),
     ]);
 }

@@ -137,7 +137,8 @@ _Last updated: 2026-12-13_
   `terminal` (all on by default). `cargo build --no-default-features` builds
   core + main area only.
 - **Portable markdown code:** `mdi_markdown` and `mdi_text` don't depend on
-  GPUI (tests enforce it), so other editors could reuse them; see
+  GPUI, and the Preview (`mdi_markdown_view`) depends only on GPUI and
+  `mdi_markdown` (tests enforce it), so other editors could reuse them; see
   [portability.md](portability.md).
 - **Folder name vs crate name:** the folder is `crates/core`, but the crate is
   named `mdi_core`. A crate called `core` would clash with Rust's own built-in
@@ -173,11 +174,7 @@ Last one: [checkpoint-report-step4.md](checkpoint-report-step4.md).
 
 ## Next step
 
-**To resume:** do step 5 of docs/checkpoint-report-step4.md
-
-Finish the step-4 checkpoint: make the Preview its own entity and split
-it into `mdi_markdown_view` (plan step 5 in
-[checkpoint-report-step4.md](checkpoint-report-step4.md)). Then lint and
-auto-fix ([roadmap](roadmap.md) step 5).
+Lint and auto-fix ([roadmap](roadmap.md) step 5). The step-4 checkpoint
+is done (the Preview is now the `mdi_markdown_view` crate).
 
 After that: the terminal, the git panel, and Live mode.

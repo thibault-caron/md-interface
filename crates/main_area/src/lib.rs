@@ -15,15 +15,16 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
-use mdi_markdown::{commands, selection::TextPos};
+use mdi_markdown::commands;
+use mdi_markdown_view::{MarkdownView, PreviewEvent, PreviewStyle};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
 /// markdown command bindings (`Ctrl+B` = bold there, not the dock).
 pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
 
-/// Key context of the Preview: scrolling keys, copy, select all.
-pub const PREVIEW_CONTEXT: &str = "MarkdownPreview";
+/// The Preview's crate, for its actions and key context (keymap).
+pub use mdi_markdown_view as markdown_view;
 
 /// A markdown command: `(text, selection) -> Transaction`.
 type Command = fn(&str, Range<usize>) -> Transaction;
@@ -36,17 +37,20 @@ const CONTEXT_LINES: usize = 200;
 pub struct TabItem {
     pub document: Document,
     pub mode: ViewMode,
-    /// Parsed blocks for the Preview, made the first time it is shown.
-    preview: Option<views::PreviewState>,
+    /// Made the first time the Preview is shown.
+    preview: Option<Preview>,
     _changes: Subscription,
+}
+
+struct Preview {
+    view: Entity<MarkdownView>,
+    _events: Subscription,
 }
 
 pub struct MainArea {
     /// Focused when the active view has no editor (Preview, Live, no tab),
     /// so key bindings still reach the workspace.
     focus: FocusHandle,
-    /// Focused while the Preview is shown, for its own keys.
-    preview_focus: FocusHandle,
     tabs: Vec<TabItem>,
     active: usize,
     /// Last open/save error, shown above the content until the next success.
@@ -68,7 +72,6 @@ impl MainArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
-            preview_focus: cx.focus_handle(),
             tabs: Vec::new(),
             active: 0,
             error: None,
@@ -113,60 +116,61 @@ impl MainArea {
     ) {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) {
             tab.document.note_edits(event.edits());
-            if let Some(preview) = tab.preview.as_mut() {
-                for (edit, after) in event.edits() {
-                    preview.note_edit(edit.start_byte, edit.new_end_byte, after.len());
-                }
+            if let Some(preview) = &tab.preview {
+                preview.view.update(cx, |view, _| {
+                    for (edit, after) in event.edits() {
+                        view.note_edit(edit.start_byte, edit.new_end_byte, after.len());
+                    }
+                });
             }
             self.saved_flash = None;
             cx.notify();
         }
     }
 
-    /// Brings the active tab's Preview up to date if it is shown: re-parses
-    /// around the edits, or else parses the whole text off the UI thread.
-    /// Edits made during that parse are re-parsed once it is done.
-    fn update_preview(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        if tab.mode != ViewMode::Preview {
-            return;
+    /// Brings the active tab's Preview up to date if it is shown (see
+    /// `MarkdownView::sync`), with the current theme.
+    fn update_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.tabs.get(self.active) {
+            Some(tab) if tab.mode == ViewMode::Preview => {}
+            _ => return,
         }
-        let preview = tab.preview.get_or_insert_with(views::PreviewState::new);
-        if !preview.needs_update() {
-            return;
-        }
-        // Cloning the rope is cheap; the first parse copies it to a string
+        let view = self.preview(self.active, window, cx);
+        // Cloning the rope is cheap; a whole parse copies it to a string
         // off the UI thread.
-        let rope = tab.document.editor.read(cx).text().clone();
-        let text = if preview.is_ready() {
-            let text = rope.to_string();
-            if preview.reparse(&text) {
-                return;
-            }
-            Some(text)
-        } else {
-            None
-        };
-        let editor = tab.document.editor.clone();
-        let parsed = cx.background_spawn(async move {
-            mdi_markdown::parse(&text.unwrap_or_else(|| rope.to_string()))
+        let rope = self.tabs[self.active]
+            .document
+            .editor
+            .read(cx)
+            .text()
+            .clone();
+        let style = preview_style(cx);
+        view.update(cx, |view, cx| {
+            view.set_style(style, cx);
+            view.sync(move || rope.to_string(), cx);
         });
-        let task = cx.spawn(async move |this, cx| {
-            let parsed = parsed.await;
-            this.update(cx, |this, cx| {
-                let Some(tab) = this.tabs.iter_mut().find(|t| t.document.editor == editor) else {
-                    return;
-                };
-                if let Some(preview) = tab.preview.as_mut() {
-                    preview.finish_full_parse(parsed);
-                }
-                cx.notify();
-            })
-            .ok();
+    }
+
+    /// The Preview of tab `ix`, made on first use.
+    fn preview(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<MarkdownView> {
+        if let Some(preview) = &self.tabs[ix].preview {
+            return preview.view.clone();
+        }
+        let style = preview_style(cx);
+        let view = cx.new(|cx| MarkdownView::new(style, cx));
+        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            PreviewEvent::LinkClicked(url) => this.open_link(url, window, cx),
         });
-        preview.start_full_parse(task);
+        self.tabs[ix].preview = Some(Preview {
+            view: view.clone(),
+            _events: events,
+        });
+        view
     }
 
     fn active_tab(&mut self) -> Option<&mut TabItem> {
@@ -182,69 +186,11 @@ impl MainArea {
                 let editor = tab.document.editor.clone();
                 editor.update(cx, |state, cx| state.focus(window, cx));
             }
-            Some(tab) if tab.mode == ViewMode::Preview => window.focus(&self.preview_focus, cx),
+            Some(tab) if tab.mode == ViewMode::Preview => {
+                let view = self.preview(self.active, window, cx);
+                window.focus(&view.focus_handle(cx), cx);
+            }
             _ => window.focus(&self.focus, cx),
-        }
-    }
-
-    /// Runs `f` on the active tab's Preview state and redraws.
-    fn with_preview(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut views::PreviewState)) {
-        if let Some(preview) = self.active_tab().and_then(|t| t.preview.as_mut()) {
-            f(preview);
-            cx.notify();
-        }
-    }
-
-    fn preview_mouse_down(
-        &mut self,
-        pos: TextPos,
-        event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        window.focus(&self.preview_focus, cx);
-        let (clicks, shift) = (event.click_count, event.modifiers.shift);
-        self.with_preview(cx, |p| p.mouse_down(pos, clicks, shift));
-    }
-
-    fn preview_mouse_drag(&mut self, pos: TextPos, pressed: bool, cx: &mut Context<Self>) {
-        if let Some(preview) = self.active_tab().and_then(|t| t.preview.as_mut())
-            && preview.mouse_drag(pos, pressed)
-        {
-            cx.notify();
-        }
-    }
-
-    /// Ends a drag; on Linux the selection becomes the primary selection
-    /// (middle-click paste).
-    fn preview_mouse_up(&mut self, cx: &mut Context<Self>) {
-        let Some(preview) = self.active_tab().and_then(|t| t.preview.as_mut()) else {
-            return;
-        };
-        preview.mouse_up();
-        if let Some(text) = preview.selected_text() {
-            cx.write_to_primary(ClipboardItem::new_string(text));
-        }
-    }
-
-    fn preview_copy(&mut self, cx: &mut Context<Self>) {
-        let text = self
-            .active_tab()
-            .and_then(|t| t.preview.as_ref())
-            .and_then(|p| p.selected_text());
-        if let Some(text) = text {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
-    }
-
-    /// A click on a link: opens it, unless the click selected text.
-    fn preview_link_clicked(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let selecting = self
-            .active_tab()
-            .and_then(|t| t.preview.as_ref())
-            .is_some_and(|p| p.has_selection());
-        if !selecting {
-            self.open_link(url, window, cx);
         }
     }
 
@@ -256,10 +202,10 @@ impl MainArea {
             return;
         };
         if let Some(anchor) = url.strip_prefix('#') {
-            let found = tab
-                .preview
-                .as_mut()
-                .is_some_and(|p| p.scroll_to_anchor(&percent_decode(anchor)));
+            let found = tab.preview.as_ref().is_some_and(|p| {
+                p.view
+                    .update(cx, |view, _| view.scroll_to_anchor(&percent_decode(anchor)))
+            });
             if !found {
                 self.error = Some(format!("No heading for the link {url}").into());
             }
@@ -298,11 +244,13 @@ impl MainArea {
         }
         self.open(target, window, cx);
         if let Some(anchor) = anchor
-            && let Some(tab) = self.tabs.get_mut(self.active)
-            && tab.mode == ViewMode::Preview
+            && self
+                .tabs
+                .get(self.active)
+                .is_some_and(|t| t.mode == ViewMode::Preview)
         {
-            let preview = tab.preview.get_or_insert_with(views::PreviewState::new);
-            preview.scroll_to_anchor(&anchor);
+            let view = self.preview(self.active, window, cx);
+            view.update(cx, |view, _| view.scroll_to_anchor(&anchor));
         }
     }
 
@@ -599,6 +547,21 @@ impl MainArea {
     }
 }
 
+/// The Preview's colors and fonts, from the app theme.
+fn preview_style(cx: &App) -> PreviewStyle {
+    let theme = cx.theme();
+    PreviewStyle {
+        text: theme.foreground,
+        muted_text: theme.muted_foreground,
+        border: theme.border,
+        code_background: theme.muted,
+        link: theme.link,
+        selection: theme.selection,
+        font_family: theme.font_family.clone(),
+        mono_font_family: theme.mono_font_family.clone(),
+    }
+}
+
 /// Decodes `%XX` escapes (e.g. `my%20notes.md`); leaves bad ones as is.
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
@@ -623,11 +586,10 @@ fn percent_decode(s: &str) -> String {
 }
 
 impl Render for MainArea {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_preview(window, cx);
         let theme = cx.theme();
         let (bg, danger) = (theme.background, theme.danger);
-
-        self.update_preview(cx);
 
         let content: AnyElement = if self.tabs.is_empty() {
             let msg = self
@@ -636,7 +598,7 @@ impl Render for MainArea {
                 .unwrap_or_else(|| "Open a file from the tree (Ctrl+B)".into());
             shared::ui::placeholder(msg, cx).into_any_element()
         } else {
-            views::render(&self.tabs[self.active], &self.preview_focus, cx)
+            views::render(&self.tabs[self.active], cx)
         };
         let banner = (!self.tabs.is_empty())
             .then(|| self.error.clone())

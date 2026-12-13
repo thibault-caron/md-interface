@@ -4246,6 +4246,7 @@ dependencies = [
  "gpui-kit",
  "mdi_core",
  "mdi_markdown",
+ "mdi_markdown_view",
  "shared",
 ]
 
@@ -4347,6 +4348,14 @@ version = "0.1.0"
 dependencies = [
  "mdi_text",
  "pulldown-cmark",
+]
+
+[[package]]
+name = "mdi_markdown_view"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "mdi_markdown",
 ]
 
 [[package]]

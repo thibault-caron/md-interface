@@ -1,0 +1,13 @@
+[package]
+name = "mdi_markdown_view"
+description = "Read-only, virtualized markdown preview for GPUI: renders mdi_markdown's blocks, with selection, copy and link events. Knows nothing of the app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Only GPUI (through the facade) and the pure markdown crate: no app crates
+# (docs/portability.md; a test in lib.rs enforces it).
+[dependencies]
+gpui-kit.workspace = true
+mdi_markdown.workspace = true

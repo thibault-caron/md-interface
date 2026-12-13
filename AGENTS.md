@@ -12,20 +12,21 @@ needs; don't re-read them unless needed:
 | What comes after the next step | `docs/roadmap.md` |
 | Commands, add a panel/setting/action, gotchas | `docs/development.md` |
 | App logo, `.desktop` file, desktop icon | `docs/icon.md` |
-| Touching `crates/markdown`/`text` deps, or the preview's structure | `docs/portability.md` |
+| Touching `crates/markdown`/`text`/`markdown_view` deps or API | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
 
 ## Layout & rules
 
 - `app/` = binary `mdi` and the only place crates are wired together.
-- `crates/{shared,text,core,markdown,main_area,panel_*}`. Folder `core` = crate `mdi_core`
+- `crates/{shared,text,core,markdown,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
   (a crate named `core` shadows Rust's `core`).
 - Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
   `mdi_markdown`, `mdi_core` -> `mdi_text` (no deps). Feature crates never
   depend on each other. `shared` knows nothing of the app.
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
-- `mdi_markdown` and `mdi_text` never depend on GPUI or `mdi_core`
+- `mdi_markdown` and `mdi_text` never depend on GPUI or `mdi_core`;
+  `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown`
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `git`, `terminal`);
   `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`.
