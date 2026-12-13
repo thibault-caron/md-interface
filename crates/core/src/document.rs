@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use gpui_kit::component::input::{EditorState, Rope};
+use gpui_kit::component::input::{EditorState, InputEdit, Rope};
 use gpui_kit::*;
 use shared::FileKind;
 
@@ -63,9 +63,48 @@ pub struct Document {
     pub editor: Entity<EditorState>,
     /// Text differs from what is on disk (as of the last load or save).
     pub dirty: bool,
-    /// The text as last loaded or saved. Cloning a rope is cheap (shared
-    /// nodes), and comparing checks the length first, so most edits cost O(1).
-    saved: Rope,
+    saved: SavedText,
+}
+
+/// The text as last loaded or saved, plus how much of each end is known to
+/// be untouched since. Lets the dirty check compare only the edited window
+/// instead of the whole file.
+struct SavedText {
+    /// Cloning a rope is cheap: it shares nodes with the editor's.
+    rope: Rope,
+    /// The first `head` bytes have not been edited since the save.
+    head: usize,
+    /// Nor have the last `tail` bytes.
+    tail: usize,
+}
+
+impl SavedText {
+    fn new(rope: Rope) -> Self {
+        Self {
+            rope,
+            head: usize::MAX,
+            tail: usize::MAX,
+        }
+    }
+
+    /// Records an edit (`start..new_end` in the text after it, which is
+    /// `len` bytes long).
+    fn note(&mut self, start: usize, new_end: usize, len: usize) {
+        self.head = self.head.min(start);
+        self.tail = self.tail.min(len - new_end);
+    }
+
+    /// Whether `text` equals the saved text. Outside the edited window both
+    /// are the same by construction, so with equal lengths only the window
+    /// needs comparing: O(1) for most edits, O(window) at worst.
+    fn matches(&self, text: &Rope) -> bool {
+        let len = text.len();
+        if len != self.rope.len() {
+            return false;
+        }
+        let end = len.saturating_sub(self.tail);
+        self.head >= end || self.rope.slice(self.head..end) == text.slice(self.head..end)
+    }
 }
 
 impl Document {
@@ -79,7 +118,7 @@ impl Document {
                 .soft_wrap(true)
                 .default_value(text)
         });
-        let saved = editor.read(cx).text().clone();
+        let saved = SavedText::new(editor.read(cx).text().clone());
         Ok(Self {
             kind: FileKind::from_path(&path),
             path,
@@ -99,15 +138,21 @@ impl Document {
     pub fn save(&mut self, cx: &App) -> io::Result<()> {
         let state = self.editor.read(cx);
         write_atomic(&self.path, state.value().as_bytes())?;
-        self.saved = state.text().clone();
+        self.saved = SavedText::new(state.text().clone());
         self.dirty = false;
         Ok(())
     }
 
-    /// Recomputes `dirty` after an edit: undoing back to the saved text
-    /// makes the document clean again.
-    pub fn refresh_dirty(&mut self, cx: &App) {
-        self.dirty = *self.editor.read(cx).text() != self.saved;
+    /// Updates `dirty` from the editor's `InputEditsEvent`: undoing back to
+    /// the saved text makes the document clean again.
+    pub fn note_edits(&mut self, edits: &[(InputEdit, Rope)]) {
+        for (edit, after) in edits {
+            self.saved
+                .note(edit.start_byte, edit.new_end_byte, after.len());
+        }
+        if let Some((_, text)) = edits.last() {
+            self.dirty = !self.saved.matches(text);
+        }
     }
 
     pub fn file_name(&self) -> String {
@@ -141,7 +186,39 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, ViewMode, write_atomic};
+    use super::{FileKind, Rope, SavedText, ViewMode, write_atomic};
+
+    /// Applies `text[start..end] = new` like the editor would, recording it.
+    fn edit(saved: &mut SavedText, text: &mut Rope, start: usize, end: usize, new: &str) {
+        text.remove(start..end);
+        text.insert(start, new);
+        saved.note(start, start + new.len(), text.len());
+    }
+
+    #[test]
+    fn dirty_check_sees_undo_and_same_length_edits() {
+        let mut text = Rope::from_str("hello world");
+        let mut saved = SavedText::new(text.clone());
+        assert!(saved.matches(&text));
+
+        edit(&mut saved, &mut text, 0, 1, "j"); // same length, different
+        assert!(!saved.matches(&text));
+        edit(&mut saved, &mut text, 0, 1, "h"); // back to the saved text
+        assert!(saved.matches(&text));
+
+        edit(&mut saved, &mut text, 11, 11, "!"); // longer
+        assert!(!saved.matches(&text));
+        edit(&mut saved, &mut text, 11, 12, ""); // undone
+        assert!(saved.matches(&text));
+
+        // Changes at both ends, then one undone: still dirty.
+        edit(&mut saved, &mut text, 0, 1, "H");
+        edit(&mut saved, &mut text, 10, 11, "D");
+        edit(&mut saved, &mut text, 0, 1, "h");
+        assert!(!saved.matches(&text));
+        edit(&mut saved, &mut text, 10, 11, "d");
+        assert!(saved.matches(&text));
+    }
 
     #[test]
     fn cycling_skips_unavailable_modes() {

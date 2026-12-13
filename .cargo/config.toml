@@ -1,0 +1,6 @@
+# Resolve dependency features once for the whole workspace, so `cargo build`
+# (app only), `cargo test --workspace`, `-p <crate>`, clippy and the editor's
+# check all reuse the same dependency builds instead of each keeping its own
+# copy in target/.
+[resolver]
+feature-unification = "workspace"

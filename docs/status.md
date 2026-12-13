@@ -73,9 +73,9 @@ _Last updated: 2026-12-13_
   Warnings go to the terminal, not to the window yet.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.
-- **Dirty marker:** compares the text with a snapshot of the saved rope after
-  each edit. The length is checked first, so only same-length edits compare
-  the full text.
+- **Dirty marker:** after each edit, compares with a snapshot of the saved
+  text: O(1) when the length differs, otherwise only the span between the
+  first and last edited bytes since the save.
 - **No syntax highlighting yet** in Source mode: the editor supports it
   through `gpui-component`'s `tree-sitter` features, not enabled yet (disk).
 - **The project folder** is the folder given on the command line, the parent

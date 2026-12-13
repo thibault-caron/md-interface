@@ -44,16 +44,28 @@ feature combination. To keep it small:
 - Debug builds keep only file:line debug info, and dependencies keep none (see
   `[profile.dev]` in `Cargo.toml`). With full debug info, each copy was
   ~600 MB and `target/` reached 26 GB after a few test runs.
-- Run `cargo clean` from time to time, especially after trying several
-  feature combinations or a release build.
-- `cargo check` and `cargo clippy` produce metadata only, not linked
-  binaries, so they're cheap.
+- `.cargo/config.toml` sets `resolver.feature-unification = "workspace"`:
+  building a subset (`-p <crate>`, one test) uses the same dependency
+  features as the full build, so it reuses those builds instead of making
+  new copies.
+- What still adds copies: `cargo check`/clippy/rust-analyzer keep a
+  metadata-only build of every dependency (~440 MB, unavoidable);
+  `--no-default-features` and `-F` combinations; and the release build,
+  which shares nothing with debug (other optimization level, LTO).
+  Two builds of ~60 crates are normal: gpui-kit pulls two versions of ~34
+  (zbus, jiff, read-fonts...), and others are built once for build scripts
+  and proc macros, once for the app.
+- Cargo never deletes stale builds: run `cargo clean` after a Rust or
+  dependency update, after trying feature combinations, or `cargo clean
+  --release` once done with a release build.
 - Each crate has a `Cargo.toml` and a `src/` folder; nothing is built inside
   them. `target/` at the root is the only build folder.
 
-Measured sizes: about **2 GB** for `target/` after a clean default debug
-build (the `mdi` binary itself is ~81 MB). Each extra test, feature or release
-build adds to that until the next `cargo clean`.
+Measured sizes (2026-12-13, after `cargo clean`): **2.0 GB** after
+`cargo build` (the `mdi` binary is ~82 MB), 2.1 GB after adding
+`cargo test --workspace`, 2.6 GB after adding `cargo clippy --workspace`.
+Each extra feature combination or release build adds to that until the next
+`cargo clean`.
 
 ## Building with fewer panels
 

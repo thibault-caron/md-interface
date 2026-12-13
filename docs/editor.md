@@ -4,8 +4,10 @@
 
 - `mdi_core::Document` (`crates/core/src/document.rs`): `path`, `kind`
   (`shared::FileKind`), `editor: Entity<EditorState>`, `dirty`, and a private
-  `saved: Rope` snapshot (cheap clone). `refresh_dirty` compares the text with
-  it, so undoing back to the saved text clears `dirty`. The editor's undo
+  `SavedText` (a cheap rope clone of the saved text, plus how many bytes at
+  each end are untouched since). `note_edits` updates `dirty` from the
+  editor's `InputEditsEvent`: different lengths means dirty; same length
+  compares only the edited window. Undoing back to the saved text clears it. The editor's undo
   manager is private, so there is no version number to compare instead.
 - `Document::load(path, window, cx)` reads the file (UTF-8 only) and creates
   the editor state. Creating it **needs the `Window`**, which is why
@@ -17,7 +19,7 @@
   preview, not per keystroke.
 - `main_area::TabItem` = `Document` + `ViewMode` + a cached preview text
   (rebuilt only after an edit, only when Preview is shown) + the
-  subscription to the editor's `InputEvent::Change` (calls `refresh_dirty`).
+  subscription to the editor's `InputEditsEvent` (calls `note_edits`).
 - Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
   (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
   through `window.prompt`. On Linux GPUI draws that dialog itself.
@@ -83,9 +85,9 @@ these from the editor. Status in brackets.
    editor's `Input` key context, so markdown commands can replace them with bindings in a more specific context (e.g.
    `"MarkdownEditor > Input"`): list continuation, list indent, moving between
    table cells.
-6. **Edit notifications** with the changed range *(available, not used
-   yet)*: subscribe to `InputEditsEvent` on the editor entity. `MainArea`
-   uses the simpler `InputEvent::Change` for the dirty flag.
+6. **Edit notifications** with the changed range *(used by the dirty
+   flag)*: `InputEditsEvent` on the editor
+   entity gives each `InputEdit` and the rope after it.
 
 ## Edit API: `Transaction`
 

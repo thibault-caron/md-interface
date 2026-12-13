@@ -10,7 +10,7 @@ use gpui_kit::component::input::EditorState;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
-    input::InputEvent,
+    input::InputEditsEvent,
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
@@ -80,13 +80,11 @@ impl MainArea {
     fn on_editor_event(
         &mut self,
         editor: Entity<EditorState>,
-        event: &InputEvent,
+        event: &InputEditsEvent,
         cx: &mut Context<Self>,
     ) {
-        if let InputEvent::Change = event
-            && let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor)
-        {
-            tab.document.refresh_dirty(cx);
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) {
+            tab.document.note_edits(event.edits());
             tab.preview_text = None;
             self.saved_flash = None;
             cx.notify();
