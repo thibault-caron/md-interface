@@ -171,7 +171,13 @@ impl Document {
 /// Writes `bytes` to `path` via a sibling temporary file and a rename.
 /// Follows symlinks (the link stays a link) and keeps the file's permissions.
 /// Refuses read-only files rather than silently replacing them.
+///
+/// The temporary file gets a new name and is created fresh (never opened
+/// if it exists, so a planted symlink is not followed), private until it
+/// gets the original's permissions, and flushed to disk before the rename.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
+
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let meta = std::fs::metadata(&target).ok();
     if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
@@ -181,20 +187,49 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         ));
     }
     let dir = target.parent().unwrap_or(Path::new("."));
-    let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = dir.join(format!(".{name}.mdi-tmp"));
+    let (tmp, mut file) = create_temp(dir, &target)?;
 
     let result = (|| {
-        std::fs::write(&tmp, bytes)?;
         if let Some(meta) = &meta {
-            std::fs::set_permissions(&tmp, meta.permissions())?;
+            file.set_permissions(meta.permissions())?;
         }
-        rename_over(&tmp, &target)
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        rename_over(&tmp, &target)?;
+        // Makes the rename itself durable (best effort).
+        #[cfg(unix)]
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        Ok(())
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     result
+}
+
+/// Creates `.{name}.{pid}-{n}.mdi-tmp` next to `target`, failing rather
+/// than opening a file that is already there (tries a few names).
+fn create_temp(dir: &Path, target: &Path) -> io::Result<(std::path::PathBuf, std::fs::File)> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let mut last_err = None;
+    for _ in 0..8 {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".{name}.{}-{n}.mdi-tmp", std::process::id()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last_err = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last_err.expect("tried at least once"))
 }
 
 /// Moves `from` over `to`. On Windows, retried briefly: replacing a file
@@ -315,7 +350,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
-        assert!(!dir.join(".a.md.mdi-tmp").exists());
+        assert_no_temp_files(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -333,10 +368,36 @@ mod tests {
 
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
-        assert!(!dir.join(".ro.md.mdi-tmp").exists());
+        assert_no_temp_files(&dir);
         #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
         std::fs::set_permissions(&file, perms).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn assert_no_temp_files(dir: &std::path::Path) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let name = entry.unwrap().file_name();
+            assert!(!name.to_string_lossy().ends_with(".mdi-tmp"), "{name:?}");
+        }
+    }
+
+    /// A symlink planted where the old fixed temp name was is ignored.
+    #[test]
+    #[cfg(unix)]
+    fn atomic_write_ignores_planted_temp_symlinks() {
+        let dir = std::env::temp_dir().join(format!("mdi-test-plant-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.md");
+        let victim = dir.join("victim");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join(".a.md.mdi-tmp")).unwrap();
+
+        write_atomic(&file, b"new").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
