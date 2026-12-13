@@ -1,0 +1,2 @@
+# Keep LF in the working tree on every OS (Windows Git defaults to CRLF).
+* text=auto eol=lf
