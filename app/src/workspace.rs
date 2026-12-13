@@ -23,7 +23,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let main = cx.new(|_| MainArea::new());
+        let main = cx.new(MainArea::new);
         let left = cx.new(|_| Dock::new(DockPosition::Left));
         let bottom = cx.new(|_| Dock::new(DockPosition::Bottom));
         let mut subscriptions = Vec::new();

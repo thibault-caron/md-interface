@@ -142,6 +142,12 @@ work everywhere; check the editor's own bindings (`Input` context, in
 - **Closing the window** goes through `window.on_window_should_close`, which
   always returns `false` and lets `Workspace::quit` call `cx.quit()` after
   the unsaved-changes check.
+- **Key bindings need a context:** a binding with `None` context counts as
+  matching at the deepest level, so it beats every context-specific binding.
+  App-wide bindings use `Some("Workspace")`.
+- **Keep something focused:** keys dispatch from the focused element. If a
+  focused editor is no longer rendered (switching to Preview), no binding
+  works. `MainArea::focus_active` focuses the main area itself then.
 - **Measuring RAM/CPU:** launch `./target/debug/mdi file.txt &`, then read
   `VmRSS` in `/proc/<pid>/status`. Use `.txt` files to measure the editor,
   since `.md` opens in Preview. Debug numbers overstate release ones.

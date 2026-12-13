@@ -33,6 +33,9 @@ pub struct TabItem {
 }
 
 pub struct MainArea {
+    /// Focused when the active view has no editor (Preview, Live, no tab),
+    /// so key bindings still reach the workspace.
+    focus: FocusHandle,
     tabs: Vec<TabItem>,
     active: usize,
     /// Last open/save error, shown above the content until the next success.
@@ -51,8 +54,9 @@ const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them."
 const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
 impl MainArea {
-    pub fn new() -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
+            focus: cx.focus_handle(),
             tabs: Vec::new(),
             active: 0,
             error: None,
@@ -107,13 +111,16 @@ impl MainArea {
         self.tabs.get_mut(self.active)
     }
 
-    /// Gives keyboard focus to the active tab's editor when it is shown.
+    /// Gives keyboard focus to the active tab's editor when it is shown,
+    /// else to the main area itself: a hidden editor keeping the focus would
+    /// leave no element to dispatch keys from.
     fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.get(self.active)
-            && tab.mode == ViewMode::Source
-        {
-            let editor = tab.document.editor.clone();
-            editor.update(cx, |state, cx| state.focus(window, cx));
+        match self.tabs.get(self.active) {
+            Some(tab) if tab.mode == ViewMode::Source => {
+                let editor = tab.document.editor.clone();
+                editor.update(cx, |state, cx| state.focus(window, cx));
+            }
+            _ => window.focus(&self.focus, cx),
         }
     }
 
@@ -335,12 +342,6 @@ impl MainArea {
     }
 }
 
-impl Default for MainArea {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Render for MainArea {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
@@ -377,6 +378,7 @@ impl Render for MainArea {
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));
 
         div()
+            .track_focus(&self.focus)
             .flex()
             .flex_col()
             .size_full()
