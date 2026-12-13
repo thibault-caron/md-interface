@@ -21,11 +21,16 @@
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** decide rumdl vs own rules, diagnostics in Source
    view, fix one / fix all, `.markdownlint.json` support.
+   Then **HTML allowlist** (`html` extension group,
+   [markdown.md](markdown.md#html-a-short-allowlist-the-rest-shown-as-text)):
+   foldable `<details>`/`<summary>` and hidden comments first, then
+   `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>`. Before Live mode, which
+   must handle folded sections too.
 6. **Terminal panel:** `alacritty_terminal`.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
-8. **Live mode:** built on the block model from step 3. First: code review
-   checkpoint, and move the preview into its own portable crate
-   ([portability.md](portability.md)).
+8. **Live mode:** built on the block model from step 3, reusing the
+   preview crate `mdi_markdown_view` ([portability.md](portability.md)).
+   First: code review checkpoint.
 
 Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
 each tab (a `•` dot while modified, `×` on hover), middle-click, a tab

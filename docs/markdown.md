@@ -28,6 +28,7 @@ crates/markdown/src/
 ├── lint/             # rules -> diagnostics + fixes (feature `lint`)
 └── extensions/
     ├── gfm/          # GitHub group (see below)
+    ├── html.rs       # allowlisted HTML tags (see "HTML" below)
     ├── math.rs       # low priority
     └── wikilinks.rs  # low priority
 ```
@@ -59,14 +60,63 @@ crates/markdown/src/
 
 | Group | Contents | Priority |
 |---|---|---|
-| base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML blocks shown as text | first |
+| base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML shown as text | first |
 | `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, autolinks, footnotes, alerts `> [!NOTE]` | right after base |
+| `html` | a short allowlist of tags rendered: `<details>`/`<summary>`, comments hidden, `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>` (see below) | right after lint (roadmap step 5) |
 | `frontmatter` | YAML block at the top of the file, shown folded | medium |
 | `math` | `$inline$` and `$$block$$` | low |
 | `wikilinks` | Obsidian-style `[[page]]` and `[[page\|label]]` | low |
 
 Mermaid diagrams and similar ones are out of scope for now; they render as code
 blocks.
+
+### HTML: a short allowlist, the rest shown as text
+
+Rendering arbitrary HTML needs a browser engine: out of scope. GitHub also
+keeps only an allowlist, so READMEs use few tags. Without the `html` group
+(today), HTML blocks are drawn like code blocks and inline HTML like inline
+code: nothing is lost, nothing is rendered.
+
+With the `html` group, a small tag scanner of our own (no HTML parser
+crate: disk) recognizes these tags inside pulldown-cmark's `Html` /
+`InlineHtml` events:
+
+| Tag | Rendering |
+|---|---|
+| `<details>`, `<summary>`, `<details open>` | foldable section; click the summary to toggle; closed by default (like GitHub), open with `open` |
+| `<!-- ... -->` | hidden (TOC markers, `omit from toc`) |
+| `<br>` | line break |
+| `<kbd>`, `<sub>`, `<sup>` | inline styles (new `Style` bits) |
+| `<a id="...">` / `<a name="...">` | a target for `#anchor` links |
+| anything else | unchanged: dimmed text, like today |
+
+Later, only when needed: `<img>` (with images), `<p align="center">`.
+Nothing is ever executed: `<script>`, `<iframe>`, `<style>` stay text.
+
+**`<details>` in the flat model.** CommonMark ends an HTML block at a blank
+line, so a typical section arrives as an HTML block (`<details>` +
+`<summary>...</summary>`), normal markdown blocks, then an HTML block
+`</details>`. The markdown inside is already parsed; the parser only adds:
+
+- a `details` nesting count on each block (like `quote`), and a
+  `Summary` block kind carrying the title and the `open` default;
+- unmatched tags (no `</details>`) end the section at the end of the
+  document, as GitHub does.
+
+The Preview keeps open/closed state per section (by the summary's source
+offset, so it survives edits above it) and skips the blocks of closed
+sections in its list. Selection and copy skip hidden blocks.
+
+**Incremental re-parse:** a section crosses blank lines, so a "safe point"
+(top-level block after a blank line) inside an open `<details>` is not
+safe: its blocks' `details` count depends on what came before. Either
+grow the window past the matching `</details>` (like unclosed code fences
+today), or store the nesting count at each safe point and start the window
+with it. Decide when building it; tests: an edit inside a section, adding
+or removing `<details>` / `</details>`, nested sections.
+
+**Live mode** shows the raw tags near the cursor, like other markup, and
+renders the section elsewhere.
 
 ### Compile-time options
 
