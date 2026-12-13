@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=md-interface
+Comment=Fast markdown-first editor
+Exec=mdi %F
+Icon=md-interface
+Terminal=false
+Categories=Utility;TextEditor;Development;
+MimeType=text/markdown;text/plain;
+StartupWMClass=md-interface

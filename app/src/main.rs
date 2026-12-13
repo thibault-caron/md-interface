@@ -58,6 +58,9 @@ fn main() -> anyhow::Result<()> {
                     title: Some(title.into()),
                     ..Default::default()
                 }),
+                // Wayland/X11 look up the icon through `md-interface.desktop`
+                // (see app/assets/).
+                app_id: Some("md-interface".into()),
                 ..Default::default()
             };
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
