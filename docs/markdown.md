@@ -34,7 +34,11 @@ crates/markdown/src/
 ```
 
 - **`model`** is the block/inline tree shared by Preview and Live. Every node
-  keeps its **source range**. Live mode needs it to reveal the markup under the
+  keeps its **source range**. Next to the blocks, `Parsed` keeps **marks**
+  (`model::Mark`): each piece of syntax (`**`, a heading, a link url, a
+  table pipe...) with its source range, for the Source editor's colors
+  ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
+  The incremental re-parse keeps them up to date like the blocks. Live mode needs it to reveal the markup under the
   cursor, and mode switching needs it to keep the scroll position.
 - **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
   features). The model is **flat** (list items and quoted paragraphs are
@@ -197,6 +201,14 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   (and `.rumdl.toml` if rumdl is used) so the rules match CI and other
   editors; a `"lint"` key in `settings.json` can turn linting off.
 - `main_area` only draws diagnostics and maps keys to commands.
+- **Code blocks** (idea, after the markdown rules): check only blocks whose
+  text changed (cache results by a hash of the block). JSON / TOML / YAML:
+  a parse check with small Rust crates (JSONC is in `shared`). Code
+  languages: optional external tools if installed (`ruff`, `biome`,
+  `shellcheck`, set per language in `settings.json`), text on stdin, errors
+  mapped back to the file. Not linters embedded as libraries (huge builds,
+  no stable API), not language servers (too heavy for snippets). Blocks are
+  fragments: keep syntax/style rules, drop "undefined name" kinds.
 
 ### Done so far
 

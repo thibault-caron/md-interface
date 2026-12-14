@@ -265,8 +265,13 @@ impl MarkdownView {
 
     /// Ends a drag; on Linux the selection becomes the primary selection
     /// (middle-click paste).
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "freebsd")),
+        allow(unused_variables)
+    )]
     fn mouse_up(&mut self, cx: &mut Context<Self>) {
         self.dragging = false;
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if let Some(text) = self.selected_text() {
             cx.write_to_primary(ClipboardItem::new_string(text));
         }

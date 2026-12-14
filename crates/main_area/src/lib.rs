@@ -91,6 +91,9 @@ impl MainArea {
         } else {
             match Document::load(path.clone(), window, cx) {
                 Ok(document) => {
+                    if document.kind == FileKind::Markdown {
+                        views::highlight::install(&document.editor, cx);
+                    }
                     let changes = cx.subscribe(&document.editor, Self::on_editor_event);
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
