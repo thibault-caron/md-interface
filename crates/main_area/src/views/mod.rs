@@ -2,6 +2,7 @@
 //! returns an element; none of them own the document. The Preview is its
 //! own entity (`mdi_markdown_view::MarkdownView`), kept in the tab.
 
+pub(crate) mod highlight;
 mod live_preview;
 mod source;
 

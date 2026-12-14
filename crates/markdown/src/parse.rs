@@ -10,7 +10,9 @@ use pulldown_cmark::{
     Alignment, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd,
 };
 
-use crate::model::{Align, Block, BlockKind, Inlines, Link, ListMarker, Style, Table};
+use crate::model::{
+    Align, Block, BlockKind, Inlines, Link, ListMarker, Mark, MarkKind, Style, Table,
+};
 
 fn options() -> Options {
     #[allow(unused_mut)]
@@ -31,6 +33,8 @@ pub struct Parsed {
     /// Link reference definitions (`[label]: url`), sorted by position.
     /// They are not blocks, but they decide which `[label]`s are links.
     pub(crate) defs: Vec<RefDef>,
+    /// Syntax marks for the Source editor, sorted by start (see [`Mark`]).
+    pub(crate) marks: Vec<Mark>,
     /// Length of the parsed text.
     pub(crate) len: usize,
 }
@@ -74,15 +78,49 @@ pub(crate) fn parse_window(
         .collect();
     defs.sort_by_key(|d| d.range.start);
 
-    let mut b = Builder::default();
+    let mut b = Builder {
+        src: window,
+        offset,
+        ..Builder::default()
+    };
     for (event, range) in parser.into_offset_iter() {
         b.event(event, range.start + offset..range.end + offset);
     }
     b.flush();
+    for d in &defs {
+        let range = b.trim_end(d.range.clone());
+        b.mark(range, MarkKind::LinkUrl);
+    }
+    // Stable: marks starting at the same byte keep their order, outer first.
+    b.marks.sort_by_key(|m| m.range.start);
     Parsed {
         blocks: b.blocks,
         defs,
+        marks: b.marks,
         len: window.len(),
+    }
+}
+
+impl Parsed {
+    /// The marks that overlap `range`, sorted by start, outer first.
+    pub fn marks_in(&self, range: Range<usize>) -> impl Iterator<Item = &Mark> {
+        // A block's marks start after the end of the block before it, and
+        // end before the next block starts. They can stick out of the block's
+        // own range (`- *a*`: a tight item's range is only its text `a`), so
+        // with `first` the first block that ends after `range.start`, the
+        // marks of blocks before `first - 1` end before `range`, and starting
+        // at the end of `first - 2` is enough: long marks (a big code block)
+        // are found without scanning from the top.
+        let first = self.blocks.partition_point(|b| b.range.end <= range.start);
+        let from = match first {
+            0 | 1 => 0,
+            i => self.blocks[i - 2].range.end.min(range.start),
+        };
+        let skip = self.marks.partition_point(|m| m.range.start < from);
+        self.marks[skip..]
+            .iter()
+            .take_while(move |m| m.range.start < range.end)
+            .filter(move |m| m.range.end > range.start)
     }
 }
 
@@ -109,8 +147,12 @@ struct TableBuilder {
 }
 
 #[derive(Default)]
-struct Builder {
+struct Builder<'a> {
+    /// The text being parsed, which starts at byte `offset` of the document.
+    src: &'a str,
+    offset: usize,
     blocks: Vec<Block>,
+    marks: Vec<Mark>,
     open: Option<Open>,
     table: Option<TableBuilder>,
     /// One entry per open list: next number for ordered lists.
@@ -128,7 +170,7 @@ struct Builder {
     link: Option<(Option<usize>, String)>,
 }
 
-impl Builder {
+impl<'a> Builder<'a> {
     fn style(&self) -> Style {
         self.styles.iter().fold(Style::PLAIN, |a, &s| a | s)
     }
@@ -224,6 +266,142 @@ impl Builder {
         }
     }
 
+    /// The source text of `range` (document bytes).
+    fn src(&self, range: &Range<usize>) -> &'a str {
+        &self.src[range.start - self.offset..range.end - self.offset]
+    }
+
+    /// `range` without its line break(s) at the end.
+    fn trim_end(&self, range: Range<usize>) -> Range<usize> {
+        let len = self.src(&range).trim_end_matches(['\n', '\r']).len();
+        range.start..range.start + len
+    }
+
+    fn mark(&mut self, range: Range<usize>, kind: MarkKind) {
+        if range.start < range.end {
+            self.marks.push(Mark { range, kind });
+        }
+    }
+
+    /// `kind` over `range`, with its first and last `n` bytes as delimiters
+    /// (`**bold**`, `` `code` ``).
+    fn mark_delimited(&mut self, range: Range<usize>, kind: MarkKind, n: usize) {
+        self.mark(range.clone(), kind);
+        if n > 0 && range.len() >= 2 * n {
+            self.mark(range.start..range.start + n, MarkKind::Delimiter);
+            self.mark(range.end - n..range.end, MarkKind::Delimiter);
+        }
+    }
+
+    /// The heading, then its `#`s or setext underline as delimiters.
+    fn mark_heading(&mut self, range: Range<usize>, level: u8) {
+        let range = self.trim_end(range);
+        let s = self.src(&range);
+        self.mark(range.clone(), MarkKind::Heading(level));
+        let indent = s.len() - s.trim_start_matches(' ').len();
+        let hashes = s[indent..].len() - s[indent..].trim_start_matches('#').len();
+        if hashes > 0 {
+            let start = range.start + indent;
+            self.mark(start..start + hashes, MarkKind::Delimiter);
+        } else if let Some(nl) = s.rfind('\n') {
+            self.mark(range.start + nl + 1..range.end, MarkKind::Delimiter);
+        }
+    }
+
+    /// A fenced code block's opening and closing fence lines as delimiters.
+    fn mark_fences(&mut self, range: Range<usize>) {
+        let s = self.src(&range);
+        let first = s.find('\n').unwrap_or(s.len());
+        self.mark(range.start..range.start + first, MarkKind::Delimiter);
+        if let Some(nl) = s.rfind('\n') {
+            let last = &s[nl + 1..];
+            let fence = last.trim_start_matches([' ', '\t', '>']);
+            if fence.starts_with("```") || fence.starts_with("~~~") {
+                let start = range.start + nl + 1 + (last.len() - fence.len());
+                self.mark(start..range.end, MarkKind::Delimiter);
+            }
+        }
+    }
+
+    /// `[text](url)`: the text as a link, `(url)` apart. Other links whole.
+    fn mark_link(&mut self, range: Range<usize>, inline: bool) {
+        let s = self.src(&range);
+        if inline
+            && s.ends_with(')')
+            && let Some(i) = s.rfind("](")
+        {
+            self.mark(range.start..range.start + i + 1, MarkKind::Link);
+            self.mark(range.start + i + 1..range.end, MarkKind::LinkUrl);
+        } else {
+            self.mark(range, MarkKind::Link);
+        }
+    }
+
+    /// The `-` / `1.` that starts a list item.
+    fn mark_list_marker(&mut self, range: &Range<usize>) {
+        let s = self.src(range);
+        let indent = s.len() - s.trim_start_matches([' ', '\t']).len();
+        let rest = &s.as_bytes()[indent..];
+        let len = match rest.first() {
+            Some(b'-' | b'*' | b'+') => 1,
+            _ => {
+                let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+                match rest.get(digits) {
+                    Some(b'.' | b')') if digits > 0 => digits + 1,
+                    _ => 0,
+                }
+            }
+        };
+        let start = range.start + indent;
+        self.mark(start..start + len, MarkKind::ListMarker);
+    }
+
+    /// The `>` of a quote at nesting `depth`: the first one in its range,
+    /// then on each next line the `depth`-th one of the leading `> > `.
+    fn mark_quote(&mut self, range: &Range<usize>, depth: u8) {
+        let mut line_start = range.start;
+        for (n, line) in self.src(range).split_inclusive('\n').enumerate() {
+            let depth = if n == 0 { 1 } else { depth };
+            let mut seen = 0;
+            for (i, b) in line.bytes().enumerate() {
+                match b {
+                    b' ' | b'\t' => {}
+                    b'>' => {
+                        seen += 1;
+                        if seen == depth {
+                            let at = line_start + i;
+                            self.mark(at..at + 1, MarkKind::QuoteMarker);
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            line_start += line.len();
+        }
+    }
+
+    /// The header row, the pipes, and the `|---|` row.
+    fn mark_table(&mut self, range: Range<usize>) {
+        let range = self.trim_end(range);
+        let s = self.src(&range);
+        let head = s.find('\n').unwrap_or(s.len());
+        self.mark(range.start..range.start + head, MarkKind::TableHeader);
+        let mut prev = 0;
+        for (i, b) in s.bytes().enumerate() {
+            if b == b'|' && prev != b'\\' {
+                self.mark(range.start + i..range.start + i + 1, MarkKind::Delimiter);
+            }
+            prev = b;
+        }
+        if head < s.len() {
+            let row = &s[head + 1..];
+            let row_len = row.find('\n').unwrap_or(row.len());
+            let start = range.start + head + 1;
+            self.mark(start..start + row_len, MarkKind::Delimiter);
+        }
+    }
+
     fn event(&mut self, event: Event, range: Range<usize>) {
         match event {
             Event::Start(tag) => self.start_tag(tag, range),
@@ -233,6 +411,8 @@ impl Builder {
                 self.text(&s, style, range)
             }
             Event::Code(s) => {
+                let ticks = self.src(&range).bytes().take_while(|&b| b == b'`').count();
+                self.mark_delimited(range.clone(), MarkKind::Code, ticks);
                 let style = self.style() | Style::CODE;
                 self.text(&s, style, range)
             }
@@ -242,6 +422,7 @@ impl Builder {
                 self.text(&s, Style::PLAIN, range)
             }
             Event::InlineHtml(s) => {
+                self.mark(range.clone(), MarkKind::Html);
                 let style = self.style() | Style::CODE;
                 self.text(&s, style, range)
             }
@@ -249,10 +430,14 @@ impl Builder {
             Event::SoftBreak => self.text(" ", self.style(), range),
             Event::HardBreak => self.text("\n", Style::PLAIN, range),
             Event::Rule => {
+                let rule = self.trim_end(range.clone());
+                self.mark(rule, MarkKind::Rule);
                 self.flush();
                 self.push_block(BlockKind::Rule, range, Inlines::default());
             }
             Event::TaskListMarker(checked) => {
+                let marker = self.trim_end(range.clone());
+                self.mark(marker, MarkKind::TaskMarker);
                 let task = ListMarker::Task(checked);
                 if self.marker.is_some() {
                     self.marker = Some(task);
@@ -271,10 +456,16 @@ impl Builder {
         match tag {
             Tag::Paragraph => self.start(BlockKind::Paragraph, range),
             Tag::Heading { level, .. } => {
+                self.mark_heading(range.clone(), level as u8);
                 self.flush();
                 self.start(BlockKind::Heading(level as u8), range)
             }
             Tag::CodeBlock(kind) => {
+                let block = self.trim_end(range.clone());
+                self.mark(block.clone(), MarkKind::CodeBlock);
+                if matches!(kind, CodeBlockKind::Fenced(_)) {
+                    self.mark_fences(block);
+                }
                 self.flush();
                 let lang = match kind {
                     CodeBlockKind::Fenced(info) => {
@@ -285,18 +476,22 @@ impl Builder {
                 self.start(BlockKind::CodeBlock { lang }, range)
             }
             Tag::HtmlBlock => {
+                let block = self.trim_end(range.clone());
+                self.mark(block, MarkKind::Html);
                 self.flush();
                 self.start(BlockKind::Html, range)
             }
             Tag::BlockQuote(_) => {
                 self.flush();
                 self.quote = self.quote.saturating_add(1);
+                self.mark_quote(&range, self.quote);
             }
             Tag::List(first) => {
                 self.flush();
                 self.lists.push(first);
             }
             Tag::Item => {
+                self.mark_list_marker(&range);
                 self.flush();
                 let marker = match self.lists.last_mut() {
                     Some(Some(n)) => {
@@ -309,6 +504,7 @@ impl Builder {
                 self.marker_range = range;
             }
             Tag::Table(aligns) => {
+                self.mark_table(range.clone());
                 self.flush();
                 let aligns = aligns
                     .into_iter()
@@ -338,14 +534,25 @@ impl Builder {
                     t.cell = Some(Inlines::default());
                 }
             }
-            Tag::Emphasis => self.styles.push(Style::ITALIC),
-            Tag::Strong => self.styles.push(Style::BOLD),
-            Tag::Strikethrough => self.styles.push(Style::STRIKE),
+            Tag::Emphasis => {
+                self.mark_delimited(range, MarkKind::Emphasis, 1);
+                self.styles.push(Style::ITALIC)
+            }
+            Tag::Strong => {
+                self.mark_delimited(range, MarkKind::Strong, 2);
+                self.styles.push(Style::BOLD)
+            }
+            Tag::Strikethrough => {
+                let tildes = self.src(&range).bytes().take_while(|&b| b == b'~').count();
+                self.mark_delimited(range, MarkKind::Strike, tildes);
+                self.styles.push(Style::STRIKE)
+            }
             Tag::Link {
                 link_type,
                 dest_url,
                 ..
             } => {
+                self.mark_link(range, link_type == LinkType::Inline);
                 self.styles.push(Style::LINK);
                 let url = match link_type {
                     LinkType::Email => format!("mailto:{dest_url}"),
@@ -353,7 +560,10 @@ impl Builder {
                 };
                 self.link = Some((None, url));
             }
-            Tag::Image { .. } => self.styles.push(Style::LINK),
+            Tag::Image { link_type, .. } => {
+                self.mark_link(range, link_type == LinkType::Inline);
+                self.styles.push(Style::LINK)
+            }
             Tag::Superscript | Tag::Subscript => self.styles.push(Style::PLAIN),
             Tag::FootnoteDefinition(_)
             | Tag::DefinitionList
@@ -552,6 +762,117 @@ mod tests {
         assert_eq!(t.rows[0][1].text, "b");
         assert_eq!(t.rows[0][1].spans[0].style, Style::BOLD);
         assert_eq!(t.rows[1][0].text, "1");
+    }
+
+    /// The marks of `text` as `(kind, marked text)`.
+    fn marks(text: &str) -> Vec<(MarkKind, &str)> {
+        parse(text)
+            .marks
+            .iter()
+            .map(|m| (m.kind, &text[m.range.clone()]))
+            .collect()
+    }
+
+    #[test]
+    fn marks_inline_syntax() {
+        use MarkKind::*;
+        assert_eq!(
+            marks("# Ti *t*\n"),
+            vec![
+                (Heading(1), "# Ti *t*"),
+                (Delimiter, "#"),
+                (Emphasis, "*t*"),
+                (Delimiter, "*"),
+                (Delimiter, "*"),
+            ]
+        );
+        assert_eq!(
+            marks("a **b** `c` <span>d</span> [e](f \"g\") <h@i.j>\n"),
+            vec![
+                (Strong, "**b**"),
+                (Delimiter, "**"),
+                (Delimiter, "**"),
+                (Code, "`c`"),
+                (Delimiter, "`"),
+                (Delimiter, "`"),
+                (Html, "<span>"),
+                (Html, "</span>"),
+                (Link, "[e]"),
+                (LinkUrl, "(f \"g\")"),
+                (Link, "<h@i.j>"),
+            ]
+        );
+        assert_eq!(
+            marks("Set\n===\n\n[r]: https://x\n"),
+            vec![
+                (Heading(1), "Set\n==="),
+                (Delimiter, "==="),
+                (LinkUrl, "[r]: https://x")
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_block_syntax() {
+        use MarkKind::*;
+        assert_eq!(
+            marks("- [x] a\n  1. b\n\n> q\n> > r\n\n---\n\n<div>\n\n```rs\nx\n```\n"),
+            vec![
+                (ListMarker, "-"),
+                (TaskMarker, "[x]"),
+                (ListMarker, "1."),
+                (QuoteMarker, ">"),
+                (QuoteMarker, ">"),
+                (QuoteMarker, ">"),
+                (Rule, "---"),
+                (Html, "<div>"),
+                (CodeBlock, "```rs\nx\n```"),
+                (Delimiter, "```rs"),
+                (Delimiter, "```"),
+            ]
+        );
+    }
+
+    #[cfg(feature = "gfm")]
+    #[test]
+    fn marks_gfm_syntax() {
+        use MarkKind::*;
+        assert_eq!(
+            marks("| a | b |\n|---|---|\n| ~~c~~ | d |\n"),
+            vec![
+                (TableHeader, "| a | b |"),
+                (Delimiter, "|"),
+                (Delimiter, "|"),
+                (Delimiter, "|"),
+                (Delimiter, "|"),
+                (Delimiter, "|---|---|"),
+                (Delimiter, "|"),
+                (Delimiter, "|"),
+                (Delimiter, "|"),
+                (Strike, "~~c~~"),
+                (Delimiter, "~~"),
+                (Delimiter, "~~"),
+                (Delimiter, "|"),
+                (Delimiter, "|"),
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_in_finds_what_overlaps() {
+        let text = "# H\n\n- *a*\n- **b**\n\n```\ncode\n\nmore\n```\n\n> q **r**\n> > s\n\n| t | `u` |\n|---|---|\n\npara [l](u)\n";
+        let parsed = parse(text);
+        for start in 0..=text.len() {
+            for end in start..=text.len() {
+                let got: Vec<_> = parsed.marks_in(start..end).collect();
+                let want: Vec<_> = parsed
+                    .marks
+                    .iter()
+                    .filter(|m| m.range.start < end && m.range.end > start)
+                    .collect();
+                assert_eq!(got, want, "{start}..{end}");
+            }
+        }
     }
 
     #[test]

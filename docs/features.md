@@ -28,6 +28,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   The tab shows `•` while the text differs from the file on disk (undoing
   back to the saved text removes it). After `Ctrl+S`, "Saved" shows next to
   the mode switcher for 1.5 s. Save errors show in red above the editor.
+- **Source mode colors for markdown:** headings, bold, italic,
+  strikethrough, inline code and code blocks, links (text and url apart),
+  HTML, list markers and task boxes, quote markers, rules, table header
+  and pipes; syntax characters (`#`, `**`, fences...) are dimmed. Same
+  parser as the Preview, so both agree; colors follow the theme.
 - **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
@@ -116,8 +121,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   emoji, updating the TOC on save, and an "insert table" command (type a
   header row and `-|-`, then `Alt+Shift+F`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
-- **No syntax highlighting yet** in Source mode: the editor supports it
-  through `gpui-component`'s `tree-sitter` features, not enabled yet (disk).
+- **Source highlighting limits:** code inside fenced blocks is one color
+  (no per-language colors), headings keep the editor's font size, other
+  file types (JSON, TOML...) have no colors, and no folding yet
+  ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
 - **Settings are read at startup only**: restart after editing the file.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.

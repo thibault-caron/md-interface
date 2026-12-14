@@ -61,6 +61,42 @@ API entry points (in `$R/gpui-base-0.13.0/src/input/`, see the
 `selections`, `diagnostics_mut`; the `Editor` element (`appearance`, `h`,
 `readonly`). Key bindings live in the `Input` key context.
 
+### Syntax highlighting: our parser, not tree-sitter
+
+Markdown files get colors in Source mode from `main_area/src/views/highlight.rs`,
+an `InputHighlighter` (the editor's parser-independent hook) installed
+with `EditorState::set_highlighter_factory` when a markdown tab opens.
+Its colors come from `mdi_markdown`: the parser records **marks**
+(`model::Mark`: heading, bold, `**` delimiter, link url, list marker,
+table pipe... in *source* bytes, sorted, nested) next to the blocks, and
+`Parsed::marks_in(range)` returns those over the visible lines. The
+highlighter merges nested marks into runs and takes each style from the
+theme's syntax styles by name (`title`, `emphasis.strong`, `link_uri`...),
+so it follows the light/dark theme. Parsing works like the Preview's:
+re-parse a window around each edit on the UI thread, whole text off it
+when the window (or the file, on open) is over 256 KB.
+
+**Why not the editor's tree-sitter highlighting** (decided 2026-12-14,
+after trying it on a branch): `gpui-kit`'s `tree-sitter-markdown` feature
+works with two lines of code, but
+
+- its queries skip tables, strikethrough, task boxes and inline HTML;
+- it is a second parser next to pulldown-cmark, so Source colors and
+  Preview could disagree on edge cases, and lint would parse again;
+- cost (measured, debug, Windows): the first build after enabling it took
+  6 min (rebuilds `gpui-component` and dependents), `target/debug` grew
+  by ~290 MB (part of it stale artifacts); later builds are unaffected.
+  The markdown grammar alone is 4.3 MB of generated C.
+
+What tree-sitter would give that we don't have: colors *inside* fenced
+code blocks, by language (one grammar feature per language, ~seconds to
+tens of seconds of one-time build each, by `parser.c` size), and folding
+from the syntax tree. If wanted later, enable tree-sitter only for code
+block contents (their ranges are in the marks) and keep our marks for the
+markdown itself. Folding sections can come from our blocks:
+`InputHighlighter::fold_ranges` (today empty) would return heading
+sections and code blocks as line ranges.
+
 ### Measured cost (debug build, 2026-12-12)
 
 Text files opened in Source mode, memory after load:

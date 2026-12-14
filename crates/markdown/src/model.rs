@@ -84,6 +84,47 @@ pub struct Span {
     pub style: Style,
 }
 
+/// A piece of markdown syntax, in **source** bytes (unlike [`Span`], which
+/// is in rendered text): what the Source editor colors. Marks can nest
+/// (`**bold [link](u)**`) and are sorted by start, outer first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub range: Range<usize>,
+    pub kind: MarkKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MarkKind {
+    /// A whole heading line (or setext text), level 1 to 6.
+    Heading(u8),
+    Strong,
+    Emphasis,
+    Strike,
+    /// Inline code, backticks included.
+    Code,
+    /// A fenced or indented code block, fences included.
+    CodeBlock,
+    /// An HTML block or inline tag.
+    Html,
+    /// A link or image: `[text]`, `<autolink>`, `[ref][label]`.
+    Link,
+    /// The `(url "title")` part of an inline link, or a `[label]: url` line.
+    LinkUrl,
+    /// `-`, `*`, `+`, `1.`, `1)`.
+    ListMarker,
+    /// `[ ]` / `[x]`.
+    TaskMarker,
+    /// One `>` of a block quote.
+    QuoteMarker,
+    /// `---`, `***`, `___`.
+    Rule,
+    /// The header row of a table.
+    TableHeader,
+    /// Syntax characters: `#`, `**`, `` ` ``, code fences, table pipes and
+    /// the `|---|` row, setext underlines.
+    Delimiter,
+}
+
 /// Inline style flags, combined with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Style(pub u8);

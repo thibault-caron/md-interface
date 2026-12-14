@@ -202,6 +202,19 @@ impl Parsed {
             shift(&mut d.range);
         }
         self.defs.splice(defs_from..defs_to, window.defs);
+
+        // A block's marks start at or after the block's start, but before
+        // the next block (a list marker comes before its item's text).
+        let marks_from = self
+            .marks
+            .partition_point(|m| m.range.start < old_window.start);
+        let marks_to = self
+            .marks
+            .partition_point(|m| m.range.start < old_window.end);
+        for m in &mut self.marks[marks_to..] {
+            shift(&mut m.range);
+        }
+        self.marks.splice(marks_from..marks_to, window.marks);
     }
 }
 

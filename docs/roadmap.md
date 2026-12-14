@@ -4,9 +4,10 @@
    panels at build time, dark theme, minimal `settings.json`. *(done)*
 2. **Basic features:** folder tree *(done)*, Source view editing and saving
    *(done)*. Unsaved-changes prompts, undo-aware dirty marker, "Saved"
-   feedback *(done)*. Next: syntax highlighting, using the
-   edit API described in
-   [editor.md](editor.md#edit-api-transaction).
+   feedback *(done)*. Markdown syntax highlighting in Source, from our
+   own parser *(done;
+   [why not tree-sitter](editor.md#syntax-highlighting-our-parser-not-tree-sitter))*.
+   Later: folding heading sections and code blocks (same hook).
 3. **Markdown preview:** create `crates/markdown` (CommonMark base, then the
    `gfm` group) and our own virtualized, incrementally parsed block renderer,
    replacing the temporary `TextView`. Parser, flat block model,
