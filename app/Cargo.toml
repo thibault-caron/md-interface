@@ -29,6 +29,10 @@ file-tree = ["dep:panel_tree"]
 git = ["dep:panel_git"]
 terminal = ["dep:panel_terminal"]
 
+# Windows icon of mdi.exe (`build.rs`).
+[build-dependencies]
+embed-resource.workspace = true
+
 # UI tests (`app/src/ui_tests.rs`): headless windows and simulated keys.
 # Dev-dependency features are only enabled for `cargo test`, never in
 # `cargo build` / `--release`.

@@ -1,0 +1,3 @@
+// Windows resources of mdi.exe. GPUI loads the window/taskbar icon from
+// icon resource id 1 (LoadImageW(module, 1, IMAGE_ICON)), so keep the id.
+1 ICON "md-interface.ico"

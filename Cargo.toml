@@ -22,6 +22,8 @@ dunce = "1"
 windows-sys = "0.61"
 # Markdown parser (gives source ranges); no default features = no HTML writer/CLI.
 pulldown-cmark = { version = "0.13", default-features = false }
+# Embeds the app icon into mdi.exe (app/build.rs); already pulled in by GPUI.
+embed-resource = "3"
 
 # Internal crates
 shared = { path = "crates/shared" }

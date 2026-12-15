@@ -4320,6 +4320,7 @@ name = "md-interface"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "embed-resource",
  "gpui-kit",
  "main_area",
  "mdi_core",
