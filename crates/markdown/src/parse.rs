@@ -14,7 +14,7 @@ use crate::model::{
     Align, Block, BlockKind, Inlines, Link, ListMarker, Mark, MarkKind, Style, Table,
 };
 
-fn options() -> Options {
+pub(crate) fn options() -> Options {
     #[allow(unused_mut)]
     let mut options = Options::empty();
     #[cfg(feature = "gfm")]

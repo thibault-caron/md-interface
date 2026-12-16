@@ -11,7 +11,7 @@ would end up duplicating code.
 ### Crate (`crates/markdown`, crate name `mdi_markdown`)
 
 Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark),
-`incremental.rs`, `selection.rs` and `anchor.rs`; lint and `extensions/` are planned. The crate name
+`incremental.rs`, `selection.rs`, `anchor.rs` and `lint/`; `extensions/` is planned. The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
 Dependencies: only `mdi_text` (edits) and `pulldown-cmark`, no GPUI, so
 other editors can reuse it ([portability.md](portability.md)).
@@ -25,7 +25,7 @@ crates/markdown/src/
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
-├── lint/             # rules -> diagnostics + fixes (feature `lint`)
+├── lint/             # markdownlint rules -> diagnostics + fixes (feature `lint`)
 └── extensions/
     ├── gfm/          # GitHub group (see below)
     ├── html.rs       # allowlisted HTML tags (see "HTML" below)
@@ -175,9 +175,8 @@ built in:
   `MD001`...`MD0xx` shown as diagnostics (underline + gutter + list), with
   "fix this" and "fix all" for the rules that can be fixed automatically.
 - [rumdl](https://github.com/rvben/rumdl): a fast markdownlint-compatible
-  linter written in Rust. Candidate to use as a library instead of writing the
-  rules ourselves (check its license, its dependency weight, and whether its
-  library API is stable before deciding).
+  linter written in Rust. Used as an **external program** when installed
+  (see [Lint](#lint-own-rules-rumdl-when-installed)), not as a library.
 
 All three are MIT-style projects, but we still only reuse ideas and rule
 definitions, not code, unless we take a crate as a dependency.
@@ -191,15 +190,14 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
 - **Commands are pure functions** `(text, selections) -> Transaction`, in the
   planned `markdown` crate (`commands/`). They need no UI, so they are unit
   tested on strings.
-- **Lint rules** run on the parsed model (or on rumdl's) and return
-  diagnostics, each with an optional fix (a `Transaction`). They live in
-  `markdown` (`lint/`) or a separate `lint` crate if rumdl is used, as a Cargo
-  feature so a build can leave them out.
+- **Lint rules** return diagnostics, each with an optional fix (a
+  `Transaction`). Ours live in `mdi_markdown` (`lint/`, Cargo feature
+  `lint`); the rumdl engine (a process call) goes in `mdi_core`.
 - **Lint runs off the UI thread**, debounced after typing stops, and on save.
   Results for an old version of the text are dropped.
 - **Config:** read the project's `.markdownlint.json` / `.markdownlint.jsonc`
-  (and `.rumdl.toml` if rumdl is used) so the rules match CI and other
-  editors; a `"lint"` key in `settings.json` can turn linting off.
+  so the rules match CI and other editors (rumdl reads it too, plus its
+  `.rumdl.toml`); a `"lint"` key in `settings.json` can turn linting off.
 - `main_area` only draws diagnostics and maps keys to commands.
 - **Code blocks** (idea, after the markdown rules): check only blocks whose
   text changed (cache results by a hash of the block). JSON / TOML / YAML:
@@ -209,6 +207,48 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   mapped back to the file. Not linters embedded as libraries (huge builds,
   no stable API), not language servers (too heavy for snippets). Blocks are
   fragments: keep syntax/style rules, drop "undefined name" kinds.
+
+### Lint: own rules, rumdl when installed
+
+Decided 2026-12-16. rumdl as a library was ruled out: ~420k lines, heavy
+non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
+`ignore`...), a 0.x CLI-first API, and `mdi_markdown` must stay light.
+
+- **Default engine: our rules**, markdownlint-compatible: same IDs, aliases
+  and tags (`MD009` / `no-trailing-spaces` / `whitespace`), same default
+  options and fixes, same config keys. Not all ~50 rules: a missing rule is
+  just not checked.
+- **rumdl engine** (to build), used when installed and enabled; our rules
+  otherwise, and when it fails or its output can't be read. Setting:
+
+  ```jsonc
+  "lint": { "enabled": true, "rumdl": "auto" } // "auto" | "off" | "<path to rumdl>"
+  ```
+
+  It runs `rumdl check --stdin --stdin-filename <name> --output-format json`
+  in the file's folder (so it finds the project's config). The JSON gives
+  line, column, rule, message, and for fixable ones `fix.range`
+  (`start`/`end` bytes of the text sent, BOM and CRLF included) +
+  `replacement` + `additional_edits`: one `Transaction` per fix. On
+  Windows, start it with no console window. A process per run costs a few
+  ms, fine after the typing debounce; `rumdl server --stdio` (LSP) later
+  if needed. The status bar names the engine in use.
+- Both engines sit behind one interface (text in, diagnostics with fixes
+  out), so the UI never knows which one ran.
+
+**Done** (`mdi_markdown::lint`): `lint(text, &Config) -> Vec<Diagnostic>`,
+`fix_all(&[Diagnostic]) -> Transaction` (one undo step; fixes touching the
+same text as a wider one are left to the next run), `Config::set(key, on)`
+for `.markdownlint.json` keys (`default`, ID, alias, tag;
+case-insensitive). Rules: MD001, MD009 (2 spaces allowed: `br_spaces`),
+MD010 (code blocks too, tab -> 1 space), MD012, MD018, MD019, MD022,
+MD032, MD040, MD047. The rules read their own pulldown-cmark pass
+(`lint/doc.rs`), not `Parsed`, which drops list boundaries and fence info.
+
+**Not yet:** rule options (`br_spaces`, `maximum`...; an options object
+only turns the rule on), headings/lists inside block quotes and list items
+for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),
+`.markdownlint.yaml` and `extends`, front matter.
 
 ### Done so far
 

@@ -4,7 +4,7 @@ Start here: the state of the build, the next step, known problems. What
 works: [features.md](features.md). Design: [architecture.md](architecture.md).
 Commands: [development.md](development.md).
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-16_
 
 ## State of the build
 
@@ -17,8 +17,13 @@ _Last updated: 2026-12-13_
 
 ## Next step
 
-Lint and auto-fix ([roadmap](roadmap.md) step 5). The step-4 checkpoint
-is done (the Preview is now the `mdi_markdown_view` crate).
+Lint and auto-fix ([roadmap](roadmap.md) step 5): our own
+markdownlint-compatible rules by default, rumdl when installed
+([decision](markdown.md#lint-own-rules-rumdl-when-installed)). Ten rules
+and fix-all exist in `mdi_markdown::lint`, not wired to the app yet. Next:
+read `.markdownlint.json` into `lint::Config` (in `mdi_core`, JSONC
+parser in `shared`), run lint off the UI thread after typing stops, draw
+the diagnostics in Source view, then fix one / fix all.
 
 After that: the terminal, the git panel, and Live mode.
 

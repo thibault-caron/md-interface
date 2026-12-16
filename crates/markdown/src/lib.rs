@@ -1,5 +1,6 @@
 //! Markdown logic with no UI: editing commands, and the parser + flat block
-//! model used by the preview (see `docs/markdown.md`). Lint comes later.
+//! model used by the preview, and markdownlint-compatible lint (see
+//! `docs/markdown.md`).
 //!
 //! Sits under the views: `main_area -> mdi_markdown -> mdi_text`. It must
 //! not depend on GPUI or `mdi_core`, so other editors (e.g. Zed) can reuse
@@ -8,6 +9,8 @@
 pub mod anchor;
 pub mod commands;
 mod incremental;
+#[cfg(feature = "lint")]
+pub mod lint;
 pub mod model;
 mod parse;
 pub mod selection;
