@@ -8,6 +8,7 @@ pub mod document;
 pub mod edit;
 pub mod events;
 pub mod file_format;
+pub mod markdownlint;
 pub mod settings;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};

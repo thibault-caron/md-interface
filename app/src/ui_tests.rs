@@ -21,8 +21,10 @@ use crate::workspace::Workspace;
 enum Step<'a> {
     Key(&'a str),
     Type(&'a str),
+    /// Let background work (lint) finish.
+    Park,
 }
-use Step::{Key, Type};
+use Step::{Key, Park, Type};
 
 /// A markdown file in its own temp folder, removed on drop.
 struct TempFile(PathBuf);
@@ -96,6 +98,7 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
             Type(text) => cx
                 .update_window(window.into(), |_, window, cx| window.input(text, cx))
                 .unwrap(),
+            Park => cx.run_until_parked(),
         }
     }
     // Type `^` at the cursor so the saved file shows where it is.
@@ -207,4 +210,16 @@ fn opened_file_has_focus(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "ba");
+}
+
+#[gpui_kit::test]
+fn ctrl_dot_fixes_the_lint_problem_on_the_line(cx: &mut TestAppContext) {
+    let fixed = run(cx, "# Title\n\nSome text^   \n", &[Park, Key("ctrl-.")]);
+    assert_eq!(fixed, "# Title\n\nSome text^\n");
+}
+
+#[gpui_kit::test]
+fn alt_shift_l_fixes_all_lint_problems(cx: &mut TestAppContext) {
+    let fixed = run(cx, "# Title\nSome text^   \n\n\n- a", &[Key("alt-shift-l")]);
+    assert_eq!(fixed, "# Title\n\nSome text^\n\n- a\n");
 }

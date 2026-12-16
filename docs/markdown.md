@@ -245,6 +245,16 @@ MD010 (code blocks too, tab -> 1 space), MD012, MD018, MD019, MD022,
 MD032, MD040, MD047. The rules read their own pulldown-cmark pass
 (`lint/doc.rs`), not `Parsed`, which drops list boundaries and fence info.
 
+**Wired to the app** (`main_area/src/lint.rs`): debounced background run,
+results pushed into the editor's built-in diagnostics (gpui-component
+`DiagnosticSet`: squiggle + hover popover; the editor clears them on each
+edit). A later edit cancels a pending run, so results always match the
+text. Config keys come from `mdi_core::markdownlint` (nearest
+`.markdownlint.jsonc`/`.json`, keys in file order: serde_json
+`preserve_order`). Fix one captures the editor's `ToggleCodeActions`
+(`Ctrl+.`); its code-action menu needs `lsp_types::CodeAction`, which
+gpui-component does not re-export.
+
 **Not yet:** rule options (`br_spaces`, `maximum`...; an options object
 only turns the rule on), headings/lists inside block quotes and list items
 for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),

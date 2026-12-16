@@ -30,5 +30,7 @@ gpui_kit::actions!(
         HeadingDown,
         FormatTable,
         InsertToc,
+        // Lint (key context `MarkdownEditor`)
+        FixAllLint,
     ]
 );

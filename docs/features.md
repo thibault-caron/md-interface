@@ -71,6 +71,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   copy big documents. These shortcuts only apply inside a markdown editor
   (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
   left dock.
+- **Lint (Source view, markdown files):** markdownlint-compatible rules
+  (`mdi_markdown::lint`, 10 rules so far) run off the UI thread when a file
+  opens and 400 ms after typing stops. Problems are underlined (warning
+  color) with the rule and message on hover; they disappear while typing
+  and come back after the next run. The nearest `.markdownlint.jsonc` /
+  `.markdownlint.json` in the file's folder or above turns rules on/off
+  (unreadable file: a banner, default rules used). `Ctrl+.` fixes the
+  problem under the cursor (else the first fixable one on its line);
+  `Alt+Shift+L` fixes all, as one undo step.
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
   icon.md), Wayland shows the MI logo instead of the generic one.
@@ -121,6 +130,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   emoji, updating the TOC on save, and an "insert table" command (type a
   header row and `-|-`, then `Alt+Shift+F`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
+- **Lint limits:** no gutter marks, no problem list or count, no "fix"
+  menu (`Ctrl+.` applies the fix directly). Rule options in the config
+  are ignored (an options object just turns the rule on). Settings have no
+  `"lint"` key yet to turn it off; no rumdl engine yet. Lint config is
+  re-read on each run (a few file checks up the folder tree).
 - **Source highlighting limits:** code inside fenced blocks is one color
   (no per-language colors), headings keep the editor's font size, other
   file types (JSON, TOML...) have no colors, and no folding yet

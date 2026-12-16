@@ -23,9 +23,9 @@
 5. **Lint and auto-fix:** own markdownlint-compatible rules by default,
    rumdl as an external program when installed and enabled
    ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). First
-   rules and fix-all *(done)*. Then: `.markdownlint.json` reading, lint
-   off the UI thread with diagnostics in Source view, fix one / fix all,
-   the rumdl engine, more rules.
+   rules and fix-all, `.markdownlint.json` reading, lint off the UI thread
+   with diagnostics in Source view, fix one / fix all *(done)*. Then: the
+   `"lint"` setting, the rumdl engine, more rules.
    Then **HTML allowlist** (`html` extension group,
    [markdown.md](markdown.md#html-a-short-allowlist-the-rest-shown-as-text)):
    foldable `<details>`/`<summary>` and hidden comments first, then

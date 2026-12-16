@@ -2,6 +2,7 @@
 //! view for the active tab. A tab owns one `Document` and its current
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
+mod lint;
 mod views;
 
 use std::{ops::Range, path::PathBuf, time::Duration};
@@ -39,6 +40,7 @@ pub struct TabItem {
     pub mode: ViewMode,
     /// Made the first time the Preview is shown.
     preview: Option<Preview>,
+    lint: lint::Lint,
     _changes: Subscription,
 }
 
@@ -99,9 +101,11 @@ impl MainArea {
                         mode: ViewMode::default_for(document.kind),
                         document,
                         preview: None,
+                        lint: lint::Lint::default(),
                         _changes: changes,
                     });
                     self.active = self.tabs.len() - 1;
+                    self.schedule_lint(self.active, false, cx);
                     self.error = None;
                 }
                 Err(err) => self.error = Some(format!("{}: {err}", path.display()).into()),
@@ -117,7 +121,8 @@ impl MainArea {
         event: &InputEditsEvent,
         cx: &mut Context<Self>,
     ) {
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) {
+        if let Some(ix) = self.tabs.iter().position(|t| t.document.editor == editor) {
+            let tab = &mut self.tabs[ix];
             tab.document.note_edits(event.edits());
             if let Some(preview) = &tab.preview {
                 preview.view.update(cx, |view, _| {
@@ -127,6 +132,7 @@ impl MainArea {
                 });
             }
             self.saved_flash = None;
+            self.schedule_lint(ix, true, cx);
             cx.notify();
         }
     }

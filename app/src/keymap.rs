@@ -44,6 +44,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-{", HeadingDown, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-f", FormatTable, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
+        KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),

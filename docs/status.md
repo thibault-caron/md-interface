@@ -20,10 +20,10 @@ _Last updated: 2026-12-16_
 Lint and auto-fix ([roadmap](roadmap.md) step 5): our own
 markdownlint-compatible rules by default, rumdl when installed
 ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). Ten rules
-and fix-all exist in `mdi_markdown::lint`, not wired to the app yet. Next:
-read `.markdownlint.json` into `lint::Config` (in `mdi_core`, JSONC
-parser in `shared`), run lint off the UI thread after typing stops, draw
-the diagnostics in Source view, then fix one / fix all.
+run in Source view (underlines, `Ctrl+.` fix one, `Alt+Shift+L` fix all,
+`.markdownlint.json(c)` read). Next: a `"lint"` key in `settings.json`
+(on/off, rumdl path), then the rumdl engine behind the same interface,
+then more rules and rule options.
 
 After that: the terminal, the git panel, and Live mode.
 
