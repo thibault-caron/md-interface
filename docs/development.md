@@ -141,6 +141,34 @@ Add it to `gpui_kit::actions!` in `crates/core/src/actions.rs`, bind it in
 work everywhere; check the editor's own bindings (`Input` context, in
 `gpui-base-*/src/input/`) for clashes on Linux.
 
+## Styling
+
+- **No CSS files.** Layout and spacing are Rust method calls on each
+  element, Tailwind-like (`.px_1()`, `.text_sm()`, `.border_1()`). Units:
+  `px`, `rems` (the window's root font size, set from the theme's
+  `font_size`) and `relative()` (fraction of the parent). There is no `em`;
+  use `rems` when a size should follow the font size.
+- **The theme holds colors, fonts and radius only** (gpui-component's JSON
+  themes, "Default Dark"/"Default Light"). Our Source colors look up the
+  theme's highlight names (`title`, `emphasis`, ...).
+- **Why gpui-kit's `tree-sitter` feature is on** (root `Cargo.toml`):
+  without it gpui-component uses a stub whose editor status colors are all
+  transparent (invisible warning underlines, see-through diagnostic popup,
+  no active-line color). Only the base feature, no grammar: markdown stays
+  on our parser (editor.md). If the stub is fixed upstream, drop it only if
+  code blocks will never get tree-sitter colors (one line to switch back).
+- **What we can't restyle** from the app (decided 2026-12-17: keep the
+  library look rather than patch): the diagnostic hover popup (padding and
+  layout in gpui-component's `input/popovers/diagnostic_popover.rs`) and
+  the wavy underline (position fixed by GPUI's `underline_y_offset`,
+  thickness `px(1.)` in gpui-base). Options if it matters later:
+  1. our own lint popup in `main_area`, styled in `rems` (check that the
+     library popup can be turned off without losing the underlines);
+  2. ask gpui-component / gpui-kit upstream for a popup style hook and an
+     underline offset (the only clean way for the underline);
+  3. a local fork via `[patch.crates-io]` (avoid: carried through every
+     gpui-kit upgrade, for a cosmetic change).
+
 ## Gotchas
 
 - **`use super::*` in a test module breaks `#[test]`** when the parent

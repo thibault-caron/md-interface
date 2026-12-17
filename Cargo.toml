@@ -11,7 +11,10 @@ rust-version = "1.100"
 
 [workspace.dependencies]
 # UI: GPUI (Zed's framework) + styled components, through one facade crate.
-gpui-kit = "0.13"
+# `tree-sitter`: only for the editor's real status colors (warning
+# underline, diagnostic popup); without it they are transparent stubs. No
+# grammar for markdown: our own parser highlights it (docs/editor.md).
+gpui-kit = { version = "0.13", features = ["tree-sitter"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
