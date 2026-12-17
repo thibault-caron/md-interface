@@ -20,7 +20,10 @@ impl TransactionExt for Transaction {
             };
             // Copy only the touched span, not the whole document.
             let old = state.text().slice(span.clone()).to_string();
-            let Some((_, text)) = self.clone().shifted(-(span.start as isize)).compose(&old) else {
+            // Only the edits move with the slice: the selection is in the
+            // new text and may lie before `span` (cursor above every fix).
+            let edits = Transaction::new(self.edits.clone());
+            let Some((_, text)) = edits.shifted(-(span.start as isize)).compose(&old) else {
                 return;
             };
             state.set_selected_range(span, cx);

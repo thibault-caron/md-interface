@@ -223,3 +223,10 @@ fn alt_shift_l_fixes_all_lint_problems(cx: &mut TestAppContext) {
     let fixed = run(cx, "# Title\nSome text^   \n\n\n- a", &[Key("alt-shift-l")]);
     assert_eq!(fixed, "# Title\n\nSome text^\n\n- a\n");
 }
+
+/// Every fix after the cursor: used to panic ("offset below 0").
+#[gpui_kit::test]
+fn alt_shift_l_with_cursor_before_all_fixes(cx: &mut TestAppContext) {
+    let fixed = run(cx, "# Title^\n\ntext\n\n\n\nmore\n", &[Key("alt-shift-l")]);
+    assert_eq!(fixed, "# Title^\n\ntext\n\nmore\n");
+}
