@@ -16,6 +16,7 @@
 //! the caller has to parse the whole text again.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     ops::Range,
 };
@@ -23,6 +24,53 @@ use std::{
 use crate::Parsed;
 use crate::model::Block;
 use crate::parse::{RefDef, parse_window};
+
+/// Read access to the text being re-parsed. [`Parsed::reparse`] reads only
+/// its length, the window it parses and a few bytes around the window's
+/// ends, so a host that keeps its text in a rope can pass the rope itself
+/// instead of copying the whole text on each key (implemented for `str`
+/// and `String`).
+pub trait TextSource {
+    fn len(&self) -> usize;
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The byte at `pos`; `None` past the end.
+    fn byte(&self, pos: usize) -> Option<u8>;
+
+    /// The text in `range` (on char boundaries).
+    fn slice(&self, range: Range<usize>) -> Cow<'_, str>;
+}
+
+impl TextSource for str {
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    fn byte(&self, pos: usize) -> Option<u8> {
+        self.as_bytes().get(pos).copied()
+    }
+
+    fn slice(&self, range: Range<usize>) -> Cow<'_, str> {
+        Cow::Borrowed(&self[range])
+    }
+}
+
+impl TextSource for String {
+    fn len(&self) -> usize {
+        self.as_str().len()
+    }
+
+    fn byte(&self, pos: usize) -> Option<u8> {
+        self.as_bytes().get(pos).copied()
+    }
+
+    fn slice(&self, range: Range<usize>) -> Cow<'_, str> {
+        Cow::Borrowed(&self[range])
+    }
+}
 
 /// What changed in the text since it was parsed: the first `head` bytes
 /// and the last `tail` bytes are the same as before. Kept up to date edit
@@ -68,7 +116,12 @@ impl Parsed {
     /// `change`. Returns `None`, leaving `self` as it was, when the window
     /// would exceed `max_window` bytes or the reference definitions changed:
     /// then parse the whole text again (e.g. off the UI thread).
-    pub fn reparse(&mut self, text: &str, change: Change, max_window: usize) -> Option<Splice> {
+    pub fn reparse(
+        &mut self,
+        text: &(impl TextSource + ?Sized),
+        change: Change,
+        max_window: usize,
+    ) -> Option<Splice> {
         if change.is_none() && text.len() == self.len {
             return Some(Splice {
                 old: 0..0,
@@ -141,7 +194,7 @@ impl Parsed {
                     .or_insert_with(|| d.url.clone());
             }
 
-            let window = parse_window(&text[start..end], start, &known);
+            let window = parse_window(&text.slice(start..end), start, &known);
             let open_at_end = window.blocks.iter().any(|b| b.range.end >= end);
             if open_at_end && end < new_len {
                 end_ix += 1;
@@ -225,16 +278,20 @@ fn top_level(b: &Block) -> bool {
 
 /// If `pos` is at column 0 of a non-indented line, right after a blank line
 /// (or at the start of the text), the position where that blank line starts.
-fn blank_line_before(text: &str, pos: usize) -> Option<usize> {
+fn blank_line_before(text: &(impl TextSource + ?Sized), pos: usize) -> Option<usize> {
     if pos == 0 {
         return Some(0);
     }
-    let bytes = text.as_bytes();
-    if bytes.get(pos - 1) != Some(&b'\n') || matches!(bytes.get(pos), Some(b' ' | b'\t')) {
+    if text.byte(pos - 1) != Some(b'\n') || matches!(text.byte(pos), Some(b' ' | b'\t')) {
         return None;
     }
-    let before = text[..pos - 1].trim_end_matches([' ', '\t']);
-    (before.is_empty() || before.ends_with('\n')).then_some(before.len())
+    // Back over the spaces and tabs before that `\n` (a blank line may
+    // hold some): the line is blank if a `\n` or the text start comes next.
+    let mut start = pos - 1;
+    while start > 0 && matches!(text.byte(start - 1), Some(b' ' | b'\t')) {
+        start -= 1;
+    }
+    (start == 0 || text.byte(start - 1) == Some(b'\n')).then_some(start)
 }
 
 #[cfg(test)]

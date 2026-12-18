@@ -15,6 +15,7 @@ your task needs; don't re-read them unless needed:
 | App logo, `.desktop` launcher, desktop icon, dual-GPU tip | `docs/desktop-integration.md` |
 | Touching `crates/markdown`/`text`/`markdown_view` deps or API | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
+| Speed work: measurements, planned fixes | `docs/performance.md` |
 
 ## Layout & rules
 

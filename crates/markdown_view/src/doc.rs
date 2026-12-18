@@ -6,7 +6,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Change, Parsed, Splice};
+use mdi_markdown::{Change, Parsed, Splice, TextSource};
 
 /// Above this many bytes, a parse runs off the UI thread.
 const MAX_SYNC_PARSE: usize = 256 * 1024;
@@ -77,20 +77,18 @@ impl SharedParse {
         self.0.borrow_mut().change.note(start, new_end, len);
     }
 
-    /// Brings the parse up to date with the text (`len` bytes; `text`
-    /// returns it): re-parses around the edits on the UI thread, or parses
-    /// the whole text off it (the old parse stays meanwhile). Returns true
-    /// if the parse changed now. When a whole parse was started instead,
-    /// `done` runs on the UI thread once it is in: call `sync` again then,
-    /// for the edits made meanwhile.
+    /// Brings the parse up to date with `text`: re-parses around the edits
+    /// on the UI thread, or parses the whole text off it (the old parse
+    /// stays meanwhile). Returns true if the parse changed now. When a
+    /// whole parse was started instead, `done` runs on the UI thread once
+    /// it is in: call `sync` again then, for the edits made meanwhile.
     ///
-    /// `text` runs on the UI thread for a re-parse or a small text, else on
-    /// a background thread (so it can hold a cheap snapshot, like a rope,
-    /// and copy it there).
+    /// `text` can be a cheap snapshot (a rope): a re-parse reads only the
+    /// window around the edits, and a whole parse copies it to a string off
+    /// the UI thread.
     pub fn sync(
         &self,
-        len: usize,
-        text: impl FnOnce() -> String + Send + 'static,
+        text: impl TextSource + Send + 'static,
         cx: &mut App,
         done: impl FnOnce(&mut App) + 'static,
     ) -> bool {
@@ -99,8 +97,8 @@ impl SharedParse {
         if s.parsing.is_some() || (ready && s.change.is_none()) {
             return false;
         }
-        let text: Box<dyn FnOnce() -> String + Send> = if ready {
-            let text = text();
+        let len = text.len();
+        if ready {
             let change = std::mem::replace(&mut s.change, Change::NONE);
             if let Some(splice) = Rc::make_mut(&mut s.parsed).reparse(&text, change, MAX_SYNC_PARSE)
             {
@@ -108,18 +106,15 @@ impl SharedParse {
                 s.last_splice = Some(splice);
                 return true;
             }
-            Box::new(move || text)
         } else if len <= MAX_SYNC_PARSE {
-            s.parsed = Rc::new(mdi_markdown::parse(&text()));
+            s.parsed = Rc::new(mdi_markdown::parse(&text.slice(0..len)));
             s.change = Change::NONE;
             s.version += 1;
             s.last_splice = None;
             return true;
-        } else {
-            Box::new(text)
-        };
+        }
         s.change = Change::NONE;
-        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text()) });
+        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text.slice(0..len)) });
         let weak = Rc::downgrade(&self.0);
         s.parsing = Some(cx.spawn(async move |cx| {
             let parsed = parsed.await;
@@ -160,12 +155,12 @@ mod tests {
     fn small_text_parses_at_once_then_splices(cx: &mut TestAppContext) {
         let parse = SharedParse::default();
         cx.update(|cx| {
-            assert!(parse.sync(5, || "# A\n\n".into(), cx, |_| panic!()));
+            assert!(parse.sync("# A\n\n".to_string(), cx, |_| panic!()));
             assert_eq!((parse.version(), headings(&parse)), (1, 1));
             // Nothing new: nothing to do.
-            assert!(!parse.sync(5, || unreachable!(), cx, |_| panic!()));
+            assert!(!parse.sync("# A\n\n".to_string(), cx, |_| panic!()));
             parse.note_edit(5, 9, 9);
-            assert!(parse.sync(9, || "# A\n\n# B\n".into(), cx, |_| panic!()));
+            assert!(parse.sync("# A\n\n# B\n".to_string(), cx, |_| panic!()));
             assert_eq!((parse.version(), headings(&parse)), (2, 2));
             assert!(parse.splice_from(1).is_some());
             assert!(parse.splice_from(0).is_none());
@@ -179,17 +174,17 @@ mod tests {
         let done = Rc::new(Cell::new(false));
         cx.update(|cx| {
             let (t, d) = (text.clone(), done.clone());
-            assert!(!parse.sync(t.len(), move || t, cx, move |_| d.set(true)));
+            assert!(!parse.sync(t, cx, move |_| d.set(true)));
             // An edit while it runs: noted, synced once it is in.
             parse.note_edit(0, 0, text.len());
-            assert!(!parse.sync(text.len(), || unreachable!(), cx, |_| {}));
+            assert!(!parse.sync(text.clone(), cx, |_| {}));
         });
         cx.run_until_parked();
         assert!(done.get());
         assert_eq!((parse.version(), headings(&parse)), (1, 60_000));
         cx.update(|cx| {
             let t = text.clone();
-            assert!(parse.sync(t.len(), move || t, cx, |_| panic!()));
+            assert!(parse.sync(t, cx, |_| panic!()));
         });
         assert_eq!(parse.version(), 2);
     }

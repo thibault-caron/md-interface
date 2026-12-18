@@ -90,15 +90,29 @@ fn flatten(
     points.sort_unstable();
     points.dedup();
 
+    // Sweep from point to point, keeping `open`: the marks over the current
+    // run. A run never contains a point, so a mark covers all of it iff it
+    // starts at or before the run and ends after its start. `marks` is
+    // sorted by start (outer first), so marks join `open` in that order and
+    // the fold below still applies inner marks last (they win). This costs
+    // O(points x nesting depth) instead of O(points x marks): checking every
+    // mark for every run took 230 ms per frame on a screen of dense table
+    // rows (docs/performance.md, fix 6).
+    let mut open: Vec<&Mark> = Vec::new();
+    let mut next = 0; // First mark not yet reached by the sweep.
     let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
     for w in points.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let merged = marks
-            .iter()
-            .filter(|m| m.range.start <= a && m.range.end >= b)
-            .fold(HighlightStyle::default(), |acc, m| {
-                acc.highlight(style(m.kind))
-            });
+        open.retain(|m| m.range.end > a);
+        while let Some(m) = marks.get(next).filter(|m| m.range.start <= a) {
+            if m.range.end > a {
+                open.push(m);
+            }
+            next += 1;
+        }
+        let merged = open.iter().fold(HighlightStyle::default(), |acc, m| {
+            acc.highlight(style(m.kind))
+        });
         match runs.last_mut() {
             Some((last, s)) if *s == merged => last.end = b,
             _ => runs.push((a..b, merged)),
@@ -170,6 +184,60 @@ mod tests {
         match kind {
             MarkKind::Strong => color(0.1),
             _ => color(0.2),
+        }
+    }
+
+    /// A different color per kind, so the merge order shows.
+    fn style_per_kind(kind: MarkKind) -> HighlightStyle {
+        color(format!("{kind:?}").len() as f32 / 20.)
+    }
+
+    /// The obvious version `flatten` must match: for each run, fold every
+    /// mark that covers it.
+    fn flatten_slow(
+        range: &std::ops::Range<usize>,
+        marks: &[&Mark],
+    ) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+        let mut points = vec![range.start, range.end];
+        for m in marks {
+            points.push(m.range.start.clamp(range.start, range.end));
+            points.push(m.range.end.clamp(range.start, range.end));
+        }
+        points.sort_unstable();
+        points.dedup();
+        let mut runs: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
+        for w in points.windows(2) {
+            let merged = marks
+                .iter()
+                .filter(|m| m.range.start <= w[0] && m.range.end >= w[1])
+                .fold(HighlightStyle::default(), |acc, m| {
+                    acc.highlight(style_per_kind(m.kind))
+                });
+            match runs.last_mut() {
+                Some((last, s)) if *s == merged => last.end = w[1],
+                _ => runs.push((w[0]..w[1], merged)),
+            }
+        }
+        if runs.is_empty() {
+            runs.push((range.clone(), HighlightStyle::default()));
+        }
+        runs
+    }
+
+    #[test]
+    fn sweep_matches_the_obvious_merge() {
+        let text = "# Head *it **bold `code`** it*\n\n- [ ] task **b *i* b**\n  - [link](url) ~~s~~\n\n> quote *e*\n\n| a | **b** |\n|---|---|\n| `c` | [l](u) |\n\n```rust\nlet x;\n```\n\n<b>html</b> ***both*** end\n";
+        let parsed = mdi_markdown::parse(text);
+        for start in (0..text.len()).step_by(7) {
+            for end in [start + 1, start + 13, text.len()] {
+                let range = start..end.min(text.len());
+                let marks: Vec<&Mark> = parsed.marks_in(range.clone()).collect();
+                assert_eq!(
+                    flatten(&range, &marks, style_per_kind),
+                    flatten_slow(&range, &marks),
+                    "range {range:?}"
+                );
+            }
         }
     }
 

@@ -40,7 +40,8 @@ After that: the terminal, the git panel, and Live mode.
   opening 8.5 MB costs ~35% less CPU and ~190 MB less peak memory. Left:
   Fix all lints on the UI thread (P4), typing near the top costs 33-50 ms
   per key (P3). See
-  [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md).
+  [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
+  and the planned fixes in [performance.md](performance.md).
 
 ## Placeholders (not built yet)
 

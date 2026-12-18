@@ -1,0 +1,203 @@
+# Performance: measurements and planned fixes
+
+What is still slow on big markdown files, what each fix would buy, and
+its cost. Written 2026-12-18, after "one parse per document"
+([checkpoint report](checkpoint-report-2026-12-18.md), plan step 2).
+Status: `[x]` done, `[ ]` open.
+
+## How to measure
+
+A small harness crate outside the repo, depending on `crates/markdown` by
+path, timed with `Instant` (debug build, like the app's `cargo run`). It
+must copy the `[profile.dev]` settings of the root `Cargo.toml`
+(dependencies at `opt-level = 2`, `mdi_markdown` at 0), or pulldown-cmark
+runs unoptimized and every figure doubles. Build it with
+`CARGO_TARGET_DIR=<repo>/target` to reuse the compiled dependencies.
+App-level CPU and memory: see [development.md](development.md)
+("Measuring RAM/CPU").
+
+Test files: the step-4 `big.md` (6.5 MB, 240k blocks) and an 8.5 MB copy
+grown from it; `dense.md`: a 12-column table whose cells hold bold, code
+and a link (109 marks per row).
+
+## Baseline (2026-12-18, debug build)
+
+| Measure | 6.5 MB | 8.5 MB |
+|---|---|---|
+| Blocks / marks | 240k / 915k | 313k / 1.19M |
+| `Block` / `Mark` size | 144 / 24 B | |
+| Block structs + marks in RAM | 35 + 22 MB | 45 + 29 MB |
+| Full parse (off the UI thread) | 622 ms | 811 ms |
+| **Per key:** rope -> `String` copy | 2.0 ms | 3.9 ms |
+| **Per key:** reparse 1 char at 1% / 50% / 90% | 6.6 / 3.4 / 0.7 ms | 8.6 / 4.3 / 0.9 ms |
+| of which: shift every block range | 2.8 ms | 3.6 ms |
+| same shift if ranges were a `Vec<Range<u32>>` | 0.7 ms | 1.0 ms |
+| **Per pause:** outline heading scan | 4.9 ms | 6.2 ms |
+| **Per pause:** lint, whole file (background) | 355 ms | 464 ms |
+| **Per frame:** highlight `flatten`, 60 lines | 0.13 ms | 0.12 ms |
+| same, 60 lines of `dense.md` (6.5k marks) | | **232 ms** |
+
+A key typed near the top of the 8.5 MB file costs ~12.5 ms (copy +
+reparse) against ~5 ms near the end: the difference is work over
+everything *after* the edit, not parsing.
+
+## Fixes
+
+### 6. Highlight merge: sweep instead of nested loop [x]
+
+`views/highlight.rs` `flatten` compares each boundary point with each mark:
+O(points x marks) per visible range, per frame. Harmless for prose
+(0.13 ms) but 232 ms per frame on a dense table.
+**Fix:** walk the boundary points in order, keeping the list of marks
+open at each point (they join in `marks` order, so inner marks still win).
+O(points x nesting depth).
+**Pros:** removes a per-frame stall; local to one function.
+**Cons:** less obvious than "filter the marks over this run": commented,
+and a test compares it with the obvious version on many ranges.
+**Done 2026-12-18:** dense table 233 -> 3.8 ms per 60 lines, prose
+0.12 -> 0.05 ms.
+
+### 2. No whole-text copy per key [x]
+
+The reparse is handed `rope.to_string()` (3.9 ms and an 8.5 MB
+allocation per key) but only reads the window, its length, and a few bytes
+around the window ends. **Fix:** `Parsed::reparse` reads through a small
+`TextSource` trait (length, one byte, a slice as `Cow<str>`), implemented
+for `str` and, in the app, for the rope. Only the window is copied, and
+not even that when the rope stores it in one piece.
+**Pros:** O(window) instead of O(file) per key; `mdi_markdown` stays free
+of ropes and GPUI. **Cons:** one more trait in the parser's API.
+**Done 2026-12-18** (`TextSource`, `main_area/src/rope_text.rs`;
+`SharedParse::sync` takes the text source). Per key on 8.5 MB, copy +
+reparse before -> after: 12.1 -> 9.4 ms near the top, 7.0 -> 4.7 ms in
+the middle, 3.25 -> 1.0 ms near the end. What is left near the top is
+fix 1.
+
+### 1. Work over everything after the edit [ ]
+
+`Parsed::reparse` shifts the range of every later block and mark (1.5M
+ranges, ~75 MB of memory touched on 8.5 MB), and the mark array is moved
+whenever the number of marks changes (typing `*`). Three ways:
+
+- **A. Compact types.** Offsets as `u32`, block ranges in their own
+  `Vec<Range<u32>>`, rarely used large variants (`Table`) boxed. Same
+  algorithm, ~4x less memory to walk (measured: 3.6 -> 1.0 ms for the
+  block shift), ~25-40 MB less RAM on 8.5 MB.
+  Pros: simple, readable. Cons: still O(file) per key; `u32` caps a
+  markdown file at 4 GB (see below); touches every reader of `Block`.
+- **B. Deferred shift.** Remember "blocks from k on are off by d" and apply
+  it when read; typing in one place then costs O(1) per key, moving to
+  another place pays one full shift.
+  Pros: big win for the common case. Cons: every reader must go through
+  accessors; the mark array is still moved when its length changes;
+  subtle (needs comments).
+- **C. A sum tree (Zed's design), recommended.** See below. Makes the cost
+  of a key independent of the file size.
+
+A and B are not rivals: A shrinks the constant and the memory, B removes
+the pass in the common case, and they combine. C replaces both.
+
+#### The sum tree in detail
+
+A B+ tree whose leaves hold the items (here: blocks) and whose inner
+nodes each store a **summary** of their subtree: for us, total bytes,
+number of blocks, number of headings. Items store their **length**, not
+their position; a position is the sum of the lengths before it, found
+while walking down from the root, O(log n). An edit takes the tree up to
+the window (`cursor.slice`), pushes the window's new blocks, and appends
+the rest (`cursor.suffix`): O(log n + window). Nothing after the edit is
+touched, so there is nothing to shift or move.
+
+Marks go inside their block, relative to its start, and each block also
+owns the text before it (blank lines, list markers), so the blocks tile
+the text exactly and lengths add up to the text length.
+
+What it gives:
+
+- **Typing costs the same at the top of a 100 MB file as in a 1 KB one**
+  (expected ~1 ms per key in debug for 8.5 MB, against 12.5 ms now: the
+  window parse, plus O(log n) tree work).
+- **Find by offset or by index in O(log n):** block at the cursor, n-th
+  block for the Preview list, n-th heading for the outline. The outline
+  can list headings without visiting the other blocks (`filter` on the
+  heading count), so its per-pause scan also stops depending on file
+  size.
+- **Free snapshots:** nodes are shared (`Arc`), so cloning the tree is
+  O(1) and an edit copies only the path it changes. The `Rc::make_mut`
+  trap of `SharedParse` (a held clone forces a full copy) goes away, and a
+  snapshot can be sent to a background thread (lint, export) without
+  copying.
+- No 4 GB limit: positions are sums computed in `usize`.
+
+What it costs:
+
+- The crate: `gpui-pre-sum-tree` (Zed's `sum_tree`, Apache-2.0) is already
+  compiled into the app through GPUI, so no new build cost, and it has no
+  GPUI dependency, so `mdi_markdown` stays portable. Only its API (cursors,
+  `Dimension`, `SeekTarget`) has a learning curve.
+- **API churn:** `parsed.blocks[ix]` and `parsed.blocks.iter()` are used by
+  the Preview, selection, anchors, outline. They become `parsed.block(ix)`
+  and an iterator, and absolute ranges are computed on the way. Every
+  user changes once.
+- O(log n) instead of O(1) per block access: invisible for ~50 visible rows.
+- A little more memory per block for tree nodes and summaries, more than
+  won back by dropping absolute ranges.
+- Opening is still O(file): one full parse, off the UI thread. Memory is
+  still O(file): the blocks exist.
+
+Plan if chosen: do it after fixes 6 and 2, behind the current
+`Parsed` API first (keep `reparse`'s contract and the incremental tests,
+which compare with a full parse), then move the readers over.
+
+#### Files over 4 GB, and what git does
+
+With fix A, a markdown file over 4 GB would overflow `u32` offsets. In
+practice the parser only runs for markdown files: a 5 GB log is a `.log`
+or `.txt`, never parsed, so the limit does not apply to it. The real
+limit for such files is elsewhere: the editor reads the whole file into a
+rope in memory, and a markdown parse needs ~3x the file size in RAM.
+
+Git does not make big files fast either; it switches features off above
+a threshold. `core.bigFileThreshold` (512 MiB by default): bigger files
+are stored without delta compression and treated as binary by `git diff`.
+Git LFS keeps them out of the repository altogether. VS Code does the same
+("large file optimizations": no tokenizing, folding... above ~20 MB).
+The lesson for us: above a size (to be measured, maybe 50-100 MB), open
+markdown as plain text (no Preview parse, colors, lint or outline), and
+say so in the status bar. Opening multi-GB logs fast would need a
+different, paged read-only viewer that never loads the whole file: a
+separate feature, not a parser change.
+
+### 5. Outline: rebuild only when a heading changed [ ]
+
+The heading list is rebuilt from every block 300 ms after typing (6 ms on
+8.5 MB). **Fix:** skip it when the reparse's old and new blocks hold no
+heading (the click already maps stale offsets to the current heading).
+With the sum tree, list headings directly through the heading count.
+**Pros:** O(window) per pause. **Cons:** one more condition.
+
+### 4. Lint: less work on big files [ ]
+
+The whole file is linted 400 ms after each pause (464 ms CPU on 8.5 MB,
+off the UI thread) with its own pulldown-cmark pass. Options: lint big
+files (over ~1 MB) only on save or after a longer pause (simple); lint
+only the changed lines for the line rules (MD009, MD010, MD012...)
+(complex, the structural rules still need the whole text). Decide with
+plan step 3 (Fix all off the UI thread).
+
+### 7. Smaller blocks [ ]
+
+`Block` is 144 B; 274k of 313k blocks have no spans and no links, yet
+carry two empty `Vec`s (48 B). `BlockKind` is 48 B because of `Table`
+(15k tables out of 313k blocks). Boxing `Table` and the code language,
+and `Box<[T]>` for spans/links, would save ~15 MB on 8.5 MB. Do it with
+fix 1 (C or A), which rewrites the block storage anyway.
+
+### Not planned
+
+- Computing marks per frame instead of storing them: a mark's meaning
+  depends on context (lists, link definitions); risky.
+- Building the editor off the UI thread (P6): it is a GPUI entity; small
+  next to the rest.
+- Most of the remaining idle memory is probably the editor (soft wrap and
+  layout caches), not our code: measure before acting.

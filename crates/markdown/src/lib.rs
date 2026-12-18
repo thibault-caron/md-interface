@@ -15,7 +15,7 @@ pub mod model;
 mod parse;
 pub mod selection;
 
-pub use incremental::{Change, Splice};
+pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, parse};
 
 /// Keeps this crate portable: see `docs/portability.md`.

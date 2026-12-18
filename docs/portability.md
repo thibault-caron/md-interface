@@ -47,8 +47,9 @@ Split out of `main_area` after roadmap step 4, before Live mode reuses it.
    host binds the keys.
 
 API: a `SharedParse` per text (`note_edit(start, new_end, len)` per edit,
-then `sync(len, || text, cx, done)`: re-parses around the edits, or the
-whole text in the background and calls `done`); other views of the text
+then `sync(text, cx, done)` with any `mdi_markdown::TextSource` (`String`,
+or a wrapper over the host's rope): re-parses around the edits reading
+only that window, or the whole text in the background and calls `done`); other views of the text
 can read it too. `MarkdownView::new(parse, style)` shows it and catches up
 on render; `scroll_to_anchor`, `selected_text`;
 it emits `PreviewEvent::LinkClicked(url)` and the host opens the link.

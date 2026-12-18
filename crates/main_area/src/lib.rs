@@ -4,6 +4,7 @@
 
 mod lint;
 mod outline;
+mod rope_text;
 mod views;
 
 use std::{ops::Range, path::PathBuf, time::Duration};
@@ -166,9 +167,9 @@ impl MainArea {
             return;
         }
         let editor = tab.document.editor.clone();
-        // Cloning the rope is cheap; a whole parse copies it to a string
-        // off the UI thread.
-        let rope = editor.read(cx).text().clone();
+        // Cloning the rope is cheap: a re-parse reads only its window, a
+        // whole parse copies it to a string off the UI thread.
+        let text = rope_text::RopeText(editor.read(cx).text().clone());
         let this = cx.entity().downgrade();
         let done = move |cx: &mut App| {
             this.update(cx, |this, cx| {
@@ -179,10 +180,7 @@ impl MainArea {
             })
             .ok();
         };
-        if tab
-            .parse
-            .sync(rope.len(), move || rope.to_string(), cx, done)
-        {
+        if tab.parse.sync(text, cx, done) {
             self.parsed(ix, edited, cx);
         }
     }
