@@ -54,7 +54,10 @@ After that: the terminal, the git panel, and Live mode.
 
 Last one: [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
 (9,739 lines). Work through its plan before the `"lint"` setting: steps
-1-2 done, and fixes 1, 2, 6 of [performance.md](performance.md) (typing
-in a big file no longer depends on its size); next, step 3 with fix 4.
+1-2 done, and fixes 1, 2, 6 + the parallel first parse of
+[performance.md](performance.md) (typing in a big file no longer depends
+on its size; 8.5 MB opens in ~0.2 s, dev build). Next: plan step 3 (Fix
+all off the UI thread) with fix 4 (lint on big files); fixes 5 and 7
+after.
 Next review at
 ~12,700 lines or before Live mode, whichever comes first.

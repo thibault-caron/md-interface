@@ -14,6 +14,14 @@
    virtualized renderer, incremental re-parse, selection/copy, clickable
    links and keyboard scrolling *(done)*. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
+   Then **images** (`![alt](src)`, local paths first, then URLs) in
+   Preview, later Live: decoded off the UI thread, at the size shown,
+   and cached; alt text until loaded or on error. Formats: PNG, JPEG,
+   GIF, WebP, SVG come with GPUI (the `image` crate with those features
+   and `usvg` are already built). JPEG XL needs a decoder: `jxl-oxide`
+   (pure Rust). AVIF (AV1) too: the `image` crate's `avif-native` feature
+   uses the C library dav1d (a system dependency); a pure-Rust port
+   (`rav1d`) may do. Check licenses and size before adding them.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list

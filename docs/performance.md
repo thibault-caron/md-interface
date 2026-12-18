@@ -20,6 +20,20 @@ Test files: the step-4 `big.md` (6.5 MB, 240k blocks) and an 8.5 MB copy
 grown from it; `dense.md`: a 12-column table whose cells hold bold, code
 and a link (109 marks per row).
 
+Memory of the running app: the process is `mdi`. Its RSS (~210 MB on a
+README) is mostly shared GPU driver libraries (Mesa and NVIDIA both
+loaded on a dual-GPU laptop, ~120 MB); what the app itself uses is the
+private memory (`Private_Dirty` in `/proc/<pid>/smaps`, ~40 MB), which is
+close to what system monitors show.
+
+## Where we are (2026-12-18)
+
+Done: 6, 2, 1 (sum tree), parallel first parse. Next: 4 with review
+plan step 3, then 5 and 7. Binary: our crates are ~0.4 MB of the dev
+build's 38 MB of code; the rest is GPUI (D-Bus ~5 MB, wgpu + shader
+compiler ~2.3 MB, fonts ~2 MB, image decoders ~0.7 MB, kept: images are
+planned in Preview).
+
 ## Baseline (2026-12-18, debug build)
 
 | Measure | 6.5 MB | 8.5 MB |
