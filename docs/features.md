@@ -6,6 +6,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 
 ## What works
 
+- **Help palette** (`F1` or `Ctrl+Shift+P`): a centered popup that lists
+  every shortcut, built from the keymap, with where it works (Markdown,
+  Preview, or everywhere). Typing filters it by name, scope or key.
+  `Up`/`Down` + `Enter`, or a click, closes the popup and runs the command
+  on the view that had focus (for example bold on the Source selection).
+  Commands that don't apply to that view are grayed out. `Escape`, the same
+  shortcut again, or a click outside closes it. Only commands that have a
+  shortcut are listed.
 - **Docks:** the left dock (Files and Git) and the bottom dock (Terminal) open
   and close.
   - `Ctrl+B`: left dock. `Ctrl+J`: bottom dock.

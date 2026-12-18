@@ -4,6 +4,7 @@
 // printed to stderr is then lost, so user-facing messages go in the window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod help;
 mod keymap;
 mod theme;
 mod workspace;

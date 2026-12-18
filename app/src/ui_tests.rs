@@ -147,6 +147,15 @@ fn emphasis_keys(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn help_palette_runs_a_command_on_the_editor(cx: &mut TestAppContext) {
+    let pick = [Key("f1"), Park, Type("bold"), Park, Key("enter"), Park];
+    assert_eq!(run(cx, "wo^rd", &pick), "**wo^rd**");
+    // Escape closes without running; typed text went to the filter.
+    let close = [Key("f1"), Park, Type("bold"), Key("escape"), Park];
+    assert_eq!(run(cx, "wo^rd", &close), "wo^rd");
+}
+
+#[gpui_kit::test]
 fn task_and_heading_keys(cx: &mut TestAppContext) {
     assert_eq!(run(cx, "a^", &[Key("alt-c")]), "- [ ] a^");
     assert_eq!(run(cx, "a^", &[Key("ctrl-shift-]")]), "# a^");

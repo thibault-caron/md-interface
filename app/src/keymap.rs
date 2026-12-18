@@ -1,6 +1,8 @@
 //! Default keybindings (Zed-like where it makes sense).
 
 use gpui_kit::*;
+
+use crate::help;
 use main_area::markdown_view::actions as preview;
 use mdi_core::actions::*;
 
@@ -12,10 +14,14 @@ const WORKSPACE: &str = "Workspace";
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
 /// Set by the Preview (`mdi_markdown_view`).
 const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
+/// The help palette's filter field.
+const HELP: &str = "HelpPalette > Input";
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, Some(WORKSPACE)),
+        KeyBinding::new("f1", ShowHelp, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-shift-p", ShowHelp, Some(WORKSPACE)),
         KeyBinding::new("ctrl-b", ToggleLeftDock, Some(WORKSPACE)),
         KeyBinding::new("ctrl-j", ToggleBottomDock, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-e", ToggleFileTree, Some(WORKSPACE)),
@@ -49,6 +55,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-f", FormatTable, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
+        // Help palette: beats its filter field's own keys (same depth, added later).
+        KeyBinding::new("up", help::SelectPrev, Some(HELP)),
+        KeyBinding::new("down", help::SelectNext, Some(HELP)),
+        KeyBinding::new("enter", help::Confirm, Some(HELP)),
+        KeyBinding::new("escape", help::Dismiss, Some(HELP)),
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),

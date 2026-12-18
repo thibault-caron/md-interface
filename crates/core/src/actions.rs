@@ -4,6 +4,8 @@ gpui_kit::actions!(
     mdi,
     [
         Quit,
+        /// The help palette: every shortcut, clickable.
+        ShowHelp,
         // Docks & panels
         ToggleLeftDock,
         ToggleBottomDock,

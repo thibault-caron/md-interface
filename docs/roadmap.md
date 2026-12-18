@@ -31,7 +31,8 @@
    foldable `<details>`/`<summary>` and hidden comments first, then
    `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>`. Before Live mode, which
    must handle folded sections too.
-6. **Terminal panel:** `alacritty_terminal`.
+6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
+   palette) and the dock keys through instead of sending them to the shell.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** built on the block model from step 3, reusing the
    preview crate `mdi_markdown_view` ([portability.md](portability.md)).
@@ -46,7 +47,9 @@ the editor/preview (cut/copy/paste, markdown commands, ...);
 drag-to-resize docks, file watching (size+mtime first, then an
 xxh3 hash of the content to ignore same-content changes and our own saves), saved layout and open tabs, scroll
 sync between modes, settings reload on save, multiple cursors, find/replace,
-low-priority markdown extensions (`math`, `wikilinks`).
+low-priority markdown extensions (`math`, `wikilinks`); help palette:
+list commands without a shortcut (a hand-written list, the step to a
+full command palette).
 
 Windows (builds via CI, not yet run by hand):
 - Run the app on Windows and review: window, IME, dialogs, DPI scaling.

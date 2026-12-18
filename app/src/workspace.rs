@@ -3,16 +3,20 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use main_area::MainArea;
 #[allow(unused_imports)] // `OpenFile` is unused when no panel emits it.
 use mdi_core::{Dock, DockPosition, OpenFile, Settings, ThemeSetting, ViewMode, actions::*};
+
+use crate::help::{Dismissed, HelpPalette};
 
 pub struct Workspace {
     focus: FocusHandle,
     main: Entity<MainArea>,
     left: Entity<Dock>,
     bottom: Entity<Dock>,
+    help: Option<(Entity<HelpPalette>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -81,6 +85,7 @@ impl Workspace {
             main,
             left,
             bottom,
+            help: None,
             _subscriptions: subscriptions,
         }
     }
@@ -108,6 +113,19 @@ impl Workspace {
         .detach();
     }
 
+    /// Opens the help palette, or closes it if open.
+    fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.help.take().is_none() {
+            let help = cx.new(|cx| HelpPalette::new(window, cx));
+            let sub = cx.subscribe(&help, |this, _, _: &Dismissed, cx| {
+                this.help = None;
+                cx.notify();
+            });
+            self.help = Some((help, sub));
+        }
+        cx.notify();
+    }
+
     fn with_main(
         &mut self,
         window: &mut Window,
@@ -120,60 +138,62 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root =
-            div()
-                .id("workspace")
-                .key_context("Workspace")
-                .track_focus(&self.focus)
-                // Asks about unsaved files first, like the window's close button.
-                .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
-                // Docks
-                .on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
-                    this.left.update(cx, |d, cx| d.toggle(cx))
-                }))
-                .on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
-                    this.bottom.update(cx, |d, cx| d.toggle(cx))
-                }))
-                // Main area
-                .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.set_mode(ViewMode::Preview, window, cx)
-                    })
-                }))
-                .on_action(cx.listener(|this, _: &ShowSource, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.set_mode(ViewMode::Source, window, cx)
-                    })
-                }))
-                .on_action(cx.listener(|this, _: &ShowLivePreview, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.set_mode(ViewMode::LivePreview, window, cx)
-                    })
-                }))
-                .on_action(cx.listener(|this, _: &CycleViewMode, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| m.cycle_mode(window, cx))
-                }))
-                .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| m.activate_offset(1, window, cx))
-                }))
-                .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.activate_offset(-1, window, cx)
-                    })
-                }))
-                .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| m.close_active(window, cx))
-                }))
-                .on_action(cx.listener(|this, _: &Save, _, cx| {
+        let root = div()
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            // Asks about unsaved files first, like the window's close button.
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowHelp, window, cx| this.toggle_help(window, cx)))
+            // Docks
+            .on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
+                this.left.update(cx, |d, cx| d.toggle(cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
+                this.bottom.update(cx, |d, cx| d.toggle(cx))
+            }))
+            // Main area
+            .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
+                this.with_main(window, cx, |m, window, cx| {
+                    m.set_mode(ViewMode::Preview, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &ShowSource, window, cx| {
+                this.with_main(window, cx, |m, window, cx| {
+                    m.set_mode(ViewMode::Source, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &ShowLivePreview, window, cx| {
+                this.with_main(window, cx, |m, window, cx| {
+                    m.set_mode(ViewMode::LivePreview, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &CycleViewMode, window, cx| {
+                this.with_main(window, cx, |m, window, cx| m.cycle_mode(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                this.with_main(window, cx, |m, window, cx| m.activate_offset(1, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                this.with_main(window, cx, |m, window, cx| {
+                    m.activate_offset(-1, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                this.with_main(window, cx, |m, window, cx| m.close_active(window, cx))
+            }))
+            .on_action(
+                cx.listener(|this, _: &Save, _, cx| {
                     this.main.update(cx, |m, cx| m.save_active(cx))
-                }))
-                .on_action(|_: &IncreaseContentFontSize, _, cx| {
-                    crate::theme::zoom_content(Some(1.0), cx)
-                })
-                .on_action(|_: &DecreaseContentFontSize, _, cx| {
-                    crate::theme::zoom_content(Some(-1.0), cx)
-                })
-                .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
+                }),
+            )
+            .on_action(|_: &IncreaseContentFontSize, _, cx| {
+                crate::theme::zoom_content(Some(1.0), cx)
+            })
+            .on_action(|_: &DecreaseContentFontSize, _, cx| {
+                crate::theme::zoom_content(Some(-1.0), cx)
+            })
+            .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
 
         // Panel toggles exist only for the panels compiled in.
         #[cfg(feature = "file-tree")]
@@ -194,6 +214,7 @@ impl Render for Workspace {
 
         // Layout:  [left dock | [main area / bottom dock]]
         root.size_full()
+            .relative()
             .flex()
             .flex_row()
             .child(self.left.clone())
@@ -207,5 +228,8 @@ impl Render for Workspace {
                     .child(div().flex_1().min_h_0().child(self.main.clone()))
                     .child(self.bottom.clone()),
             )
+            .when_some(self.help.as_ref(), |root, (help, _)| {
+                root.child(deferred(help.clone()))
+            })
     }
 }
