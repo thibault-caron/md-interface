@@ -10,6 +10,7 @@ rust-version.workspace = true
 mdi_text.workspace = true
 pulldown-cmark.workspace = true
 sum_tree.workspace = true
+rayon.workspace = true
 
 [features]
 default = ["gfm", "lint"]

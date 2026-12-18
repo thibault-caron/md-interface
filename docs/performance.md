@@ -199,9 +199,21 @@ Costs: a walk over the whole document pays ~60 ns per item (cursor
 step), and the parse one allocation per block (open time, memory). The
 parallel parse below and fix 7 win them back.
 
-Follow-up: parse a big file on open in parallel, one chunk per core,
-split at safe points (`rayon`, `SumTree::from_par_iter`), to cut the
-0.8 s first parse of 8.5 MB.
+**Parallel first parse [x]** (`crates/markdown/src/parallel.rs`). Texts
+over 512 KB are cut into one chunk per core (at least 256 KB) at lines
+that start a top-level block whatever precedes them (a letter or `#`
+after a blank line), parsed with `rayon`, and their items joined (no
+shifting: positions are relative). A cut inside an unclosed code fence
+or HTML block is found (a block runs to the chunk's end) and both chunks
+are parsed again as one; a chunk that used a label defined in another is
+parsed again knowing it; a label defined in two chunks falls back to one
+core. Tests compare with the one-core parse for every chunk size.
+
+8.5 MB, 6 cores / 12 threads: 294 -> ~90 ms (opt-level 2), 1046 ->
+~220 ms (dev build), both faster than the old `Vec` (197 / 876 ms). The
+chunk parse scales ~3x, not 12x (allocation-heavy work, hyperthreads); 4
+chunks per thread gained 5 ms for 12 MB more, not kept. Memory after
+parse: 149 -> 161 MB (per-thread allocator pools keep freed memory).
 
 #### Files over 4 GB, and what git does
 

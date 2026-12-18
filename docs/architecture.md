@@ -122,7 +122,7 @@ mdi_core ──► mdi_text
 - **`mdi_markdown`** (folder `crates/markdown`) is a library crate, not a
   feature: markdown logic with no UI (parser, block model, incremental
   re-parse, commands; lint later). Any feature crate may use it. It depends only on `mdi_text`,
-  `pulldown-cmark` and `sum_tree` (Zed's, a plain data structure), never on GPUI or `mdi_core`, so other editors can reuse
+  `pulldown-cmark`, `sum_tree` (Zed's, a plain data structure) and `rayon`, never on GPUI or `mdi_core`, so other editors can reuse
   it ([portability.md](portability.md)); a test enforces this.
 - **`mdi_markdown_view`** (folder `crates/markdown_view`): the Preview,
   a GPUI entity (`MarkdownView`) fed text + edits, styled by a

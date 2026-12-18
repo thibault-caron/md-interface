@@ -13,8 +13,8 @@ would end up duplicating code.
 Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark),
 `incremental.rs`, `selection.rs`, `anchor.rs` and `lint/`; `extensions/` is planned. The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
-Dependencies: only `mdi_text` (edits), `pulldown-cmark` and `sum_tree`
-(the parse's storage), no GPUI, so
+Dependencies: only `mdi_text` (edits), `pulldown-cmark`, `sum_tree`
+(the parse's storage) and `rayon` (big files parsed on all cores), no GPUI, so
 other editors can reuse it ([portability.md](portability.md)).
 
 ```
@@ -22,6 +22,7 @@ crates/markdown/src/
 ├── lib.rs            # Flavor, Extensions, public API
 ├── model.rs          # flat blocks & inline spans, each block with its source range
 ├── parse.rs          # pulldown-cmark -> model (`Parsed`: blocks + link ref definitions)
+├── parallel.rs       # big texts: parse chunks on all cores, join their items
 ├── blocks.rs         # how `Parsed` is stored (a sum tree) and read: `block`, `blocks`, `marks_in`...
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words

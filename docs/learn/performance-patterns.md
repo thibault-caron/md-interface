@@ -85,3 +85,14 @@ Work that runs once over a big input (opening a file) can be split at
 points where the pieces are independent (for markdown: a top-level block
 after a blank line) and run with `rayon`; the pieces then join cheaply
 (`SumTree::from_par_iter`).
+
+When the split points can only be guessed (is this blank line inside a
+code fence?), **guess, then verify**: parse the pieces, check what would
+reveal a wrong guess (a block running to the piece's end), and redo only
+the pieces concerned. Test it against the sequential result, and break
+each check on purpose once to see the test fail.
+
+Expect less than "n cores = n times faster": work that allocates a lot
+shares the allocator and memory bandwidth, and hyperthreads are not full
+cores. Here 12 threads gave ~3x. Each thread's allocator pool also keeps
+some freed memory (+12 MB on a 160 MB parse).

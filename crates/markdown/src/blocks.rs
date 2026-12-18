@@ -335,5 +335,5 @@ fn at<'a>(item: &'a Item, start: &Pos) -> Option<BlockRef<'a>> {
 
 /// Builds the tree from `items` (item 0 first).
 pub(crate) fn tree(items: Vec<Item>) -> SumTree<Item> {
-    SumTree::from_iter(items, ())
+    SumTree::from_par_iter(items, ())
 }

@@ -4,7 +4,10 @@
 //! [`parse`] does the whole text; `Parsed::reparse` (in `incremental.rs`)
 //! re-parses only a window of it after an edit, via [`parse_window`].
 
-use std::{collections::HashMap, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 use sum_tree::SumTree;
 
@@ -51,9 +54,9 @@ pub(crate) struct RefDef {
 
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
-    Parsed {
-        tree: tree(parse_window(text, &HashMap::new()).into_items()),
-    }
+    let items = crate::parallel::items(text)
+        .unwrap_or_else(|| parse_window(text, &HashMap::new()).into_items());
+    Parsed { tree: tree(items) }
 }
 
 /// A parsed slice of the text, before it is cut into [`Item`]s. Ranges are
@@ -65,6 +68,8 @@ pub(crate) struct Window {
     /// Sorted by start.
     pub(crate) defs: Vec<RefDef>,
     pub(crate) len: usize,
+    /// The `[labels]` used but not defined in the slice (normalized).
+    pub(crate) asked: HashSet<String>,
 }
 
 impl Window {
@@ -113,10 +118,12 @@ impl Window {
 /// definitions found outside it (normalized label -> url), so `[label]`
 /// inside it is still a link, to the right url.
 pub(crate) fn parse_window(window: &str, known_labels: &HashMap<String, String>) -> Window {
+    let mut asked = HashSet::new();
     let callback = |link: BrokenLink| {
-        known_labels
-            .get(&normalize_label(&link.reference))
-            .map(|url| (CowStr::Borrowed(url.as_str()), CowStr::Borrowed("")))
+        let label = normalize_label(&link.reference);
+        let url = known_labels.get(&label);
+        asked.insert(label);
+        url.map(|url| (CowStr::Borrowed(url.as_str()), CowStr::Borrowed("")))
     };
     let parser = Parser::new_with_broken_link_callback(window, options(), Some(callback));
     let mut defs: Vec<RefDef> = parser
@@ -149,6 +156,7 @@ pub(crate) fn parse_window(window: &str, known_labels: &HashMap<String, String>)
         defs,
         marks: b.marks,
         len: window.len(),
+        asked,
     }
 }
 

@@ -13,6 +13,7 @@ mod incremental;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod model;
+mod parallel;
 mod parse;
 pub mod selection;
 
@@ -37,7 +38,7 @@ mod portability {
             }
             let name = line.split(['.', ' ', '=']).next().unwrap();
             assert!(
-                ["mdi_text", "pulldown-cmark", "sum_tree"].contains(&name),
+                ["mdi_text", "pulldown-cmark", "sum_tree", "rayon"].contains(&name),
                 "`{name}`: mdi_markdown must stay free of UI crates (docs/portability.md)"
             );
         }
