@@ -43,6 +43,15 @@ renders fine (checked on a screenshot). The
 binary's code is ~38 MB resident in the dev build; a release build is
 smaller (not measured, disk).
 
+`gpui-pre` (gpui-kit default, Zed's GPUI) vs `gpui-fast` (Longbridge's
+fork), 2026-12-18, branch `exp/gpui-fast`, dev build, drivers trimmed as
+above, 3 runs each: idle on a `.txt` 66 / 56 vs 57 / 47 MB (fast -9 MB);
+8.5 MB `.md` open: same CPU (3.35 s) and RAM (~350 MB). Headless frames
+(`bench_preview_and_typing` on the branch: Preview page down, Source
+typing, ~6-7 ms each): no difference beyond run-to-run noise (+-1 ms).
+Code +2.5 MB with fast, build +0.5 GB of `target/`. Not measured: real
+GPU frames while scrolling (no input automation on Wayland here).
+
 ## Where we are (2026-12-18)
 
 Done: 6, 2, 1 (sum tree), parallel first parse. Next: 4 with review
