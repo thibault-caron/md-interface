@@ -48,6 +48,8 @@ After that: the terminal, the git panel, and Live mode.
 
 ## Next review
 
-Broader code review ([code-review.md](code-review.md)): before roadmap
-step 8 (Live mode), or at ~9,700 lines of Rust, whichever comes first.
+Broader code review ([code-review.md](code-review.md)): **due now**
+(9,739 lines of Rust on 2026-12-18, past the ~9,700 mark), before the
+`"lint"` setting. Include UI tests for the outline, the right dock and
+the status bar (none yet).
 Last one: [checkpoint-report-step4.md](checkpoint-report-step4.md).

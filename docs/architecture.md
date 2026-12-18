@@ -86,7 +86,8 @@ position).
 ```
 md-interface/
 ├── Cargo.toml              # workspace
-├── app/                    # binary `mdi`: main(), keymap, Workspace view (wiring)
+├── app/                    # binary `mdi`: main(), keymap, Workspace view (wiring,
+│                           # docks, status bar), help palette, icons
 └── crates/
     ├── shared/             # app-agnostic helpers: file kinds, JSONC, UI helpers
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
@@ -94,7 +95,7 @@ md-interface/
     ├── main_area/          # tabs, mode switcher, views (source/live), links
     ├── text/               # crate `mdi_text`: Edit, Transaction (no deps)
     ├── markdown/           # crate `mdi_markdown`: parser, block model,
-    │                       # incremental re-parse, commands; (planned) lint
+    │                       # incremental re-parse, commands, lint
     ├── markdown_view/      # crate `mdi_markdown_view`: the Preview (GPUI)
     ├── panel_tree/         # folder tree
     ├── panel_outline/      # headings of the active file

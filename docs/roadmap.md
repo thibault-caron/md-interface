@@ -25,7 +25,12 @@
    ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). First
    rules and fix-all, `.markdownlint.json` reading, lint off the UI thread
    with diagnostics in Source view, fix one / fix all *(done)*. Then: the
-   `"lint"` setting, the rumdl engine, more rules.
+   `"lint"` setting, the rumdl engine (its name in the status bar), more
+   rules: first MD024/MD025 (duplicate headings, one H1), MD031/MD058
+   (blank lines around fences and tables), MD034 (bare URLs), MD051
+   (broken `#anchor` links, reusing `anchor.rs`), MD013 (line length,
+   needs rule options). Also: the problem count in the status bar (click:
+   next problem), then a problems panel listing them.
    Then **HTML allowlist** (`html` extension group,
    [markdown.md](markdown.md#html-a-short-allowlist-the-rest-shown-as-text)):
    foldable `<details>`/`<summary>` and hidden comments first, then
@@ -63,6 +68,17 @@ sync between modes, settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
 list commands without a shortcut (a hand-written list, the step to a
 full command palette).
+
+Status bar, more items (estimates; keep the status bar its own entity so
+cursor moves don't redraw the whole workspace):
+
+- Cursor `Ln:Col` in Source (~40 lines; updates on each cursor move).
+- Word and character count (~40 lines), computed in the outline's
+  off-thread pass after typing stops, not on the UI thread.
+- Line ending (`LF`/`CRLF`) and `BOM` of the file (~20 lines; already
+  known, kept when saving).
+- Remember which docks and panels were open (~80 lines; part of the
+  saved layout).
 
 Windows (builds via CI, not yet run by hand):
 - Run the app on Windows and review: window, IME, dialogs, DPI scaling.
