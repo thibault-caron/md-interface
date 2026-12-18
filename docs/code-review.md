@@ -25,6 +25,7 @@ Due at the **first** of these that comes up. The next one is written in
 |---|---|---|
 | 2026-12-13 | ~4,100 | Baseline (no review yet); `mdi_text` split out for portability. |
 | 2026-12-13 | ~6,700 | After step 4: [checkpoint-report-step4.md](checkpoint-report-step4.md). |
+| 2026-12-18 | ~9,700 | Lint, outline, docks: [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md). |
 
 ## How to run one
 

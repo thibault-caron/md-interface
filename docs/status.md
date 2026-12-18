@@ -36,8 +36,11 @@ After that: the terminal, the git panel, and Live mode.
 - **Big markdown files are slow to open and to switch modes** (seen
   2026-12-13 on an 8.5 MB `.md`, debug build): a noticeable pause when the
   file opens and on each Preview <-> Source switch; smooth once in a mode.
-  The Preview part is now parsed off the UI thread; the Source editor still
-  sets itself up for the whole file. Measure again on that file.
+  Main cause (measured 2026-12-18): the same text is fully parsed three to
+  four times (highlight, outline, Preview, lint): ~7 s extra CPU and
+  +356 MB peak on 8.5 MB. Typing near the top costs 33-50 ms per key.
+  See [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
+  (P1-P3).
 
 ## Placeholders (not built yet)
 
@@ -48,8 +51,7 @@ After that: the terminal, the git panel, and Live mode.
 
 ## Next review
 
-Broader code review ([code-review.md](code-review.md)): **due now**
-(9,739 lines of Rust on 2026-12-18, past the ~9,700 mark), before the
-`"lint"` setting. Include UI tests for the outline, the right dock and
-the status bar (none yet).
-Last one: [checkpoint-report-step4.md](checkpoint-report-step4.md).
+Last one: [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
+(9,739 lines). Work through its plan before the `"lint"` setting; step 2
+(one parse per document) is the main fix for big files. Next review at
+~12,700 lines or before Live mode, whichever comes first.
