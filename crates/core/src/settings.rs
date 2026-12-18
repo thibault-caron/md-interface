@@ -1,13 +1,18 @@
 //! User settings, Zed-style: one JSON file the user edits by hand.
 //!
 //! Location: `$XDG_CONFIG_HOME/md-interface/settings.json`
-//! (usually `~/.config/md-interface/settings.json`).
+//! (usually `~/.config/md-interface/settings.json`; Windows:
+//! `%APPDATA%\md-interface\settings.json`).
+//!
+//! **Portable mode:** a `settings.json` next to the executable (for an
+//! AppImage, next to the `.AppImage` file) is used instead. Anything the app
+//! stores later must go next to the file [`Settings::path`] returns.
 //!
 //! Kept deliberately small. Every key is optional, a missing file means
 //! defaults, and comments / trailing commas are allowed. A bad value or an
 //! unknown key produces a warning, never a crash.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::Global;
 use serde::Deserialize;
@@ -68,12 +73,20 @@ impl Settings {
         self.content_zoom = size - base;
     }
 
+    /// The settings file: the portable one if there is one, else the
+    /// user's config folder.
     pub fn path() -> Option<PathBuf> {
-        Some(
-            dirs::config_dir()?
-                .join("md-interface")
-                .join("settings.json"),
-        )
+        // An AppImage runs from a read-only mount: use the image's folder.
+        let program = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok());
+        program.as_deref().and_then(portable_path).or_else(|| {
+            Some(
+                dirs::config_dir()?
+                    .join("md-interface")
+                    .join("settings.json"),
+            )
+        })
     }
 
     /// Loads the settings file. Returns the settings (defaults for anything
@@ -155,9 +168,26 @@ impl Settings {
     }
 }
 
+/// `settings.json` next to `program`, if it exists (portable mode).
+fn portable_path(program: &Path) -> Option<PathBuf> {
+    let path = program.parent()?.join("settings.json");
+    path.is_file().then_some(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_only_with_a_settings_file_next_to_the_program() {
+        let dir = std::env::temp_dir().join(format!("mdi-portable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("mdi.exe");
+        assert_eq!(portable_path(&program), None);
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+        assert_eq!(portable_path(&program), Some(dir.join("settings.json")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn empty_file_gives_defaults() {

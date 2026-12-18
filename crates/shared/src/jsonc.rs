@@ -2,8 +2,10 @@
 //! plus `//` and `/* */` comments and trailing commas. `strip` turns it into
 //! strict JSON that `serde_json` can parse.
 
-/// Removes comments and trailing commas outside of strings.
+/// Removes comments and trailing commas outside of strings, and a leading
+/// byte order mark (Notepad, PowerShell 5 `Set-Content -Encoding utf8`).
 pub fn strip(input: &str) -> String {
+    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     let mut in_string = false;
@@ -73,6 +75,11 @@ mod tests {
             value,
             serde_json::json!({ "a": "http://not-a-comment", "b": [1, 2] })
         );
+    }
+
+    #[test]
+    fn drops_a_byte_order_mark() {
+        assert_eq!(strip("\u{feff}{}"), "{}");
     }
 
     #[test]

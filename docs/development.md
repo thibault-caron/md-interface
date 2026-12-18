@@ -208,6 +208,16 @@ XDG_CONFIG_HOME=/tmp/mdi-config cargo run
 
 Warnings about the file are printed in the terminal.
 
+Simpler, on any OS: portable mode. Put a `settings.json` next to the built
+binary (`target/debug/settings.json`); it wins over your own config. Delete
+it afterwards, or every debug run will use it.
+
+## Samples
+
+`samples/` holds files for trying features by hand (the automated tests are
+in each crate). `samples/lint/test.md` breaks several lint rules; the
+`.markdownlint.json` next to it turns MD009 off, for that folder only.
+
 ## Learning GPUI
 
 GPUI's own documentation is thin. Useful sources, in order:

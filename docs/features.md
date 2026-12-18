@@ -86,6 +86,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Theme & settings:** dark theme by default. An optional
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
+  or, **portable mode**, a `settings.json` next to the executable (for an
+  AppImage, next to the `.AppImage` file), which then wins,
   has three keys. `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
