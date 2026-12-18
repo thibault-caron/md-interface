@@ -89,3 +89,7 @@ docs/                 current state (status.md), design (architecture.md,
 
 Feature crates depend only on `core` and `shared`, never on each other. Details
 in [docs/architecture.md](docs/architecture.md).
+
+## License
+
+GPL-3.0-or-later, see [LICENSE.md](LICENSE.md).

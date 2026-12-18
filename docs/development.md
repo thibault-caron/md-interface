@@ -236,7 +236,8 @@ GPUI's own documentation is thin. Useful sources, in order:
    <https://gpui-kit.com>.
 3. Zed's source (github.com/zed-industries/zed), especially
    `crates/markdown_preview`, `crates/terminal_view` and `crates/git_ui`. These
-   are GPL: read them for ideas, don't copy code.
+   are GPL-3.0-or-later like us: code may be ported, with a comment naming
+   the source.
 
 ## Commits
 

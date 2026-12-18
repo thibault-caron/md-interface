@@ -13,8 +13,8 @@ rest of the app (docks, tabs, file tree, git, terminal, settings).
 | Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
-License: Apache-2.0, which may be included in Zed (GPL-3). The reverse is
-not true: never copy code from Zed.
+License: GPL-3.0-or-later, like the whole project and like Zed's own
+editor crates, so Zed can include this code and we can reuse Zed's GPL code.
 
 ## Rules (keep these true)
 

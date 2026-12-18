@@ -49,7 +49,10 @@ your task needs; don't re-read them unless needed:
   (`pgrep -a cargo`); the user may have a build or editor check going.
 - Don't run release builds or many feature combos without need: disk is tight.
 - Don't change the git object format (SHA-1 on purpose).
-- Don't copy code from Zed (GPL); read it for ideas only.
+- Zed's GPL-3.0-or-later code may be reused (we are GPL-3.0-or-later too):
+  say where it came from in a comment. Port it, don't depend on Zed's git
+  crates (they pull upstream `gpui`; we use `gpui-pre`, a crates.io
+  snapshot of it, through `gpui-kit`).
 
 ## GPUI APIs
 

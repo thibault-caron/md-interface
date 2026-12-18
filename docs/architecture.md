@@ -64,8 +64,10 @@ goals.)
 
 - GPUI's documentation is thin and its API still changes. You learn it by
   reading Zed's source and the `gpui-component` source. Zed's own `editor`,
-  `terminal_view` and `git_ui` crates are GPL and tightly tied to Zed's
-  workspace code: use them as a **reference**, not as dependencies.
+  `terminal_view` and `git_ui` crates are GPL-3.0-or-later like us, but tightly tied to Zed's
+  workspace code and upstream `gpui` (we use the `gpui-pre`
+  snapshot): port code from them, don't depend
+  on them.
 - `gpui-kit` 0.13 needs **Rust 1.100 or newer**.
 
 ## Three modes in one tab

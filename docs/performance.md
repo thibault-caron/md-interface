@@ -26,6 +26,23 @@ loaded on a dual-GPU laptop, ~120 MB); what the app itself uses is the
 private memory (`Private_Dirty` in `/proc/<pid>/smaps`, ~40 MB), which is
 close to what system monitors show.
 
+Compared 2026-12-18 (dev build, README as `.txt`, dual-GPU laptop; RSS /
+private): full app 210 / 149 MB, `--no-default-features` 208 / 147 MB
+(panels are still placeholders), Kate 143 / 49 MB. Our heap equals Kate's
+(~18 MB each). The gap is the GPU stack: Kate draws with the CPU into
+Wayland shared memory and loads no GPU driver; mdi maps NVIDIA + Mesa
+(~150 MB RSS). Intel-only (`VK_LOADER_DRIVERS_SELECT='*intel*'` + Mesa EGL,
+see [desktop-integration.md](desktop-integration.md)): 125 / 86 MB; the
+~56 MB of drivers left is Mesa's GL (`libgallium` + `libLLVM`), loaded
+although rendering uses Vulkan. Why: `gpui-pre-wgpu` (same code as Zed's) creates its wgpu
+instance with `VULKAN | GL` and enumerates every adapter (the Vulkan loader
+loads every installed driver, EGL every vendor), then picks the
+compositor's GPU; the unused drivers stay mapped. Intel Vulkan only + EGL
+off (`__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent.json`): **69 / 58 MB**,
+renders fine (checked on a screenshot). The
+binary's code is ~38 MB resident in the dev build; a release build is
+smaller (not measured, disk).
+
 ## Where we are (2026-12-18)
 
 Done: 6, 2, 1 (sum tree), parallel first parse. Next: 4 with review
