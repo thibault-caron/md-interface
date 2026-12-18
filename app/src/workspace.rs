@@ -153,7 +153,10 @@ impl Workspace {
 
     /// Opens the help palette, or closes it if open.
     fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.help.take().is_none() {
+        if let Some((help, _)) = &self.help {
+            // Closed by the palette, which gives focus back; `Dismissed` clears it.
+            help.update(cx, |h, cx| h.close(None, window, cx));
+        } else {
             let help = cx.new(|cx| HelpPalette::new(window, cx));
             let sub = cx.subscribe(&help, |this, _, _: &Dismissed, cx| {
                 this.help = None;
@@ -261,16 +264,22 @@ impl Render for Workspace {
             // Asks about unsaved files first, like the window's close button.
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &ShowHelp, window, cx| this.toggle_help(window, cx)))
-            // Docks
-            .on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
-                this.left.update(cx, |d, cx| d.toggle(cx))
-            }))
-            .on_action(cx.listener(|this, _: &ToggleRightDock, _, cx| {
-                this.right.update(cx, |d, cx| d.toggle(cx))
-            }))
-            .on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
-                this.bottom.update(cx, |d, cx| d.toggle(cx))
-            }))
+            // Docks; no toggle for a dock left empty (its panels compiled out).
+            .when(!self.left.read(cx).is_empty(), |d| {
+                d.on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
+                    this.left.update(cx, |d, cx| d.toggle(cx))
+                }))
+            })
+            .when(!self.right.read(cx).is_empty(), |d| {
+                d.on_action(cx.listener(|this, _: &ToggleRightDock, _, cx| {
+                    this.right.update(cx, |d, cx| d.toggle(cx))
+                }))
+            })
+            .when(!self.bottom.read(cx).is_empty(), |d| {
+                d.on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
+                    this.bottom.update(cx, |d, cx| d.toggle(cx))
+                }))
+            })
             // Main area
             .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
                 this.with_main(window, cx, |m, window, cx| {

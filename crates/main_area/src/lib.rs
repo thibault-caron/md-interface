@@ -63,6 +63,7 @@ pub struct MainArea {
     prompting: bool,
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
+    lint_configs: lint::ConfigCache,
     /// Redraws when the settings change (content zoom): the Preview reads
     /// its text size from them while rendering.
     _settings: Subscription,
@@ -86,6 +87,7 @@ impl MainArea {
             error: None,
             prompting: false,
             saved_flash: None,
+            lint_configs: Default::default(),
             _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
         }
     }

@@ -44,7 +44,8 @@ impl EventEmitter<Dismissed> for HelpPalette {}
 impl HelpPalette {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let restore = window.focused(cx);
-        let rows = rows(restore.as_ref(), window, cx);
+        // Before focusing the filter: availability is read from the focus.
+        let rows = rows(window, cx);
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search shortcuts"));
         input.update(cx, |i, cx| i.focus_handle(cx).focus(window, cx));
         let sub = cx.subscribe(&input, |this, input, ev, cx| {
@@ -92,7 +93,7 @@ impl HelpPalette {
     }
 
     /// Closes the palette; with `run`, runs the row's command afterwards.
-    fn close(&mut self, run: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn close(&mut self, run: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let action = run
             .and_then(|i| self.rows.get(*self.shown.get(i)?))
             .filter(|r| r.enabled)
@@ -112,7 +113,7 @@ impl HelpPalette {
 }
 
 /// One row per command and scope, its key bindings joined.
-fn rows(restore: Option<&FocusHandle>, window: &Window, cx: &App) -> Vec<Row> {
+fn rows(window: &Window, cx: &App) -> Vec<Row> {
     let os = cx.platform_info().os;
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
@@ -145,8 +146,8 @@ fn rows(restore: Option<&FocusHandle>, window: &Window, cx: &App) -> Vec<Row> {
                 scope,
                 keys: keys.into(),
                 action: b.action().boxed_clone(),
-                enabled: restore
-                    .is_none_or(|f| !window.bindings_for_action_in(b.action(), f).is_empty()),
+                // Checks handlers, not bindings: hides compiled-out panels.
+                enabled: window.is_action_available(b.action(), cx),
             }),
         }
     }

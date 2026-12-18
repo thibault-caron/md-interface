@@ -156,6 +156,12 @@ fn help_palette_runs_a_command_on_the_editor(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn f1_twice_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    let steps = [Key("f1"), Park, Key("f1"), Park, Type("x")];
+    assert_eq!(run(cx, "a^", &steps), "ax^");
+}
+
+#[gpui_kit::test]
 fn task_and_heading_keys(cx: &mut TestAppContext) {
     assert_eq!(run(cx, "a^", &[Key("alt-c")]), "- [ ] a^");
     assert_eq!(run(cx, "a^", &[Key("ctrl-shift-]")]), "# a^");

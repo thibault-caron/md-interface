@@ -63,6 +63,10 @@ impl Dock {
         cx.notify();
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.panels.is_empty()
+    }
+
     pub fn is_open(&self) -> bool {
         self.open && !self.panels.is_empty()
     }

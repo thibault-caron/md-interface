@@ -7,8 +7,10 @@
 //! so a result always matches the text it is shown on.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
 };
 
 use gpui_kit::base::input::{Diagnostic as EditorDiagnostic, DiagnosticSeverity};
@@ -38,19 +40,44 @@ struct Outcome {
     config_error: Option<String>,
 }
 
-/// Lints `text` with the `.markdownlint.json(c)` that applies in `dir`.
-fn run(text: &str, dir: Option<&Path>) -> Outcome {
-    let mut config = Config::default();
-    let mut config_error = None;
-    match dir.map(mdi_core::markdownlint::load) {
-        Some(Ok(Some(keys))) => {
-            for (key, on) in keys {
-                config.set(&key, on);
-            }
+/// Parsed `.markdownlint.json(c)` files by path, shared by every tab and
+/// lint run. A file is read again only when its modification time changes.
+#[derive(Clone, Default)]
+pub(crate) struct ConfigCache(Arc<Mutex<HashMap<PathBuf, CachedConfig>>>);
+
+struct CachedConfig {
+    modified: Option<SystemTime>,
+    config: Result<Config, String>,
+}
+
+impl ConfigCache {
+    /// The config for files in `dir`, and an error to show if the file
+    /// could not be read. The error is returned only when the file is
+    /// (re)read, so the banner does not come back on every run.
+    fn get(&self, dir: Option<&Path>) -> (Config, Option<String>) {
+        let Some(path) = dir.and_then(mdi_core::markdownlint::find) else {
+            return (Config::default(), None);
+        };
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = map.get(&path)
+            && modified.is_some()
+            && cached.modified == modified
+        {
+            return (cached.config.clone().unwrap_or_default(), None);
         }
-        Some(Err(err)) => config_error = Some(err),
-        _ => {}
+        let config = mdi_core::markdownlint::read(&path)
+            .map(|keys| Config::from_keys(keys.iter().map(|(k, on)| (k.as_str(), *on))));
+        let error = config.as_ref().err().cloned();
+        let shown = config.clone().unwrap_or_default();
+        map.insert(path, CachedConfig { modified, config });
+        (shown, error)
     }
+}
+
+/// Lints `text` with the `.markdownlint.json(c)` that applies in `dir`.
+fn run(text: &str, dir: Option<&Path>, configs: &ConfigCache) -> Outcome {
+    let (config, config_error) = configs.get(dir);
     Outcome {
         diagnostics: lint::lint(text, &config),
         config_error,
@@ -73,12 +100,13 @@ impl MainArea {
         // result is shown.
         let rope = editor.read(cx).text().clone();
         let dir = tab.document.path.parent().map(Path::to_path_buf);
+        let configs = self.lint_configs.clone();
         tab.lint.task = Some(cx.spawn(async move |this, cx| {
             if debounce {
                 cx.background_executor().timer(DEBOUNCE).await;
             }
             let outcome = cx
-                .background_spawn(async move { run(&rope.to_string(), dir.as_deref()) })
+                .background_spawn(async move { run(&rope.to_string(), dir.as_deref(), &configs) })
                 .await;
             this.update(cx, |this, cx| this.show_lint(editor, outcome, cx))
                 .ok();
@@ -162,7 +190,7 @@ impl MainArea {
             let state = editor.read(cx);
             (state.text().to_string(), state.selected_range().start)
         };
-        let outcome = run(&text, dir.as_deref());
+        let outcome = run(&text, dir.as_deref(), &self.lint_configs);
         // Keep the cursor where it was, not after the last fix.
         let fixes = lint::fix_all(&outcome.diagnostics);
         let cursor = fixes.map_offset(cursor);

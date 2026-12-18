@@ -104,6 +104,7 @@ impl MainArea {
                     let offset = offset.min(state.text().len());
                     let position = state.text().offset_to_position(offset);
                     state.set_cursor_position(position, window, cx);
+                    state.focus_handle(cx).focus(window, cx);
                 });
             }
             ViewMode::Preview => {

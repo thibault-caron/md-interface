@@ -66,8 +66,21 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Applies one key of a `.markdownlint.json`, in file order: `default`,
-    /// a rule ID or alias, or a tag (case-insensitive). A rule's options
+    /// The config from a `.markdownlint.json`'s keys: `default` first, as
+    /// markdownlint does, then the others in file order.
+    pub fn from_keys<'a>(keys: impl IntoIterator<Item = (&'a str, bool)>) -> Self {
+        let (default, rest): (Vec<_>, Vec<_>) = keys
+            .into_iter()
+            .partition(|(key, _)| key.eq_ignore_ascii_case("default"));
+        let mut config = Self::default();
+        for (key, on) in default.into_iter().chain(rest) {
+            config.set(key, on);
+        }
+        config
+    }
+
+    /// Applies one key of a `.markdownlint.json`: `default`, a rule ID or
+    /// alias, or a tag (case-insensitive). A rule's options
     /// object counts as `true`. Returns `false` for a key we don't know
     /// (a rule we don't have yet, or `extends`...).
     pub fn set(&mut self, key: &str, on: bool) -> bool {
@@ -212,6 +225,17 @@ mod tests {
         assert!(lint(text, &config).is_empty());
         config.set("MD010", true);
         assert_eq!(lint(text, &config).len(), 1);
+    }
+
+    #[test]
+    fn default_applies_first() {
+        let config = Config::from_keys([("MD009", true), ("default", false)]);
+        let on: Vec<_> = rules()
+            .iter()
+            .filter(|r| config.is_enabled(r))
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(on, ["MD009"]);
     }
 
     #[test]

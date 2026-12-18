@@ -8,23 +8,19 @@ use std::path::{Path, PathBuf};
 /// Names searched in each folder, in markdownlint's order.
 const NAMES: &[&str] = &[".markdownlint.jsonc", ".markdownlint.json"];
 
-/// The config that applies to files in `dir`: the first one found in `dir`
-/// or a folder above. `Ok(None)` if there is none; `Err` (message naming
-/// the file) if it can't be read or parsed.
-pub fn load(dir: &Path) -> Result<Option<Vec<(String, bool)>>, String> {
-    let Some(path) = find(dir) else {
-        return Ok(None);
-    };
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    parse(&text)
-        .map(Some)
-        .map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn find(dir: &Path) -> Option<PathBuf> {
+/// The config file that applies to files in `dir`: the first one found in
+/// `dir` or a folder above.
+pub fn find(dir: &Path) -> Option<PathBuf> {
     dir.ancestors()
         .flat_map(|d| NAMES.iter().map(move |n| d.join(n)))
         .find(|p| p.is_file())
+}
+
+/// Reads and parses the config file at `path`. `Err` (message naming the
+/// file) if it can't be read or parsed.
+pub fn read(path: &Path) -> Result<Vec<(String, bool)>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// `(key, on)` in file order. `false` / `null` turn a key off; `true`, an
@@ -82,8 +78,8 @@ mod tests {
         let sub = root.join("a").join("b");
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(root.join(".markdownlint.json"), r#"{"MD009": false}"#).unwrap();
-        let found = load(&sub);
+        let found = find(&sub).map(|p| read(&p));
         std::fs::remove_dir_all(&root).ok();
-        assert_eq!(found, Ok(Some(vec![("MD009".to_string(), false)])));
+        assert_eq!(found, Some(Ok(vec![("MD009".to_string(), false)])));
     }
 }

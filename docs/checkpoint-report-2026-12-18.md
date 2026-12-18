@@ -13,10 +13,11 @@ B4-B7 unchanged, B3 worse (see B15).
 
 ## Plan
 
-1. [ ] Quick fixes: dead panel rows in the help palette (M1), F1 twice
+1. [x] Quick fixes: dead panel rows in the help palette (M1), F1 twice
    loses the keyboard (B9), outline click does not focus the Source editor
    (B12), `default` applied in file order (B8), lint config error banner on
-   every pause + config re-read each run (B15).
+   every pause + config re-read each run (B15). Config files are now
+   cached per path, re-read when their mtime changes.
 2. [ ] One parse per document (P1, P2): the outline reads its headings
    from the Source highlighter's `Parsed` (kept current on each edit, which
    also fixes the stale offsets B11), the Preview reuses it. Outline work
