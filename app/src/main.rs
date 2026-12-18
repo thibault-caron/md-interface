@@ -5,6 +5,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+#[cfg(target_os = "linux")]
+mod gpu;
 mod help;
 mod keymap;
 mod theme;
@@ -20,6 +22,14 @@ use gpui_kit::*;
 use mdi_core::Settings;
 
 fn main() -> anyhow::Result<()> {
+    // Before anything else: the GPU choice sets environment variables,
+    // which is only sound while the process has one thread.
+    let (settings, warnings) = Settings::load();
+    #[cfg(target_os = "linux")]
+    if settings.gpu_drivers == mdi_core::GpuDrivers::Display {
+        gpu::keep_display_driver_only();
+    }
+
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     let target = match arg {
         Some(p) => {
@@ -43,7 +53,6 @@ fn main() -> anyhow::Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
 
-            let (settings, warnings) = Settings::load();
             for warning in &warnings {
                 eprintln!("settings: {warning}");
             }

@@ -51,6 +51,9 @@ are allowed; every key is optional. Read at startup.
 {
   // "dark" (default), "light", or "system" (follows the desktop)
   "theme": "dark",
+  // Linux: "display" (default) loads only the screen GPU's driver;
+  // "all" loads every driver, if no window appears
+  "gpu_drivers": "display",
 }
 ```
 

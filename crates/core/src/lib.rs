@@ -16,4 +16,4 @@ pub use document::{Document, ViewMode};
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{Heading, OpenFile, OutlineChanged, RevealOffset};
 pub use file_format::FileFormat;
-pub use settings::{Settings, ThemeSetting};
+pub use settings::{GpuDrivers, Settings, ThemeSetting};

@@ -179,6 +179,11 @@ contexts are skipped so the editor's internal keys stay out of the list.
 
 ## Gotchas
 
+- **Starting another program** (shell, git, linter): use
+  `shared::process::command`, not `std::process::Command::new`. It drops
+  the GPU variables the app set for itself at startup (`app/src/gpu.rs`);
+  a shell started from the terminal panel would otherwise inherit "no
+  OpenGL, one Vulkan driver".
 - **`use super::*` in a test module breaks `#[test]`** when the parent
   module has `use gpui_kit::*;`: that glob brings GPUI's `test` attribute
   macro, which shadows Rust's and fails with "recursion limit reached while

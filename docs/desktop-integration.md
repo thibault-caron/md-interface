@@ -32,14 +32,10 @@ kbuildsycoca6                    # KDE: reload the app database
 `Exec=mdi` in the `.desktop` file needs `mdi` on the `PATH`
 (`cargo install --path app`) to launch from the menu; the icon doesn't.
 
-**Laptops with two GPUs (Intel + NVIDIA):** the app maps both drivers'
-libraries (~180 MB more RSS, and the NVIDIA GPU may wake). In the
-*installed* copy only (paths vary by distro, and a missing file breaks
-rendering), load just Intel/Mesa:
-
-```ini
-Exec=env VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json mdi %F
-```
+**Laptops with two GPUs (Intel + NVIDIA):** nothing to do. On Linux the
+app loads only the Vulkan driver of the GPU that drives the screen and no
+OpenGL (`app/src/gpu.rs`, setting `"gpu_drivers"`), so the other GPU's
+driver isn't loaded and that GPU isn't woken up.
 
 ## Windows
 

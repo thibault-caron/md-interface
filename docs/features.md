@@ -111,7 +111,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   or, **portable mode**, a `settings.json` next to the executable (for an
   AppImage, next to the `.AppImage` file), which then wins,
-  has three keys. `"theme": "dark" | "light" | "system"`; `system` follows
+  has four keys. `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"content_font_size"` (px): the document's text in Source and Preview
@@ -119,9 +119,18 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   size. Headings and code blocks in Preview scale from it. Font sizes
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
-  size; the zoom lasts for the session and is not saved. Unknown keys and bad values show a warning
+  size; the zoom lasts for the session and is not saved.
+  `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
+- **Only the screen's GPU driver (Linux):** at startup the app tells the
+  Vulkan loader to load only the driver of the GPU that drives the screen
+  (`boot_vga`), and turns OpenGL off when that driver is installed
+  (`app/src/gpu.rs`). Idle on a text file: ~68 MB instead of ~200 MB on an
+  Intel + NVIDIA laptop, and the NVIDIA GPU stays asleep. Skipped when the
+  user picked a GPU (`DRI_PRIME`, `prime-run`, `VK_*` variables,
+  `ZED_DEVICE_ID`). Limit: no OpenGL fallback, so if Vulkan fails on that
+  GPU no window appears; `"gpu_drivers": "all"` restores GPUI's default.
 - **One parse per markdown file:** the Source colors, the Preview and the
   outline read the same parse (`SharedParse`), kept current on each edit.
 - **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,

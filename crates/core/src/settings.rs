@@ -27,6 +27,19 @@ pub enum ThemeSetting {
     System,
 }
 
+/// Which GPU drivers the app may load (Linux). See `app/src/gpu.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuDrivers {
+    /// Only the Vulkan driver of the GPU that drives the screen, no OpenGL:
+    /// ~140 MB less RAM on an Intel + NVIDIA laptop.
+    #[default]
+    Display,
+    /// Every installed driver, OpenGL as a fallback (GPUI's own behavior).
+    /// For a machine where `display` shows no window.
+    All,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -42,12 +55,14 @@ pub struct Settings {
     /// (`Ctrl+0` resets it; the file is not changed).
     #[serde(skip)]
     pub content_zoom: f32,
+    /// Read once, before the window opens: a change needs a restart.
+    pub gpu_drivers: GpuDrivers,
 }
 
 impl Global for Settings {}
 
 /// Keys `Settings` understands; anything else gets an "unknown key" warning.
-const KNOWN_KEYS: &[&str] = &["theme", "ui_font_size", "content_font_size"];
+const KNOWN_KEYS: &[&str] = &["theme", "ui_font_size", "content_font_size", "gpu_drivers"];
 
 /// Font sizes outside this range (px) are refused: a typo like `140` would
 /// make the window unusable.
@@ -143,6 +158,7 @@ impl Settings {
             match serde_json::from_value::<Settings>(single) {
                 Ok(parsed) => match key.as_str() {
                     "theme" => settings.theme = parsed.theme,
+                    "gpu_drivers" => settings.gpu_drivers = parsed.gpu_drivers,
                     "ui_font_size" | "content_font_size" => {
                         let size = parsed.ui_font_size.or(parsed.content_font_size);
                         if size.is_some_and(|s| !FONT_SIZES.contains(&s)) {
@@ -193,6 +209,14 @@ mod tests {
     fn empty_file_gives_defaults() {
         let (settings, warnings) = Settings::parse("{}");
         assert_eq!(settings.theme, ThemeSetting::Dark);
+        assert_eq!(settings.gpu_drivers, GpuDrivers::Display);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn reads_gpu_drivers() {
+        let (settings, warnings) = Settings::parse(r#"{ "gpu_drivers": "all" }"#);
+        assert_eq!(settings.gpu_drivers, GpuDrivers::All);
         assert!(warnings.is_empty());
     }
 
