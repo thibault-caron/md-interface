@@ -11,6 +11,7 @@ use gpui_kit::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockPosition {
     Left,
+    Right,
     Bottom,
 }
 
@@ -69,6 +70,11 @@ impl Dock {
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
         cx.notify();
+    }
+
+    /// Whether this panel is the one shown (and the dock is open).
+    pub fn is_panel_visible(&self, panel_id: &str, cx: &App) -> bool {
+        self.is_open() && self.index_of(panel_id, cx) == Some(self.active)
     }
 
     fn index_of(&self, panel_id: &str, cx: &App) -> Option<usize> {
@@ -135,6 +141,7 @@ impl Render for Dock {
         // Fixed sizes for now; drag-to-resize comes later.
         match self.position {
             DockPosition::Left => dock.w(px(260.)).h_full().flex_shrink_0().border_r_1(),
+            DockPosition::Right => dock.w(px(260.)).h_full().flex_shrink_0().border_l_1(),
             DockPosition::Bottom => dock.h(px(240.)).w_full().flex_shrink_0().border_t_1(),
         }
     }

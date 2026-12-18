@@ -14,19 +14,26 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Commands that don't apply to that view are grayed out. `Escape`, the same
   shortcut again, or a click outside closes it. Only commands that have a
   shortcut are listed.
-- **Docks:** the left dock (Files, Outline and Git) and the bottom dock
-  (Terminal) open and close.
-  - `Ctrl+B`: left dock. `Ctrl+J`: bottom dock.
+- **Docks:** the left dock (Files), the right dock (Outline and Git) and
+  the bottom dock (Terminal) open and close on their own, so the file tree
+  and the outline can be shown together, like Zed.
+  - `Ctrl+B`: left dock. `Ctrl+Alt+B`: right dock. `Ctrl+J`: bottom dock.
   - `Ctrl+Shift+E` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
     tree / outline / git / terminal.
     Pressing the shortcut of the panel already shown hides its dock, like Zed.
+  - **Status bar** (bottom of the window): one small icon button per panel,
+    Files on the left; Terminal, then Outline / Git on the right. Click shows or
+    hides the panel; the button is highlighted while its panel is shown,
+    and its tooltip gives the shortcut.
 - **Folder tree:** expands folders when clicked, reading each folder from disk
   only when opened. Clicking a file opens it in a tab, or switches to its tab if
   it's already open. Hides `.git`, `target` and `node_modules`.
 - **Outline:** the headings of the active markdown file (also those in
   lists and quotes), indented by level, one line each (long ones end in
   `…`). Clicking one puts the cursor on it in Source, or scrolls the
-  Preview to it. It follows the active tab and is rebuilt off the UI thread
+  Preview to it. A heading with subheadings has a chevron (`▾`/`▸`) that
+  folds them, like folders in the file tree; a heading stays folded across
+  edits and tab switches while its level and text don't change. It follows the active tab and is rebuilt off the UI thread
   300 ms after typing stops.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
   `Ctrl+W` closes one.
@@ -162,12 +169,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (no per-language colors), headings keep the editor's font size, other
   file types (JSON, TOML...) have no colors, and no folding yet
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
-- **Outline limits:** no folding of a heading's children, no highlight of
+- **Outline limits:** no "fold all", no highlight of
   the current section, no filter or keyboard navigation, does nothing in
-  Live mode; left dock only (no right dock yet). Source puts the cursor
+  Live mode. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
 - **Settings are read at startup only**: restart after editing the file.
-- **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
+- **Dock sizes are fixed** (left and right 260 px, bottom 240 px). Drag-to-resize comes
   later.
 - **The project folder** is the folder given on the command line, the parent
   folder of a file given on the command line, or else the current folder.

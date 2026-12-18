@@ -8,6 +8,7 @@ gpui_kit::actions!(
         ShowHelp,
         // Docks & panels
         ToggleLeftDock,
+        ToggleRightDock,
         ToggleBottomDock,
         ToggleFileTree,
         ToggleGitPanel,

@@ -121,7 +121,10 @@ screenshot.
 3. In `app/Cargo.toml`, add it as an **optional** dependency with a feature
    (`xxx = ["dep:panel_xxx"]`), and add the feature to `default`.
 4. In `app/src/workspace.rs`, inside a `#[cfg(feature = "xxx")]` block, create
-   it and `add_panel` it to a dock.
+   it and `add_panel` it to a dock (left: files; right: outline, git;
+   bottom: terminal), and add its button in `render_status_bar`. Its icon
+   must be in `app/src/assets.rs` (`icon_assets!`) unless it is one of
+   gpui-kit's default icons.
 5. Optional: add a `ToggleXxx` action in `core/src/actions.rs`, a binding in
    `app/src/keymap.rs`, and its handler in `Workspace::render`, also behind
    `#[cfg(feature = "xxx")]`.

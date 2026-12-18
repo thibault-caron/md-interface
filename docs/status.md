@@ -26,8 +26,8 @@ run in Source view (underlines, `Ctrl+.` fix one, `Alt+Shift+L` fix all,
 then more rules and rule options.
 
 In parallel: the outline panel ([roadmap](roadmap.md), under step 5).
-Its first step works (headings, click to jump); next: folding and the
-current-section highlight.
+Headings, click to jump and folding work, in the right dock; next:
+fold/unfold all and the current-section highlight.
 
 After that: the terminal, the git panel, and Live mode.
 
