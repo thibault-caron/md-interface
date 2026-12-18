@@ -131,6 +131,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   user picked a GPU (`DRI_PRIME`, `prime-run`, `VK_*` variables,
   `ZED_DEVICE_ID`). Limit: no OpenGL fallback, so if Vulkan fails on that
   GPU no window appears; `"gpu_drivers": "all"` restores GPUI's default.
+  Windows and macOS need nothing like it: GPUI uses Direct3D 11 (Windows)
+  or Metal, and loads only the driver of the GPU it renders on.
 - **One parse per markdown file:** the Source colors, the Preview and the
   outline read the same parse (`SharedParse`), kept current on each edit.
 - **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
