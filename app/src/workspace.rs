@@ -53,6 +53,7 @@ impl Workspace {
         }
         #[cfg(feature = "outline")]
         {
+            main.update(cx, |main, _| main.enable_outline());
             let outline = cx.new(|_| panel_outline::OutlinePanel::new());
             subscriptions.push(cx.subscribe_in(&outline, window, Self::on_reveal));
             let panel = outline.clone();

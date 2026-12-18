@@ -1,0 +1,196 @@
+//! [`SharedParse`]: the parse of one text, kept current as it is edited,
+//! for every view of that text. The Preview reads it; so can the host (the
+//! app colors its Source editor and builds its outline from the same
+//! parse), so the text is parsed once, not once per view.
+
+use std::{cell::RefCell, rc::Rc};
+
+use gpui_kit::*;
+use mdi_markdown::{Change, Parsed, Splice};
+
+/// Above this many bytes, a parse runs off the UI thread.
+const MAX_SYNC_PARSE: usize = 256 * 1024;
+
+/// The parse of one text. Clones share it. The host notes each edit
+/// ([`Self::note_edit`]) and then calls [`Self::sync`].
+///
+/// Don't keep the `Rc<Parsed>` of [`Self::parsed`] across edits: while a
+/// clone is alive, the next re-parse has to copy every block.
+#[derive(Clone, Default)]
+pub struct SharedParse(Rc<RefCell<State>>);
+
+struct State {
+    parsed: Rc<Parsed>,
+    /// Bumped each time `parsed` changes; 0 until the first parse is done.
+    version: u64,
+    /// How the blocks of `version - 1` became those of `version`, when it
+    /// was a re-parse around an edit.
+    last_splice: Option<Splice>,
+    /// Edits since the text `parsed` came from (or since the text handed to
+    /// the running parse).
+    change: Change,
+    /// A whole-text parse is running; its result replaces `parsed`.
+    parsing: Option<Task<()>>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            parsed: Rc::default(),
+            version: 0,
+            last_splice: None,
+            change: Change::NONE,
+            parsing: None,
+        }
+    }
+}
+
+impl SharedParse {
+    /// Changes each time the parse does; 0 until the first parse is done.
+    pub fn version(&self) -> u64 {
+        self.0.borrow().version
+    }
+
+    /// The latest parse (empty before the first one; behind the text while
+    /// a whole parse runs).
+    pub fn parsed(&self) -> Rc<Parsed> {
+        self.0.borrow().parsed.clone()
+    }
+
+    /// Reads the latest parse without cloning it.
+    pub fn read<R>(&self, f: impl FnOnce(&Parsed) -> R) -> R {
+        f(&self.0.borrow().parsed)
+    }
+
+    /// The splice that turned version `from` into the current one, if it is
+    /// exactly one version behind and was a re-parse around an edit.
+    pub(crate) fn splice_from(&self, from: u64) -> Option<Splice> {
+        let s = self.0.borrow();
+        (from + 1 == s.version)
+            .then(|| s.last_splice.clone())
+            .flatten()
+    }
+
+    /// The text changed: bytes `start..old end` became `start..new_end`,
+    /// and the text is now `len` bytes long.
+    pub fn note_edit(&self, start: usize, new_end: usize, len: usize) {
+        self.0.borrow_mut().change.note(start, new_end, len);
+    }
+
+    /// Brings the parse up to date with the text (`len` bytes; `text`
+    /// returns it): re-parses around the edits on the UI thread, or parses
+    /// the whole text off it (the old parse stays meanwhile). Returns true
+    /// if the parse changed now. When a whole parse was started instead,
+    /// `done` runs on the UI thread once it is in: call `sync` again then,
+    /// for the edits made meanwhile.
+    ///
+    /// `text` runs on the UI thread for a re-parse or a small text, else on
+    /// a background thread (so it can hold a cheap snapshot, like a rope,
+    /// and copy it there).
+    pub fn sync(
+        &self,
+        len: usize,
+        text: impl FnOnce() -> String + Send + 'static,
+        cx: &mut App,
+        done: impl FnOnce(&mut App) + 'static,
+    ) -> bool {
+        let mut s = self.0.borrow_mut();
+        let ready = s.version > 0;
+        if s.parsing.is_some() || (ready && s.change.is_none()) {
+            return false;
+        }
+        let text: Box<dyn FnOnce() -> String + Send> = if ready {
+            let text = text();
+            let change = std::mem::replace(&mut s.change, Change::NONE);
+            if let Some(splice) = Rc::make_mut(&mut s.parsed).reparse(&text, change, MAX_SYNC_PARSE)
+            {
+                s.version += 1;
+                s.last_splice = Some(splice);
+                return true;
+            }
+            Box::new(move || text)
+        } else if len <= MAX_SYNC_PARSE {
+            s.parsed = Rc::new(mdi_markdown::parse(&text()));
+            s.change = Change::NONE;
+            s.version += 1;
+            s.last_splice = None;
+            return true;
+        } else {
+            Box::new(text)
+        };
+        s.change = Change::NONE;
+        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text()) });
+        let weak = Rc::downgrade(&self.0);
+        s.parsing = Some(cx.spawn(async move |cx| {
+            let parsed = parsed.await;
+            let Some(state) = weak.upgrade() else {
+                return;
+            };
+            {
+                let mut s = state.borrow_mut();
+                s.parsed = Rc::new(parsed);
+                s.version += 1;
+                s.last_splice = None;
+                s.parsing = None;
+            }
+            cx.update(done);
+        }));
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use gpui_kit::TestAppContext;
+
+    use super::SharedParse;
+
+    fn headings(parse: &SharedParse) -> usize {
+        parse.read(|p| {
+            p.blocks
+                .iter()
+                .filter(|b| matches!(b.kind, mdi_markdown::model::BlockKind::Heading(_)))
+                .count()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn small_text_parses_at_once_then_splices(cx: &mut TestAppContext) {
+        let parse = SharedParse::default();
+        cx.update(|cx| {
+            assert!(parse.sync(5, || "# A\n\n".into(), cx, |_| panic!()));
+            assert_eq!((parse.version(), headings(&parse)), (1, 1));
+            // Nothing new: nothing to do.
+            assert!(!parse.sync(5, || unreachable!(), cx, |_| panic!()));
+            parse.note_edit(5, 9, 9);
+            assert!(parse.sync(9, || "# A\n\n# B\n".into(), cx, |_| panic!()));
+            assert_eq!((parse.version(), headings(&parse)), (2, 2));
+            assert!(parse.splice_from(1).is_some());
+            assert!(parse.splice_from(0).is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn big_text_parses_off_the_ui_thread(cx: &mut TestAppContext) {
+        let text = "# H\n\n".repeat(60_000); // 300 KB
+        let parse = SharedParse::default();
+        let done = Rc::new(Cell::new(false));
+        cx.update(|cx| {
+            let (t, d) = (text.clone(), done.clone());
+            assert!(!parse.sync(t.len(), move || t, cx, move |_| d.set(true)));
+            // An edit while it runs: noted, synced once it is in.
+            parse.note_edit(0, 0, text.len());
+            assert!(!parse.sync(text.len(), || unreachable!(), cx, |_| {}));
+        });
+        cx.run_until_parked();
+        assert!(done.get());
+        assert_eq!((parse.version(), headings(&parse)), (1, 60_000));
+        cx.update(|cx| {
+            let t = text.clone();
+            assert!(parse.sync(t.len(), move || t, cx, |_| panic!()));
+        });
+        assert_eq!(parse.version(), 2);
+    }
+}

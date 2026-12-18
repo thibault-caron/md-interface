@@ -1,14 +1,15 @@
-//! The headings of each markdown tab, for the outline panel: built off the
-//! UI thread once typing stops (like lint), and sent with `OutlineChanged`
-//! whenever the active tab's list changes or another tab becomes active.
+//! The headings of each markdown tab, for the outline panel: read from the
+//! tab's parse once typing stops, and sent with `OutlineChanged` whenever
+//! the active tab's list changes or another tab becomes active. Only when
+//! the panel is built in (`MainArea::enable_outline`).
 
 use std::{rc::Rc, time::Duration};
 
-use gpui_kit::component::input::{EditorState, RopeExt as _};
+use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::*;
 use mdi_core::{Heading, OutlineChanged, ViewMode};
+use mdi_markdown::Parsed;
 use mdi_markdown::model::BlockKind;
-use shared::FileKind;
 
 use crate::MainArea;
 
@@ -18,61 +19,70 @@ const DEBOUNCE: Duration = Duration::from_millis(300);
 #[derive(Default)]
 pub(crate) struct Outline {
     headings: Rc<[Heading]>,
-    /// The pending run; replacing it cancels it.
+    /// The parse version `headings` come from.
+    version: u64,
+    /// The pending update; replacing it cancels it.
     task: Option<Task<()>>,
 }
 
-/// Every heading of `text`, in order (also those in lists and quotes).
-fn headings(text: &str) -> Vec<Heading> {
-    mdi_markdown::parse(text)
-        .blocks
-        .into_iter()
-        .filter_map(|block| match block.kind {
-            BlockKind::Heading(level) => Some(Heading {
-                level,
-                text: block.inlines.text.into(),
-                offset: block.range.start,
-            }),
-            _ => None,
+/// Every heading block of `parsed` with its level, in order (also those
+/// in lists and quotes).
+fn heading_blocks(parsed: &Parsed) -> impl Iterator<Item = (u8, &mdi_markdown::model::Block)> {
+    parsed.blocks.iter().filter_map(|block| match block.kind {
+        BlockKind::Heading(level) => Some((level, block)),
+        _ => None,
+    })
+}
+
+fn headings(parsed: &Parsed) -> Vec<Heading> {
+    heading_blocks(parsed)
+        .map(|(level, block)| Heading {
+            level,
+            text: block.inlines.text.clone().into(),
+            offset: block.range.start,
         })
         .collect()
 }
 
 impl MainArea {
-    /// Lists the headings of tab `ix` after `DEBOUNCE` (now if
-    /// `!debounce`), replacing any pending run. Markdown files only.
+    /// Lists the outline panel's headings (call before the first file
+    /// opens). Without it, no work is done for an outline.
+    pub fn enable_outline(&mut self) {
+        self.outline_enabled = true;
+    }
+
+    /// Lists the headings of tab `ix` from its parse, after `DEBOUNCE` if
+    /// `debounce`, replacing any pending update.
     pub(crate) fn schedule_outline(&mut self, ix: usize, debounce: bool, cx: &mut Context<Self>) {
+        if !self.outline_enabled {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
         };
-        if tab.document.kind != FileKind::Markdown {
+        if !debounce {
+            tab.outline.task = None;
+            self.show_outline(ix, cx);
             return;
         }
         let editor = tab.document.editor.clone();
-        let rope = editor.read(cx).text().clone();
         tab.outline.task = Some(cx.spawn(async move |this, cx| {
-            if debounce {
-                cx.background_executor().timer(DEBOUNCE).await;
-            }
-            let headings = cx
-                .background_spawn(async move { headings(&rope.to_string()) })
-                .await;
-            this.update(cx, |this, cx| this.show_outline(editor, headings, cx))
-                .ok();
+            cx.background_executor().timer(DEBOUNCE).await;
+            this.update(cx, |this, cx| {
+                if let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) {
+                    this.tabs[ix].outline.task = None;
+                    this.show_outline(ix, cx);
+                }
+            })
+            .ok();
         }));
     }
 
-    fn show_outline(
-        &mut self,
-        editor: Entity<EditorState>,
-        headings: Vec<Heading>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(ix) = self.tabs.iter().position(|t| t.document.editor == editor) else {
-            return;
-        };
-        let outline = &mut self.tabs[ix].outline;
-        outline.task = None;
+    fn show_outline(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[ix];
+        let headings = tab.parse.read(headings);
+        let outline = &mut tab.outline;
+        outline.version = tab.parse.version();
         if *outline.headings != *headings {
             outline.headings = headings.into();
             if ix == self.active {
@@ -93,10 +103,19 @@ impl MainArea {
 
     /// Shows byte `offset` of the active document: Source puts the cursor
     /// there, the Preview scrolls to its block.
-    pub fn reveal(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn reveal(&mut self, mut offset: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
+        // Typed since the list was made: same heading, current offset.
+        if tab.outline.version != tab.parse.version()
+            && let Some(n) = tab.outline.headings.iter().position(|h| h.offset == offset)
+            && let Some(start) = tab
+                .parse
+                .read(|p| heading_blocks(p).nth(n).map(|(_, block)| block.range.start))
+        {
+            offset = start;
+        }
         match tab.mode {
             ViewMode::Source => {
                 let editor = tab.document.editor.clone();
@@ -127,7 +146,7 @@ mod tests {
     #[test]
     fn lists_headings_with_levels_and_offsets() {
         let text = "# Title\n\ntext\n\n## **Bold** part\n\n- item\n\nSetext\n---\n";
-        let found: Vec<_> = headings(text)
+        let found: Vec<_> = headings(&mdi_markdown::parse(text))
             .into_iter()
             .map(|h| (h.level, h.text.to_string(), h.offset))
             .collect();

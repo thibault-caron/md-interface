@@ -33,8 +33,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `…`). Clicking one puts the cursor on it in Source, or scrolls the
   Preview to it. A heading with subheadings has a chevron (`▾`/`▸`) that
   folds them, like folders in the file tree; a heading stays folded across
-  edits and tab switches while its level and text don't change. It follows the active tab and is rebuilt off the UI thread
-  300 ms after typing stops.
+  edits and tab switches while its level and text don't change. It follows the active tab and is rebuilt from the
+  tab's parse (no parse of its own) 300 ms after typing stops; a click
+  right after typing still lands on the heading.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
   `Ctrl+W` closes one.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
@@ -121,13 +122,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   size; the zoom lasts for the session and is not saved. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
+- **One parse per markdown file:** the Source colors, the Preview and the
+  outline read the same parse (`SharedParse`), kept current on each edit.
 - **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
   CommonMark + GFM tables, task lists, strikethrough) turns the text into a
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links, nested lists, tasks, ordered
   lists, quotes, code blocks, tables (with alignment), rules. The first
-  parse runs off the UI thread (6.5 MB / 240k blocks: ~0.6 s, debug build;
+  parse runs off the UI thread above 256 KB (6.5 MB / 240k blocks: ~0.6 s, debug build;
   ~0.25 s before the Source highlight marks were added).
   After edits, only a window around them is re-parsed (`Parsed::reparse`,
   1-7 ms for a small edit in that file, slower near the top) and spliced into the list; a window
@@ -185,4 +188,5 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 
 - **Panels are optional at build time:** features `file-tree`, `outline`,
   `git`, `terminal` (all on by default). `cargo build --no-default-features` builds
-  core + main area only.
+  core + main area only. A panel left out also leaves out its shortcut,
+  its help palette row and its work (no heading list without the outline).

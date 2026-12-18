@@ -28,13 +28,17 @@
   (canonical paths: symlinks, `..`, and letter case on Windows).
 - `Document::text(cx)` copies the whole text: use it for saving and the
   preview, not per keystroke.
-- `main_area::TabItem` = `Document` + `ViewMode` + the Preview, an
-  `Entity<mdi_markdown_view::MarkdownView>` (parsed blocks, list scroll
-  state, selection; made the first time the Preview is shown, re-parsed
-  around edits only while shown) + the subscription to the editor's
-  `InputEditsEvent` (calls `note_edits`, and the Preview's `note_edit`).
-  `MainArea` feeds it text in `render` (`MarkdownView::sync`) and opens
-  the links it emits (`PreviewEvent::LinkClicked`).
+- `main_area::TabItem` = `Document` + `ViewMode` + the tab's
+  `mdi_markdown_view::SharedParse` (markdown only) + the Preview, an
+  `Entity<MarkdownView>` (list scroll state, selection; made the first
+  time the Preview is shown) + the subscription to the editor's
+  `InputEditsEvent`. On each edit `MainArea` calls `note_edits`, notes the
+  edit in the parse and syncs it (`MainArea::sync_parse`): re-parse a
+  window around it on the UI thread, or the whole text off it (then sync
+  again for the edits made meanwhile). The Source colors, the Preview and
+  the outline all read that one parse; the Preview catches up on render
+  (splices the changed blocks, or starts over after a whole parse).
+  `MainArea` opens the links the Preview emits (`PreviewEvent::LinkClicked`).
 - Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
   (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
   through `window.prompt`. On Linux GPUI draws that dialog itself.
@@ -73,9 +77,11 @@ table pipe... in *source* bytes, sorted, nested) next to the blocks, and
 `Parsed::marks_in(range)` returns those over the visible lines. The
 highlighter merges nested marks into runs and takes each style from the
 theme's syntax styles by name (`title`, `emphasis.strong`, `link_uri`...),
-so it follows the light/dark theme. Parsing works like the Preview's:
-re-parse a window around each edit on the UI thread, whole text off it
-when the window (or the file, on open) is over 256 KB.
+so it follows the light/dark theme. It does not parse: it reads the tab's
+`SharedParse`, which `MainArea` re-parses around each edit (in its
+`InputEditsEvent` handler, before the next frame asks for styles) or
+whole off the UI thread when the window (or the file, on open) is over
+256 KB. Its `update` hooks do nothing.
 
 **Why not the editor's tree-sitter highlighting** (decided 2026-12-14,
 after trying it on a branch): `gpui-kit`'s `tree-sitter-markdown` feature

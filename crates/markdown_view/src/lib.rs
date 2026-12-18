@@ -1,11 +1,11 @@
-//! Rendered markdown, read-only, virtualized: the document is parsed (off the
-//! UI thread) into a flat list of blocks (`mdi_markdown::model`), and GPUI's
-//! `list` lays out and paints only the blocks in view.
+//! Rendered markdown, read-only, virtualized: the document is parsed into a
+//! flat list of blocks (`mdi_markdown::model`), and GPUI's `list` lays out
+//! and paints only the blocks in view.
 //!
-//! After edits, only a window of text around them is parsed again, on the UI
-//! thread (`Parsed::reparse`), and spliced into the list. When the window
-//! would be big, the whole text is parsed off the UI thread instead, with
-//! the old blocks shown meanwhile.
+//! The parse is a [`SharedParse`], kept current by the host and shared with
+//! its other views of the text. After an edit only a window around it is
+//! parsed again (`Parsed::reparse`) and spliced into the list; a whole
+//! parse runs off the UI thread, with the old blocks shown meanwhile.
 //!
 //! Selection: a mouse position maps to a [`TextPos`] (block, table cell,
 //! byte) through the text layouts of the row under it; the selected part
@@ -13,23 +13,23 @@
 //! [`PreviewEvent::LinkClicked`]; opening it is the host's job.
 //!
 //! Knows nothing of the app (no documents, tabs, settings or theme): the
-//! host feeds text and edits, passes a [`PreviewStyle`], binds keys to
+//! host keeps the [`SharedParse`] current, passes a [`PreviewStyle`], binds keys to
 //! [`actions`] in the [`KEY_CONTEXT`] context, and handles the events.
 //! See docs/portability.md.
 
+mod doc;
 mod render;
 
 use std::rc::Rc;
 
 use gpui_kit::*;
+use mdi_markdown::Parsed;
 use mdi_markdown::selection::TextPos;
-use mdi_markdown::{Change, Parsed};
+
+pub use doc::SharedParse;
 
 /// Key context of the preview: bind [`actions`] in it.
 pub const KEY_CONTEXT: &str = "MarkdownPreview";
-
-/// Above this many bytes, a re-parse runs off the UI thread.
-const MAX_SYNC_WINDOW: usize = 256 * 1024;
 /// Scroll step of the arrow keys.
 const LINE_SCROLL: f32 = 40.;
 
@@ -82,15 +82,10 @@ pub enum PreviewEvent {
 pub struct MarkdownView {
     focus: FocusHandle,
     style: Rc<PreviewStyle>,
-    parsed: Rc<Parsed>,
-    /// `parsed` matches some text: false until the first parse is done.
-    ready: bool,
+    doc: SharedParse,
+    /// The version of `doc` the list rows match.
+    shown: u64,
     list: ListState,
-    /// Edits since the text `parsed` came from (or since the text handed to
-    /// the running parse).
-    change: Change,
-    /// A whole-text parse is running; its result replaces `parsed`.
-    parsing: Option<Task<()>>,
     /// Where the selection started and where it ends now (either order).
     selection: Option<(TextPos, TextPos)>,
     /// The left button went down in the text and is still down.
@@ -109,16 +104,14 @@ impl Focusable for MarkdownView {
 }
 
 impl MarkdownView {
-    /// An empty preview: call [`Self::sync`] to parse the text.
-    pub fn new(style: PreviewStyle, cx: &mut Context<Self>) -> Self {
+    /// A preview of `doc`, which the host keeps current.
+    pub fn new(doc: SharedParse, style: PreviewStyle, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
             style: Rc::new(style),
-            parsed: Rc::default(),
-            ready: false,
+            doc,
+            shown: 0,
             list: ListState::new(0, ListAlignment::Top, px(600.)),
-            change: Change::NONE,
-            parsing: None,
             selection: None,
             dragging: false,
             pending_scroll: None,
@@ -133,71 +126,43 @@ impl MarkdownView {
         }
     }
 
-    /// The text changed: bytes `start..old end` became `start..new_end`,
-    /// and the text is now `len` bytes long. Call [`Self::sync`] before the
-    /// next render.
-    pub fn note_edit(&mut self, start: usize, new_end: usize, len: usize) {
-        self.change.note(start, new_end, len);
+    fn parsed(&self) -> Rc<Parsed> {
+        self.doc.parsed()
+    }
+
+    /// Brings the list rows up to the parse: splices the blocks a re-parse
+    /// changed, or starts over after a whole parse. Runs on each render
+    /// and before scrolling.
+    fn catch_up(&mut self) {
+        let version = self.doc.version();
+        if version == self.shown {
+            return;
+        }
         // Positions are in the old blocks.
         self.selection = None;
         self.dragging = false;
-    }
-
-    /// Brings the blocks up to date with the text, if needed: re-parses
-    /// around the edits on the UI thread, or else parses the whole text off
-    /// it (old blocks stay shown meanwhile). `text` returns the current
-    /// text; it runs on the UI thread for a re-parse, else on a background
-    /// thread (so it can hold a cheap snapshot, like a rope, and copy it
-    /// there). Edits made during a whole parse are re-parsed by the next
-    /// call once it is done.
-    ///
-    /// Meant to be called by the host's `render`, before this view renders:
-    /// the view redraws itself after a background parse, which (unless the
-    /// host's view is `.cached()`) renders the host again.
-    pub fn sync(&mut self, text: impl FnOnce() -> String + Send + 'static, cx: &mut Context<Self>) {
-        if self.parsing.is_some() || (self.ready && self.change.is_none()) {
-            return;
+        match self.doc.splice_from(self.shown) {
+            Some(splice) => self.list.splice(splice.old, splice.new_count),
+            None => self.reset_list(),
         }
-        let text: Box<dyn FnOnce() -> String + Send> = if self.ready {
-            let text = text();
-            let change = std::mem::replace(&mut self.change, Change::NONE);
-            if let Some(splice) =
-                Rc::make_mut(&mut self.parsed).reparse(&text, change, MAX_SYNC_WINDOW)
-            {
-                self.list.splice(splice.old, splice.new_count);
-                return;
+        let first = self.shown == 0;
+        self.shown = version;
+        if first {
+            match self.pending_scroll.take() {
+                Some(PendingScroll::Anchor(anchor)) => _ = self.scroll_to_anchor(&anchor),
+                Some(PendingScroll::Offset(offset)) => self.scroll_to_offset(offset),
+                None => {}
             }
-            Box::new(move || text)
-        } else {
-            Box::new(text)
-        };
-        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text()) });
-        self.change = Change::NONE;
-        self.parsing = Some(cx.spawn(async move |this, cx| {
-            let parsed = parsed.await;
-            this.update(cx, |this, cx| {
-                this.finish_full_parse(parsed);
-                cx.notify();
-            })
-            .ok();
-        }));
+        }
     }
 
-    /// Shows a whole-text parse, keeping the scroll position (by block index).
-    fn finish_full_parse(&mut self, parsed: Parsed) {
+    /// Shows a whole new parse, keeping the scroll position (by block index).
+    fn reset_list(&mut self) {
         let top = self.list.logical_scroll_top();
-        let count = parsed.blocks.len();
-        self.parsed = Rc::new(parsed);
-        self.ready = true;
-        self.parsing = None;
+        let count = self.doc.read(|p| p.blocks.len());
         self.list.reset(count);
         if top != ListOffset::default() && top.item_ix < count {
             self.list.scroll_to(top);
-        }
-        match self.pending_scroll.take() {
-            Some(PendingScroll::Anchor(anchor)) => _ = self.scroll_to_anchor(&anchor),
-            Some(PendingScroll::Offset(offset)) => self.scroll_to_offset(offset),
-            None => {}
         }
     }
 
@@ -205,11 +170,12 @@ impl MarkdownView {
     /// percent-decoded) points to; `false` if none. Before the first parse
     /// is done, remembers it and returns `true`.
     pub fn scroll_to_anchor(&mut self, anchor: &str) -> bool {
-        if !self.ready {
+        self.catch_up();
+        if self.shown == 0 {
             self.pending_scroll = Some(PendingScroll::Anchor(anchor.to_string()));
             return true;
         }
-        let Some(ix) = self.parsed.find_anchor(anchor) else {
+        let Some(ix) = self.doc.read(|p| p.find_anchor(anchor)) else {
             return false;
         };
         self.scroll_to_block(ix);
@@ -219,13 +185,19 @@ impl MarkdownView {
     /// Scrolls to the block at byte `offset` of the source (or the next
     /// one). Before the first parse is done, remembers it.
     pub fn scroll_to_offset(&mut self, offset: usize) {
-        if !self.ready {
+        self.catch_up();
+        if self.shown == 0 {
             self.pending_scroll = Some(PendingScroll::Offset(offset));
             return;
         }
-        let blocks = &self.parsed.blocks;
-        let ix = blocks.partition_point(|b| b.range.end <= offset);
-        if ix < blocks.len() {
+        let (ix, count) = self.doc.read(|p| {
+            let blocks = &p.blocks;
+            (
+                blocks.partition_point(|b| b.range.end <= offset),
+                blocks.len(),
+            )
+        });
+        if ix < count {
             self.scroll_to_block(ix);
         }
     }
@@ -250,7 +222,7 @@ impl MarkdownView {
     /// The selection as plain text (tabs between table cells).
     pub fn selected_text(&self) -> Option<String> {
         let (a, b) = self.ordered_selection()?;
-        Some(self.parsed.text_between(a, b))
+        Some(self.parsed().text_between(a, b))
     }
 
     fn mouse_down(
@@ -266,8 +238,8 @@ impl MarkdownView {
         self.selection = Some(match (event.click_count, self.selection) {
             (1, Some((anchor, _))) if extend => (anchor, pos),
             (1, _) => (pos, pos),
-            (2, _) => self.parsed.word_at(pos),
-            _ => self.parsed.text_around(pos),
+            (2, _) => self.parsed().word_at(pos),
+            _ => self.parsed().text_around(pos),
         });
         cx.notify();
     }
@@ -313,7 +285,7 @@ impl MarkdownView {
     }
 
     fn select_all(&mut self, cx: &mut Context<Self>) {
-        self.selection = Some((TextPos::default(), self.parsed.end_pos()));
+        self.selection = Some((TextPos::default(), self.parsed().end_pos()));
         cx.notify();
     }
 

@@ -2,13 +2,12 @@
 //! `mdi_markdown::Parsed`), so Source and Preview agree on what is bold, a
 //! heading or HTML. See docs/editor.md ("Syntax highlighting").
 //!
-//! Same scheme as the Preview: after an edit, only a window around it is
-//! parsed again, on the UI thread; when that window would be big (or on
-//! open, for a big file) the whole text is parsed off the UI thread, and
-//! the old colors stay meanwhile. Colors come from the theme's syntax
-//! styles, by name, so they follow the app's light/dark theme.
+//! The parse is the tab's `SharedParse`, which `MainArea` keeps current on
+//! each edit (the same one the Preview and the outline read); while a whole
+//! parse runs off the UI thread, the old colors stay. Colors come from the
+//! theme's syntax styles, by name, so they follow the app's light/dark theme.
 
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc};
 
 use gpui_kit::component::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
@@ -16,90 +15,20 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::*;
 use mdi_markdown::model::{Mark, MarkKind};
-use mdi_markdown::{Change, Parsed};
+use mdi_markdown_view::SharedParse;
 
-/// Above this many bytes, a parse runs off the UI thread (like the Preview).
-const MAX_SYNC_PARSE: usize = 256 * 1024;
-
-/// Installs the markdown highlighter on a Source editor.
-pub(crate) fn install(editor: &Entity<EditorState>, cx: &mut App) {
-    let factory: InputHighlighterFactory = Rc::new(|_language| {
-        Some(Box::new(MarkdownHighlighter::default()) as Box<dyn InputHighlighter>)
+/// Installs the markdown highlighter on a Source editor, reading `parse`.
+pub(crate) fn install(editor: &Entity<EditorState>, parse: SharedParse, cx: &mut App) {
+    let factory: InputHighlighterFactory = Rc::new(move |_language| {
+        Some(Box::new(MarkdownHighlighter {
+            parse: parse.clone(),
+        }) as Box<dyn InputHighlighter>)
     });
     editor.update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
 }
 
-#[derive(Default)]
 struct MarkdownHighlighter {
-    state: Rc<RefCell<State>>,
-}
-
-struct State {
-    parsed: Parsed,
-    /// `parsed` matches some version of the text: false until the first
-    /// parse is done.
-    ready: bool,
-    /// Edits since the text `parsed` came from (or since the text handed to
-    /// the running parse).
-    change: Change,
-    /// A whole-text parse is running; its result replaces `parsed`.
-    parsing: Option<Task<()>>,
-}
-
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            parsed: Parsed::default(),
-            ready: false,
-            change: Change::NONE,
-            parsing: None,
-        }
-    }
-}
-
-/// Brings `state` up to date with `text`: re-parses around the edits, or
-/// starts a whole parse off the UI thread. Edits made during a whole parse
-/// are re-parsed when it is done.
-fn sync(state: &Rc<RefCell<State>>, text: &Rope, cx: &mut Context<EditorState>) {
-    let mut s = state.borrow_mut();
-    if s.parsing.is_some() || (s.ready && s.change.is_none()) {
-        return;
-    }
-    if s.ready || text.len() <= MAX_SYNC_PARSE {
-        let string = text.to_string();
-        let change = std::mem::replace(&mut s.change, Change::NONE);
-        if !s.ready {
-            s.parsed = mdi_markdown::parse(&string);
-            s.ready = true;
-            return;
-        }
-        if s.parsed.reparse(&string, change, MAX_SYNC_PARSE).is_some() {
-            return;
-        }
-    }
-    s.change = Change::NONE;
-    let text = text.clone();
-    let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text.to_string()) });
-    let weak = Rc::downgrade(state);
-    s.parsing = Some(cx.spawn(async move |editor, cx| {
-        let parsed = parsed.await;
-        editor
-            .update(cx, |editor, cx| {
-                let Some(state) = weak.upgrade() else {
-                    return;
-                };
-                {
-                    let mut s = state.borrow_mut();
-                    s.parsed = parsed;
-                    s.ready = true;
-                    s.parsing = None;
-                }
-                let text = editor.text().clone();
-                sync(&state, &text, cx);
-                cx.notify();
-            })
-            .ok();
-    }));
+    parse: SharedParse,
 }
 
 impl InputHighlighter for MarkdownHighlighter {
@@ -107,45 +36,25 @@ impl InputHighlighter for MarkdownHighlighter {
         "markdown".into()
     }
 
+    // Edits reach the parse through `MainArea` (it reparses before the next
+    // frame asks for styles).
     fn update(
         &mut self,
-        edit: Option<InputEdit>,
-        text: &Rope,
+        _edit: Option<InputEdit>,
+        _text: &Rope,
         _folding: bool,
         _window: &mut Window,
-        cx: &mut Context<EditorState>,
+        _cx: &mut Context<EditorState>,
     ) {
-        match edit {
-            Some(edit) => {
-                self.state
-                    .borrow_mut()
-                    .change
-                    .note(edit.start_byte, edit.new_end_byte, text.len());
-            }
-            // The whole text is new: parse it again.
-            None => *self.state.borrow_mut() = State::default(),
-        }
-        sync(&self.state, text, cx);
     }
 
     fn update_batch(
         &mut self,
-        edits: &[(InputEdit, Rope)],
+        _edits: &[(InputEdit, Rope)],
         _folding: bool,
         _window: &mut Window,
-        cx: &mut Context<EditorState>,
+        _cx: &mut Context<EditorState>,
     ) {
-        let Some((_, text)) = edits.last() else {
-            return;
-        };
-        {
-            let mut s = self.state.borrow_mut();
-            for (edit, after) in edits {
-                s.change
-                    .note(edit.start_byte, edit.new_end_byte, after.len());
-            }
-        }
-        sync(&self.state, text, cx);
     }
 
     fn styles(
@@ -153,13 +62,10 @@ impl InputHighlighter for MarkdownHighlighter {
         range: &Range<usize>,
         resolver: &dyn HighlightStyleResolver,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
-        let s = self.state.borrow();
-        let marks: Vec<&Mark> = if s.ready {
-            s.parsed.marks_in(range.clone()).collect()
-        } else {
-            Vec::new()
-        };
-        flatten(range, &marks, |kind| style(kind, resolver))
+        self.parse.read(|parsed| {
+            let marks: Vec<&Mark> = parsed.marks_in(range.clone()).collect();
+            flatten(range, &marks, |kind| style(kind, resolver))
+        })
     }
 
     fn fold_ranges(&self, _text: &Rope) -> Vec<FoldRange> {

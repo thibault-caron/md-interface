@@ -18,7 +18,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
 use mdi_markdown::commands;
-use mdi_markdown_view::{MarkdownView, PreviewEvent, PreviewStyle};
+use mdi_markdown_view::{MarkdownView, PreviewEvent, PreviewStyle, SharedParse};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
@@ -39,6 +39,9 @@ const CONTEXT_LINES: usize = 200;
 pub struct TabItem {
     pub document: Document,
     pub mode: ViewMode,
+    /// The markdown parse of the text (never synced for other files): the
+    /// Source colors, the Preview and the outline all read it.
+    parse: SharedParse,
     /// Made the first time the Preview is shown.
     preview: Option<Preview>,
     lint: lint::Lint,
@@ -64,6 +67,8 @@ pub struct MainArea {
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
     lint_configs: lint::ConfigCache,
+    /// The outline panel is built in: list each tab's headings.
+    outline_enabled: bool,
     /// Redraws when the settings change (content zoom): the Preview reads
     /// its text size from them while rendering.
     _settings: Subscription,
@@ -88,6 +93,7 @@ impl MainArea {
             prompting: false,
             saved_flash: None,
             lint_configs: Default::default(),
+            outline_enabled: false,
             _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
         }
     }
@@ -103,13 +109,15 @@ impl MainArea {
         } else {
             match Document::load(path.clone(), window, cx) {
                 Ok(document) => {
+                    let parse = SharedParse::default();
                     if document.kind == FileKind::Markdown {
-                        views::highlight::install(&document.editor, cx);
+                        views::highlight::install(&document.editor, parse.clone(), cx);
                     }
                     let changes = cx.subscribe(&document.editor, Self::on_editor_event);
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
                         document,
+                        parse,
                         preview: None,
                         lint: lint::Lint::default(),
                         outline: outline::Outline::default(),
@@ -117,7 +125,7 @@ impl MainArea {
                     });
                     self.active = self.tabs.len() - 1;
                     self.schedule_lint(self.active, false, cx);
-                    self.schedule_outline(self.active, false, cx);
+                    self.sync_parse(self.active, false, cx);
                     self.error = None;
                 }
                 Err(err) => self.error = Some(format!("{}: {err}", path.display()).into()),
@@ -137,41 +145,68 @@ impl MainArea {
         if let Some(ix) = self.tabs.iter().position(|t| t.document.editor == editor) {
             let tab = &mut self.tabs[ix];
             tab.document.note_edits(event.edits());
-            if let Some(preview) = &tab.preview {
-                preview.view.update(cx, |view, _| {
-                    for (edit, after) in event.edits() {
-                        view.note_edit(edit.start_byte, edit.new_end_byte, after.len());
-                    }
-                });
+            for (edit, after) in event.edits() {
+                tab.parse
+                    .note_edit(edit.start_byte, edit.new_end_byte, after.len());
             }
             self.saved_flash = None;
             self.schedule_lint(ix, true, cx);
-            self.schedule_outline(ix, true, cx);
+            // Before the next frame, which asks the parse for the colors.
+            self.sync_parse(ix, true, cx);
             cx.notify();
         }
     }
 
-    /// Brings the active tab's Preview up to date if it is shown (see
-    /// `MarkdownView::sync`), with the current theme.
+    /// Brings tab `ix`'s parse up to date with its text (markdown only):
+    /// at once around the edits, or off the UI thread, then again for the
+    /// edits made meanwhile. `edited`: the outline waits for typing to stop.
+    fn sync_parse(&mut self, ix: usize, edited: bool, cx: &mut Context<Self>) {
+        let tab = &self.tabs[ix];
+        if tab.document.kind != FileKind::Markdown {
+            return;
+        }
+        let editor = tab.document.editor.clone();
+        // Cloning the rope is cheap; a whole parse copies it to a string
+        // off the UI thread.
+        let rope = editor.read(cx).text().clone();
+        let this = cx.entity().downgrade();
+        let done = move |cx: &mut App| {
+            this.update(cx, |this, cx| {
+                if let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) {
+                    this.parsed(ix, false, cx);
+                    this.sync_parse(ix, false, cx);
+                }
+            })
+            .ok();
+        };
+        if tab
+            .parse
+            .sync(rope.len(), move || rope.to_string(), cx, done)
+        {
+            self.parsed(ix, edited, cx);
+        }
+    }
+
+    /// Tab `ix`'s parse changed: recolor its Source, update the outline;
+    /// the Preview catches up when it renders.
+    fn parsed(&mut self, ix: usize, edited: bool, cx: &mut Context<Self>) {
+        self.tabs[ix]
+            .document
+            .editor
+            .update(cx, |_, cx| cx.notify());
+        self.schedule_outline(ix, edited, cx);
+        cx.notify();
+    }
+
+    /// Gives the active tab's Preview, if shown, the current theme.
     fn update_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.tabs.get(self.active) {
             Some(tab) if tab.mode == ViewMode::Preview => {}
             _ => return,
         }
         let view = self.preview(self.active, window, cx);
-        // Cloning the rope is cheap; a whole parse copies it to a string
-        // off the UI thread.
-        let rope = self.tabs[self.active]
-            .document
-            .editor
-            .read(cx)
-            .text()
-            .clone();
         let style = preview_style(cx);
-        view.update(cx, |view, cx| {
-            view.set_style(style, cx);
-            view.sync(move || rope.to_string(), cx);
-        });
+        view.update(cx, |view, cx| view.set_style(style, cx));
     }
 
     /// The Preview of tab `ix`, made on first use.
@@ -185,7 +220,8 @@ impl MainArea {
             return preview.view.clone();
         }
         let style = preview_style(cx);
-        let view = cx.new(|cx| MarkdownView::new(style, cx));
+        let parse = self.tabs[ix].parse.clone();
+        let view = cx.new(|cx| MarkdownView::new(parse, style, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
             PreviewEvent::LinkClicked(url) => this.open_link(url, window, cx),
         });

@@ -22,8 +22,9 @@ const INDENT: f32 = 24.;
 
 impl Render for MarkdownView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.catch_up();
         let style = self.style.clone();
-        let parsed = self.parsed.clone();
+        let parsed = self.parsed();
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
         let this = cx.entity().downgrade();

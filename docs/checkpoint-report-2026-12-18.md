@@ -18,10 +18,13 @@ B4-B7 unchanged, B3 worse (see B15).
    (B12), `default` applied in file order (B8), lint config error banner on
    every pause + config re-read each run (B15). Config files are now
    cached per path, re-read when their mtime changes.
-2. [ ] One parse per document (P1, P2): the outline reads its headings
+2. [x] One parse per document (P1, P2): the outline reads its headings
    from the Source highlighter's `Parsed` (kept current on each edit, which
    also fixes the stale offsets B11), the Preview reuses it. Outline work
-   only when the outline panel is compiled in (M2).
+   only when the outline panel is compiled in (M2). Done with
+   `mdi_markdown_view::SharedParse`, driven by `MainArea`; B11 fixed by
+   mapping a stale click to the same heading in the current parse (the
+   list itself still waits 300 ms). Fixes L3, L4 too.
 3. [ ] Fix all lint off the UI thread (P4).
 4. [ ] Panels describe their own status bar button and toggle action (L1):
    one `#[cfg]` block per panel in `workspace.rs` instead of three.
@@ -106,6 +109,22 @@ is real: the Source highlight marks made `parse` and `reparse` ~2.5x
 slower than at step 4. The ranking of P1-P6 does not change. Memory
 baselines differ between machines (GPU driver), so compare the deltas:
 +480 MB for 6.5 MB here.
+
+**After plan step 2** (2026-12-18): old and new code built and measured
+back to back on one machine, so compare the two columns, not with the
+tables above. Debug build, app opened on the file (Preview), `/proc` read 25 s after
+launch:
+
+| File | CPU old / new | Peak memory old / new | Idle old / new |
+|---|---|---|---|
+| README.md | 0.2 / 0.4 s (noise) | 278 / 278 MB | 278 / 278 MB |
+| 6.5 MB | 2.5 / 1.7 s | 626 / 501 MB | 442 / 435 MB |
+| 8.5 MB | 3.3 / 2.1 s | 758 / 567 MB | 481 / 477 MB |
+
+Not measured (no input tool on Wayland): the first switch to Source,
+which used to parse the whole text again and now parses nothing; typing
+(one re-parse per key as before, but no more full parse per 300 ms pause
+for the outline).
 
 - **P1** The same text is parsed three times on open, a fourth time for
   the Preview: `views/highlight.rs:82`, `outline.rs:27`,

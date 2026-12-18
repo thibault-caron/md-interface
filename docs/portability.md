@@ -46,9 +46,11 @@ Split out of `main_area` after roadmap step 4, before Live mode reuses it.
 7. **Its own actions and key context** (`actions::*`, `KEY_CONTEXT`); the
    host binds the keys.
 
-API: `MarkdownView::new(style)`, `note_edit(start, new_end, len)` per
-edit, `sync(|| text)` before each render (re-parses around the edits, or
-the whole text in the background), `scroll_to_anchor`, `selected_text`;
+API: a `SharedParse` per text (`note_edit(start, new_end, len)` per edit,
+then `sync(len, || text, cx, done)`: re-parses around the edits, or the
+whole text in the background and calls `done`); other views of the text
+can read it too. `MarkdownView::new(parse, style)` shows it and catches up
+on render; `scroll_to_anchor`, `selected_text`;
 it emits `PreviewEvent::LinkClicked(url)` and the host opens the link.
 
 Left to do: the scrollbar is gpui-component's (`Scrollbar` reads
@@ -58,4 +60,4 @@ source offset yet.
 
 What Zed would still have to do: replace the scrollbar (or init
 gpui-component), map its theme to `PreviewStyle`, feed buffer edits to
-`note_edit`, and match the GPUI version (`gpui-kit` pins one).
+`SharedParse::note_edit`, and match the GPUI version (`gpui-kit` pins one).

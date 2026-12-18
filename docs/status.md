@@ -36,11 +36,11 @@ After that: the terminal, the git panel, and Live mode.
 - **Big markdown files are slow to open and to switch modes** (seen
   2026-12-13 on an 8.5 MB `.md`, debug build): a noticeable pause when the
   file opens and on each Preview <-> Source switch; smooth once in a mode.
-  Main cause (measured 2026-12-18): the same text is fully parsed three to
-  four times (highlight, outline, Preview, lint): ~7 s extra CPU and
-  +356 MB peak on 8.5 MB. Typing near the top costs 33-50 ms per key.
-  See [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
-  (P1-P3).
+  The text is now parsed once per document (was three to four times);
+  opening 8.5 MB costs ~35% less CPU and ~190 MB less peak memory. Left:
+  Fix all lints on the UI thread (P4), typing near the top costs 33-50 ms
+  per key (P3). See
+  [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md).
 
 ## Placeholders (not built yet)
 
