@@ -143,12 +143,7 @@ mod tests {
     use super::SharedParse;
 
     fn headings(parse: &SharedParse) -> usize {
-        parse.read(|p| {
-            p.blocks
-                .iter()
-                .filter(|b| matches!(b.kind, mdi_markdown::model::BlockKind::Heading(_)))
-                .count()
-        })
+        parse.read(|p| p.headings().count())
     }
 
     #[gpui_kit::test]

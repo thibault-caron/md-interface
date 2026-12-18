@@ -7,6 +7,7 @@
 //! it: see `docs/portability.md`.
 
 pub mod anchor;
+mod blocks;
 pub mod commands;
 mod incremental;
 #[cfg(feature = "lint")]
@@ -15,6 +16,7 @@ pub mod model;
 mod parse;
 pub mod selection;
 
+pub use blocks::BlockRef;
 pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, parse};
 

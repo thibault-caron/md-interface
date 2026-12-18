@@ -8,8 +8,9 @@ use std::ops::Range;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: BlockKind,
-    /// Bytes of the source text this block comes from.
-    pub range: Range<usize>,
+    /// Bytes of the source text this block comes from (outside the parser:
+    /// `BlockRef::range`).
+    pub(crate) range: Range<usize>,
     /// List nesting: 0 outside lists, 1 inside a top-level list item, ...
     pub depth: u8,
     /// Block quote nesting: 0 outside quotes.

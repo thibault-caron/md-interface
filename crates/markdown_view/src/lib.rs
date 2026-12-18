@@ -159,7 +159,7 @@ impl MarkdownView {
     /// Shows a whole new parse, keeping the scroll position (by block index).
     fn reset_list(&mut self) {
         let top = self.list.logical_scroll_top();
-        let count = self.doc.read(|p| p.blocks.len());
+        let count = self.doc.read(|p| p.block_count());
         self.list.reset(count);
         if top != ListOffset::default() && top.item_ix < count {
             self.list.scroll_to(top);
@@ -190,13 +190,7 @@ impl MarkdownView {
             self.pending_scroll = Some(PendingScroll::Offset(offset));
             return;
         }
-        let (ix, count) = self.doc.read(|p| {
-            let blocks = &p.blocks;
-            (
-                blocks.partition_point(|b| b.range.end <= offset),
-                blocks.len(),
-            )
-        });
+        let (ix, count) = self.doc.read(|p| (p.block_ix_at(offset), p.block_count()));
         if ix < count {
             self.scroll_to_block(ix);
         }

@@ -1,6 +1,6 @@
 //! Heading anchors, for `[text](#some-heading)` links: GitHub's rules.
 
-use crate::{Parsed, model::BlockKind};
+use crate::{BlockRef, Parsed};
 
 /// GitHub's anchor for a heading text: lowercase, spaces to `-`, and only
 /// letters, digits, `-` and `_` kept. (Repeated headings get `-1`, `-2`...:
@@ -22,19 +22,15 @@ pub fn slug(heading: &str) -> String {
 impl Parsed {
     /// Every heading block with its anchor id, in order: GitHub numbers
     /// repeated ones `-1`, `-2`...
-    pub fn heading_ids(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+    pub fn heading_ids(&self) -> impl Iterator<Item = (BlockRef<'_>, String)> {
         let mut seen: std::collections::HashMap<String, usize> = Default::default();
-        self.blocks
-            .iter()
-            .enumerate()
-            .filter(|(_, block)| matches!(block.kind, BlockKind::Heading(_)))
-            .map(move |(ix, block)| {
-                let base = slug(&block.inlines.text);
-                let n = seen.entry(base.clone()).or_insert(0);
-                let id = if *n == 0 { base } else { format!("{base}-{n}") };
-                *n += 1;
-                (ix, id)
-            })
+        self.headings().map(move |block| {
+            let base = slug(&block.inlines.text);
+            let n = seen.entry(base.clone()).or_insert(0);
+            let id = if *n == 0 { base } else { format!("{base}-{n}") };
+            *n += 1;
+            (block, id)
+        })
     }
 
     /// The heading block `#anchor` points to (`anchor` without the `#`).
@@ -42,7 +38,7 @@ impl Parsed {
         let anchor = anchor.to_lowercase();
         self.heading_ids()
             .find(|(_, id)| *id == anchor)
-            .map(|(ix, _)| ix)
+            .map(|(block, _)| block.ix)
     }
 }
 

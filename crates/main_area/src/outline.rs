@@ -25,21 +25,16 @@ pub(crate) struct Outline {
     task: Option<Task<()>>,
 }
 
-/// Every heading block of `parsed` with its level, in order (also those
-/// in lists and quotes).
-fn heading_blocks(parsed: &Parsed) -> impl Iterator<Item = (u8, &mdi_markdown::model::Block)> {
-    parsed.blocks.iter().filter_map(|block| match block.kind {
-        BlockKind::Heading(level) => Some((level, block)),
-        _ => None,
-    })
-}
-
 fn headings(parsed: &Parsed) -> Vec<Heading> {
-    heading_blocks(parsed)
-        .map(|(level, block)| Heading {
-            level,
-            text: block.inlines.text.clone().into(),
-            offset: block.range.start,
+    parsed
+        .headings()
+        .filter_map(|block| match block.kind {
+            BlockKind::Heading(level) => Some(Heading {
+                level,
+                text: block.inlines.text.clone().into(),
+                offset: block.range.start,
+            }),
+            _ => None,
         })
         .collect()
 }
@@ -112,7 +107,7 @@ impl MainArea {
             && let Some(n) = tab.outline.headings.iter().position(|h| h.offset == offset)
             && let Some(start) = tab
                 .parse
-                .read(|p| heading_blocks(p).nth(n).map(|(_, block)| block.range.start))
+                .read(|p| p.headings().nth(n).map(|block| block.range.start))
         {
             offset = start;
         }

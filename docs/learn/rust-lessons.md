@@ -81,3 +81,22 @@ builds don't get it.
 `[profile.dev]` and `[profile.dev.package."*"]` are read only from the
 workspace root. `"*"` means every package that is not a workspace member,
 so path dependencies of *another* workspace count as `"*"` there.
+
+## Borrowing through `Deref` of a temporary
+
+`parsed.block(ix)` returns a `BlockRef<'a>` by value; it holds a
+`&'a Block` and derefs to `Block`. `parsed.block(ix).and_then(|b|
+b.texts().nth(0))` fails (E0515): `b.texts()` goes through `Deref`, which
+borrows `b` itself, a value that dies at the end of the closure. Use the
+inner reference, whose lifetime is the document's: `b.block.texts()`.
+Rule: a view type returned by value lends through `Deref` only for its
+own lifetime; expose the inner reference for longer borrows.
+
+## A read API that hides the storage
+
+Making the fields `pub(crate)` and adding accessors (`block(ix)`,
+`blocks()`, `block_ix_at(offset)`) before changing a data structure lets
+the compiler list every reader ("field is private") and turns the later
+storage swap into a change of one module. Return small "view" structs
+(`BlockRef { ix, range, block }`) for what the storage will compute
+instead of store (here: absolute positions).

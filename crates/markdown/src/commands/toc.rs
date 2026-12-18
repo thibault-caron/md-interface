@@ -22,8 +22,7 @@ const END: &str = "<!-- tocstop -->";
 pub fn toc(text: &str, selection: Range<usize>) -> Transaction {
     let parsed = crate::parse(text);
     let mut entries = Vec::new();
-    for (ix, id) in parsed.heading_ids() {
-        let block = &parsed.blocks[ix];
+    for (block, id) in parsed.heading_ids() {
         let BlockKind::Heading(level) = block.kind else {
             continue;
         };
@@ -51,7 +50,7 @@ pub fn toc(text: &str, selection: Range<usize>) -> Transaction {
     };
 
     let marker = |m: &str| {
-        parsed.blocks.iter().find_map(|b| {
+        parsed.blocks().find_map(|b| {
             let s = &text[b.range.clone()];
             (b.kind == BlockKind::Html && s.trim() == m).then(|| b.range.start + s.find(m).unwrap())
         })

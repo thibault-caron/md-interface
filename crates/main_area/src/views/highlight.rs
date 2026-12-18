@@ -63,7 +63,7 @@ impl InputHighlighter for MarkdownHighlighter {
         resolver: &dyn HighlightStyleResolver,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
         self.parse.read(|parsed| {
-            let marks: Vec<&Mark> = parsed.marks_in(range.clone()).collect();
+            let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
             flatten(range, &marks, |kind| style(kind, resolver))
         })
     }
@@ -78,7 +78,7 @@ impl InputHighlighter for MarkdownHighlighter {
 /// win, e.g. a `**` delimiter keeps the bold but takes the delimiter color).
 fn flatten(
     range: &Range<usize>,
-    marks: &[&Mark],
+    marks: &[Mark],
     style: impl Fn(MarkKind) -> HighlightStyle,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     let mut points = Vec::with_capacity(marks.len() * 2 + 2);
@@ -196,7 +196,7 @@ mod tests {
     /// mark that covers it.
     fn flatten_slow(
         range: &std::ops::Range<usize>,
-        marks: &[&Mark],
+        marks: &[Mark],
     ) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
         let mut points = vec![range.start, range.end];
         for m in marks {
@@ -231,7 +231,7 @@ mod tests {
         for start in (0..text.len()).step_by(7) {
             for end in [start + 1, start + 13, text.len()] {
                 let range = start..end.min(text.len());
-                let marks: Vec<&Mark> = parsed.marks_in(range.clone()).collect();
+                let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
                 assert_eq!(
                     flatten(&range, &marks, style_per_kind),
                     flatten_slow(&range, &marks),
@@ -246,7 +246,7 @@ mod tests {
         let text = "a **b** c";
         let parsed = mdi_markdown::parse(text);
         let range = 0..text.len();
-        let marks: Vec<&Mark> = parsed.marks_in(range.clone()).collect();
+        let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
         let runs = flatten(&range, &marks, style_of);
         let got: Vec<(&str, HighlightStyle)> =
             runs.iter().map(|(r, s)| (&text[r.clone()], *s)).collect();
@@ -267,7 +267,7 @@ mod tests {
         let text = "```\nline one\nline two\n```\n";
         let parsed = mdi_markdown::parse(text);
         let range = 9..17;
-        let marks: Vec<&Mark> = parsed.marks_in(range.clone()).collect();
+        let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
         let runs = flatten(&range, &marks, style_of);
         assert_eq!(runs, vec![(9..17, color(0.2))]);
     }

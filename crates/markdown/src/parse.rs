@@ -28,8 +28,8 @@ pub(crate) fn options() -> Options {
 /// A parsed document: its blocks, plus what an incremental re-parse needs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Parsed {
-    /// In document order.
-    pub blocks: Vec<Block>,
+    /// In document order. Read through `blocks.rs` (`block`, `blocks`...).
+    pub(crate) blocks: Vec<Block>,
     /// Link reference definitions (`[label]: url`), sorted by position.
     /// They are not blocks, but they decide which `[label]`s are links.
     pub(crate) defs: Vec<RefDef>,
@@ -98,29 +98,6 @@ pub(crate) fn parse_window(
         defs,
         marks: b.marks,
         len: window.len(),
-    }
-}
-
-impl Parsed {
-    /// The marks that overlap `range`, sorted by start, outer first.
-    pub fn marks_in(&self, range: Range<usize>) -> impl Iterator<Item = &Mark> {
-        // A block's marks start after the end of the block before it, and
-        // end before the next block starts. They can stick out of the block's
-        // own range (`- *a*`: a tight item's range is only its text `a`), so
-        // with `first` the first block that ends after `range.start`, the
-        // marks of blocks before `first - 1` end before `range`, and starting
-        // at the end of `first - 2` is enough: long marks (a big code block)
-        // are found without scanning from the top.
-        let first = self.blocks.partition_point(|b| b.range.end <= range.start);
-        let from = match first {
-            0 | 1 => 0,
-            i => self.blocks[i - 2].range.end.min(range.start),
-        };
-        let skip = self.marks.partition_point(|m| m.range.start < from);
-        self.marks[skip..]
-            .iter()
-            .take_while(move |m| m.range.start < range.end)
-            .filter(move |m| m.range.end > range.start)
     }
 }
 
@@ -635,15 +612,15 @@ mod tests {
 
     fn kinds(text: &str) -> Vec<(BlockKind, u8, u8, String)> {
         parse(text)
-            .blocks
-            .into_iter()
-            .map(|b| (b.kind, b.depth, b.quote, b.inlines.text))
+            .blocks()
+            .map(|b| (b.kind.clone(), b.depth, b.quote, b.inlines.text.clone()))
             .collect()
     }
 
     #[test]
     fn headings_and_paragraphs() {
-        let blocks = parse("# Title\n\nSome *em* and **bold**.\n").blocks;
+        let doc = parse("# Title\n\nSome *em* and **bold**.\n");
+        let blocks: Vec<_> = doc.blocks().collect();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].kind, BlockKind::Heading(1));
         assert_eq!(blocks[0].inlines.text, "Title");
@@ -663,9 +640,10 @@ mod tests {
     #[test]
     fn links_keep_their_url() {
         let text = "- See [the *docs*](a.md#x) and <me@x.org>.\n\n| [t](#y) |\n|---|\n\n[r]: https://r.io\n\n[ref][r]\n";
-        let blocks = parse(text).blocks;
+        let doc = parse(text);
+        let blocks: Vec<_> = doc.blocks().collect();
         let links = |ix: usize| -> Vec<(String, String)> {
-            let inlines = blocks[ix].texts().next().unwrap();
+            let inlines = blocks[ix].block.texts().next().unwrap();
             inlines
                 .links
                 .iter()
@@ -686,7 +664,8 @@ mod tests {
 
     #[test]
     fn nested_styles_make_separate_spans() {
-        let b = &parse("***a*** `c`").blocks[0];
+        let doc = parse("***a*** `c`");
+        let b = doc.block(0).unwrap();
         assert_eq!(b.inlines.text, "a c");
         assert_eq!(b.inlines.spans[0].style, Style::BOLD | Style::ITALIC);
         assert_eq!(b.inlines.spans[1].style, Style::CODE);
@@ -753,7 +732,8 @@ mod tests {
     #[cfg(feature = "gfm")]
     #[test]
     fn table() {
-        let blocks = parse("| a | **b** |\n|:--|--:|\n| 1 | 2 |\n").blocks;
+        let doc = parse("| a | **b** |\n|:--|--:|\n| 1 | 2 |\n");
+        let blocks: Vec<_> = doc.blocks().collect();
         let BlockKind::Table(t) = &blocks[0].kind else {
             panic!("not a table: {:?}", blocks[0].kind)
         };
@@ -869,6 +849,7 @@ mod tests {
                     .marks
                     .iter()
                     .filter(|m| m.range.start < end && m.range.end > start)
+                    .cloned()
                     .collect();
                 assert_eq!(got, want, "{start}..{end}");
             }
@@ -877,7 +858,7 @@ mod tests {
 
     #[test]
     fn soft_break_is_space_hard_break_is_newline() {
-        assert_eq!(parse("a\nb").blocks[0].inlines.text, "a b");
-        assert_eq!(parse("a  \nb").blocks[0].inlines.text, "a\nb");
+        assert_eq!(parse("a\nb").block(0).unwrap().inlines.text, "a b");
+        assert_eq!(parse("a  \nb").block(0).unwrap().inlines.text, "a\nb");
     }
 }

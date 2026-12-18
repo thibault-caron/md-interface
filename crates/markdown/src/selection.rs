@@ -58,12 +58,12 @@ pub fn selected_range(
 impl Parsed {
     /// After the last character of the document.
     pub fn end_pos(&self) -> TextPos {
-        let Some((ix, block)) = self.blocks.iter().enumerate().next_back() else {
+        let Some(block) = self.last_block() else {
             return TextPos::default();
         };
         let cells = block.texts().count();
         let len = block.texts().last().map_or(0, |t| t.text.len());
-        TextPos::new(ix, cells.saturating_sub(1), len)
+        TextPos::new(block.ix, cells.saturating_sub(1), len)
     }
 
     /// The rendered text between two places, as plain text: blocks on their
@@ -73,13 +73,12 @@ impl Parsed {
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
         let mut out = String::new();
         let mut prev: Option<&Block> = None;
-        for (ix, block) in self
-            .blocks
-            .iter()
-            .enumerate()
-            .take(end.block.saturating_add(1))
-            .skip(start.block)
-        {
+        for block in self.blocks_from(start.block) {
+            if block.ix > end.block {
+                break;
+            }
+            let ix = block.ix;
+            let block = block.block;
             if let Some(prev) = prev {
                 let both_items = is_item(prev) && is_item(block);
                 out.push_str(if both_items { "\n" } else { "\n\n" });
@@ -124,9 +123,8 @@ impl Parsed {
     /// character there if it is not part of a word.
     pub fn word_at(&self, pos: TextPos) -> (TextPos, TextPos) {
         let Some(text) = self
-            .blocks
-            .get(pos.block)
-            .and_then(|b| b.texts().nth(pos.cell))
+            .block(pos.block)
+            .and_then(|b| b.block.texts().nth(pos.cell))
             .map(|i| i.text.as_str())
         else {
             return (pos, pos);
@@ -152,9 +150,8 @@ impl Parsed {
     /// The whole text `pos` is in (a paragraph, a table cell...).
     pub fn text_around(&self, pos: TextPos) -> (TextPos, TextPos) {
         let len = self
-            .blocks
-            .get(pos.block)
-            .and_then(|b| b.texts().nth(pos.cell))
+            .block(pos.block)
+            .and_then(|b| b.block.texts().nth(pos.cell))
             .map_or(0, |i| i.text.len());
         (
             TextPos::new(pos.block, pos.cell, 0),
@@ -243,7 +240,7 @@ mod tests {
         let doc = parse("héllo, wörld_2 !\n");
         let word = |o| {
             let (a, b) = doc.word_at(p(0, 0, o));
-            &doc.blocks[0].inlines.text[a.offset..b.offset]
+            &doc.block(0).unwrap().block.inlines.text[a.offset..b.offset]
         };
         assert_eq!(word(0), "héllo");
         assert_eq!(word(2), "héllo"); // inside 'é': moved onto a boundary

@@ -155,15 +155,19 @@ picks the window to re-parse (the safe points). What changes:
   definitions. No absolute position is stored anywhere.
 - `reparse` is rewritten around cursors: seek the window's ends, parse
   it, `slice` + new items + `suffix`. `apply` and every shift disappear.
-- Readers use the final accessors: `block(ix)`, `blocks()` (iterator),
-  `block_at(offset)`, `marks_in(range)`, `headings()`, each returning
-  absolute ranges computed on the way.
+- Readers use the final accessors (`crates/markdown/src/blocks.rs`):
+  `block(ix)`, `blocks()`, `blocks_from(ix)`, `last_block()`,
+  `block_count()`, `block_ix_at(offset)`, `headings()`, each giving a
+  `BlockRef` (block + index + absolute range), and `marks_in(range)`
+  (marks by value, absolute ranges).
 
 No compatibility layer: nothing rebuilds a `Vec<Block>`, the old storage
 and its shifting code are deleted. Two commits, both final code: (1)
 readers move to the accessors, still over the `Vec` (behaviour
-unchanged, easy to review); (2) the storage under the accessors becomes
-the tree. The incremental tests stay: "a re-parse gives the same result as
+unchanged, easy to review) [x]; (2) the storage under the accessors
+becomes the tree [ ]. Outside `parse.rs`, `incremental.rs` and
+`blocks.rs`, nothing can read the storage (`Parsed::blocks` and
+`Block::range` are crate-private). The incremental tests stay: "a re-parse gives the same result as
 a full parse" is the specification of any incremental parser, whatever
 the storage; they are adapted to compare through the accessors.
 

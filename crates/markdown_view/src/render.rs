@@ -28,9 +28,10 @@ impl Render for MarkdownView {
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
         let this = cx.entity().downgrade();
-        let count = parsed.blocks.len();
+        let count = parsed.block_count();
         let items = list(list_state.clone(), move |ix, _, _| {
-            let block = &parsed.blocks[ix];
+            // The list has `count` rows: `ix` is always a block.
+            let block = parsed.block(ix).expect("row past the last block");
             let mut texts = Texts {
                 p: &style,
                 this: &this,
@@ -39,7 +40,7 @@ impl Render for MarkdownView {
                 selection,
                 layouts: Vec::new(),
             };
-            let body = block_element(block, &mut texts);
+            let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
             div()
                 .id(ix)
