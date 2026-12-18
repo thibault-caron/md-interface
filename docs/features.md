@@ -126,9 +126,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links, nested lists, tasks, ordered
   lists, quotes, code blocks, tables (with alignment), rules. The first
-  parse runs off the UI thread (6.5 MB / 240k blocks: ~0.2 s, debug build).
+  parse runs off the UI thread (6.5 MB / 240k blocks: ~0.6 s, debug build;
+  ~0.25 s before the Source highlight marks were added).
   After edits, only a window around them is re-parsed (`Parsed::reparse`,
-  ~1 ms for a small edit in that file) and spliced into the list; a window
+  1-7 ms for a small edit in that file, slower near the top) and spliced into the list; a window
   over 256 KB, or a changed link reference definition, falls back to a full
   parse off the UI thread, with the old blocks shown meanwhile.
 - **Preview: selection, links, keys.** Drag to select across blocks and
@@ -151,7 +152,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   not auto-scroll when dragging past the edge (scroll with the wheel while
   dragging), and an edit in Source clears the Preview's selection. Updating after
   edits still copies the whole text once and shifts the ranges of every
-  block after the edit (O(n), ~1 ms on 240k blocks).
+  block after the edit (O(n), up to ~7 ms on 240k blocks).
 - **Markdown commands use one selection:** with several cursors, only the
   active one is used (`Enter` with several cursors is a plain line break).
   Not done yet: skipping list commands inside fenced code blocks,

@@ -84,6 +84,28 @@ edit (same debug profile, but another machine and file, before the Source
 highlight). The gap is not fully explained; re-measure on the original
 machine before quoting new figures.
 
+**Re-measured 2026-12-18 on the original (step-4) machine**, idle, debug
+build, same 6.5 MB `big.md` as step 4 (240k blocks), plus an 8.5 MB file
+made from it (312k blocks). Parser timed by a harness outside the repo; app
+figures read from `/proc` 25 s after launch.
+
+| Measure | 6.5 MB | 8.5 MB |
+|---|---|---|
+| Full `parse` (step-4 code, same file) | 0.25 s | - |
+| Full `parse` (now) | 0.61 s | 0.81 s |
+| `lint::lint`, default rules | 0.33 s | 0.43 s |
+| `reparse` 1 char at start / middle / 90% | 7 / 3.4 / 0.7 ms | 9 / 4.4 / 0.9 ms |
+| `reparse` same, step-4 code | 2.8 / 1.4 / 0.3 ms | - |
+| Copy of the whole text | 1.1 ms | 1.2 ms |
+| App CPU, first 25 s (small file: 0.3 s) | 5.7 s | 5.0 s |
+| App memory, peak / idle (small file: 359 / 359 MB) | 839 / 769 MB | 959 / 868 MB |
+
+So the work PC was ~3.5x slower, which explains most of the gap; the rest
+is real: the Source highlight marks made `parse` and `reparse` ~2.5x
+slower than at step 4. The ranking of P1-P6 does not change. Memory
+baselines differ between machines (GPU driver), so compare the deltas:
++480 MB for 6.5 MB here.
+
 - **P1** The same text is parsed three times on open, a fourth time for
   the Preview: `views/highlight.rs:82`, `outline.rs:27`,
   `markdown_view/src/lib.rs:174`, plus lint's own scan (`lint.rs:80`).
