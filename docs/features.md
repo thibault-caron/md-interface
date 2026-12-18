@@ -103,7 +103,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Alt+Shift+L` fixes all, as one undo step.
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
-  icon.md), Wayland shows the MI logo instead of the generic one.
+  [desktop-integration.md](desktop-integration.md)), Wayland shows the MI
+  logo instead of the generic one.
 - **Theme & settings:** dark theme by default. An optional
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)

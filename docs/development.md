@@ -31,7 +31,7 @@ Day-to-day commands, how-tos and gotchas. For the design, see
 - Judge **speed, memory and binary size only on a release build**. Its first
   build is slow because it fully optimizes GPUI; later builds are quick.
 
-**App icon:** see [icon.md](icon.md).
+**App icon, launcher:** see [desktop-integration.md](desktop-integration.md).
 
 ## Disk space (`target/`)
 

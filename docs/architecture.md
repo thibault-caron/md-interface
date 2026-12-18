@@ -11,7 +11,7 @@ in topic files:
 | [markdown.md](markdown.md) | Markdown parsing and extensions, the fast preview, commands, lint and auto-fix |
 | [roadmap.md](roadmap.md) | The order of work |
 | [development.md](development.md) | Commands, disk space, how-tos (add a panel, a setting), gotchas |
-| [icon.md](icon.md) | App logo, `.desktop` file, how the desktop finds the icon |
+| [desktop-integration.md](desktop-integration.md) | App logo, `.desktop` launcher, how the desktop finds the icon, dual-GPU tip |
 | [portability.md](portability.md) | Keeping the markdown code reusable by other editors (e.g. Zed) |
 | [code-review.md](code-review.md) | When and how to review/refactor the codebase, checklist |
 
