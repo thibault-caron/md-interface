@@ -77,6 +77,7 @@ impl Render for MarkdownView {
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
             .font_family(self.style.font_family.clone())
+            .text_size(self.style.font_size)
             .text_color(self.style.text)
             .on_mouse_up(
                 MouseButton::Left,
@@ -236,12 +237,22 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .pb_2()
                 .font_weight(FontWeight::BOLD)
                 .child(t.styled(&block.inlines));
+            // Tailwind's text-3xl ... text-base ratios, from the body size.
+            let size = |ratio: f32| p.font_size * ratio;
             match level {
-                1 => d.text_3xl().border_b_1().border_color(p.border).mb_2(),
-                2 => d.text_2xl().border_b_1().border_color(p.border).mb_2(),
-                3 => d.text_xl(),
-                4 => d.text_lg(),
-                _ => d.text_base(),
+                1 => d
+                    .text_size(size(1.875))
+                    .border_b_1()
+                    .border_color(p.border)
+                    .mb_2(),
+                2 => d
+                    .text_size(size(1.5))
+                    .border_b_1()
+                    .border_color(p.border)
+                    .mb_2(),
+                3 => d.text_size(size(1.25)),
+                4 => d.text_size(size(1.125)),
+                _ => d,
             }
             .into_any_element()
         }
@@ -275,7 +286,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .rounded_md()
             .bg(p.code_background)
             .font_family(p.mono_font_family.clone())
-            .text_sm()
+            .text_size(p.font_size * 0.875)
             .child(t.styled(&block.inlines))
             .into_any_element(),
         BlockKind::Rule => div().my_4().h(px(1.)).bg(p.border).into_any_element(),

@@ -40,7 +40,8 @@ Split out of `main_area` after roadmap step 4, before Live mode reuses it.
 5. **`mdi_markdown_view` depends only on `gpui-kit` and `mdi_markdown`**
    (test `no_app_dependencies`). It never knows `MainArea`, `TabItem`,
    `Document` or the editor.
-6. **No theme reads:** colors and fonts come in a `PreviewStyle` (the app
+6. **No theme reads:** colors, fonts and the text size come in a
+   `PreviewStyle` (the app
    maps its theme to it in `main_area::preview_style`).
 7. **Its own actions and key context** (`actions::*`, `KEY_CONTEXT`); the
    host binds the keys.

@@ -568,6 +568,12 @@ fn preview_style(cx: &App) -> PreviewStyle {
         selection: theme.selection,
         font_family: theme.font_family.clone(),
         mono_font_family: theme.mono_font_family.clone(),
+        // The document's size, like Source; unset, the UI size as before
+        // (the Source default, 13 px monospace, is too small for prose).
+        font_size: cx
+            .try_global::<mdi_core::Settings>()
+            .and_then(|s| s.content_font_size)
+            .map_or(theme.font_size, px),
     }
 }
 

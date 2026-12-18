@@ -86,8 +86,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Theme & settings:** dark theme by default. An optional
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
-  has one key so far, `"theme": "dark" | "light" | "system"`. `system` follows
-  the desktop and switches live. Unknown keys and bad values show a warning
+  has three keys. `"theme": "dark" | "light" | "system"`; `system` follows
+  the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
+  tabs, popups, and every UI spacing (they are in `rem`).
+  `"content_font_size"` (px): the document's text in Source and Preview
+  (later Live); unset, Source keeps 13 px monospace and Preview the UI
+  size. Headings and code blocks in Preview scale from it. Font sizes
+  outside 6-72 are refused with a warning. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
 - **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,

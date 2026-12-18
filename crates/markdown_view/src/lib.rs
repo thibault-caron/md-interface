@@ -66,6 +66,9 @@ pub struct PreviewStyle {
     pub selection: Hsla,
     pub font_family: SharedString,
     pub mono_font_family: SharedString,
+    /// Body text size; headings and code are sized from it, so the host can
+    /// size the document apart from its UI.
+    pub font_size: Pixels,
 }
 
 pub enum PreviewEvent {

@@ -1,9 +1,9 @@
-//! Applies the `theme` setting to gpui-component's light/dark themes, and
-//! makes sure the UI font can show bold.
+//! Applies the `theme` and font size settings to gpui-component's
+//! light/dark themes, and makes sure the UI font can show bold.
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
-use mdi_core::ThemeSetting;
+use mdi_core::{Settings, ThemeSetting};
 
 /// UI fonts with a separate bold file, tried in order when the system UI
 /// font has none.
@@ -21,8 +21,30 @@ pub fn apply(setting: ThemeSetting, window: &mut Window, cx: &mut App) {
         ThemeSetting::Light => Theme::change(ThemeMode::Light, Some(window), cx),
         ThemeSetting::System => Theme::sync_system_appearance(Some(window), cx),
     }
+    apply_font_sizes(cx);
     // After gpui-component's own deferred font probe (queued by the change).
     cx.defer(ensure_bold_ui_font);
+}
+
+/// `ui_font_size` is the theme's `font_size`, which also sets the window's
+/// `rem` (so all UI spacing follows); `content_font_size` is its
+/// `mono_font_size`, the Source editor's text. The Preview reads the setting
+/// itself (`main_area::preview_style`).
+fn apply_font_sizes(cx: &mut App) {
+    let settings = cx.global::<Settings>();
+    let (ui, content) = (settings.ui_font_size, settings.content_font_size);
+    if ui.is_none() && content.is_none() {
+        return;
+    }
+    let theme = Theme::global_mut(cx);
+    if let Some(size) = ui {
+        theme.font_size = px(size);
+    }
+    if let Some(size) = content {
+        theme.mono_font_size = px(size);
+    }
+    Theme::sync_base(cx);
+    cx.refresh_windows();
 }
 
 /// GPUI on Linux picks a face per font file and doesn't set the weight axis

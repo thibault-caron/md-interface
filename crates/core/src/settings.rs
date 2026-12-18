@@ -26,12 +26,23 @@ pub enum ThemeSetting {
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemeSetting,
+    /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
+    /// size is based on. `None`: the theme's default (16).
+    pub ui_font_size: Option<f32>,
+    /// The document's text in px: the Source editor, the Preview (and Live).
+    /// `None`: the theme's defaults (13 monospace in Source, the UI size in
+    /// Preview).
+    pub content_font_size: Option<f32>,
 }
 
 impl Global for Settings {}
 
 /// Keys `Settings` understands; anything else gets an "unknown key" warning.
-const KNOWN_KEYS: &[&str] = &["theme"];
+const KNOWN_KEYS: &[&str] = &["theme", "ui_font_size", "content_font_size"];
+
+/// Font sizes outside this range (px) are refused: a typo like `140` would
+/// make the window unusable.
+const FONT_SIZES: std::ops::RangeInclusive<f32> = 6.0..=72.0;
 
 impl Settings {
     pub fn path() -> Option<PathBuf> {
@@ -96,6 +107,20 @@ impl Settings {
             match serde_json::from_value::<Settings>(single) {
                 Ok(parsed) => match key.as_str() {
                     "theme" => settings.theme = parsed.theme,
+                    "ui_font_size" | "content_font_size" => {
+                        let size = parsed.ui_font_size.or(parsed.content_font_size);
+                        if size.is_some_and(|s| !FONT_SIZES.contains(&s)) {
+                            warnings.push(format!(
+                                "\"{key}\" must be between {} and {}; using default",
+                                FONT_SIZES.start(),
+                                FONT_SIZES.end()
+                            ));
+                        } else if key == "ui_font_size" {
+                            settings.ui_font_size = size;
+                        } else {
+                            settings.content_font_size = size;
+                        }
+                    }
                     _ => unreachable!("every KNOWN_KEYS entry is handled"),
                 },
                 Err(err) => warnings.push(format!(
@@ -129,6 +154,21 @@ mod tests {
     fn bad_values_and_unknown_keys_warn_without_failing() {
         let (settings, warnings) = Settings::parse(r#"{ "theme": "purple", "font": 3 }"#);
         assert_eq!(settings.theme, ThemeSetting::Dark);
+        assert_eq!(warnings.len(), 2);
+    }
+
+    #[test]
+    fn reads_font_sizes_and_refuses_odd_ones() {
+        let (settings, warnings) =
+            Settings::parse(r#"{ "ui_font_size": 14, "content_font_size": 17.5 }"#);
+        assert_eq!(settings.ui_font_size, Some(14.0));
+        assert_eq!(settings.content_font_size, Some(17.5));
+        assert!(warnings.is_empty());
+
+        let (settings, warnings) =
+            Settings::parse(r#"{ "ui_font_size": 140, "content_font_size": "big" }"#);
+        assert_eq!(settings.ui_font_size, None);
+        assert_eq!(settings.content_font_size, None);
         assert_eq!(warnings.len(), 2);
     }
 
