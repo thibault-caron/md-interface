@@ -91,7 +91,7 @@ whenever the number of marks changes (typing `*`). Three ways:
   Pros: big win for the common case. Cons: every reader must go through
   accessors; the mark array is still moved when its length changes;
   subtle (needs comments).
-- **C. A sum tree (Zed's design), recommended.** See below. Makes the cost
+- **C. A sum tree (Zed's design), chosen.** See below. Makes the cost
   of a key independent of the file size.
 
 A and B are not rivals: A shrinks the constant and the memory, B removes
@@ -145,9 +145,31 @@ What it costs:
 - Opening is still O(file): one full parse, off the UI thread. Memory is
   still O(file): the blocks exist.
 
-Plan if chosen: do it after fixes 6 and 2, behind the current
-`Parsed` API first (keep `reparse`'s contract and the incremental tests,
-which compare with a full parse), then move the readers over.
+**Chosen (2026-12-18).** The tree is storage, not a parser: pulldown-cmark
+still parses, our code still turns its events into blocks and marks and
+picks the window to re-parse (the safe points). What changes:
+
+- `Parsed` holds a `SumTree<BlockItem>`: each item owns its block, the
+  text before it (blank lines, markers, link definitions) and its marks,
+  all relative to its start; summaries count bytes, blocks, headings and
+  definitions. No absolute position is stored anywhere.
+- `reparse` is rewritten around cursors: seek the window's ends, parse
+  it, `slice` + new items + `suffix`. `apply` and every shift disappear.
+- Readers use the final accessors: `block(ix)`, `blocks()` (iterator),
+  `block_at(offset)`, `marks_in(range)`, `headings()`, each returning
+  absolute ranges computed on the way.
+
+No compatibility layer: nothing rebuilds a `Vec<Block>`, the old storage
+and its shifting code are deleted. Two commits, both final code: (1)
+readers move to the accessors, still over the `Vec` (behaviour
+unchanged, easy to review); (2) the storage under the accessors becomes
+the tree. The incremental tests stay: "a re-parse gives the same result as
+a full parse" is the specification of any incremental parser, whatever
+the storage; they are adapted to compare through the accessors.
+
+Follow-up: parse a big file on open in parallel, one chunk per core,
+split at safe points (`rayon`, `SumTree::from_par_iter`), to cut the
+0.8 s first parse of 8.5 MB.
 
 #### Files over 4 GB, and what git does
 
