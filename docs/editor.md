@@ -7,8 +7,9 @@
   `SavedText` (a cheap rope clone of the saved text, plus how many bytes at
   each end are untouched since). `note_edits` updates `dirty` from the
   editor's `InputEditsEvent`: different lengths means dirty; same length
-  compares only the edited window. Undoing back to the saved text clears it. The editor's undo
-  manager is private, so there is no version number to compare instead.
+  compares only the edited window. Undoing back to the saved text clears it.
+  The editor's undo   manager is private, so there is no version number to
+  compare instead.
 - `Document::load(path, window, cx)` reads the file (UTF-8 only) and creates
   the editor state. Creating it **needs the `Window`**, which is why
   `MainArea::open` and the `OpenFile` subscriptions take a window
