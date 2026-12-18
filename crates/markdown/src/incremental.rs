@@ -397,6 +397,17 @@ mod tests {
         );
     }
 
+    /// The first definition of a label wins, also when the window holds a
+    /// second one. A full parse keeps only the first (pulldown-cmark), the
+    /// window's parse sees its own: the labels differ and it gives up.
+    #[test]
+    fn label_defined_again_in_the_window_keeps_the_first() {
+        let doc = "[a]: one\n\n# H\n\nz [a]\n\n[a]: two\n\nend\n";
+        let at = doc.find("z [a]").unwrap();
+        // `check` asserts a re-parse equals the full parse (giving up is fine).
+        check(doc, at..at, "x");
+    }
+
     #[test]
     fn new_item_joins_the_list_before() {
         let doc = "1. x\n\n1. y\n\nz\n\n- a\n\nw\n";
