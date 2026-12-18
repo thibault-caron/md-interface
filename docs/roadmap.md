@@ -31,6 +31,20 @@
    foldable `<details>`/`<summary>` and hidden comments first, then
    `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>`. Before Live mode, which
    must handle folded sections too.
+   **Outline panel** (alongside step 5; like Obsidian's), crate
+   `panel_outline`, feature `outline`:
+   1. The headings of the active markdown file, indented by level, in the
+      left dock (`Ctrl+Shift+O`). Click: Source puts the cursor on the
+      heading, Preview scrolls to it. Built off the UI thread after typing
+      stops; switching tabs shows that tab's list. *(done)*
+   2. Collapse/expand a heading's children (chevron), collapse/expand all,
+      and highlight the section the cursor (Source) or the scroll position
+      (Preview) is in, keeping it in view.
+   3. A filter field (search icon), keyboard navigation (`Up`/`Down`,
+      `Enter`, `Left`/`Right` to fold), and a right dock so it can sit on
+      the right as in Obsidian.
+   4. Later: drag a heading to move its section, promote/demote a section
+      (`HeadingUp`/`HeadingDown` on the whole section), Live mode.
 6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
    palette) and the dock keys through instead of sending them to the shell.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.

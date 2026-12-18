@@ -26,6 +26,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-j", ToggleBottomDock, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-e", ToggleFileTree, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-g", ToggleGitPanel, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-shift-o", ToggleOutline, Some(WORKSPACE)),
         KeyBinding::new("ctrl-`", ToggleTerminal, Some(WORKSPACE)),
         KeyBinding::new("ctrl-1", ShowPreview, Some(WORKSPACE)),
         KeyBinding::new("ctrl-2", ShowSource, Some(WORKSPACE)),

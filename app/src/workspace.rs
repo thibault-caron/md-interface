@@ -39,6 +39,19 @@ impl Workspace {
             subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open_file));
             left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
         }
+        #[cfg(feature = "outline")]
+        {
+            let outline = cx.new(|_| panel_outline::OutlinePanel::new());
+            subscriptions.push(cx.subscribe_in(&outline, window, Self::on_reveal));
+            let panel = outline.clone();
+            subscriptions.push(cx.subscribe(
+                &main,
+                move |_, _, event: &mdi_core::OutlineChanged, cx| {
+                    panel.update(cx, |o, cx| o.set_headings(event.0.clone(), cx))
+                },
+            ));
+            left.update(cx, |dock, cx| dock.add_panel(Box::new(outline), cx));
+        }
         #[cfg(feature = "git")]
         {
             let git = cx.new(|_| panel_git::GitPanel::new(root.clone()));
@@ -100,6 +113,18 @@ impl Workspace {
     ) {
         self.main
             .update(cx, |main, cx| main.open(event.0.clone(), window, cx));
+    }
+
+    #[allow(dead_code)] // Unused without the outline panel.
+    fn on_reveal<E>(
+        &mut self,
+        _emitter: &Entity<E>,
+        event: &mdi_core::RevealOffset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.main
+            .update(cx, |main, cx| main.reveal(event.0, window, cx));
     }
 
     /// Quits the app, after asking to save unsaved files (if any).
@@ -200,6 +225,11 @@ impl Render for Workspace {
         let root = root.on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
             this.left
                 .update(cx, |d, cx| d.toggle_panel(panel_tree::PANEL_ID, cx))
+        }));
+        #[cfg(feature = "outline")]
+        let root = root.on_action(cx.listener(|this, _: &ToggleOutline, _, cx| {
+            this.left
+                .update(cx, |d, cx| d.toggle_panel(panel_outline::PANEL_ID, cx))
         }));
         #[cfg(feature = "git")]
         let root = root.on_action(cx.listener(|this, _: &ToggleGitPanel, _, cx| {

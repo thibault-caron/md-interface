@@ -41,6 +41,7 @@ mdi_markdown = { path = "crates/markdown" }
 mdi_markdown_view = { path = "crates/markdown_view" }
 panel_tree = { path = "crates/panel_tree" }
 panel_git = { path = "crates/panel_git" }
+panel_outline = { path = "crates/panel_outline" }
 panel_terminal = { path = "crates/panel_terminal" }
 
 [profile.release]

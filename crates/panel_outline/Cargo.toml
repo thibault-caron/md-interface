@@ -1,0 +1,12 @@
+[package]
+name = "panel_outline"
+description = "Outline of the active markdown file: its headings, clickable."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+shared.workspace = true
+mdi_core.workspace = true

@@ -3,6 +3,7 @@
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
 mod lint;
+mod outline;
 mod views;
 
 use std::{ops::Range, path::PathBuf, time::Duration};
@@ -41,6 +42,7 @@ pub struct TabItem {
     /// Made the first time the Preview is shown.
     preview: Option<Preview>,
     lint: lint::Lint,
+    outline: outline::Outline,
     _changes: Subscription,
 }
 
@@ -72,6 +74,8 @@ const PROMPT_DISCARD: usize = 1;
 const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them.";
 /// How long "Saved" stays visible after `Ctrl+S`.
 const SAVED_FLASH: Duration = Duration::from_millis(1500);
+
+impl EventEmitter<mdi_core::OutlineChanged> for MainArea {}
 
 impl MainArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -106,16 +110,19 @@ impl MainArea {
                         document,
                         preview: None,
                         lint: lint::Lint::default(),
+                        outline: outline::Outline::default(),
                         _changes: changes,
                     });
                     self.active = self.tabs.len() - 1;
                     self.schedule_lint(self.active, false, cx);
+                    self.schedule_outline(self.active, false, cx);
                     self.error = None;
                 }
                 Err(err) => self.error = Some(format!("{}: {err}", path.display()).into()),
             }
         }
         self.focus_active(window, cx);
+        self.emit_outline(cx);
         cx.notify();
     }
 
@@ -137,6 +144,7 @@ impl MainArea {
             }
             self.saved_flash = None;
             self.schedule_lint(ix, true, cx);
+            self.schedule_outline(ix, true, cx);
             cx.notify();
         }
     }
@@ -372,6 +380,7 @@ impl MainArea {
             self.active = ix;
             self.saved_flash = None;
             self.focus_active(window, cx);
+            self.emit_outline(cx);
             cx.notify();
         }
     }
@@ -427,6 +436,7 @@ impl MainArea {
         }
         self.active = self.active.min(self.tabs.len().saturating_sub(1));
         self.focus_active(window, cx);
+        self.emit_outline(cx);
         cx.notify();
     }
 

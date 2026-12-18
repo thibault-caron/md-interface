@@ -11,6 +11,7 @@ gpui_kit::actions!(
         ToggleBottomDock,
         ToggleFileTree,
         ToggleGitPanel,
+        ToggleOutline,
         ToggleTerminal,
         // Main area
         ShowPreview,

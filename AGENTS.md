@@ -29,7 +29,7 @@ your task needs; don't re-read them unless needed:
 - `mdi_markdown` and `mdi_text` never depend on GPUI or `mdi_core`;
   `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown`
   (reusable outside the app; `docs/portability.md`).
-- Panels are Cargo features of `app` (`file-tree`, `git`, `terminal`);
+- Panels are Cargo features of `app` (`file-tree`, `outline`, `git`, `terminal`);
   `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`.
 
 ## Commands (keep output small)

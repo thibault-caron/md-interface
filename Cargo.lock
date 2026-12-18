@@ -4327,6 +4327,7 @@ dependencies = [
  "main_area",
  "mdi_core",
  "panel_git",
+ "panel_outline",
  "panel_terminal",
  "panel_tree",
  "shared",
@@ -5205,6 +5206,15 @@ dependencies = [
 
 [[package]]
 name = "panel_git"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "mdi_core",
+ "shared",
+]
+
+[[package]]
+name = "panel_outline"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",

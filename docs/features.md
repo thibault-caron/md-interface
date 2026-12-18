@@ -14,14 +14,20 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Commands that don't apply to that view are grayed out. `Escape`, the same
   shortcut again, or a click outside closes it. Only commands that have a
   shortcut are listed.
-- **Docks:** the left dock (Files and Git) and the bottom dock (Terminal) open
-  and close.
+- **Docks:** the left dock (Files, Outline and Git) and the bottom dock
+  (Terminal) open and close.
   - `Ctrl+B`: left dock. `Ctrl+J`: bottom dock.
-  - `Ctrl+Shift+E` / `Ctrl+Shift+G` / `` Ctrl+` ``: file tree / git / terminal.
+  - `Ctrl+Shift+E` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
+    tree / outline / git / terminal.
     Pressing the shortcut of the panel already shown hides its dock, like Zed.
 - **Folder tree:** expands folders when clicked, reading each folder from disk
   only when opened. Clicking a file opens it in a tab, or switches to its tab if
   it's already open. Hides `.git`, `target` and `node_modules`.
+- **Outline:** the headings of the active markdown file (also those in
+  lists and quotes), indented by level, one line each (long ones end in
+  `…`). Clicking one puts the cursor on it in Source, or scrolls the
+  Preview to it. It follows the active tab and is rebuilt off the UI thread
+  300 ms after typing stops.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
   `Ctrl+W` closes one.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
@@ -156,6 +162,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (no per-language colors), headings keep the editor's font size, other
   file types (JSON, TOML...) have no colors, and no folding yet
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
+- **Outline limits:** no folding of a heading's children, no highlight of
+  the current section, no filter or keyboard navigation, does nothing in
+  Live mode; left dock only (no right dock yet). Source puts the cursor
+  on the heading but only scrolls it into view (not to the top).
 - **Settings are read at startup only**: restart after editing the file.
 - **Dock sizes are fixed** (left 260 px, bottom 240 px). Drag-to-resize comes
   later.
@@ -164,6 +174,6 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 
 ## Build options
 
-- **Panels are optional at build time:** features `file-tree`, `git`,
-  `terminal` (all on by default). `cargo build --no-default-features` builds
+- **Panels are optional at build time:** features `file-tree`, `outline`,
+  `git`, `terminal` (all on by default). `cargo build --no-default-features` builds
   core + main area only.

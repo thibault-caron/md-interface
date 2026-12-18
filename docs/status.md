@@ -4,7 +4,7 @@ Start here: the state of the build, the next step, known problems. What
 works: [features.md](features.md). Design: [architecture.md](architecture.md).
 Commands: [development.md](development.md).
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-18_
 
 ## State of the build
 
@@ -24,6 +24,10 @@ run in Source view (underlines, `Ctrl+.` fix one, `Alt+Shift+L` fix all,
 `.markdownlint.json(c)` read). Next: a `"lint"` key in `settings.json`
 (on/off, rumdl path), then the rumdl engine behind the same interface,
 then more rules and rule options.
+
+In parallel: the outline panel ([roadmap](roadmap.md), under step 5).
+Its first step works (headings, click to jump); next: folding and the
+current-section highlight.
 
 After that: the terminal, the git panel, and Live mode.
 

@@ -95,9 +95,9 @@ pub struct MarkdownView {
     selection: Option<(TextPos, TextPos)>,
     /// The left button went down in the text and is still down.
     dragging: bool,
-    /// A heading to scroll to once the first parse is done (a link from
-    /// another file to `this.md#anchor`).
-    pending_anchor: Option<String>,
+    /// Where to scroll once the first parse is done (a link from another
+    /// file to `this.md#anchor`, a heading picked before it was parsed).
+    pending_scroll: Option<PendingScroll>,
 }
 
 impl EventEmitter<PreviewEvent> for MarkdownView {}
@@ -121,7 +121,7 @@ impl MarkdownView {
             parsing: None,
             selection: None,
             dragging: false,
-            pending_anchor: None,
+            pending_scroll: None,
         }
     }
 
@@ -194,8 +194,10 @@ impl MarkdownView {
         if top != ListOffset::default() && top.item_ix < count {
             self.list.scroll_to(top);
         }
-        if let Some(anchor) = self.pending_anchor.take() {
-            self.scroll_to_anchor(&anchor);
+        match self.pending_scroll.take() {
+            Some(PendingScroll::Anchor(anchor)) => _ = self.scroll_to_anchor(&anchor),
+            Some(PendingScroll::Offset(offset)) => self.scroll_to_offset(offset),
+            None => {}
         }
     }
 
@@ -204,17 +206,35 @@ impl MarkdownView {
     /// is done, remembers it and returns `true`.
     pub fn scroll_to_anchor(&mut self, anchor: &str) -> bool {
         if !self.ready {
-            self.pending_anchor = Some(anchor.to_string());
+            self.pending_scroll = Some(PendingScroll::Anchor(anchor.to_string()));
             return true;
         }
         let Some(ix) = self.parsed.find_anchor(anchor) else {
             return false;
         };
+        self.scroll_to_block(ix);
+        true
+    }
+
+    /// Scrolls to the block at byte `offset` of the source (or the next
+    /// one). Before the first parse is done, remembers it.
+    pub fn scroll_to_offset(&mut self, offset: usize) {
+        if !self.ready {
+            self.pending_scroll = Some(PendingScroll::Offset(offset));
+            return;
+        }
+        let blocks = &self.parsed.blocks;
+        let ix = blocks.partition_point(|b| b.range.end <= offset);
+        if ix < blocks.len() {
+            self.scroll_to_block(ix);
+        }
+    }
+
+    fn scroll_to_block(&mut self, ix: usize) {
         self.list.scroll_to(ListOffset {
             item_ix: ix,
             offset_in_item: px(0.),
         });
-        true
     }
 
     /// The selection in reading order, if it is not empty.
@@ -307,6 +327,11 @@ impl MarkdownView {
         }
         cx.notify();
     }
+}
+
+enum PendingScroll {
+    Anchor(String),
+    Offset(usize),
 }
 
 #[derive(Clone, Copy)]

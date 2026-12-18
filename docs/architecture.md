@@ -97,6 +97,7 @@ md-interface/
     │                       # incremental re-parse, commands; (planned) lint
     ├── markdown_view/      # crate `mdi_markdown_view`: the Preview (GPUI)
     ├── panel_tree/         # folder tree
+    ├── panel_outline/      # headings of the active file
     ├── panel_git/          # git panel
     └── panel_terminal/     # terminal panel
 ```
@@ -154,8 +155,8 @@ Later: reload when the file changes, a command to open the file.
 
 ### Optional panels (Cargo features)
 
-Each panel is a Cargo feature of the `app` crate: `file-tree`, `git`,
-`terminal` (all on by default). `cargo build --no-default-features` builds core,
+Each panel is a Cargo feature of the `app` crate: `file-tree`, `outline`,
+`git`, `terminal` (all on by default). `cargo build --no-default-features` builds core,
 shared and the main area only. The `#[cfg(feature = ...)]` lines live only in
 `app/src/workspace.rs`, which is why feature crates must never depend on each
 other.
