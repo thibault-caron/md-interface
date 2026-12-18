@@ -33,6 +33,10 @@ pub struct Settings {
     /// `None`: the theme's defaults (13 monospace in Source, the UI size in
     /// Preview).
     pub content_font_size: Option<f32>,
+    /// `Ctrl+=` / `Ctrl+-`: px added to the content size, this session only
+    /// (`Ctrl+0` resets it; the file is not changed).
+    #[serde(skip)]
+    pub content_zoom: f32,
 }
 
 impl Global for Settings {}
@@ -45,6 +49,25 @@ const KNOWN_KEYS: &[&str] = &["theme", "ui_font_size", "content_font_size"];
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 6.0..=72.0;
 
 impl Settings {
+    /// The content text size: `content_font_size` (else `default`) plus the
+    /// zoom, kept within the allowed font sizes.
+    pub fn content_size(&self, default: f32) -> f32 {
+        (self.content_font_size.unwrap_or(default) + self.content_zoom)
+            .clamp(*FONT_SIZES.start(), *FONT_SIZES.end())
+    }
+
+    /// Zooms the content by `step` px, or back to the file's size (`None`).
+    /// Stops at the size limits, so zooming back takes as many steps.
+    pub fn zoom_content(&mut self, step: Option<f32>, default: f32) {
+        let Some(step) = step else {
+            self.content_zoom = 0.0;
+            return;
+        };
+        let base = self.content_font_size.unwrap_or(default);
+        let size = (base + self.content_zoom + step).clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
+        self.content_zoom = size - base;
+    }
+
     pub fn path() -> Option<PathBuf> {
         Some(
             dirs::config_dir()?
@@ -170,6 +193,27 @@ mod tests {
         assert_eq!(settings.ui_font_size, None);
         assert_eq!(settings.content_font_size, None);
         assert_eq!(warnings.len(), 2);
+    }
+
+    #[test]
+    fn zoom_moves_the_content_size_within_limits() {
+        let mut settings = Settings {
+            content_font_size: Some(70.0),
+            ..Settings::default()
+        };
+        settings.zoom_content(Some(1.0), 13.0);
+        settings.zoom_content(Some(1.0), 13.0);
+        settings.zoom_content(Some(1.0), 13.0);
+        assert_eq!(settings.content_size(13.0), 72.0);
+        settings.zoom_content(Some(-1.0), 13.0);
+        assert_eq!(settings.content_size(13.0), 71.0);
+        settings.zoom_content(None, 13.0);
+        assert_eq!(settings.content_size(13.0), 70.0);
+        // Unset in the file: from each view's own default.
+        settings.content_font_size = None;
+        settings.zoom_content(Some(2.0), 13.0);
+        assert_eq!(settings.content_size(13.0), 15.0);
+        assert_eq!(settings.content_size(16.0), 18.0);
     }
 
     #[test]

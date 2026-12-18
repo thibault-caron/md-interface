@@ -31,6 +31,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-pageup", PreviousTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-w", CloseTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-s", Save, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-=", IncreaseContentFontSize, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-+", IncreaseContentFontSize, Some(WORKSPACE)),
+        KeyBinding::new("ctrl--", DecreaseContentFontSize, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-0", ResetContentFontSize, Some(WORKSPACE)),
         // Only in a markdown Source editor: there `MarkdownEditor` is deeper
         // than `Workspace`, so it wins; elsewhere Ctrl+B toggles the dock.
         KeyBinding::new("ctrl-b", ToggleBold, Some(MARKDOWN)),

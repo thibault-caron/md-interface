@@ -166,7 +166,14 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &Save, _, cx| {
                     this.main.update(cx, |m, cx| m.save_active(cx))
-                }));
+                }))
+                .on_action(|_: &IncreaseContentFontSize, _, cx| {
+                    crate::theme::zoom_content(Some(1.0), cx)
+                })
+                .on_action(|_: &DecreaseContentFontSize, _, cx| {
+                    crate::theme::zoom_content(Some(-1.0), cx)
+                })
+                .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
 
         // Panel toggles exist only for the panels compiled in.
         #[cfg(feature = "file-tree")]

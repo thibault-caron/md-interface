@@ -230,3 +230,26 @@ fn alt_shift_l_with_cursor_before_all_fixes(cx: &mut TestAppContext) {
     let fixed = run(cx, "# Title^\n\ntext\n\n\n\nmore\n", &[Key("alt-shift-l")]);
     assert_eq!(fixed, "# Title^\n\ntext\n\nmore\n");
 }
+
+/// `Ctrl+=` / `Ctrl+-` / `Ctrl+0` change the Source text size (the theme's
+/// mono size), this session only.
+#[gpui_kit::test]
+fn ctrl_equal_and_minus_zoom_the_content(cx: &mut TestAppContext) {
+    let file = TempFile::new("text");
+    let window = open(cx, &file);
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+    };
+    let mono = |cx: &mut TestAppContext| {
+        cx.update(|cx| gpui_kit::component::Theme::global(cx).mono_font_size)
+    };
+    press("ctrl-2", cx); // Source mode
+    let start = mono(cx);
+    press("ctrl-=", cx);
+    press("ctrl-=", cx);
+    press("ctrl--", cx);
+    assert_eq!(mono(cx), start + gpui_kit::px(1.0));
+    press("ctrl-0", cx);
+    assert_eq!(mono(cx), start);
+}

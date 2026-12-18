@@ -18,6 +18,10 @@ gpui_kit::actions!(
         NextTab,
         PreviousTab,
         CloseTab,
+        // Content text size (Source, Preview), this session only
+        IncreaseContentFontSize,
+        DecreaseContentFontSize,
+        ResetContentFontSize,
         // Files
         Save,
         // Markdown editing (key context `MarkdownEditor`)

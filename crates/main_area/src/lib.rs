@@ -61,6 +61,9 @@ pub struct MainArea {
     prompting: bool,
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
+    /// Redraws when the settings change (content zoom): the Preview reads
+    /// its text size from them while rendering.
+    _settings: Subscription,
 }
 
 /// Buttons of the unsaved-changes prompt, by index.
@@ -79,6 +82,7 @@ impl MainArea {
             error: None,
             prompting: false,
             saved_flash: None,
+            _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
         }
     }
 
@@ -572,8 +576,9 @@ fn preview_style(cx: &App) -> PreviewStyle {
         // (the Source default, 13 px monospace, is too small for prose).
         font_size: cx
             .try_global::<mdi_core::Settings>()
-            .and_then(|s| s.content_font_size)
-            .map_or(theme.font_size, px),
+            .map_or(theme.font_size, |s| {
+                px(s.content_size(theme.font_size.as_f32()))
+            }),
     }
 }
 

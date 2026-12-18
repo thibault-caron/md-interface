@@ -26,25 +26,32 @@ pub fn apply(setting: ThemeSetting, window: &mut Window, cx: &mut App) {
     cx.defer(ensure_bold_ui_font);
 }
 
+/// gpui-component's default `mono_font_size`: the Source text size when
+/// `content_font_size` is unset.
+const DEFAULT_MONO_SIZE: f32 = 13.0;
+
 /// `ui_font_size` is the theme's `font_size`, which also sets the window's
-/// `rem` (so all UI spacing follows); `content_font_size` is its
-/// `mono_font_size`, the Source editor's text. The Preview reads the setting
-/// itself (`main_area::preview_style`).
+/// `rem` (so all UI spacing follows); the content size (with the zoom) is
+/// its `mono_font_size`, the Source editor's text. The Preview reads the
+/// settings itself (`main_area::preview_style`).
 fn apply_font_sizes(cx: &mut App) {
     let settings = cx.global::<Settings>();
-    let (ui, content) = (settings.ui_font_size, settings.content_font_size);
-    if ui.is_none() && content.is_none() {
-        return;
-    }
+    let ui = settings.ui_font_size;
+    let mono = settings.content_size(DEFAULT_MONO_SIZE);
     let theme = Theme::global_mut(cx);
     if let Some(size) = ui {
         theme.font_size = px(size);
     }
-    if let Some(size) = content {
-        theme.mono_font_size = px(size);
-    }
+    theme.mono_font_size = px(mono);
     Theme::sync_base(cx);
     cx.refresh_windows();
+}
+
+/// `Ctrl+=` / `Ctrl+-` / `Ctrl+0`: zoom the content by `step` px, or reset.
+pub fn zoom_content(step: Option<f32>, cx: &mut App) {
+    cx.global_mut::<Settings>()
+        .zoom_content(step, DEFAULT_MONO_SIZE);
+    apply_font_sizes(cx);
 }
 
 /// GPUI on Linux picks a face per font file and doesn't set the weight axis

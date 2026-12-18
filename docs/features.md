@@ -92,7 +92,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `"content_font_size"` (px): the document's text in Source and Preview
   (later Live); unset, Source keeps 13 px monospace and Preview the UI
   size. Headings and code blocks in Preview scale from it. Font sizes
-  outside 6-72 are refused with a warning. Unknown keys and bad values show a warning
+  outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
+  `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
+  size; the zoom lasts for the session and is not saved. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
 - **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
