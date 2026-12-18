@@ -83,3 +83,26 @@ chunks of bytes with byte/char/line counts as summaries.
 `docs/performance.md`, fix 1: parsed markdown blocks stored with absolute
 positions made each keystroke near the top of an 8.5 MB file cost ~9 ms,
 almost all of it shifting the 1.5M positions after the edit.
+Since the switch: one key costs ~0.02 ms wherever it is typed (release-like
+build), and a clone of the parse is free.
+
+## Lessons from using it
+
+- **Cut items where edits start and end.** Our re-parse windows begin and
+  end at a block's start, so an item is "a block plus the text after it":
+  a window then replaces whole items and never touches its neighbours.
+  Cutting at the other side ("the text before a block") would make every
+  edit also rewrite the item after the window.
+- **Keep items cheap to clone.** `slice` and `suffix` clone the items in
+  the leaf at each cut (up to ~12). Heavy items (text, hundreds of marks)
+  go behind an `Arc`, so a clone is a counter increment; edit one in place
+  with `Arc::make_mut`.
+- **Relative positions can be small.** An offset inside one item fits a
+  `u32` even when the file does not, which halves the size of each mark.
+- **Walking everything is slower than a `Vec`.** A cursor step costs tens
+  of nanoseconds (a stack of nodes, one allocation per item to visit),
+  against ~1 ns for the next element of a `Vec`. Use the summaries to skip
+  (`filter` with "this subtree has a heading") instead of scanning.
+- **Items must be in order.** Positions are computed by adding up item
+  lengths, so an out-of-order item underflows (a panic in debug). A `Vec`
+  with absolute positions would hide that bug.

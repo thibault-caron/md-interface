@@ -100,3 +100,19 @@ the compiler list every reader ("field is private") and turns the later
 storage swap into a change of one module. Return small "view" structs
 (`BlockRef { ix, range, block }`) for what the storage will compute
 instead of store (here: absolute positions).
+
+## Generic code is compiled in the crate that uses it
+
+`SumTree<Item>` is a generic type: its code is generated (monomorphized)
+in the crate that names `Item`, with **that** crate's opt-level. Raising
+the opt-level of dependencies (`[profile.dev.package."*"]`) does not speed
+up a dependency's generic code used from an unoptimized crate of ours. To
+measure what a release build gets, optimize the calling crate too.
+
+## Values that borrow keep the borrow until they are dropped
+
+`cannot assign to self.tree because it is borrowed` (E0506), though the
+last use of the borrowing value is above: a type with drop glue (a
+`HashSet<&str>`, a tree cursor) holds its borrow until the end of its
+scope, because its destructor runs there. End it early with
+`drop((cursor, set))`, or compute in a nested block.

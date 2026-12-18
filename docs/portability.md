@@ -9,7 +9,7 @@ rest of the app (docks, tabs, file tree, git, terminal, settings).
 | Layer | Where | Reusable as is? |
 |---|---|---|
 | Edits: `Edit`, `Transaction`, offset mapping | `crates/text` (`mdi_text`) | Yes: no dependencies. |
-| Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark`. |
+| Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark` + `sum_tree`. |
 | Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
@@ -20,7 +20,9 @@ not true: never copy code from Zed.
 
 1. **`mdi_text` has no dependencies.** A test (`has_no_dependencies`)
    fails if its `Cargo.toml` gets a `[dependencies]` section.
-2. **`mdi_markdown` depends only on `mdi_text` and `pulldown-cmark`.**
+2. **`mdi_markdown` depends only on `mdi_text`, `pulldown-cmark` and
+   `sum_tree`** (`gpui-pre-sum-tree`, a published copy of Zed's
+   `sum_tree`: a plain data structure, no UI; inside Zed, use Zed's own).
    No GPUI, no `mdi_core`, no `shared`. A test (`only_ui_free_dependencies`
    in `crates/markdown/src/lib.rs`) fails otherwise. Adding a pure library
    (e.g. `xxhash-rust`) is fine: add it to the test's allow list on purpose.

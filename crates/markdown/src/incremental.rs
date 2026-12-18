@@ -1,6 +1,6 @@
 //! Incremental re-parse: after an edit, parse again only a window of text
 //! around it and splice the new blocks in; the blocks after the window are
-//! kept, their ranges shifted.
+//! kept as they are (their positions are relative: see `blocks.rs`).
 //!
 //! A window starts and ends at **safe points**: the start of a block at the
 //! top level (no list, no quote), at column 0, right after a blank line.
@@ -21,9 +21,12 @@ use std::{
     ops::Range,
 };
 
+use sum_tree::{Bias, SumTree};
+
 use crate::Parsed;
+use crate::blocks::{Index, Item, Offset, Pos};
 use crate::model::Block;
-use crate::parse::{RefDef, parse_window};
+use crate::parse::{Window, parse_window};
 
 /// Read access to the text being re-parsed. [`Parsed::reparse`] reads only
 /// its length, the window it parses and a few bytes around the window's
@@ -122,92 +125,107 @@ impl Parsed {
         change: Change,
         max_window: usize,
     ) -> Option<Splice> {
-        if change.is_none() && text.len() == self.len {
+        let (old_len, new_len) = (self.len(), text.len());
+        if change.is_none() && new_len == old_len {
             return Some(Splice {
                 old: 0..0,
                 new_count: 0,
             });
         }
-        let (old_len, new_len) = (self.len, text.len());
         let head = change.head.min(old_len).min(new_len);
         let tail = change.tail.min(old_len - head).min(new_len - head);
         let (old_end, new_end) = (old_len - tail, new_len - tail);
-        let delta = new_len as isize - old_len as isize;
-        let shift = |pos: usize| {
-            pos.checked_add_signed(delta)
-                .expect("in the unchanged tail")
-        };
+        // Old offset -> new offset, in the unchanged tail.
+        let shift = |pos: usize| pos - old_end + new_end;
 
         // Start: the last safe block starting at or before the change. Not
         // right after a list: the edit may turn the block into an item that
         // joins that list (items can be separated by blank lines).
-        let mut first = self.blocks.partition_point(|b| b.range.start <= head);
-        let start = loop {
-            if first == 0 {
-                break 0;
+        let mut c = self.cursor();
+        c.seek(&Offset(head), Bias::Right);
+        if c.item().is_none() {
+            c.prev();
+        }
+        loop {
+            let item = c.item().expect("item 0 is always there");
+            let Some(b) = &item.block else {
+                break; // item 0: from the top
+            };
+            let after_list = c
+                .prev_item()
+                .and_then(|i| i.block.as_ref())
+                .is_some_and(|p| p.depth > 0);
+            if top_level(b) && !after_list && blank_line_before(text, c.start().bytes).is_some() {
+                break;
             }
-            first -= 1;
-            let b = &self.blocks[first];
-            let after_list = first > 0 && self.blocks[first - 1].depth > 0;
-            if top_level(b) && !after_list && blank_line_before(text, b.range.start).is_some() {
-                break b.range.start;
-            }
-        };
+            c.prev();
+        }
+        let from_top = c.item().is_some_and(|i| i.block.is_none());
+        let Pos {
+            bytes: start,
+            blocks: first,
+        } = *c.start();
 
         // End: the next safe block after the change, grown while needed.
-        let mut end_ix = self
-            .blocks
-            .partition_point(|b| b.range.start < old_end)
-            .max(first);
+        c.seek_forward(&Offset(old_end), Bias::Right);
+        if c.item()
+            .is_some_and(|i| i.block.is_none() || c.start().bytes < old_end)
+        {
+            c.next();
+        }
         let mut grown = 0;
         loop {
-            while end_ix < self.blocks.len() {
-                let b = &self.blocks[end_ix];
-                if b.range.start >= old_end
+            while let Some(item) = c.item() {
+                let pos = c.start().bytes;
+                if let Some(b) = &item.block
+                    && pos >= old_end
                     && top_level(b)
-                    && blank_line_before(text, shift(b.range.start)).is_some_and(|p| p >= new_end)
+                    && blank_line_before(text, shift(pos)).is_some_and(|p| p >= new_end)
                 {
                     break;
                 }
-                end_ix += 1;
+                c.next();
             }
             if grown == MAX_GROW {
-                end_ix = self.blocks.len();
+                c.seek_forward(&Index(usize::MAX), Bias::Right);
             }
-            let end = match self.blocks.get(end_ix) {
-                Some(b) => shift(b.range.start),
-                None => new_len,
+            // Past the last item, `start()` is the whole text.
+            let Pos {
+                bytes: old_window_end,
+                blocks: end_ix,
+            } = *c.start();
+            let end = if c.item().is_some() {
+                shift(old_window_end)
+            } else {
+                new_len
             };
             if end - start > max_window {
                 return None;
             }
 
             // Definitions in the old window's text, and outside it.
-            let old_window = start..self.blocks.get(end_ix).map_or(old_len, |b| b.range.start);
-            let inside =
-                |d: &&RefDef| d.range.start >= old_window.start && d.range.start < old_window.end;
+            let old_window = start..old_window_end;
+            let mut old_labels: HashSet<(&str, &str)> = HashSet::new();
             // The first definition of a label wins.
             let mut known: HashMap<String, String> = HashMap::new();
-            for d in self.defs.iter().filter(|d| !inside(d)) {
-                known
-                    .entry(d.label.clone())
-                    .or_insert_with(|| d.url.clone());
+            for (pos, d) in self.defs() {
+                if old_window.contains(&pos) {
+                    old_labels.insert((&d.label, &d.url));
+                } else {
+                    known
+                        .entry(d.label.clone())
+                        .or_insert_with(|| d.url.clone());
+                }
             }
 
-            let window = parse_window(&text.slice(start..end), start, &known);
-            let open_at_end = window.blocks.iter().any(|b| b.range.end >= end);
+            let window = parse_window(&text.slice(start..end), &known);
+            let open_at_end = window.blocks.iter().any(|b| b.range.end >= window.len);
             if open_at_end && end < new_len {
-                end_ix += 1;
+                c.next();
                 grown += 1;
                 continue;
             }
 
-            let old_labels: HashSet<(&str, &str)> = self
-                .defs
-                .iter()
-                .filter(|d| inside(d))
-                .map(|d| (d.label.as_str(), d.url.as_str()))
-                .collect();
             let new_labels: HashSet<(&str, &str)> = window
                 .defs
                 .iter()
@@ -218,8 +236,10 @@ impl Parsed {
             }
 
             let new_count = window.blocks.len();
-            self.apply(first..end_ix, window, old_window, delta);
-            self.len = new_len;
+            let tree = self.spliced(first, from_top, end_ix, window);
+            // They borrow the old tree.
+            drop((c, old_labels));
+            self.tree = tree;
             return Some(Splice {
                 old: first..end_ix,
                 new_count,
@@ -227,47 +247,34 @@ impl Parsed {
         }
     }
 
-    /// Replaces `blocks` (and the definitions in `old_window`) with the
-    /// window's, and shifts what follows by `delta` bytes.
-    fn apply(
-        &mut self,
-        blocks: Range<usize>,
-        window: Parsed,
-        old_window: Range<usize>,
-        delta: isize,
-    ) {
-        let shift = |r: &mut Range<usize>| {
-            r.start = r.start.wrapping_add_signed(delta);
-            r.end = r.end.wrapping_add_signed(delta);
+    /// The tree with blocks `first..end_ix` replaced by the window's. The
+    /// text before the window's first block goes to the item before (it
+    /// follows that item's block), or is item 0 if the window starts at
+    /// the top.
+    fn spliced(
+        &self,
+        first: usize,
+        from_top: bool,
+        end_ix: usize,
+        window: Window,
+    ) -> SumTree<Item> {
+        let mut c = self.cursor();
+        let mut tree = if from_top {
+            SumTree::new(())
+        } else {
+            c.slice(&Index(first), Bias::Right)
         };
-        for b in &mut self.blocks[blocks.end..] {
-            shift(&mut b.range);
+        let mut items = window.into_items().into_iter();
+        let before = items.next().expect("item 0");
+        if from_top {
+            tree.push(before, ());
+        } else if before.len > 0 {
+            tree.update_last(|last| last.append(before), ());
         }
-        self.blocks.splice(blocks, window.blocks);
-
-        let defs_from = self
-            .defs
-            .partition_point(|d| d.range.start < old_window.start);
-        let defs_to = self
-            .defs
-            .partition_point(|d| d.range.start < old_window.end);
-        for d in &mut self.defs[defs_to..] {
-            shift(&mut d.range);
-        }
-        self.defs.splice(defs_from..defs_to, window.defs);
-
-        // A block's marks start at or after the block's start, but before
-        // the next block (a list marker comes before its item's text).
-        let marks_from = self
-            .marks
-            .partition_point(|m| m.range.start < old_window.start);
-        let marks_to = self
-            .marks
-            .partition_point(|m| m.range.start < old_window.end);
-        for m in &mut self.marks[marks_to..] {
-            shift(&mut m.range);
-        }
-        self.marks.splice(marks_from..marks_to, window.marks);
+        tree.extend(items, ());
+        c.seek(&Index(end_ix), Bias::Right);
+        tree.append(c.suffix(), ());
+        tree
     }
 }
 

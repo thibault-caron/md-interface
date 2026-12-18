@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 mdi_text.workspace = true
 pulldown-cmark.workspace = true
+sum_tree.workspace = true
 
 [features]
 default = ["gfm", "lint"]

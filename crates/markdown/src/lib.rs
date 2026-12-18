@@ -37,7 +37,7 @@ mod portability {
             }
             let name = line.split(['.', ' ', '=']).next().unwrap();
             assert!(
-                ["mdi_text", "pulldown-cmark"].contains(&name),
+                ["mdi_text", "pulldown-cmark", "sum_tree"].contains(&name),
                 "`{name}`: mdi_markdown must stay free of UI crates (docs/portability.md)"
             );
         }

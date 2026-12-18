@@ -6,10 +6,13 @@
 
 use std::{collections::HashMap, ops::Range};
 
+use sum_tree::SumTree;
+
 use pulldown_cmark::{
     Alignment, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd,
 };
 
+use crate::blocks::{Content, Item, ItemMark, tree};
 use crate::model::{
     Align, Block, BlockKind, Inlines, Link, ListMarker, Mark, MarkKind, Style, Table,
 };
@@ -25,18 +28,17 @@ pub(crate) fn options() -> Options {
     options
 }
 
-/// A parsed document: its blocks, plus what an incremental re-parse needs.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// A parsed document: its blocks and marks, plus what an incremental
+/// re-parse needs. Stored as a sum tree; read through `blocks.rs`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parsed {
-    /// In document order. Read through `blocks.rs` (`block`, `blocks`...).
-    pub(crate) blocks: Vec<Block>,
-    /// Link reference definitions (`[label]: url`), sorted by position.
-    /// They are not blocks, but they decide which `[label]`s are links.
-    pub(crate) defs: Vec<RefDef>,
-    /// Syntax marks for the Source editor, sorted by start (see [`Mark`]).
-    pub(crate) marks: Vec<Mark>,
-    /// Length of the parsed text.
-    pub(crate) len: usize,
+    pub(crate) tree: SumTree<Item>,
+}
+
+impl Default for Parsed {
+    fn default() -> Self {
+        parse("")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,18 +51,68 @@ pub(crate) struct RefDef {
 
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
-    parse_window(text, 0, &HashMap::new())
+    Parsed {
+        tree: tree(parse_window(text, &HashMap::new()).into_items()),
+    }
 }
 
-/// Parses `window`, a slice of a bigger text starting at byte `offset`;
-/// the ranges in the result are in the bigger text. `known_labels` are the
-/// reference definitions found outside the window (normalized label ->
-/// url), so `[label]` inside it is still a link, to the right url.
-pub(crate) fn parse_window(
-    window: &str,
-    offset: usize,
-    known_labels: &HashMap<String, String>,
-) -> Parsed {
+/// A parsed slice of the text, before it is cut into [`Item`]s. Ranges are
+/// in the slice.
+pub(crate) struct Window {
+    pub(crate) blocks: Vec<Block>,
+    /// Sorted by start, outer first.
+    pub(crate) marks: Vec<Mark>,
+    /// Sorted by start.
+    pub(crate) defs: Vec<RefDef>,
+    pub(crate) len: usize,
+}
+
+impl Window {
+    /// Item 0 (the text before the first block), then one item per block
+    /// with the text after it. Marks and definitions go to the item they
+    /// start in; every range becomes relative to its item.
+    pub(crate) fn into_items(self) -> Vec<Item> {
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(self.blocks.iter().map(|b| b.range.start))
+            .collect();
+        let len = self.len;
+        let mut marks = self.marks.into_iter().peekable();
+        let mut defs = self.defs.into_iter().peekable();
+        std::iter::once(None)
+            .chain(self.blocks.into_iter().map(Some))
+            .enumerate()
+            .map(|(k, mut block)| {
+                let (start, next) = (starts[k], starts.get(k + 1).copied());
+                // Starts here, not in the next item. With an empty block
+                // (`- ` before a code block) the next item gets it.
+                let here = |pos: usize| next.is_none_or(|n| pos < n);
+                if let Some(b) = &mut block {
+                    b.range = b.range.start - start..b.range.end - start;
+                }
+                let marks = std::iter::from_fn(|| marks.next_if(|m| here(m.range.start)))
+                    .map(|m| ItemMark::new(&m, start))
+                    .collect();
+                let defs = std::iter::from_fn(|| defs.next_if(|d| here(d.range.start)))
+                    .map(|mut d| {
+                        d.range = d.range.start - start..d.range.end - start;
+                        d
+                    })
+                    .collect();
+                Item::from(Content {
+                    block,
+                    len: next.unwrap_or(len) - start,
+                    marks,
+                    defs,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Parses `window`, a slice of the text. `known_labels` are the reference
+/// definitions found outside it (normalized label -> url), so `[label]`
+/// inside it is still a link, to the right url.
+pub(crate) fn parse_window(window: &str, known_labels: &HashMap<String, String>) -> Window {
     let callback = |link: BrokenLink| {
         known_labels
             .get(&normalize_label(&link.reference))
@@ -71,7 +123,7 @@ pub(crate) fn parse_window(
         .reference_definitions()
         .iter()
         .map(|(label, def)| RefDef {
-            range: def.span.start + offset..def.span.end + offset,
+            range: def.span.clone(),
             label: normalize_label(label),
             url: def.dest.to_string(),
         })
@@ -80,11 +132,10 @@ pub(crate) fn parse_window(
 
     let mut b = Builder {
         src: window,
-        offset,
         ..Builder::default()
     };
     for (event, range) in parser.into_offset_iter() {
-        b.event(event, range.start + offset..range.end + offset);
+        b.event(event, range);
     }
     b.flush();
     for d in &defs {
@@ -93,7 +144,7 @@ pub(crate) fn parse_window(
     }
     // Stable: marks starting at the same byte keep their order, outer first.
     b.marks.sort_by_key(|m| m.range.start);
-    Parsed {
+    Window {
         blocks: b.blocks,
         defs,
         marks: b.marks,
@@ -125,9 +176,8 @@ struct TableBuilder {
 
 #[derive(Default)]
 struct Builder<'a> {
-    /// The text being parsed, which starts at byte `offset` of the document.
+    /// The text being parsed.
     src: &'a str,
-    offset: usize,
     blocks: Vec<Block>,
     marks: Vec<Mark>,
     open: Option<Open>,
@@ -165,12 +215,7 @@ impl<'a> Builder<'a> {
         let kind = match (kind, self.marker.take()) {
             (BlockKind::Paragraph, Some(marker)) => BlockKind::ListItem(marker),
             (kind, Some(marker)) => {
-                // e.g. a code block as the item's first content: keep the marker.
-                self.push_block(
-                    BlockKind::ListItem(marker),
-                    range.start..range.start,
-                    Inlines::default(),
-                );
+                self.push_marker(marker, range.start);
                 kind
             }
             (kind, None) => kind,
@@ -180,6 +225,12 @@ impl<'a> Builder<'a> {
             range,
             inlines: Inlines::default(),
         });
+    }
+
+    /// A list item whose first content is not a paragraph (code block,
+    /// rule, table): its marker becomes an empty block at `at`, before it.
+    fn push_marker(&mut self, marker: ListMarker, at: usize) {
+        self.push_block(BlockKind::ListItem(marker), at..at, Inlines::default());
     }
 
     fn push_block(&mut self, kind: BlockKind, range: Range<usize>, inlines: Inlines) {
@@ -243,9 +294,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The source text of `range` (document bytes).
+    /// The source text of `range`.
     fn src(&self, range: &Range<usize>) -> &'a str {
-        &self.src[range.start - self.offset..range.end - self.offset]
+        &self.src[range.clone()]
     }
 
     /// `range` without its line break(s) at the end.
@@ -410,6 +461,9 @@ impl<'a> Builder<'a> {
                 let rule = self.trim_end(range.clone());
                 self.mark(rule, MarkKind::Rule);
                 self.flush();
+                if let Some(marker) = self.marker.take() {
+                    self.push_marker(marker, range.start);
+                }
                 self.push_block(BlockKind::Rule, range, Inlines::default());
             }
             Event::TaskListMarker(checked) => {
@@ -483,6 +537,9 @@ impl<'a> Builder<'a> {
             Tag::Table(aligns) => {
                 self.mark_table(range.clone());
                 self.flush();
+                if let Some(marker) = self.marker.take() {
+                    self.push_marker(marker, range.start);
+                }
                 let aligns = aligns
                     .into_iter()
                     .map(|a| match a {
@@ -747,9 +804,9 @@ mod tests {
     /// The marks of `text` as `(kind, marked text)`.
     fn marks(text: &str) -> Vec<(MarkKind, &str)> {
         parse(text)
-            .marks
-            .iter()
-            .map(|m| (m.kind, &text[m.range.clone()]))
+            .all_marks()
+            .into_iter()
+            .map(|m| (m.kind, &text[m.range]))
             .collect()
     }
 
@@ -846,13 +903,25 @@ mod tests {
             for end in start..=text.len() {
                 let got: Vec<_> = parsed.marks_in(start..end).collect();
                 let want: Vec<_> = parsed
-                    .marks
-                    .iter()
+                    .all_marks()
+                    .into_iter()
                     .filter(|m| m.range.start < end && m.range.end > start)
-                    .cloned()
                     .collect();
                 assert_eq!(got, want, "{start}..{end}");
             }
+        }
+    }
+
+    #[test]
+    fn item_starting_with_a_rule_or_table_keeps_block_order() {
+        for text in ["1. ---\n", "- | a |\n  |---|\n"] {
+            let doc = parse(text);
+            let blocks: Vec<_> = doc.blocks().collect();
+            assert!(matches!(blocks[0].kind, BlockKind::ListItem(_)), "{text:?}");
+            assert_eq!(
+                blocks[0].range,
+                blocks[1].range.start..blocks[1].range.start
+            );
         }
     }
 

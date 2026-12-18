@@ -4350,6 +4350,7 @@ dependencies = [
 name = "mdi_markdown"
 version = "0.1.0"
 dependencies = [
+ "gpui-pre-sum-tree",
  "mdi_text",
  "pulldown-cmark",
 ]

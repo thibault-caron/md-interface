@@ -73,7 +73,7 @@ reparse before -> after: 12.1 -> 9.4 ms near the top, 7.0 -> 4.7 ms in
 the middle, 3.25 -> 1.0 ms near the end. What is left near the top is
 fix 1.
 
-### 1. Work over everything after the edit [ ]
+### 1. Work over everything after the edit [x]
 
 `Parsed::reparse` shifts the range of every later block and mark (1.5M
 ranges, ~75 MB of memory touched on 8.5 MB), and the mark array is moved
@@ -149,8 +149,8 @@ What it costs:
 still parses, our code still turns its events into blocks and marks and
 picks the window to re-parse (the safe points). What changes:
 
-- `Parsed` holds a `SumTree<BlockItem>`: each item owns its block, the
-  text before it (blank lines, markers, link definitions) and its marks,
+- `Parsed` holds a `SumTree<Item>`: each item owns its block, the
+  text after it (blank lines, markers, link definitions) and its marks,
   all relative to its start; summaries count bytes, blocks, headings and
   definitions. No absolute position is stored anywhere.
 - `reparse` is rewritten around cursors: seek the window's ends, parse
@@ -165,11 +165,39 @@ No compatibility layer: nothing rebuilds a `Vec<Block>`, the old storage
 and its shifting code are deleted. Two commits, both final code: (1)
 readers move to the accessors, still over the `Vec` (behaviour
 unchanged, easy to review) [x]; (2) the storage under the accessors
-becomes the tree [ ]. Outside `parse.rs`, `incremental.rs` and
+becomes the tree [x]. Outside `parse.rs`, `incremental.rs` and
 `blocks.rs`, nothing can read the storage (`Parsed::blocks` and
 `Block::range` are crate-private). The incremental tests stay: "a re-parse gives the same result as
 a full parse" is the specification of any incremental parser, whatever
 the storage; they are adapted to compare through the accessors.
+
+**Done (2026-12-18).** Differences from the plan: an item is a block
+plus the text **after** it (item 0: the text before the first block), so
+a re-parse window, which starts and ends at a block's start, starts and
+ends on item boundaries. Item data sits behind an `Arc` (slicing clones
+the items beside each cut: without it, typing in a 100 KB table cost
+3 ms). Marks are stored as `u32` offsets in their item (12 B, not 24).
+The parser no longer emits a list item's marker block after a rule or
+table that is the item's first content (blocks were out of order; the
+`Vec` tolerated it, the tree cannot).
+
+8.5 MB file, 313k blocks, `mdi_markdown` at opt-level 2 without debug
+assertions (like a release build), public API only:
+
+| | `Vec` | Sum tree |
+|---|---|---|
+| Key typed at 1 / 50 / 90 % | 6.4 / 3.0 / 0.47 ms | 0.02 ms anywhere |
+| Clone of the parse | 81 ms | 0 |
+| Full parse (open) | 197 ms | 294 ms |
+| Memory after parse (RSS) | 120 MB | 149 MB |
+| All 58k headings | 5 ms | 12-15 ms |
+| `block(ix)` for 60 Preview rows | 0.001 ms | 0.01 ms |
+| `marks_in`, 60 lines | 0.011 ms | 0.028 ms |
+
+Dev build (our crates at opt-level 0): 0.1 ms per key instead of 1-10 ms.
+Costs: a walk over the whole document pays ~60 ns per item (cursor
+step), and the parse one allocation per block (open time, memory). The
+parallel parse below and fix 7 win them back.
 
 Follow-up: parse a big file on open in parallel, one chunk per core,
 split at safe points (`rayon`, `SumTree::from_par_iter`), to cut the
@@ -196,10 +224,10 @@ separate feature, not a parser change.
 
 ### 5. Outline: rebuild only when a heading changed [ ]
 
-The heading list is rebuilt from every block 300 ms after typing (6 ms on
-8.5 MB). **Fix:** skip it when the reparse's old and new blocks hold no
+The heading list is rebuilt 300 ms after typing. `headings()` skips the
+parts of the tree without headings, so it costs per heading, not per
+block (12-15 ms for the 58k headings of the 8.5 MB test file). **Fix:** skip it when the reparse's old and new blocks hold no
 heading (the click already maps stale offsets to the current heading).
-With the sum tree, list headings directly through the heading count.
 **Pros:** O(window) per pause. **Cons:** one more condition.
 
 ### 4. Lint: less work on big files [ ]
@@ -216,8 +244,8 @@ plan step 3 (Fix all off the UI thread).
 `Block` is 144 B; 274k of 313k blocks have no spans and no links, yet
 carry two empty `Vec`s (48 B). `BlockKind` is 48 B because of `Table`
 (15k tables out of 313k blocks). Boxing `Table` and the code language,
-and `Box<[T]>` for spans/links, would save ~15 MB on 8.5 MB. Do it with
-fix 1 (C or A), which rewrites the block storage anyway.
+and `Box<[T]>` for spans/links, would save ~15 MB on 8.5 MB. Also shrinks
+each tree item (one allocation per block since fix 1).
 
 ### Not planned
 
