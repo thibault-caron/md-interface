@@ -33,6 +33,8 @@
    ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). First
    rules and fix-all, `.markdownlint.json` reading, lint off the UI thread
    with diagnostics in Source view, fix one / fix all *(done)*. Then: the
+   rest of the 2026-12-18 review plan (step 3: fix all off the UI thread,
+   with less lint work on big files; steps 4-6), then the
    `"lint"` setting, the rumdl engine (its name in the status bar), more
    rules: first MD024/MD025 (duplicate headings, one H1), MD031/MD058
    (blank lines around fences and tables), MD034 (bare URLs), MD051

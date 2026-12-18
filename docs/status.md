@@ -17,7 +17,13 @@ _Last updated: 2026-12-18_
 
 ## Next step
 
-Lint and auto-fix ([roadmap](roadmap.md) step 5): our own
+First, finish the plan of the last review
+([checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)):
+step 3, fix all lint off the UI thread, with fix 4 of
+[performance.md](performance.md) (less lint work on big files); then
+steps 4-6 (panels own their status bar button, cleanup, UI tests).
+
+Then lint and auto-fix ([roadmap](roadmap.md) step 5): our own
 markdownlint-compatible rules by default, rumdl when installed
 ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). Ten rules
 run in Source view (underlines, `Ctrl+.` fix one, `Alt+Shift+L` fix all,
