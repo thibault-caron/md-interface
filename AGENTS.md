@@ -46,7 +46,7 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 ## Commands (keep output small)
 
 - `cargo check -q --message-format=short` first; `cargo build -q` to link.
-- `cargo test -q --workspace`, `cargo fmt --all`, `cargo clippy -q --workspace`.
+- `cargo test -q --workspace`, `cargo fmt --all`, `cargo clippy -q --workspace --all-targets -- -D warnings` (as CI).
 - If `app/src/workspace.rs`/`keymap.rs` changed, also
   `cargo check -q --no-default-features`.
 - Filter long output (`2>&1 | grep -E '^(error|warning)' -A8 | head`).

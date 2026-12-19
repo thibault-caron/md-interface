@@ -31,7 +31,7 @@ impl AssetSource for AppAssets {
 #[cfg(test)]
 mod tests {
     use gpui_kit::AssetSource as _;
-    use gpui_kit::assets::{IconName, IconNamed as _};
+    use gpui_kit::assets::IconName;
 
     use super::AppAssets;
 
