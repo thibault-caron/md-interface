@@ -140,6 +140,8 @@ impl Style {
     pub const STRIKE: Style = Style(1 << 2);
     pub const CODE: Style = Style(1 << 3);
     pub const LINK: Style = Style(1 << 4);
+    /// An inline HTML tag, shown as written (with `CODE`).
+    pub const HTML: Style = Style(1 << 5);
 
     pub fn has(self, other: Style) -> bool {
         self.0 & other.0 == other.0
@@ -183,5 +185,26 @@ impl Inlines {
                 style,
             }),
         }
+    }
+
+    /// The text without inline HTML tags, on one line, spaces collapsed:
+    /// what a heading is called in a list (outline).
+    pub fn plain(&self) -> String {
+        let mut out = String::with_capacity(self.text.len());
+        let mut from = 0;
+        let html = self.spans.iter().filter(|s| s.style.has(Style::HTML));
+        for span in html.chain([&Span {
+            range: self.text.len()..self.text.len(),
+            style: Style::PLAIN,
+        }]) {
+            for word in self.text[from..span.range.start].split_whitespace() {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(word);
+            }
+            from = span.range.end;
+        }
+        out
     }
 }

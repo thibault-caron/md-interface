@@ -31,7 +31,7 @@ fn headings(parsed: &Parsed) -> Vec<Heading> {
         .filter_map(|block| match block.kind {
             BlockKind::Heading(level) => Some(Heading {
                 level,
-                text: block.inlines.text.clone().into(),
+                text: block.inlines.plain().into(),
                 offset: block.range.start,
             }),
             _ => None,

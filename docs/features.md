@@ -30,7 +30,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   it's already open. Hides `.git`, `target` and `node_modules`.
 - **Outline:** the headings of the active markdown file (also those in
   lists and quotes), indented by level, one line each (long ones end in
-  `…`). Clicking one puts the cursor on it in Source, or scrolls the
+  `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, or scrolls the
   Preview to it. A heading with subheadings has a chevron (`▾`/`▸`) that
   folds them, like folders in the file tree; a heading stays folded across
   edits and tab switches while its level and text don't change. It follows the active tab and is rebuilt from the
@@ -143,7 +143,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links, nested lists, tasks, ordered
-  lists, quotes, code blocks, tables (with alignment), rules. Front
+  lists, quotes, code blocks, tables (with alignment), rules; `<br>`,
+  `<br/>`, `<br />` break the line (other inline HTML is shown as
+  written). Front
   matter (YAML `---` or TOML `+++`, only at the very start of the file,
   `mdi_markdown::front_matter`) is shown as a code block, colored as one
   in Source, left out of the outline and of lint. The first

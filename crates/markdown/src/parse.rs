@@ -492,7 +492,10 @@ impl<'a> Builder<'a> {
             }
             Event::InlineHtml(s) => {
                 self.mark(range.clone(), MarkKind::Html);
-                let style = self.style() | Style::CODE;
+                if is_line_break(&s) {
+                    return self.text("\n", Style::PLAIN, range);
+                }
+                let style = self.style() | Style::CODE | Style::HTML;
                 self.text(&s, style, range)
             }
             Event::FootnoteReference(s) => self.text(&format!("[^{s}]"), Style::LINK, range),
@@ -704,6 +707,15 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// `<br>`, `<br/>`, `<br />` (any case): shown as a line break.
+fn is_line_break(html: &str) -> bool {
+    let Some(rest) = html.get(..3).filter(|t| t.eq_ignore_ascii_case("<br")) else {
+        return false;
+    };
+    let rest = html[rest.len()..].trim_start();
+    matches!(rest.strip_suffix('>').map(str::trim_end), Some("" | "/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -733,6 +745,19 @@ mod tests {
             &"# Title\n\nSome *em* and **bold**.\n"[p.range.clone()],
             "Some *em* and **bold**.\n"
         );
+    }
+
+    #[test]
+    fn br_is_a_line_break_and_titles_drop_tags() {
+        let doc = parse("## 001 <br/>ONE: <span class=\"x\">The</span> Boy<BR >x <br />\n");
+        let heading = doc.blocks().next().unwrap();
+        assert_eq!(
+            heading.inlines.text,
+            "001 \nONE: <span class=\"x\">The</span> Boy\nx \n"
+        );
+        assert_eq!(heading.inlines.plain(), "001 ONE: The Boy x");
+        assert!(!is_line_break("<brx>"));
+        assert!(!is_line_break("<b>"));
     }
 
     #[test]
