@@ -94,7 +94,7 @@ tracker again rather than trusting this list.
   frame, margin and the rest under a ~4 ms per-frame budget, first
   layout in scope, font/tab/indent triggers out. Open: can Zed-style
   background wrapping (`LineWrapper` off the main thread) replace the
-  ~35 s per-frame convergence later.
+  ~1 min per-frame convergence (60 fps) later.
 
 ## The graphics engine below: unused GPU drivers on Linux
 
