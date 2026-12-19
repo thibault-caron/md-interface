@@ -16,7 +16,13 @@
 //! Nothing is changed if the user already chose a GPU or a driver
 //! (`DRI_PRIME`, `prime-run`, `VK_*` variables, `ZED_DEVICE_ID`), or with
 //! `"gpu_drivers": "all"` in the settings. Child processes don't inherit
-//! the variables (`shared::process::command`).
+//! the variables (`shared::process::command`). If the window can't open
+//! with them (a broken driver), mdi restarts once without them
+//! ([`retry_with_all_drivers`]).
+//!
+//! Upstream (zed-industries/gpui#138, Zed PRs #65755, #63346) only drops
+//! OpenGL and software drivers: the other GPU's driver still loads, so
+//! this stays useful after those land.
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +35,11 @@ const USER_CHOICE: &[&str] = &[
     "VK_LOADER_DRIVERS_DISABLE",
     "VK_DRIVER_FILES",
     "VK_ICD_FILENAMES",
+    "VK_ADD_DRIVER_FILES",
 ];
+
+/// Set on the restarted process: load every driver this time.
+const RETRY: &str = "MDI_GPU_RETRY";
 
 /// Set when the user picked OpenGL vendors: keep their choice.
 const USER_EGL: &[&str] = &[
@@ -44,6 +54,11 @@ const NO_EGL_VENDOR: &str = "/nonexistent/mdi-no-opengl.json";
 /// only one thread (`set_var` is unsound once others may read the
 /// environment).
 pub fn keep_display_driver_only() {
+    if std::env::var_os(RETRY).is_some() {
+        // SAFETY: as below, no other thread yet.
+        unsafe { std::env::remove_var(RETRY) };
+        return;
+    }
     let vars = plan(display_gpu_vendor(), &vulkan_manifests(), |var| {
         std::env::var_os(var).is_some()
     });
@@ -52,6 +67,27 @@ pub fn keep_display_driver_only() {
         unsafe { std::env::set_var(var, value) };
     }
     shared::process::set_by_app(vars.into_iter().map(|(var, _)| var).collect());
+}
+
+/// After the window failed to open: if the variables were set, replaces
+/// this process with a new mdi without them (same arguments). Returns
+/// only if there was nothing to retry or the restart failed.
+pub fn retry_with_all_drivers(error: &anyhow::Error) {
+    use std::os::unix::process::CommandExt as _;
+    if !shared::process::app_set_vars() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    eprintln!(
+        "mdi: window failed with the display GPU's driver only ({error:#}); restarting with all drivers"
+    );
+    let failed = shared::process::command(exe)
+        .args(std::env::args_os().skip(1))
+        .env(RETRY, "1")
+        .exec();
+    eprintln!("mdi: restart failed: {failed}");
 }
 
 /// The variables to set, from the screen GPU's PCI vendor id, the installed

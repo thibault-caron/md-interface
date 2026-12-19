@@ -16,6 +16,11 @@ pub fn set_by_app(vars: Vec<&'static str>) {
     let _ = SET_BY_APP.set(vars);
 }
 
+/// Whether the app set any variable for itself.
+pub fn app_set_vars() -> bool {
+    SET_BY_APP.get().is_some_and(|vars| !vars.is_empty())
+}
+
 /// A [`Command`] for `program`, without the app's own variables.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);

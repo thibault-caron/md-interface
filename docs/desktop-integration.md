@@ -35,7 +35,8 @@ kbuildsycoca6                    # KDE: reload the app database
 **Laptops with two GPUs (Intel + NVIDIA):** nothing to do. On Linux the
 app loads only the Vulkan driver of the GPU that drives the screen and no
 OpenGL (`app/src/gpu.rs`, setting `"gpu_drivers"`), so the other GPU's
-driver isn't loaded and that GPU isn't woken up.
+driver isn't loaded and that GPU isn't woken up. If the window can't open
+that way (a broken driver), mdi restarts once with every driver.
 
 ## Windows
 

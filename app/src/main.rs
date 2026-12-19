@@ -82,7 +82,14 @@ fn main() -> anyhow::Result<()> {
             // Settings warnings also show in the window (stays until closed):
             // the terminal may not be visible (no console on Windows).
             cx.spawn(async move |cx| {
-                let (handle, _) = opened.await?;
+                let (handle, _) = match opened.await {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        #[cfg(target_os = "linux")]
+                        gpu::retry_with_all_drivers(&error);
+                        return Err(error);
+                    }
+                };
                 if !warnings.is_empty() {
                     handle.update(cx, |_, window, cx| {
                         for warning in warnings {
