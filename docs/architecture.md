@@ -24,10 +24,32 @@ what Zed does best as an app:
   - **Preview**: polished rendered markdown.
   - **Source**: the raw text.
   - **Live**: rendered markdown you edit in place. The markup (`**`, `#`,
-    `[]()`, ...) appears only when the cursor is next to it, like Obsidian.
+    `[]()`, ...) appears only when the cursor is next to it or while you
+    edit it, like Obsidian. A lock (shortcut + small button) makes it
+    read-only against accidental edits. Live and Preview are planned as
+    one view ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
 - **From Zed:** snappy, low RAM, small disk footprint, with toggleable side and
   bottom panels for the folder tree, git and terminals.
 - Reads other text formats too: txt, yaml, json, toml, ...
+
+## Principles
+
+Decided 2026-12-19, in this order of weight:
+
+1. **Efficient**, above all the markdown core: parsing, then rendering,
+   then lint, then fixes. CPU, memory and latency are measured
+   ([performance.md](performance.md)), not guessed.
+2. **Modular:** features are crates behind small APIs; the core crates
+   are portable ([portability.md](portability.md)); panels are Cargo
+   features.
+3. **Maintainable, one coherent design:** no patchwork of fixes over a
+   poor base. When a design stops fitting, rewrite that part, aiming for
+   less code ([core-redesign.md](core-redesign.md)).
+4. **Fast over readable in the core, readable everywhere else.** In the
+   core crates, when both can't be had, the faster or lighter code wins:
+   with a comment saying why, behind a clear API, tested against the
+   plain version, listed in [fast-code.md](fast-code.md). Elsewhere
+   (panels, workspace, settings) readability wins.
 
 ## Why a standalone app, and not a Zed extension
 

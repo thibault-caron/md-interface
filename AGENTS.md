@@ -16,6 +16,8 @@ your task needs; don't re-read them unless needed:
 | Touching `crates/markdown`/`text`/`markdown_view` deps or API | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
 | Speed work: measurements, planned fixes | `docs/performance.md` |
+| Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
+| Writing a speed trick in the core crates | `docs/fast-code.md` |
 
 ## Layout & rules
 

@@ -32,11 +32,13 @@
    rumdl as an external program when installed and enabled
    ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). First
    rules and fix-all, `.markdownlint.json` reading, lint off the UI thread
-   with diagnostics in Source view, fix one / fix all *(done)*. Then: the
-   rest of the 2026-12-18 review plan (step 3: fix all off the UI thread,
-   with less lint work on big files; steps 4-6), then the
-   `"lint"` setting, the rumdl engine (its name in the status bar), more
-   rules: first MD024/MD025 (duplicate headings, one H1), MD031/MD058
+   with diagnostics in Source view, fix one / fix all, fix all off the
+   UI thread *(done)*. Then: the order in [status.md](status.md) (bugs
+   that damage text, review plan steps 4-6), the **core redesign**
+   ([core-redesign.md](core-redesign.md): own diagnostics store, flat
+   storage, lint in `mdi_lint` on the shared parse, lazy inlines), the
+   `"lint"` setting, then more rules, aiming at every case rumdl handles
+   ([decision](markdown.md#lint-own-rules-rumdl-when-installed)): first MD024/MD025 (duplicate headings, one H1), MD031/MD058
    (blank lines around fences and tables), MD034 (bare URLs), MD051
    (broken `#anchor` links, reusing `anchor.rs`), MD013 (line length,
    needs rule options). Also: the problem count in the status bar (click:
@@ -62,8 +64,10 @@
 6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
    palette) and the dock keys through instead of sending them to the shell.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
-8. **Live mode:** built on the block model from step 3, reusing the
-   preview crate `mdi_markdown_view` ([portability.md](portability.md)).
+8. **Live mode:** one view with the Preview: markup hidden unless the
+   cursor is next to it or it is being edited, a lock (shortcut + button)
+   for read-only ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
+   Built on the block model from step 3 ([portability.md](portability.md)).
    First: code review checkpoint.
 
 Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on

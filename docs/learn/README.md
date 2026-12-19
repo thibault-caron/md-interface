@@ -11,5 +11,6 @@ our code as the worked example. One topic per file.
 | [reusing-crates-already-in-the-build.md](reusing-crates-already-in-the-build.md) | What it costs to use a crate your dependencies already compile; the useful ones in a GPUI app |
 | [measuring-performance.md](measuring-performance.md) | How to measure without fooling yourself (profiles, worst cases, back-to-back runs) |
 | [performance-patterns.md](performance-patterns.md) | Patterns that made code slow here, and their fixes, in general terms |
+| [crates-and-performance.md](crates-and-performance.md) | Does splitting an app into crates cost speed? Inlining, LTO, build time |
 | [rust-lessons.md](rust-lessons.md) | Rust language points met along the way |
 | [gpui-lessons.md](gpui-lessons.md) | How GPUI behaves where its docs are thin |
