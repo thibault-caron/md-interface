@@ -21,9 +21,9 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   after 1.0.0). We get it by upgrading.
 - **A wrap-width change re-wraps every line on the UI thread** (13.6 s
   first layout, ~4.2 s per width change on 8.5 MB of prose): not
-  reported, not fixed on `main`. Cause: `TextWrapper::set_wrap_width`;
+  fixed on `main`; reported by us as #4911 (2026-12-19). Cause: `TextWrapper::set_wrap_width`;
   `stale_rows` gives up when over 1/64 of the rows re-break, which is
-  always the case in prose. Plan: issue (draft written 2026-12-19), then
+  always the case in prose. Plan: once they answer #4911,
   a PR: wrap the rows near the viewport at once, the rest in chunks off
   the critical path, scroll anchored. Needed before resizable docks.
 
