@@ -12,3 +12,4 @@ shared.workspace = true
 mdi_core.workspace = true
 mdi_markdown.workspace = true
 mdi_markdown_view.workspace = true
+sum_tree.workspace = true

@@ -2,9 +2,9 @@
 //! once typing stops, shows the results as the editor's diagnostics
 //! (underline + message on hover), and applies their fixes.
 //!
-//! Every problem is kept here (`Lint::shown`, moved by each edit); the
-//! editor gets only those near the rows on screen, again when it scrolls
-//! away from them. Adding one to the editor costs ~9 us (dev build), so
+//! Every problem is kept here (`Lint::shown`, a sum tree moved by each
+//! edit, `problems.rs`); the editor gets only those near the rows on
+//! screen, again when it scrolls away from them. Adding one to the editor costs ~9 us (dev build), so
 //! giving it all 39k of a big file froze the UI for ~330 ms.
 //! The editor clears its diagnostics on every edit: we give them back at
 //! once, moved with the edit (those it touched are left out), so the
@@ -28,6 +28,7 @@ use mdi_markdown::lint::{self, Config, Diagnostic};
 use shared::FileKind;
 
 use crate::MainArea;
+use crate::problems::Problems;
 
 /// Quiet time after the last edit before linting.
 const DEBOUNCE: Duration = Duration::from_millis(400);
@@ -45,12 +46,9 @@ const MIN_MARGIN: usize = 50;
 pub(crate) struct Lint {
     /// The last run's results, with offsets in the text it ran on.
     diagnostics: Vec<Diagnostic>,
-    /// Where `diagnostics` are in the current text, sorted by start; those
-    /// an edit touched are dropped.
-    shown: Vec<Shown>,
-    /// The longest of `shown`: those starting this far before a range may
-    /// still reach it.
-    longest: usize,
+    /// Where `diagnostics` are in the current text; those an edit touched
+    /// are dropped.
+    shown: Problems,
     /// The rows whose problems the editor has.
     rows: Range<usize>,
     /// `diagnostics` belong to the current text (false from an edit until
@@ -58,12 +56,6 @@ pub(crate) struct Lint {
     fresh: bool,
     /// The pending run; replacing it cancels it.
     task: Option<Task<()>>,
-}
-
-struct Shown {
-    range: Range<usize>,
-    /// Index in `Lint::diagnostics`.
-    ix: usize,
 }
 
 struct Outcome {
@@ -164,19 +156,7 @@ impl MainArea {
             cx.notify();
         }
         // `lint` sorts by start.
-        tab.lint.shown = (outcome.diagnostics.iter().enumerate())
-            .map(|(ix, d)| Shown {
-                range: d.range.clone(),
-                ix,
-            })
-            .collect();
-        tab.lint.longest = tab
-            .lint
-            .shown
-            .iter()
-            .map(|s| s.range.len())
-            .max()
-            .unwrap_or(0);
+        tab.lint.shown = Problems::new(outcome.diagnostics.iter().map(|d| d.range.clone()));
         tab.lint.diagnostics = outcome.diagnostics;
         tab.lint.fresh = true;
         tab.lint.show(&editor, cx);
@@ -198,7 +178,7 @@ impl MainArea {
             return;
         }
         for (start, old_end, new_end) in edits {
-            tab.lint.follow_edit(start, old_end, new_end);
+            tab.lint.shown.edit(start, old_end, new_end);
         }
         tab.lint.show(&tab.document.editor, cx);
     }
@@ -307,37 +287,6 @@ impl MainArea {
 }
 
 impl Lint {
-    /// Moves the problems after `start..old_end` (now `start..new_end`)
-    /// and drops those it touched. Only those starting after
-    /// `start - longest` can be touched; those starting after `old_end`
-    /// all move by the same amount (a plain loop: up to 123k per key).
-    fn follow_edit(&mut self, start: usize, old_end: usize, new_end: usize) {
-        let first = (self.shown).partition_point(|s| s.range.start + self.longest < start);
-        let after = first + self.shown[first..].partition_point(|s| s.range.start <= old_end);
-        for s in &mut self.shown[after..] {
-            s.range.start = s.range.start - old_end + new_end;
-            s.range.end = s.range.end - old_end + new_end;
-        }
-        let mut kept = first;
-        for i in first..after {
-            if let Some(range) = shift(self.shown[i].range.clone(), start, old_end, new_end) {
-                self.shown[i].range = range;
-                self.shown.swap(kept, i);
-                kept += 1;
-            }
-        }
-        self.shown.drain(kept..after);
-    }
-
-    /// The problems that may touch bytes `range`, in order.
-    fn within(&self, range: Range<usize>) -> impl Iterator<Item = &Shown> {
-        let first = (self.shown).partition_point(|s| s.range.start + self.longest < range.start);
-        self.shown[first..]
-            .iter()
-            .take_while(move |s| s.range.start <= range.end)
-            .filter(move |s| s.range.end >= range.start)
-    }
-
     /// Replaces the editor's diagnostics with the problems near the rows
     /// on screen (around the cursor before the first layout).
     fn show(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
@@ -350,9 +299,9 @@ impl Lint {
             set.reset(&rope);
             let bytes = rope.line_start_offset(rows.start)
                 ..rope.line_end_offset(rows.end.saturating_sub(1).max(rows.start));
-            set.extend(self.within(bytes).map(|shown| {
-                let d = &self.diagnostics[shown.ix];
-                let range = shown_range(&rope, shown.range.clone());
+            set.extend(self.shown.within(bytes).map(|(range, ix)| {
+                let d = &self.diagnostics[ix];
+                let range = shown_range(&rope, range);
                 EditorDiagnostic::new(
                     rope.offset_to_position(range.start)..rope.offset_to_position(range.end),
                     d.message.clone(),
@@ -377,25 +326,6 @@ fn rows_to_give(state: &EditorState) -> Range<usize> {
     let margin = (visible.len() * MARGIN).max(MIN_MARGIN);
     let lines = rope.lines_len().max(1);
     visible.start.saturating_sub(margin).min(lines - 1)..(visible.end + margin).min(lines)
-}
-
-/// `range` after bytes `start..old_end` became `start..new_end`; `None` if
-/// the edit touched it (even at an end: typing after trailing spaces fixes
-/// them).
-fn shift(
-    range: Range<usize>,
-    start: usize,
-    old_end: usize,
-    new_end: usize,
-) -> Option<Range<usize>> {
-    if range.end < start {
-        Some(range)
-    } else if range.start > old_end {
-        let moved = |x: usize| x - old_end + new_end;
-        Some(moved(range.start)..moved(range.end))
-    } else {
-        None
-    }
 }
 
 /// Applies every fix in `diagnostics` as one undo step, keeping the cursor
@@ -430,60 +360,5 @@ fn shown_range(rope: &Rope, range: Range<usize>) -> Range<usize> {
         range.start - 1..range.start
     } else {
         range
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Lint, Shown, shift};
-
-    fn lint(ranges: &[std::ops::Range<usize>]) -> Lint {
-        let shown: Vec<_> = (ranges.iter().cloned().enumerate())
-            .map(|(ix, range)| Shown { range, ix })
-            .collect();
-        Lint {
-            longest: ranges.iter().map(|r| r.len()).max().unwrap_or(0),
-            shown,
-            ..Lint::default()
-        }
-    }
-
-    fn ranges(lint: &Lint) -> Vec<(usize, std::ops::Range<usize>)> {
-        lint.shown.iter().map(|s| (s.ix, s.range.clone())).collect()
-    }
-
-    #[test]
-    fn edits_move_or_drop_the_problems_after_them() {
-        // A long one (0..30) that an edit far into it still touches.
-        let mut lint = lint(&[0..30, 2..4, 10..12, 40..41]);
-        // "abc" typed at 20: touches 0..30 only.
-        lint.follow_edit(20, 20, 23);
-        assert_eq!(ranges(&lint), [(1, 2..4), (2, 10..12), (3, 43..44)]);
-        // 10..12 deleted.
-        lint.follow_edit(10, 12, 10);
-        assert_eq!(ranges(&lint), [(1, 2..4), (3, 41..42)]);
-    }
-
-    #[test]
-    fn within_finds_the_problems_touching_a_range() {
-        let lint = lint(&[0..30, 2..4, 10..12, 40..41]);
-        let found = |r| lint.within(r).map(|s| s.ix).collect::<Vec<_>>();
-        assert_eq!(found(25..35), [0]);
-        assert_eq!(found(5..10), [0, 2]);
-        assert_eq!(found(41..50), [3]);
-        assert_eq!(found(42..50), Vec::<usize>::new());
-    }
-
-    #[test]
-    fn shift_keeps_moves_or_drops() {
-        // "ab" inserted at 10.
-        assert_eq!(shift(2..5, 10, 10, 12), Some(2..5));
-        assert_eq!(shift(20..25, 10, 10, 12), Some(22..27));
-        // Bytes 10..20 deleted.
-        assert_eq!(shift(30..31, 10, 20, 10), Some(20..21));
-        // Touched, inside or at an end.
-        assert_eq!(shift(5..10, 10, 10, 12), None);
-        assert_eq!(shift(10..15, 10, 10, 12), None);
-        assert_eq!(shift(12..14, 10, 20, 10), None);
     }
 }

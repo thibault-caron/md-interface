@@ -4,6 +4,7 @@
 
 mod lint;
 mod outline;
+mod problems;
 mod rope_text;
 mod views;
 

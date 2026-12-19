@@ -4246,6 +4246,7 @@ name = "main_area"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "gpui-pre-sum-tree",
  "mdi_core",
  "mdi_markdown",
  "mdi_markdown_view",

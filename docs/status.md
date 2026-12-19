@@ -60,11 +60,13 @@ After that: the terminal, the git panel, and Live mode.
   after (cause not found yet; not lint: that file has one problem). The
   editor lays out its whole text with soft wrap the first time it is
   drawn: every line is shaped to find its wrap points, on the UI thread
-  (`gpui-base` `TextWrapper::set_wrap_width`, all lines). Building the
-  editor (P6) is cheap; this wrap is the cost. Not ours to fix inside the
-  editor; options: wrap only the rows near the viewport (patch upstream),
-  or Source without soft wrap above a size. Measure in release first
-  (stage 0), with `perf` on the real switch.
+  (`gpui-base` `TextWrapper::set_wrap_width`, all lines; Longbridge's
+  gpui-kit, not Zed's GPUI). Building the editor (P6) is cheap; this wrap
+  is the cost. Wanted fix: wrap in the background like Zed's `WrapMap`
+  (GPL, may be ported), via a `[patch]` of `gpui-base` and a PR upstream.
+  A "no soft wrap above a size" setting (off by default) only as a
+  fallback. Measure in release first (stage 0), with `perf` on the real
+  switch.
 
 ## Placeholders (not built yet)
 

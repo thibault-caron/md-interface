@@ -35,14 +35,14 @@ diagnostics in our own sum tree (byte ranges, moved by edits for free),
 and give the editor only those near the viewport, again on scroll.
 Removes `FOLLOW_MAX` and the freeze when results arrive.
 
-Done 2026-12-19 (`main_area/src/lint.rs`), with a sorted `Vec` rather
-than a sum tree: an edit drops the problems it touched and adds a delta
-to those after it (a plain loop: +2 ms per key at the top of a file with
-123k problems, dev build). The editor gets the problems of the rows on
+Done 2026-12-19 (`main_area/src/problems.rs`, `lint.rs`): a sum tree
+whose items hold their start relative to the previous one, so an edit
+rewrites only the problems it touched and the first one after them
+(O(log n)); a test checks it against a plain list over 300 edits. The
+editor gets the problems of the rows on
 screen plus twice their count on each side; a zero-size canvas after the
 editor checks its rows in each frame and refills when they leave that
-range. Showing a run: ~4 ms for 123k problems (was ~330 ms for 39k). A
-tree with relative offsets would make edits O(log n) if needed.
+range. Showing a run: ~4 ms for 123k problems (was ~330 ms for 39k).
 
 ## Stage 2: flat chunked storage
 
