@@ -2,12 +2,15 @@
 //! once typing stops, shows the results as the editor's diagnostics
 //! (underline + message on hover), and applies their fixes.
 //!
-//! The editor clears its diagnostics on every edit; so do we, and the next
-//! run brings them back. A run in progress is cancelled by the next edit,
-//! so a result always matches the text it is shown on.
+//! The editor clears its diagnostics on every edit. We put the last run's
+//! back at once, moved with the edit (those the edit touched are left out),
+//! so the underlines don't blink while typing; the next run replaces them.
+//! Fixes are only used from a run on the current text: a run in progress
+//! is cancelled by the next edit, so a result always matches its text.
 
 use std::{
     collections::HashMap,
+    ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
@@ -31,11 +34,13 @@ const BIG_DEBOUNCE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(crate) struct Lint {
-    /// The last run's results, for the text as it is now (empty after an
-    /// edit until the next run).
+    /// The last run's results, with offsets in the text it ran on.
     diagnostics: Vec<Diagnostic>,
+    /// Where each of `diagnostics` is in the current text; `None` once an
+    /// edit touched it.
+    shown: Vec<Option<Range<usize>>>,
     /// `diagnostics` belong to the current text (false from an edit until
-    /// the next run ends).
+    /// the next run ends): only then are their fixes used.
     fresh: bool,
     /// The pending run; replacing it cancels it.
     task: Option<Task<()>>,
@@ -109,7 +114,6 @@ impl MainArea {
         if tab.document.kind != FileKind::Markdown {
             return;
         }
-        tab.lint.diagnostics.clear();
         tab.lint.fresh = false;
         let editor = tab.document.editor.clone();
         // Any edit replaces this task, so the text can't change before the
@@ -139,25 +143,37 @@ impl MainArea {
             self.error = Some(format!("Lint config: {err}").into());
             cx.notify();
         }
-        editor.update(cx, |state, cx| {
-            let rope = state.text().clone();
-            if let Some(set) = state.diagnostics_mut() {
-                set.reset(&rope);
-                set.extend(outcome.diagnostics.iter().map(|d| {
-                    let range = shown_range(&rope, d.range.clone());
-                    EditorDiagnostic::new(
-                        rope.offset_to_position(range.start)..rope.offset_to_position(range.end),
-                        d.message.clone(),
-                    )
-                    .with_severity(DiagnosticSeverity::Warning)
-                    .with_code(format!("{}/{}", d.rule.id, d.rule.alias))
-                    .with_source("markdownlint")
-                }));
-            }
-            cx.notify();
-        });
+        tab.lint.shown = outcome
+            .diagnostics
+            .iter()
+            .map(|d| Some(d.range.clone()))
+            .collect();
         tab.lint.diagnostics = outcome.diagnostics;
         tab.lint.fresh = true;
+        tab.lint.show(&editor, cx);
+    }
+
+    /// The text of tab `ix` changed (`start..old_end` became
+    /// `start..new_end`, in order): moves the shown problems with it and
+    /// shows them again, as the editor just cleared them.
+    pub(crate) fn lint_follow_edits(
+        &mut self,
+        ix: usize,
+        edits: impl IntoIterator<Item = (usize, usize, usize)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.get_mut(ix) else {
+            return;
+        };
+        if tab.lint.shown.iter().all(Option::is_none) {
+            return;
+        }
+        for (start, old_end, new_end) in edits {
+            for shown in &mut tab.lint.shown {
+                *shown = shown.take().and_then(|r| shift(r, start, old_end, new_end));
+            }
+        }
+        tab.lint.show(&tab.document.editor, cx);
     }
 
     /// `Ctrl+.`: fixes the problem under the cursor, else the first fixable
@@ -181,6 +197,9 @@ impl MainArea {
                 rope.line_start_offset(row)..rope.line_end_offset(row),
             )
         };
+        if !tab.lint.fresh {
+            return false;
+        }
         let fixable = || tab.lint.diagnostics.iter().filter(|d| d.fix.is_some());
         let found = fixable()
             .find(|d| d.range.start <= cursor && cursor <= d.range.end)
@@ -227,6 +246,57 @@ impl MainArea {
     }
 }
 
+impl Lint {
+    /// Replaces the editor's diagnostics with the shown problems.
+    fn show(&self, editor: &Entity<EditorState>, cx: &mut App) {
+        editor.update(cx, |state, cx| {
+            let rope = state.text().clone();
+            let Some(set) = state.diagnostics_mut() else {
+                return;
+            };
+            set.reset(&rope);
+            set.extend(
+                self.diagnostics
+                    .iter()
+                    .zip(&self.shown)
+                    .filter_map(|(d, shown)| {
+                        let range = shown_range(&rope, shown.clone()?);
+                        Some(
+                            EditorDiagnostic::new(
+                                rope.offset_to_position(range.start)
+                                    ..rope.offset_to_position(range.end),
+                                d.message.clone(),
+                            )
+                            .with_severity(DiagnosticSeverity::Warning)
+                            .with_code(format!("{}/{}", d.rule.id, d.rule.alias))
+                            .with_source("markdownlint"),
+                        )
+                    }),
+            );
+            cx.notify();
+        });
+    }
+}
+
+/// `range` after bytes `start..old_end` became `start..new_end`; `None` if
+/// the edit touched it (even at an end: typing after trailing spaces fixes
+/// them).
+fn shift(
+    range: Range<usize>,
+    start: usize,
+    old_end: usize,
+    new_end: usize,
+) -> Option<Range<usize>> {
+    if range.end < start {
+        Some(range)
+    } else if range.start > old_end {
+        let moved = |x: usize| x - old_end + new_end;
+        Some(moved(range.start)..moved(range.end))
+    } else {
+        None
+    }
+}
+
 /// Applies every fix in `diagnostics` as one undo step, keeping the cursor
 /// where it was (not after the last fix).
 fn apply_fix_all(
@@ -246,7 +316,7 @@ fn apply_fix_all(
 /// Where to underline: a problem at a single point (a missing blank line or
 /// final newline) gets the character next to it, so it can be seen and
 /// hovered.
-fn shown_range(rope: &Rope, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+fn shown_range(rope: &Rope, range: Range<usize>) -> Range<usize> {
     if !range.is_empty() {
         return range;
     }
@@ -259,5 +329,23 @@ fn shown_range(rope: &Rope, range: std::ops::Range<usize>) -> std::ops::Range<us
         range.start - 1..range.start
     } else {
         range
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shift;
+
+    #[test]
+    fn shift_keeps_moves_or_drops() {
+        // "ab" inserted at 10.
+        assert_eq!(shift(2..5, 10, 10, 12), Some(2..5));
+        assert_eq!(shift(20..25, 10, 10, 12), Some(22..27));
+        // Bytes 10..20 deleted.
+        assert_eq!(shift(30..31, 10, 20, 10), Some(20..21));
+        // Touched, inside or at an end.
+        assert_eq!(shift(5..10, 10, 10, 12), None);
+        assert_eq!(shift(10..15, 10, 10, 12), None);
+        assert_eq!(shift(12..14, 10, 20, 10), None);
     }
 }

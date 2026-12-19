@@ -293,7 +293,20 @@ plan step 3 (Fix all off the UI thread).
 
 Done (2026-12-19), the simple option: over 1 MB, lint after a 2 s pause
 instead of 400 ms. Fix all no longer lints on the UI thread: it uses the
-current diagnostics, or lints in the background first.
+current diagnostics, or lints in the background first. The underlines no
+longer blink while typing (the last run's move with each edit), so the
+longer pause is barely visible.
+
+**Later, only if a release build shows a need** (measure lint on 8.5 MB
+in release first): lint per block over the shared parse
+(`SharedParse`), not per line. Results cached per block; an edit
+re-lints its blocks and their neighbours. One path for line and
+structural rules alike (lines only would split the rules in two and
+still lint the whole file for MD022, lists...), no second pulldown-cmark
+pass, and the "which blocks did this edit touch" work is shared with P3.
+Cost: the rules read our block model instead of pulldown-cmark events
+(keep `mdi_markdown` portable). The whole-text `lint(text, config)` stays
+as the interface, for rumdl. Do it together with P3.
 
 ### 7. Smaller blocks [ ]
 

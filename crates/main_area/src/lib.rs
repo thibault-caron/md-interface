@@ -151,6 +151,11 @@ impl MainArea {
                     .note_edit(edit.start_byte, edit.new_end_byte, after.len());
             }
             self.saved_flash = None;
+            let edits = event
+                .edits()
+                .iter()
+                .map(|(e, _)| (e.start_byte, e.old_end_byte, e.new_end_byte));
+            self.lint_follow_edits(ix, edits, cx);
             self.schedule_lint(ix, true, cx);
             // Before the next frame, which asks the parse for the colors.
             self.sync_parse(ix, true, cx);
