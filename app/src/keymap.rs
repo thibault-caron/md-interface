@@ -9,7 +9,7 @@ use mdi_core::actions::*;
 /// Set on the workspace root. App-wide bindings need a context: GPUI treats
 /// a binding with none as matching at the deepest level, so it would beat
 /// every context-specific binding (`MarkdownEditor`).
-const WORKSPACE: &str = "Workspace";
+pub(crate) const WORKSPACE: &str = "Workspace";
 /// Set by `main_area` around the editor of a markdown file.
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
 /// Set by the Preview (`mdi_markdown_view`).

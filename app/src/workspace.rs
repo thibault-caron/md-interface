@@ -3,11 +3,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
-};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use main_area::MainArea;
@@ -20,8 +16,8 @@ pub struct Workspace {
     focus: FocusHandle,
     pub(crate) main: Entity<MainArea>,
     left: Entity<Dock>,
-    right: Entity<Dock>,
-    bottom: Entity<Dock>,
+    pub(crate) right: Entity<Dock>,
+    pub(crate) bottom: Entity<Dock>,
     help: Option<(Entity<HelpPalette>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -168,68 +164,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A small status bar button that shows or hides a panel; highlighted
-    /// while the panel is shown.
-    #[allow(dead_code)] // Unused when every panel is compiled out.
-    fn panel_button(
-        dock: &Entity<Dock>,
-        panel_id: &'static str,
-        icon: IconName,
-        tooltip: &'static str,
-        action: &dyn Action,
-        cx: &App,
-    ) -> Button {
-        let dock = dock.clone();
-        Button::new(panel_id)
-            .ghost()
-            .xsmall()
-            .compact()
-            .icon(Icon::new(icon))
-            .selected(dock.read(cx).is_panel_visible(panel_id, cx))
-            .tooltip_with_action(tooltip, action, Some("Workspace"))
-            .on_click(move |_, _, cx| dock.update(cx, |d, cx| d.toggle_panel(panel_id, cx)))
-    }
-
     /// Bottom bar: buttons for the left dock's panels on the left; the
     /// terminal (bottom dock), then the right dock's panels on the right.
     fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (left, right) = (div().flex().items_center(), div().flex().items_center());
-        #[cfg(feature = "file-tree")]
-        let left = left.child(Self::panel_button(
-            &self.left,
-            panel_tree::PANEL_ID,
-            IconName::FolderTree,
-            "Files",
-            &ToggleFileTree,
-            cx,
-        ));
-        #[cfg(feature = "terminal")]
-        let right = right.child(Self::panel_button(
-            &self.bottom,
-            panel_terminal::PANEL_ID,
-            IconName::SquareTerminal,
-            "Terminal",
-            &ToggleTerminal,
-            cx,
-        ));
-        #[cfg(feature = "outline")]
-        let right = right.child(Self::panel_button(
-            &self.right,
-            panel_outline::PANEL_ID,
-            IconName::ListTree,
-            "Outline",
-            &ToggleOutline,
-            cx,
-        ));
-        #[cfg(feature = "git")]
-        let right = right.child(Self::panel_button(
-            &self.right,
-            panel_git::PANEL_ID,
-            IconName::GitBranch,
-            "Git",
-            &ToggleGitPanel,
-            cx,
-        ));
+        let buttons = |dock| Dock::panel_buttons(dock, crate::keymap::WORKSPACE, cx);
+        let left = div().flex().items_center().children(buttons(&self.left));
+        let right = div()
+            .flex()
+            .items_center()
+            .children(buttons(&self.bottom))
+            .children(buttons(&self.right));
         let theme = cx.theme();
         div()
             .flex()
@@ -324,27 +268,10 @@ impl Render for Workspace {
             })
             .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
 
-        // Panel toggles exist only for the panels compiled in.
-        #[cfg(feature = "file-tree")]
-        let root = root.on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
-            this.left
-                .update(cx, |d, cx| d.toggle_panel(panel_tree::PANEL_ID, cx))
-        }));
-        #[cfg(feature = "outline")]
-        let root = root.on_action(cx.listener(|this, _: &ToggleOutline, _, cx| {
-            this.right
-                .update(cx, |d, cx| d.toggle_panel(panel_outline::PANEL_ID, cx))
-        }));
-        #[cfg(feature = "git")]
-        let root = root.on_action(cx.listener(|this, _: &ToggleGitPanel, _, cx| {
-            this.right
-                .update(cx, |d, cx| d.toggle_panel(panel_git::PANEL_ID, cx))
-        }));
-        #[cfg(feature = "terminal")]
-        let root = root.on_action(cx.listener(|this, _: &ToggleTerminal, _, cx| {
-            this.bottom
-                .update(cx, |d, cx| d.toggle_panel(panel_terminal::PANEL_ID, cx))
-        }));
+        // Each panel's show/hide action.
+        let root = [&self.left, &self.right, &self.bottom]
+            .into_iter()
+            .fold(root, |root, dock| Dock::on_toggle_actions(dock, root, cx));
 
         // Layout:  [left dock | [main area / bottom dock] | right dock]
         //          [status bar                                     ]

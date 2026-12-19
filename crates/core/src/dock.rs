@@ -1,9 +1,10 @@
 //! Docks are the toggleable side/bottom areas. Each holds one or more panels;
 //! one panel is visible at a time and a small header switches between them.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _,
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
 };
 use gpui_kit::*;
@@ -20,12 +21,18 @@ pub trait Panel: Render {
     /// Stable id, used to activate the panel from an action.
     fn panel_id(&self) -> &'static str;
     fn title(&self) -> SharedString;
+    /// Icon of its status bar button.
+    fn icon(&self) -> IconName;
+    /// The action that shows or hides it (bound to a key in the app).
+    fn toggle_action(&self) -> Box<dyn Action>;
 }
 
 /// Type-erased handle so a `Dock` can store panels of different types.
 pub trait PanelHandle: 'static {
     fn panel_id(&self, cx: &App) -> &'static str;
     fn title(&self, cx: &App) -> SharedString;
+    fn icon(&self, cx: &App) -> IconName;
+    fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
     fn view(&self) -> AnyView;
 }
 
@@ -35,6 +42,12 @@ impl<T: Panel> PanelHandle for Entity<T> {
     }
     fn title(&self, cx: &App) -> SharedString {
         self.read(cx).title()
+    }
+    fn icon(&self, cx: &App) -> IconName {
+        self.read(cx).icon()
+    }
+    fn toggle_action(&self, cx: &App) -> Box<dyn Action> {
+        self.read(cx).toggle_action()
     }
     fn view(&self) -> AnyView {
         self.clone().into()
@@ -79,6 +92,45 @@ impl Dock {
     /// Whether this panel is the one shown (and the dock is open).
     pub fn is_panel_visible(&self, panel_id: &str, cx: &App) -> bool {
         self.is_open() && self.index_of(panel_id, cx) == Some(self.active)
+    }
+
+    /// One status bar button per panel: shows or hides it, highlighted
+    /// while it is shown. `key_context` is where its key is bound.
+    pub fn panel_buttons(dock: &Entity<Dock>, key_context: &'static str, cx: &App) -> Vec<Button> {
+        let this = dock.read(cx);
+        this.panels
+            .iter()
+            .map(|panel| {
+                let (id, dock) = (panel.panel_id(cx), dock.clone());
+                Button::new(id)
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .icon(Icon::new(panel.icon(cx)))
+                    .selected(this.is_panel_visible(id, cx))
+                    .tooltip_with_action(
+                        panel.title(cx),
+                        &*panel.toggle_action(cx),
+                        Some(key_context),
+                    )
+                    .on_click(move |_, _, cx| dock.update(cx, |d, cx| d.toggle_panel(id, cx)))
+            })
+            .collect()
+    }
+
+    /// Makes `element` handle each panel's toggle action.
+    pub fn on_toggle_actions<E: InteractiveElement>(
+        dock: &Entity<Dock>,
+        mut element: E,
+        cx: &App,
+    ) -> E {
+        for panel in &dock.read(cx).panels {
+            let (id, dock) = (panel.panel_id(cx), dock.clone());
+            element = element.on_boxed_action(&*panel.toggle_action(cx), move |_, _, cx| {
+                dock.update(cx, |d, cx| d.toggle_panel(id, cx))
+            });
+        }
+        element
     }
 
     fn index_of(&self, panel_id: &str, cx: &App) -> Option<usize> {

@@ -6,6 +6,7 @@
 
 use std::{collections::HashSet, ops::Range, rc::Rc};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -162,6 +163,12 @@ impl Panel for OutlinePanel {
     }
     fn title(&self) -> SharedString {
         "Outline".into()
+    }
+    fn icon(&self) -> IconName {
+        IconName::ListTree
+    }
+    fn toggle_action(&self) -> Box<dyn Action> {
+        Box::new(mdi_core::actions::ToggleOutline)
     }
 }
 

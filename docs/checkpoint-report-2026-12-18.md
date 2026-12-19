@@ -27,7 +27,7 @@ B4-B7 unchanged, B3 worse (see B15).
    list itself still waits 300 ms). Fixes L3, L4 too.
 3. [x] Fix all lint off the UI thread (P4): reuses the current
    diagnostics, else lints in the background and fixes when done.
-4. [ ] Panels describe their own status bar button and toggle action (L1):
+4. [x] Panels describe their own status bar button and toggle action (L1):
    one `#[cfg]` block per panel in `workspace.rs` instead of three.
 5. [ ] Cleanup L5-L9, split `main_area/src/lib.rs` (L8), docs R6-R13 and
    the perf figures in features.md.
@@ -184,7 +184,7 @@ toggles for compiled-out panels, saving (unchanged).
 
 ## Less code
 
-- **L1** `workspace.rs`: each panel is wired in three `#[cfg]` blocks (new,
+- **L1** [fixed 2026-12-19] `workspace.rs`: each panel is wired in three `#[cfg]` blocks (new,
   status bar, toggle handler), plus three `allow(dead_code)`. Add `icon()`
   and `toggle_action()` to `Panel`; the status bar loops over the dock's
   panels, toggles go through `on_boxed_action`. ~-60 lines.

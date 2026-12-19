@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use mdi_core::Panel;
 
@@ -26,6 +27,12 @@ impl Panel for TerminalPanel {
     }
     fn title(&self) -> SharedString {
         "Terminal".into()
+    }
+    fn icon(&self) -> IconName {
+        IconName::SquareTerminal
+    }
+    fn toggle_action(&self) -> Box<dyn Action> {
+        Box::new(mdi_core::actions::ToggleTerminal)
     }
 }
 

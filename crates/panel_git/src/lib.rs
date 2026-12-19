@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use mdi_core::{OpenFile, Panel};
 
@@ -40,6 +41,12 @@ impl Panel for GitPanel {
     }
     fn title(&self) -> SharedString {
         "Git".into()
+    }
+    fn icon(&self) -> IconName {
+        IconName::GitBranch
+    }
+    fn toggle_action(&self) -> Box<dyn Action> {
+        Box::new(mdi_core::actions::ToggleGitPanel)
     }
 }
 

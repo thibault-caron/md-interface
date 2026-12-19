@@ -116,18 +116,19 @@ screenshot.
 ### Add a panel
 
 1. Create `crates/panel_xxx`, depending on `gpui-kit`, `shared`, `mdi_core`.
-2. Implement `Render` and `mdi_core::Panel` (`panel_id`, `title`,
-   `default_position`).
-3. In `app/Cargo.toml`, add it as an **optional** dependency with a feature
+2. Add a `ToggleXxx` action in `core/src/actions.rs`.
+3. Implement `Render` and `mdi_core::Panel`: `panel_id`, `title` (also the
+   button's tooltip), `icon` (its status bar button; must be in
+   `app/src/assets.rs` `icon_assets!` unless it is one of gpui-kit's default
+   icons) and `toggle_action` (`Box::new(ToggleXxx)`).
+4. In `app/Cargo.toml`, add it as an **optional** dependency with a feature
    (`xxx = ["dep:panel_xxx"]`), and add the feature to `default`.
-4. In `app/src/workspace.rs`, inside a `#[cfg(feature = "xxx")]` block, create
-   it and `add_panel` it to a dock (left: files; right: outline, git;
-   bottom: terminal), and add its button in `render_status_bar`. Its icon
-   must be in `app/src/assets.rs` (`icon_assets!`) unless it is one of
-   gpui-kit's default icons.
-5. Optional: add a `ToggleXxx` action in `core/src/actions.rs`, a binding in
-   `app/src/keymap.rs`, and its handler in `Workspace::render`, also behind
-   `#[cfg(feature = "xxx")]`.
+5. In `app/src/workspace.rs`, inside one `#[cfg(feature = "xxx")]` block,
+   create it and `add_panel` it to a dock (left: files; right: outline, git;
+   bottom: terminal). Its status bar button and its toggle action come
+   from the dock (`Dock::panel_buttons`, `Dock::on_toggle_actions`).
+6. Bind `ToggleXxx` to a key in `app/src/keymap.rs`, behind the same
+   `#[cfg]`.
 
 ### Add a setting
 

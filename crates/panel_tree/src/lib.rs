@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use mdi_core::{OpenFile, Panel};
@@ -132,6 +133,12 @@ impl Panel for FileTreePanel {
     }
     fn title(&self) -> SharedString {
         "Files".into()
+    }
+    fn icon(&self) -> IconName {
+        IconName::FolderTree
+    }
+    fn toggle_action(&self) -> Box<dyn Action> {
+        Box::new(mdi_core::actions::ToggleFileTree)
     }
 }
 

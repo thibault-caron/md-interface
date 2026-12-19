@@ -338,3 +338,35 @@ fn lint_gives_the_editor_only_the_problems_on_screen(cx: &mut TestAppContext) {
     assert!(0 < count && count < 1000, "{count} problems given");
     assert!(last > 9000, "last problem given on row {last}");
 }
+
+/// Each panel's key shows or hides it (the keys come from the panels).
+#[cfg(all(feature = "outline", feature = "terminal"))]
+#[gpui_kit::test]
+fn panel_keys_toggle_their_panels(cx: &mut TestAppContext) {
+    let file = TempFile::new("# Title\n");
+    let window = open(cx, &file);
+    // (outline shown, terminal shown)
+    let shown = |key: Option<&str>, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |root, window, cx| {
+            if let Some(key) = key {
+                window.press(key, cx);
+            }
+            let root = root.downcast::<Root>().unwrap();
+            let view = root.read(cx).view().clone();
+            let ws = view.downcast::<Workspace>().unwrap().read(cx);
+            (
+                ws.right
+                    .read(cx)
+                    .is_panel_visible(panel_outline::PANEL_ID, cx),
+                ws.bottom
+                    .read(cx)
+                    .is_panel_visible(panel_terminal::PANEL_ID, cx),
+            )
+        })
+        .unwrap()
+    };
+    assert_eq!(shown(None, cx), (true, false));
+    assert_eq!(shown(Some("ctrl-shift-o"), cx), (false, false));
+    assert_eq!(shown(Some("ctrl-`"), cx), (false, true));
+    assert_eq!(shown(Some("ctrl-shift-o"), cx), (true, true));
+}

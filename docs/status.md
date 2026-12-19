@@ -23,9 +23,10 @@ Order (decided 2026-12-19; the review is
 1. Bugs that damage text: B13, B17, B14 done 2026-12-19.
 2. The freeze when lint results arrive on a file with many problems:
    stage 1 of [core-redesign.md](core-redesign.md), done 2026-12-19.
-3. Stage 0: measure and profile a release build.
-4. Review plan steps 4-6: L1 (panels own their status bar button);
-   cleanup L5 + B16, B12, L7, L8, L9, R5, docs R6-R13; UI tests.
+3. Stage 0: measure and profile a release build, done 2026-12-19
+   ([performance.md](performance.md#stage-0-release-figures)).
+4. Review plan steps 4-6: L1 (panels own their status bar button) done
+   2026-12-19; cleanup L5 + B16, B12, L7, L8, L9, R5, docs R6-R13; UI tests.
 5. Perf fix 5 (outline rebuilds only when a heading changed).
 6. Core redesign stages 2-5 ([core-redesign.md](core-redesign.md)).
 
