@@ -120,8 +120,11 @@ fn md009(doc: &Doc, sink: &mut Sink) {
 
 fn md010(doc: &Doc, sink: &mut Sink) {
     // Code blocks too (`code_blocks: true`); each tab becomes one space
-    // (`spaces_per_tab: 1`).
+    // (`spaces_per_tab: 1`). In code and HTML blocks: reported, not fixed
+    // (unlike markdownlint): a Makefile needs its tabs, and a tab-indented
+    // code block would become a paragraph.
     for line in doc.body..doc.line_count() {
+        let fixable = !doc.in_code[line];
         let start = doc.line_start(line);
         let bytes = doc.line(line).as_bytes();
         let mut i = 0;
@@ -133,11 +136,8 @@ fn md010(doc: &Doc, sink: &mut Sink) {
             let run = bytes[i..].iter().take_while(|&&b| b == b'\t').count();
             let range = start + i..start + i + run;
             let detail = format!("Column: {}", i + 1);
-            sink.report(
-                range.clone(),
-                Some(detail),
-                Some(vec![Edit::new(range, " ".repeat(run))]),
-            );
+            let fix = fixable.then(|| vec![Edit::new(range.clone(), " ".repeat(run))]);
+            sink.report(range, Some(detail), fix);
             i += run;
         }
     }
@@ -292,7 +292,11 @@ mod tests {
             [("MD010", 1), ("MD010", 3)]
         );
         assert_eq!(fixed("a\tb\n"), "a b\n");
-        assert_eq!(fixed("```rs\n\t\tx\n```\n"), "```rs\n  x\n```\n");
+        // B17: reported in code blocks, but not fixed there.
+        let make = "```make\nall:\n\tcc x.c\n```\n";
+        assert_eq!(found(make), [("MD010", 3)]);
+        assert_eq!(fixed(make), make);
+        assert_eq!(fixed("a\tb\n\n    \tx\n"), "a b\n\n    \tx\n");
     }
 
     #[test]

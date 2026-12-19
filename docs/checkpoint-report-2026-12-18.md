@@ -174,7 +174,7 @@ IDs continue from the step-4 report.
   sets the error banner on every lint run, on every tab, after each pause.
 - **B16** `panel_outline/src/lib.rs:29`: fold state is global, keyed by
   (level, text, n): folding "## Notes" in a.md folds it in b.md too.
-- **B17** `lint/rules.rs:122`: the MD010 fix replaces tabs inside code
+- **B17** [fixed 2026-12-19: reported, no fix in code blocks] `lint/rules.rs:122`: the MD010 fix replaces tabs inside code
   blocks (breaks a Makefile snippet). markdownlint does too; consider
   reporting without a fix there.
 

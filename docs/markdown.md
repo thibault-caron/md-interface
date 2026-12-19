@@ -253,7 +253,7 @@ non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
 same text as a wider one are left to the next run), `Config::set(key, on)`
 for `.markdownlint.json` keys (`default`, ID, alias, tag;
 case-insensitive). Rules: MD001, MD009 (2 spaces allowed: `br_spaces`),
-MD010 (code blocks too, tab -> 1 space), MD012, MD018, MD019, MD022,
+MD010 (code blocks too, tab -> 1 space; no fix in code and HTML blocks, unlike markdownlint: B17), MD012, MD018, MD019, MD022,
 MD032, MD040, MD047. The rules read their own pulldown-cmark pass
 (`lint/doc.rs`), not `Parsed`, which drops list boundaries and fence info.
 

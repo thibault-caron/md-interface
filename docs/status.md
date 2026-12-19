@@ -20,9 +20,9 @@ _Last updated: 2026-12-19_
 Order (decided 2026-12-19; the review is
 [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)):
 
-1. Bugs that damage text, with their tests: B13 (front matter) done
-   2026-12-19; next **B17** (MD010 fix inside code blocks), **B14** (`\r`
-   kept, MD009 misses it).
+1. Bugs that damage text, with their tests: B13 (front matter) and B17
+   (MD010 fix in code blocks) done 2026-12-19; next **B14** (`\r` kept,
+   MD009 misses it).
 2. The freeze when lint results arrive on a file with many problems:
    stage 1 of [core-redesign.md](core-redesign.md) (own diagnostics store).
 3. Stage 0: measure and profile a release build.
