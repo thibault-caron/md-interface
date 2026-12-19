@@ -70,6 +70,17 @@
    Built on the block model from step 3 ([portability.md](portability.md)).
    First: code review checkpoint.
 
+**Background file load and save** (before file watching and saved
+tabs below; decided 2026-12-19). Today `Document::load`/`save` read,
+decode, encode, write and flush on the UI thread: a few ms here, but
+seconds on a slow USB stick, a network drive or a sleeping hard drive,
+and a hang if a network drive goes away. Adds a loading tab state, a
+pending-save state (saves in order, quit waits), and the saved snapshot
+that the file watcher needs to ignore our own saves and to warn before
+overwriting a file changed on disk. Also serves reopen-closed-tab and
+autosave. UI tests: close a tab while it loads, type during a save. The
+split into plain I/O and editor parts comes first (status.md).
+
 Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
 each tab (a `•` dot while modified, `×` on hover), middle-click, a tab
 context menu (Close, Close Others, Close to the Right, Close Saved, Close
