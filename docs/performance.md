@@ -82,7 +82,8 @@ save" step.
 - **The Source editor re-wraps the whole text on the UI thread**
   (gpui-base `TextWrapper::set_wrap_width`): 13.6 s on the first switch
   to Source (release, 8.5 MB), ~4.2 s on each wrap width change (window
-  resize; lint pop-ups, fixed upstream, unreleased). Details, upstream
+  resize; lint pop-ups, fixed upstream, unreleased). The cost is text
+  shaping per break probe, so it gets spread over frames. Details, upstream
   issue and the planned fix: [gpui-kit-upstream.md](gpui-kit-upstream.md).
 - **Peak memory 1.8 GB** on that file in Source: not investigated yet.
 

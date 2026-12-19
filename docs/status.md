@@ -27,7 +27,7 @@ highlight. After that: terminal, git panel, Live mode
 ([roadmap.md](roadmap.md)).
 
 Waiting on upstream: upgrade gpui-kit at its next release (lint pop-up
-fix #4859); the re-wrap PR after an answer on #4911
+fix #4859). Next upstream task: the re-wrap PR for #4911 (plan agreed)
 ([gpui-kit-upstream.md](gpui-kit-upstream.md)).
 
 ## Known problems

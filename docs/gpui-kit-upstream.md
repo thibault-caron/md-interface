@@ -21,11 +21,20 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   after 1.0.0). We get it by upgrading.
 - **A wrap-width change re-wraps every line on the UI thread** (13.6 s
   first layout, ~4.2 s per width change on 8.5 MB of prose): not
-  fixed on `main`; reported by us as #4911 (2026-12-19). Cause: `TextWrapper::set_wrap_width`;
-  `stale_rows` gives up when over 1/64 of the rows re-break, which is
-  always the case in prose. Plan: once they answer #4911,
-  a PR: wrap the rows near the viewport at once, the rest in chunks off
-  the critical path, scroll anchored. Needed before resizable docks.
+  fixed on `main`; reported by us as #4911 (2026-12-19). huacnlee
+  reproduced it on `main` (9-15 s per wrap, 9 MB, several fonts).
+  Cause: shaping, not `stale_rows` (the row tree alone takes ~40 ms):
+  each break probe re-shapes a paragraph prefix, ~115-150 us per visual
+  row; the `MonospaceWidths` fast path never turns on (f32 width drift);
+  shaping each paragraph once still costs 1.9 s, so the work must be
+  spread out. Agreed plan, PR from us: in `TextWrapper::set_wrap_width`,
+  wrap the rows near the viewport in the same frame, the rest under a
+  per-frame budget (not a background executor: it needs the `App` text
+  system), old row counts as estimates until done, scroll anchored to
+  the first visible buffer row. Tests asked: visible rows right in the
+  same frame, row count converges to a full wrap's, stable scroll
+  anchor. They offer their `#[ignore]` timing test in
+  `text_wrapper.rs`. Needed before resizable docks.
 
 ## Related issues worth knowing
 
