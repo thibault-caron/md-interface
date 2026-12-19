@@ -66,6 +66,28 @@ build's 38 MB of code; the rest is GPUI (D-Bus ~5 MB, wgpu + shader
 compiler ~2.3 MB, fonts ~2 MB, image decoders ~0.7 MB, kept: images are
 planned in Preview).
 
+## Stage 0: release figures (2026-12-19)
+
+Harness (`mdi_markdown` only, median of 5-31 runs; dev = the app's
+`[profile.dev]`, release = `lto = "thin"`, `codegen-units = 1`).
+Book = a real 8.5 MB novel (long paragraphs); dense = 8.5 MB of short
+headings, lists, quotes and tables (the old `big.md` kind).
+
+| Measure | Book dev / release | Dense dev / release |
+|---|---|---|
+| Blocks | 61k | 329k |
+| Full parse (parallel, off the UI thread) | 22 / 13 ms | 327 / 165-200 ms |
+| Re-parse after one key (1%, 50%, 90%) | 0.1 / <0.05 ms | 0.1 / <0.05 ms |
+| Outline heading scan | 0.3 / <0.05 ms | 15 / 2 ms |
+| Lint, whole file (background) | 93 / 30 ms | 588 / 145 ms |
+
+123k lint problems (book with trailing spaces): lint 154 / 56 ms.
+`lto = "fat"` vs `"thin"`: no difference beyond run-to-run noise; kept
+thin. Release build of the app: 3.5 min, binary 41 MB.
+
+App, release, the book opened (Preview): 0.3 s CPU in total, two frames
+(15 ms at most), peak RSS 142 MB.
+
 ## Baseline (2026-12-18, debug build)
 
 | Measure | 6.5 MB | 8.5 MB |

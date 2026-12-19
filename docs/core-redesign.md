@@ -27,6 +27,15 @@ a lint run. Also compare `lto = "fat"` with the current `"thin"`
 results decide how far stages 3-4 go: if a full parse is
 already well under 100 ms, lazy inlines may not pay for their code.
 
+Done 2026-12-19 for the core ([performance.md](performance.md#stage-0-release-figures-2026-12-19)):
+in release a full parse takes 13 ms on a real 8.5 MB book and
+165-200 ms on a worst-case file of 329k short blocks, off the UI thread;
+a re-parse per key is under 0.1 ms; lint 30-145 ms in the background.
+So stage 4 (lazy inlines, own scanner) does not pay now: only the
+worst case is over 100 ms, and only when a file opens. Stages 2-3 stay
+for memory and lint. `lto = "fat"` gained nothing. The slow part is the
+Source editor's first layout (status.md), measured on the real switch.
+
 ## Stage 1: our own diagnostics store
 
 The editor's `DiagnosticSet` is the bottleneck (330 ms to show 39k

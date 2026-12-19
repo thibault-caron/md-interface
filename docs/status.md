@@ -55,18 +55,23 @@ After that: the terminal, the git panel, and Live mode.
   [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
   and the planned fixes in [performance.md](performance.md).
 
-- **The first switch to Source on a big file freezes for seconds**
-  (seen 2026-12-19, 8.5 MB, dev build), then a second freeze shortly
-  after (cause not found yet; not lint: that file has one problem). The
-  editor lays out its whole text with soft wrap the first time it is
-  drawn: every line is shaped to find its wrap points, on the UI thread
-  (`gpui-base` `TextWrapper::set_wrap_width`, all lines; Longbridge's
-  gpui-kit, not Zed's GPUI). Building the editor (P6) is cheap; this wrap
-  is the cost. Wanted fix: wrap in the background like Zed's `WrapMap`
-  (GPL, may be ported), via a `[patch]` of `gpui-base` and a PR upstream.
-  A "no soft wrap above a size" setting (off by default) only as a
-  fallback. Measure in release first (stage 0), with `perf` on the real
-  switch.
+- **The Source editor freezes for seconds on big files** (measured
+  2026-12-19, release, 8.5 MB, `ZED_MEASUREMENTS=1` + a probe in a
+  scratch copy of `gpui-base`). Every freeze is the editor re-wrapping
+  the whole text (`TextWrapper::set_wrap_width`, all lines shaped, UI
+  thread): 13.6 s on the first switch to Source, then ~4.2 s each time
+  the wrap width changes: on window resize, and (bug) when the mouse
+  hovers or clicks a lint underline. Cause of the bug, in gpui-component
+  `Input::render`: its pop-ups (diagnostic, hover, completion, code
+  actions) are children of a flex row with a 6 px gap, so showing one
+  takes ~6 px from the editor (919.84 <-> 914.24 px). Fixed in a scratch
+  copy by wrapping each pop-up in an absolute box (one line); tested
+  2026-12-19: no more re-wraps on hover/click. To ship: a `[patch]` and a
+  PR upstream. The other fix, for resizing and the first switch: wrap
+  near the viewport first, the rest in the background (patch of
+  `gpui-base` and PR; our own code: gpui-kit is Apache-2.0, Zed's
+  `WrapMap` is GPL); also needed for drag-to-resize docks. Peak memory
+  seen: 1.8 GB.
 
 ## Placeholders (not built yet)
 

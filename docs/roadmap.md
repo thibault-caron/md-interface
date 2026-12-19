@@ -76,7 +76,9 @@ context menu (Close, Close Others, Close to the Right, Close Saved, Close
 All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
 context menus on the panels (file tree, git, terminal), the tab bar and
 the editor/preview (cut/copy/paste, markdown commands, ...);
-drag-to-resize docks, file watching (size+mtime first, then an
+drag-to-resize docks (left, right, bottom; needs width changes to be
+cheap in the Source editor first: today each new width re-wraps the
+whole text, 4 s on 8.5 MB, see status.md), file watching (size+mtime first, then an
 xxh3 hash of the content to ignore same-content changes and our own saves), saved layout and open tabs, scroll
 sync between modes, settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
