@@ -86,8 +86,11 @@ crates/panel_tree/    folder tree
 crates/panel_git/     git panel
 crates/panel_terminal/ terminal panel
 docs/                 current state (status.md), design (architecture.md,
-                      editor.md, markdown.md), plan (roadmap.md),
-                      commands, how-tos and gotchas (development.md)
+                      editor.md, parser.md, commands-and-lint.md),
+                      plan (roadmap.md), commands (development.md),
+                      how-tos and gotchas (howto.md); index in AGENTS.md
+docs/history/         past reviews, finished fixes, old measurements
+docs/learn/           notes on Rust, GPUI and performance
 ```
 
 Feature crates depend only on `core` and `shared`, never on each other. Details

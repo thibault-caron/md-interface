@@ -111,7 +111,7 @@ mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
   - the docs: the "Only the screen's GPU driver" item in
     `docs/features.md`, the dual-GPU paragraph in
     `docs/desktop-integration.md`, the "Starting another program" item in
-    `docs/development.md`, and this section (keep a line in the history).
+    `docs/howto.md`, and this section (keep a line in the history).
 - Users who set `"gpu_drivers"` then get an "unknown key" warning; keep
   the key as ignored for a release if that matters.
 

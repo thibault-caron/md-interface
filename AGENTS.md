@@ -2,23 +2,30 @@
 
 Markdown-first editor in Rust on GPUI (via `gpui-kit`). Read
 `docs/status.md` first (next step, known problems; short). Then only the doc
-your task needs; don't re-read them unless needed:
+your task needs; each answers its task alone, links in it are optional
+depth. Don't re-read docs unless needed:
 
 | Task | Read |
 |---|---|
 | What a feature does today, its limits, keys | `docs/features.md` |
 | Crates, dependency rules, settings, Cargo features | `docs/architecture.md` |
 | Documents, Source editor, `Transaction`, saving, Live mode | `docs/editor.md` |
-| Markdown parser, preview, commands (bold, tables...), lint | `docs/markdown.md` |
+| Markdown parser, model, incremental re-parse, HTML, Preview speed | `docs/parser.md` |
+| Commands (bold, lists, tables...), lint rules and fixes, key contexts | `docs/commands-and-lint.md` |
+| Add a panel/setting/action, styling, gotchas | `docs/howto.md` |
+| Toolchain, build/test commands, disk space, samples | `docs/development.md` |
 | What comes after the next step | `docs/roadmap.md` |
-| Commands, add a panel/setting/action, gotchas | `docs/development.md` |
-| App logo, `.desktop` launcher, desktop icon, dual-GPU tip | `docs/desktop-integration.md` |
+| App logo, `.desktop` launcher, desktop icon, dual-GPU drivers | `docs/desktop-integration.md` |
 | Touching `crates/markdown`/`text`/`markdown_view` deps or API | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
-| Speed work: measurements, planned fixes | `docs/performance.md` |
+| Speed work: how to measure, current figures, open fixes | `docs/performance.md` |
 | Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
 | Writing a speed trick in the core crates | `docs/fast-code.md` |
 | gpui-kit bugs, upstream issues/PRs, contributing there | `docs/gpui-kit-upstream.md` |
+
+Not for routine context: `docs/history/` (past reviews, finished fixes,
+old figures; read only when a doc names a file there) and `docs/learn/`
+(the user's learning notes; read only when asked).
 
 ## Layout & rules
 
@@ -45,6 +52,8 @@ your task needs; don't re-read them unless needed:
 - Filter long output (`2>&1 | grep -E '^(error|warning)' -A8 | head`).
 - zsh: a variable holding several cargo args must be expanded as `${=f}`.
 - Builds can take 10 min: run long ones in the background.
+- After editing docs: `python3 scripts/check-docs.py` (links, anchors,
+  routing, status.md length).
 
 ## Don'ts
 
@@ -68,3 +77,13 @@ Conventional prefixes (`feat:`, `fix:`, `docs:`, `chore:`...), short subject,
 bullet body. Commit only when asked. Update `docs/features.md` when a feature
 starts working or a limit goes away; `docs/status.md` when the next step or
 a known problem changes.
+
+## Docs rules
+
+- One task per doc, complete for that task; a new doc gets a row above.
+- `docs/status.md` stays under 350 words: one line per item, details in
+  the doc it names.
+- Finished work (done fixes, past reviews, old figures) moves to
+  `docs/history/`; agent docs name history files in code spans, never
+  link into `history/` or `learn/`.
+- General lessons for the user go in `docs/learn/` (see its README).

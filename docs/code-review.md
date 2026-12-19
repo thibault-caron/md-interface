@@ -16,7 +16,7 @@ Due at the **first** of these that comes up. The next one is written in
 
 1. After roadmap step 4 (markdown commands), before lint adds lots of code.
 2. Before roadmap step 8 (Live mode): also do the preview split in
-   [portability.md](portability.md#before-live-mode-roadmap-step-8-split-out-the-preview).
+   [portability.md](portability.md#the-preview-mdi_markdown_view).
 3. Before a release or the first Windows build review.
 4. Fallback: ~3,000 lines of Rust added since the last review.
    Count: `find crates app -name '*.rs' | xargs cat | wc -l`.
@@ -24,8 +24,8 @@ Due at the **first** of these that comes up. The next one is written in
 | Date | Lines of Rust | Notes |
 |---|---|---|
 | 2026-12-13 | ~4,100 | Baseline (no review yet); `mdi_text` split out for portability. |
-| 2026-12-13 | ~6,700 | After step 4: [checkpoint-report-step4.md](checkpoint-report-step4.md). |
-| 2026-12-18 | ~9,700 | Lint, outline, docks: [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md). |
+| 2026-12-13 | ~6,700 | After step 4: `history/checkpoint-report-step4.md`. |
+| 2026-12-18 | ~9,700 | Lint, outline, docks: `history/checkpoint-report-2026-12-18.md`. |
 
 ## How to run one
 
@@ -48,6 +48,9 @@ separate commits.
    numbers in features.md.
 4. **Correctness hot spots** (optional): saving, `Transaction`, incremental
    re-parse edge cases; missing tests for pure logic.
+
+Write the report to `docs/history/checkpoint-report-<date>.md` and add a
+row to the table above; `docs/status.md` names its plan in one line.
 
 Keep disk use low: one debug build, no release builds or feature combos
 unless a finding needs it.

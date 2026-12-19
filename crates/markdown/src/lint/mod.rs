@@ -4,7 +4,7 @@
 //!
 //! Pure and synchronous: the app runs [`lint`] off the UI thread. Reading
 //! `.markdownlint.json` is the caller's job; it feeds the keys to
-//! [`Config::set`]. See `docs/markdown.md#lint`.
+//! [`Config::set`]. See `docs/commands-and-lint.md`.
 
 mod doc;
 mod rules;

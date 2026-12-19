@@ -30,7 +30,7 @@
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** own markdownlint-compatible rules by default,
    rumdl as an external program when installed and enabled
-   ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). First
+   ([decision](commands-and-lint.md#lint-own-rules-rumdl-when-installed)). First
    rules and fix-all, `.markdownlint.json` reading, lint off the UI thread
    with diagnostics in Source view, fix one / fix all, fix all off the
    UI thread *(done)*. Then: the order in [status.md](status.md) (bugs
@@ -38,13 +38,13 @@
    ([core-redesign.md](core-redesign.md): own diagnostics store, flat
    storage, lint in `mdi_lint` on the shared parse, lazy inlines), the
    `"lint"` setting, then more rules, aiming at every case rumdl handles
-   ([decision](markdown.md#lint-own-rules-rumdl-when-installed)): first MD024/MD025 (duplicate headings, one H1), MD031/MD058
+   ([decision](commands-and-lint.md#lint-own-rules-rumdl-when-installed)): first MD024/MD025 (duplicate headings, one H1), MD031/MD058
    (blank lines around fences and tables), MD034 (bare URLs), MD051
    (broken `#anchor` links, reusing `anchor.rs`), MD013 (line length,
    needs rule options). Also: the problem count in the status bar (click:
    next problem), then a problems panel listing them.
    Then **HTML allowlist** (`html` extension group,
-   [markdown.md](markdown.md#html-a-short-allowlist-the-rest-shown-as-text)):
+   [parser.md](parser.md#html-a-short-allowlist-the-rest-shown-as-text)):
    foldable `<details>`/`<summary>` and hidden comments first, then
    `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>`. Before Live mode, which
    must handle folded sections too.

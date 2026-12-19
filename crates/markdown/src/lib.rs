@@ -1,6 +1,6 @@
 //! Markdown logic with no UI: editing commands, and the parser + flat block
 //! model used by the preview, and markdownlint-compatible lint (see
-//! `docs/markdown.md`).
+//! `docs/parser.md`).
 //!
 //! Sits under the views: `main_area -> mdi_markdown -> mdi_text`. It must
 //! not depend on GPUI or `mdi_core`, so other editors (e.g. Zed) can reuse

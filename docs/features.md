@@ -152,10 +152,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   matter (YAML `---` or TOML `+++`, only at the very start of the file,
   `mdi_markdown::front_matter`) is shown as a code block, colored as one
   in Source, left out of the outline and of lint. The first
-  parse runs off the UI thread above 256 KB (6.5 MB / 240k blocks: ~0.6 s, debug build;
-  ~0.25 s before the Source highlight marks were added).
+  parse runs off the UI thread above 256 KB, on all cores (8.5 MB novel:
+  22 ms dev, 13 ms release; figures in `docs/performance.md`).
   After edits, only a window around them is re-parsed (`Parsed::reparse`,
-  1-7 ms for a small edit in that file, slower near the top) and spliced into the list; a window
+  ~0.1 ms for a key anywhere in that file) and spliced into the list; a window
   over 256 KB, or a changed link reference definition, falls back to a full
   parse off the UI thread, with the old blocks shown meanwhile. So does
   every edit in a file that opens with a `---` / `+++` line but has no
@@ -179,9 +179,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Preview limits:** images show their alt text, no syntax colors in code
   blocks, a huge code block is one block (laid out whole). Selecting does
   not auto-scroll when dragging past the edge (scroll with the wheel while
-  dragging), and an edit in Source clears the Preview's selection. Updating after
-  edits still copies the whole text once and shifts the ranges of every
-  block after the edit (O(n), up to ~7 ms on 240k blocks).
+  dragging), and an edit in Source clears the Preview's selection.
 - **Markdown commands use one selection:** with several cursors, only the
   active one is used (`Enter` with several cursors is a plain line break).
   Not done yet: skipping list commands inside fenced code blocks,

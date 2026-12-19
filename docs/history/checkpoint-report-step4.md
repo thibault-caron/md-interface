@@ -1,7 +1,7 @@
 # Checkpoint report: after roadmap step 4
 
 Review of 2026-12-13, at ~6,700 lines of Rust, after the markdown commands
-(roadmap step 4). Done as in [code-review.md](code-review.md): one agent
+(roadmap step 4). Done as in [code-review.md](../code-review.md): one agent
 on the correctness of the pure logic and of saving, one on the UI crates
 (rules, less code, per-keystroke work). Speed was reasoned about, **not
 measured** (no big-file timings or RSS this time).
@@ -21,7 +21,7 @@ open: pick them up when touching that code.
 5. [x] Preview as its own entity (`MarkdownView`: owns its state and focus,
    emits `PreviewEvent::LinkClicked`), in its own crate `mdi_markdown_view`
    with a `PreviewStyle` and its own actions
-   ([portability.md](portability.md#the-preview-mdi_markdown_view)).
+   ([portability.md](../portability.md#the-preview-mdi_markdown_view)).
    Splitting `main_area/src/lib.rs` into modules is left for later.
 
 ## Findings

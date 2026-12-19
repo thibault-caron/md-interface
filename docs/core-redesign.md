@@ -23,7 +23,7 @@ shown); one rope shared by every view; the portable crates
 Every figure so far is from dev builds. Profile, in a release build on
 the 8.5 MB file: open (full parse), one key (re-parse), a Preview frame,
 a lint run. Also compare `lto = "fat"` with the current `"thin"`
-([crates-and-performance.md](learn/crates-and-performance.md)). The
+(`docs/learn/crates-and-performance.md`). The
 results decide how far stages 3-4 go: if a full parse is
 already well under 100 ms, lazy inlines may not pay for their code.
 
@@ -68,7 +68,7 @@ Lint moves to `crates/lint` (`mdi_lint`, depends on `mdi_markdown` and
 index) instead of their own pulldown-cmark pass. Results cached per
 block; an edit re-checks its blocks and their neighbours. Fixes are
 built only when asked for (`Ctrl+.`, Fix all). Goal: every case rumdl
-handles ([markdown.md](markdown.md#lint-own-rules-rumdl-when-installed)).
+handles ([commands-and-lint.md](commands-and-lint.md#lint-own-rules-rumdl-when-installed)).
 
 ## Stage 4: lazy inline parsing, then our own block scanner
 

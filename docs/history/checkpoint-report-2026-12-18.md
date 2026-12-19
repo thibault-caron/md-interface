@@ -2,7 +2,7 @@
 
 Review at 9,739 lines of Rust, after lint, settings/zoom, the help palette,
 the outline panel, the right dock and the status bar (everything since
-`d0bedb2`). Done as in [code-review.md](code-review.md) with four agents:
+`d0bedb2`). Done as in [code-review.md](../code-review.md) with four agents:
 structure & rules, less code, speed (measured), correctness. Findings were
 checked against the code before being written here.
 

@@ -122,7 +122,7 @@ look for the duplicate copy. Loading 50 MB costs ~1.4 s of CPU; idle CPU is
 
 ## Requirements from markdown commands and lint
 
-Markdown commands and lint auto-fix (see [markdown.md](markdown.md)) need
+Markdown commands and lint auto-fix (see [commands-and-lint.md](commands-and-lint.md)) need
 these from the editor. Status in brackets.
 
 1. **One edit API** *(done)*. Every change made by code (formatting command,
