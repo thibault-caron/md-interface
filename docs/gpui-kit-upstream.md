@@ -75,6 +75,27 @@ tracker again rather than trusting this list.
 - `main` moves daily: work on a fresh clone of `main`, rebase before
   opening.
 
+## How we work on a PR there
+
+- Clone of our fork at `~/Projects/gpui-kit` (blobless clone; remotes
+  `origin` = fork, `upstream` = longbridge). Branch from fresh
+  `upstream/main`.
+- A separate Claude Code session runs in that clone. Its context is
+  `CLAUDE.local.md` there (task, agreed plan, rules; listed in
+  `.git/info/exclude`, never committed); their `CLAUDE.md` loads their
+  `AGENTS.md`.
+- Loop: that session reads the code and proposes a design; the user
+  brings it to a session here for review; the reviewed reply goes back.
+  Design comment on the issue before code, so the maintainer can object
+  early.
+- Try the fix in mdi with a `[patch.crates-io]` entry, never committed.
+- #4911 design (reviewed 2026-12-19): per-row wrap epoch in the row
+  tree, byte-offset scroll anchor, visible rows wrapped in the same
+  frame, margin and the rest under a ~4 ms per-frame budget, first
+  layout in scope, font/tab/indent triggers out. Open: can Zed-style
+  background wrapping (`LineWrapper` off the main thread) replace the
+  ~35 s per-frame convergence later.
+
 ## The graphics engine below: unused GPU drivers on Linux
 
 Not gpui-kit's code: Zed's `gpui_wgpu` (published as `gpui-pre-wgpu`,
