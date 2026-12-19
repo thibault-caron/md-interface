@@ -25,6 +25,8 @@ crates/markdown/src/
 ├── parallel.rs       # big texts: parse chunks on all cores, join their items
 ├── blocks.rs         # how `Parsed` is stored (a sum tree) and read: `block`, `blocks`, `marks_in`...
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
+├── front_matter.rs   # YAML/TOML front matter, only at byte 0
+├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction

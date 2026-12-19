@@ -8,6 +8,7 @@
 //! empty cells up to the header's count; extra cells are kept.
 //! Tables inside block quotes or list items are not handled yet.
 
+use crate::lines;
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
@@ -56,38 +57,38 @@ struct Table {
     aligns: Vec<Align>,
     /// For each line: its start, and the byte ranges of its cells (trimmed).
     cells: Vec<(usize, Vec<Range<usize>>)>,
+    /// The line break between rows: `\r\n` if the first row has one.
+    eol: &'static str,
 }
 
 impl Table {
     fn find(text: &str, pos: usize) -> Option<Table> {
         let is_row = |line: &str| !line.trim().is_empty() && line.contains('|');
-        let line_start = |p: usize| text[..p].rfind('\n').map_or(0, |i| i + 1);
-        let line_end = |p: usize| text[p..].find('\n').map_or(text.len(), |i| p + i);
+        let line = |start: usize| start..lines::end(text, start);
 
-        let mut start = line_start(pos);
-        if !is_row(&text[start..line_end(start)]) {
+        let mut start = lines::start(text, pos);
+        if !is_row(lines::at(text, start)) {
             return None;
         }
-        while start > 0 {
-            let prev = line_start(start - 1);
-            if !is_row(&text[prev..start - 1]) {
-                break;
-            }
+        while let Some(prev) = lines::prev(text, start)
+            && is_row(lines::at(text, prev))
+        {
             start = prev;
         }
-        let mut end = line_end(start);
-        let mut lines: Vec<Range<usize>> = Vec::new();
-        lines.push(start..end);
-        while end < text.len() {
-            let next_end = line_end(end + 1);
-            if !is_row(&text[end + 1..next_end]) {
-                break;
-            }
-            lines.push(end + 1..next_end);
-            end = next_end;
+        let mut ranges = vec![line(start)];
+        while let Some(next) = lines::next(text, ranges[ranges.len() - 1].start)
+            && is_row(lines::at(text, next))
+        {
+            ranges.push(line(next));
         }
+        let end = ranges[ranges.len() - 1].end;
+        let eol = if text[ranges[0].end..].starts_with("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
 
-        let cells: Vec<(usize, Vec<Range<usize>>)> = lines
+        let cells: Vec<(usize, Vec<Range<usize>>)> = ranges
             .iter()
             .map(|r| (r.start, split_cells(&text[r.clone()])))
             .collect();
@@ -110,6 +111,7 @@ impl Table {
             rows,
             aligns,
             cells,
+            eol,
         })
     }
 
@@ -179,7 +181,7 @@ impl Table {
         let mut cursor = 0;
         for (r, row) in rows.iter().enumerate() {
             if r > 0 {
-                out.push('\n');
+                out.push_str(self.eol);
             }
             out.push('|');
             for (c, &width) in widths.iter().enumerate() {
@@ -323,6 +325,15 @@ mod tests {
         assert_eq!(
             format("|x^|y|z|\n|:-|:-:|-:|\n|1|2|3|\n\ntext| after"),
             "| x^   |  y  |   z |\n| :-- | :-: | --: |\n| 1   |  2  |   3 |\n\ntext| after"
+        );
+    }
+
+    /// B14: CRLF rows are formatted like LF ones; their `\r\n` stays.
+    #[test]
+    fn formats_crlf_rows() {
+        assert_eq!(
+            format("a^|b\r\n-|-\r\nlong|x\r\n"),
+            "| a^    | b   |\r\n| ---- | --- |\r\n| long | x   |\r\n"
         );
     }
 

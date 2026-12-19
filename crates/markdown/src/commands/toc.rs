@@ -10,6 +10,7 @@
 //! `<!-- omit from toc -->` (or `omit in toc`) is left out. Links use
 //! GitHub's anchors. Parses the whole text.
 
+use crate::lines;
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
@@ -62,11 +63,10 @@ pub fn toc(text: &str, selection: Range<usize>) -> Transaction {
         return super::keep_selection(tx, selection);
     }
 
-    let at = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
+    let at = lines::start(text, selection.start);
     // The line above is blank (or there is none).
-    let blank_before = at <= 1 || text[..at - 1].ends_with('\n');
-    let rest = &text[at..];
-    let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+    let blank_before = lines::prev(text, at).is_none_or(|p| lines::at(text, p).trim().is_empty());
+    let line = lines::at(text, at);
     let before = if blank_before { "" } else { "\n" };
     let after = if line.trim().is_empty() { "\n" } else { "\n\n" };
     let insert = format!("{before}{START}{body}{END}{after}");

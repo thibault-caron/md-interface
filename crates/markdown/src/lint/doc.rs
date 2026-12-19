@@ -131,14 +131,10 @@ impl<'a> Doc<'a> {
         self.line_starts[line]
     }
 
-    /// Bytes of `line`, without its `\n`.
+    /// Bytes of `line`, without its `\n` or `\r\n` ([`crate::lines`]).
     pub fn line_range(&self, line: usize) -> Range<usize> {
         let start = self.line_starts[line];
-        let end = match self.line_starts.get(line + 1) {
-            Some(&next) => next - 1,
-            None => self.text.strip_suffix('\n').unwrap_or(self.text).len(),
-        };
-        start..end.max(start)
+        start..crate::lines::end(self.text, start)
     }
 
     pub fn line(&self, line: usize) -> &'a str {

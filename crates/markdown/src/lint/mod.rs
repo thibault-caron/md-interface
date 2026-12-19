@@ -214,6 +214,16 @@ mod tests {
         );
     }
 
+    /// B14: CRLF lines (pasted text) are linted and fixed like LF ones.
+    #[test]
+    fn crlf_lines() {
+        assert_eq!(found("a   \r\nb\r\n"), [("MD009", 1)]);
+        assert_eq!(fixed("a   \r\nb\r\n"), "a\r\nb\r\n");
+        assert_eq!(found("a  \r\nb\r\n"), []); // two spaces: a line break
+        assert_eq!(fixed("a\r\n\r\n\r\nb\r\n"), "a\r\n\r\nb\r\n");
+        assert_eq!(fixed("# H\r\ntext\r\n"), "# H\r\n\ntext\r\n");
+    }
+
     #[test]
     fn clean_text_has_nothing() {
         let text = "# Title\n\nSome text.\n\n- a\n- b\n\n```rs\nx\n```\n";

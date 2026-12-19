@@ -11,6 +11,7 @@ mod table;
 mod task;
 mod toc;
 
+use crate::lines;
 use std::ops::Range;
 
 use mdi_text::Transaction;
@@ -24,24 +25,23 @@ pub use task::toggle_task;
 pub use toc::toc;
 
 /// The lines touched by `selection`, each with the offset of its start
-/// (without its `\n`). A selection ending at the start of a line does not
-/// include that line.
+/// (without its line break). A selection ending at the start of a line
+/// does not include that line.
 fn lines_touched(text: &str, selection: Range<usize>) -> Vec<(usize, &str)> {
-    let first = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
     let mut last = selection.end;
     if selection.end > selection.start && text[..last].ends_with('\n') {
         last -= 1;
     }
-    let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
-    let mut offset = first;
-    text[first..end]
-        .split('\n')
-        .map(|line| {
-            let at = offset;
-            offset += line.len() + 1;
-            (at, line)
-        })
-        .collect()
+    let last = lines::start(text, last);
+    let mut line = lines::start(text, selection.start);
+    let mut out = vec![(line, lines::at(text, line))];
+    while line < last
+        && let Some(next) = lines::next(text, line)
+    {
+        line = next;
+        out.push((line, lines::at(text, line)));
+    }
+    out
 }
 
 /// `tx` with the selection moved through it (a cursor where text is

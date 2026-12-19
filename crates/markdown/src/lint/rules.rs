@@ -247,14 +247,19 @@ fn md047(doc: &Doc, sink: &mut Sink) {
     }
 }
 
-/// `line` with its line break, to delete it. For the last line (no `\n`
-/// after it), the break before it.
+/// `line` with its line break (`\n` or `\r\n`), to delete it. For the
+/// last line (no break after it), the break before it.
 fn whole_line(doc: &Doc, line: usize) -> Range<usize> {
     let range = doc.line_range(line);
-    if range.end < doc.text.len() {
-        range.start..range.end + 1
+    if let Some(next) = crate::lines::next(doc.text, range.start) {
+        range.start..next
     } else {
-        range.start.saturating_sub(1)..range.end
+        let before = if doc.text[..range.start].ends_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        range.start.saturating_sub(before)..range.end
     }
 }
 

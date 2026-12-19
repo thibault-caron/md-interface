@@ -11,6 +11,7 @@ mod blocks;
 pub mod commands;
 pub mod front_matter;
 mod incremental;
+mod lines;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod model;

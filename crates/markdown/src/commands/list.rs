@@ -12,6 +12,7 @@
 //! Then the ordered list(s) around the cursor are renumbered
 //! ([`super::renumber`]).
 
+use crate::lines;
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
@@ -24,10 +25,8 @@ pub fn continue_list(text: &str, selection: Range<usize>) -> Option<Transaction>
 }
 
 fn continue_only(text: &str, selection: Range<usize>) -> Option<Transaction> {
-    let line_start = text[..selection.start].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = text[selection.start..]
-        .find('\n')
-        .map_or(text.len(), |i| selection.start + i);
+    let line_start = lines::start(text, selection.start);
+    let line_end = lines::end(text, selection.start);
     if selection.end > line_end {
         return None;
     }
@@ -41,8 +40,7 @@ fn continue_only(text: &str, selection: Range<usize>) -> Option<Transaction> {
         // Empty item: outdent it, or end the list.
         let new = match parent(text, line_start, item.indent) {
             Some(parent) => {
-                let p = &text[parent..];
-                let p = &p[..p.find('\n').unwrap_or(p.len())];
+                let p = lines::at(text, parent);
                 let pi = Item::parse(p)?;
                 let task = if item.task { "[ ] " } else { "" };
                 format!(
@@ -173,16 +171,15 @@ pub(super) fn parent(text: &str, line_start: usize, indent: usize) -> Option<usi
     if indent == 0 {
         return None;
     }
-    let mut end = line_start.checked_sub(1)?;
+    let mut start = lines::prev(text, line_start)?;
     loop {
-        let start = text[..end].rfind('\n').map_or(0, |i| i + 1);
-        let line = &text[start..end];
+        let line = lines::at(text, start);
         match Item::parse(line) {
             Some(item) if item.indent < indent => return Some(start),
             None if !line.trim().is_empty() && !line.starts_with([' ', '\t']) => return None,
             _ => {}
         }
-        end = start.checked_sub(1)?;
+        start = lines::prev(text, start)?;
     }
 }
 
@@ -234,6 +231,14 @@ mod tests {
     fn tasks_get_an_empty_box() {
         assert_eq!(enter("- [x] done|"), "- [x] done\n- [ ] |");
         assert_eq!(enter("1. [ ] a|"), "1. [ ] a\n2. [ ] |");
+    }
+
+    /// B14: CRLF lines (pasted text) work like LF ones.
+    #[test]
+    fn crlf_lines() {
+        assert_eq!(enter("- a|\r\nb"), "- a\n- |\r\nb");
+        assert_eq!(enter("- a\r\n- |\r\n"), "- a\r\n|\r\n");
+        assert_eq!(enter("- a\r\n  - |\r\n"), "- a\r\n- |\r\n");
     }
 
     #[test]

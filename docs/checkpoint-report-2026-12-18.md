@@ -168,7 +168,7 @@ IDs continue from the step-4 report.
   option also matches mid-document] YAML front matter is not recognised: `title: A` above `---`
   becomes a setext heading (outline, MD022), and Fix all can edit the YAML.
   Fix: `ENABLE_YAML_STYLE_METADATA_BLOCKS`, skip those lines in lint.
-- **B14** `\r\n` pasted into the editor stays; `Doc::line` keeps the `\r`
+- **B14** [fixed 2026-12-19: `lines` module, `\r\n` ends a line in commands and lint] `\r\n` pasted into the editor stays; `Doc::line` keeps the `\r`
   (MD009 misses `"a   \r"`). Fix: strip a trailing `\r` in `Doc::line_range`.
 - **B15** `main_area/src/lint.rs:92-95`: an invalid `.markdownlint.json`
   sets the error banner on every lint run, on every tab, after each pause.

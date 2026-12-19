@@ -6,6 +6,7 @@
 //! indented. A top-level run keeps its first number; a nested one (with a
 //! parent item above) starts at 1. Each next item is the previous + 1.
 
+use crate::lines;
 use mdi_text::{Edit, Transaction};
 
 use super::list::Item;
@@ -72,8 +73,11 @@ fn renumber_around(text: &str, positions: &[usize]) -> Vec<Edit> {
     let mut firsts = Vec::new();
     let mut edits = Vec::new();
     for &pos in positions {
-        let start = line_start(text, pos);
-        for line in [Some(start), next_line(text, start)].into_iter().flatten() {
+        let start = lines::start(text, pos);
+        for line in [Some(start), lines::next(text, start)]
+            .into_iter()
+            .flatten()
+        {
             if let Some((first, number)) = run_start(text, line)
                 && !firsts.contains(&first)
             {
@@ -88,16 +92,16 @@ fn renumber_around(text: &str, positions: &[usize]) -> Vec<Edit> {
 /// The first item of the ordered run holding the line at `start`, and the
 /// number it should have.
 fn run_start(text: &str, start: usize) -> Option<(usize, u64)> {
-    let l = line(text, start);
+    let l = lines::at(text, start);
     let item = Item::parse(l)?;
     item.number(l)?;
     let indent = item.indent;
     let mut first = start;
     let mut nested = false;
     let mut cur = start;
-    while let Some(prev) = prev_line(text, cur) {
+    while let Some(prev) = lines::prev(text, cur) {
         cur = prev;
-        let l = line(text, cur);
+        let l = lines::at(text, cur);
         match Item::parse(l) {
             Some(it) if it.indent == indent => match it.number(l) {
                 Some(_) => first = cur,
@@ -114,7 +118,7 @@ fn run_start(text: &str, start: usize) -> Option<(usize, u64)> {
             },
         }
     }
-    let l = line(text, first);
+    let l = lines::at(text, first);
     let number = if nested {
         1
     } else {
@@ -124,10 +128,10 @@ fn run_start(text: &str, start: usize) -> Option<(usize, u64)> {
 }
 
 fn renumber_run(text: &str, first: usize, mut n: u64, edits: &mut Vec<Edit>) {
-    let indent = Item::parse(line(text, first)).map_or(0, |it| it.indent);
+    let indent = Item::parse(lines::at(text, first)).map_or(0, |it| it.indent);
     let mut cur = Some(first);
     while let Some(start) = cur {
-        let l = line(text, start);
+        let l = lines::at(text, start);
         match Item::parse(l) {
             Some(it) if it.indent == indent => {
                 let Some(old) = it.number(l) else { break };
@@ -144,7 +148,7 @@ fn renumber_run(text: &str, first: usize, mut n: u64, edits: &mut Vec<Edit>) {
                 _ => {}
             },
         }
-        cur = next_line(text, start);
+        cur = lines::next(text, start);
     }
 }
 
@@ -159,24 +163,6 @@ fn indent_of(line: &str) -> Option<usize> {
         }
     }
     None
-}
-
-fn line_start(text: &str, pos: usize) -> usize {
-    text[..pos].rfind('\n').map_or(0, |i| i + 1)
-}
-
-fn line(text: &str, start: usize) -> &str {
-    let rest = &text[start..];
-    &rest[..rest.find('\n').unwrap_or(rest.len())]
-}
-
-fn next_line(text: &str, start: usize) -> Option<usize> {
-    text[start..].find('\n').map(|i| start + i + 1)
-}
-
-fn prev_line(text: &str, start: usize) -> Option<usize> {
-    let end = start.checked_sub(1)?;
-    Some(line_start(text, end))
 }
 
 #[cfg(test)]

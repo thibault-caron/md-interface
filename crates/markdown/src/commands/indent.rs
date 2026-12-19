@@ -12,6 +12,7 @@
 //! Then the ordered lists around are renumbered. Elsewhere: `None`, the
 //! editor's own `Tab` / `Shift+Tab`.
 
+use crate::lines;
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
@@ -40,7 +41,7 @@ pub fn outdent_list(text: &str, selection: Range<usize>) -> Option<Transaction> 
     let (start, line) = first_item(&lines)?;
     let item = Item::parse(line)?;
     let target = match parent(text, start, item.indent) {
-        Some(p) => Item::parse(line_at(text, p))?.indent,
+        Some(p) => Item::parse(lines::at(text, p))?.indent,
         // No parent: drop the whitespace before the marker.
         None => item.indent - whitespace_before(line, item.marker.start).1,
     };
@@ -80,11 +81,6 @@ fn first_item<'a>(lines: &'a [(usize, &'a str)]) -> Option<(usize, &'a str)> {
     Item::parse(line).map(|_| (start, line))
 }
 
-fn line_at(text: &str, start: usize) -> &str {
-    let rest = &text[start..];
-    &rest[..rest.find('\n').unwrap_or(rest.len())]
-}
-
 /// Length of the leading whitespace and quote markers.
 fn prefix_len(line: &str) -> usize {
     line.bytes()
@@ -119,17 +115,16 @@ fn whitespace_before_cols(line: &str, end: usize, max: usize) -> (usize, usize) 
 /// Marker width (marker + spaces) of the closest item above at `indent`,
 /// before reaching anything less indented.
 fn sibling_above(text: &str, line_start: usize, indent: usize) -> Option<usize> {
-    let mut end = line_start.checked_sub(1)?;
+    let mut start = lines::prev(text, line_start)?;
     loop {
-        let start = text[..end].rfind('\n').map_or(0, |i| i + 1);
-        let line = &text[start..end];
+        let line = lines::at(text, start);
         match Item::parse(line) {
             Some(it) if it.indent == indent => return Some(it.after_marker - it.marker.start),
             Some(it) if it.indent < indent => return None,
             None if !line.trim().is_empty() && prefix_len(line) <= indent => return None,
             _ => {}
         }
-        end = start.checked_sub(1)?;
+        start = lines::prev(text, start)?;
     }
 }
 
