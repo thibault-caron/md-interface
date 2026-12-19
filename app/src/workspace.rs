@@ -56,7 +56,7 @@ impl Workspace {
             subscriptions.push(cx.subscribe(
                 &main,
                 move |_, _, event: &mdi_core::OutlineChanged, cx| {
-                    panel.update(cx, |o, cx| o.set_headings(event.0.clone(), cx))
+                    panel.update(cx, |o, cx| o.set_headings(event.path.clone(), event.headings.clone(), cx))
                 },
             ));
             right.update(cx, |dock, cx| dock.add_panel(Box::new(outline), cx));

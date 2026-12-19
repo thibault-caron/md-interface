@@ -27,12 +27,13 @@ pub(crate) struct Outline {
 
 fn headings(parsed: &Parsed) -> Vec<Heading> {
     parsed
-        .headings()
-        .filter_map(|block| match block.kind {
+        .heading_ids()
+        .filter_map(|(block, id)| match block.kind {
             BlockKind::Heading(level) => Some(Heading {
                 level,
                 text: block.inlines.plain().into(),
                 offset: block.range.start,
+                id: id.into(),
             }),
             _ => None,
         })
@@ -88,12 +89,11 @@ impl MainArea {
 
     /// Sends the active tab's headings (none without a tab).
     pub(crate) fn emit_outline(&mut self, cx: &mut Context<Self>) {
-        let headings = self
-            .tabs
-            .get(self.active)
-            .map(|t| t.outline.headings.clone())
-            .unwrap_or_default();
-        cx.emit(OutlineChanged(headings));
+        let tab = self.tabs.get(self.active);
+        cx.emit(OutlineChanged {
+            path: tab.map(|t| t.document.path.clone()),
+            headings: tab.map(|t| t.outline.headings.clone()).unwrap_or_default(),
+        });
     }
 
     /// Shows byte `offset` of the active document: Source puts the cursor

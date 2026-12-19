@@ -4,7 +4,12 @@
 //! it to the main area, which also feeds this panel (`set_headings`) on
 //! `OutlineChanged`.
 
-use std::{collections::HashSet, ops::Range, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -17,17 +22,12 @@ pub const PANEL_ID: &str = "outline";
 /// Indent per heading level below the document's top level.
 const INDENT: f32 = 12.;
 
-/// Names a heading across edits (its offset moves): level, text, and how
-/// many headings with the same level and text come before it.
-type Key = (u8, SharedString, usize);
-
 #[derive(Default)]
 pub struct OutlinePanel {
     headings: Rc<[Heading]>,
-    keys: Vec<Key>,
-    /// Folded headings. Kept when the list changes (edits, other tabs), so
-    /// a heading stays folded while its level and text stay the same.
-    folded: HashSet<Key>,
+    /// The document shown.
+    path: Option<PathBuf>,
+    folded: Folds,
     /// The headings shown (not inside a folded one), by index.
     rows: Vec<usize>,
     /// The smallest level in `headings`: drawn without indent.
@@ -41,25 +41,37 @@ impl OutlinePanel {
         Self::default()
     }
 
-    pub fn set_headings(&mut self, headings: Rc<[Heading]>, cx: &mut Context<Self>) {
+    pub fn set_headings(
+        &mut self,
+        path: Option<PathBuf>,
+        headings: Rc<[Heading]>,
+        cx: &mut Context<Self>,
+    ) {
         self.top_level = headings.iter().map(|h| h.level).min().unwrap_or(1);
-        self.keys = keys(&headings);
+        self.path = path;
         self.headings = headings;
         self.rebuild_rows();
         cx.notify();
     }
 
+    fn is_folded(&self, ix: usize) -> bool {
+        self.folded
+            .contains(self.path.as_deref(), &self.headings[ix].id)
+    }
+
     fn rebuild_rows(&mut self) {
         let levels: Vec<u8> = self.headings.iter().map(|h| h.level).collect();
-        let folded: Vec<bool> = self.keys.iter().map(|k| self.folded.contains(k)).collect();
+        let folded: Vec<bool> = (0..self.headings.len())
+            .map(|ix| self.is_folded(ix))
+            .collect();
         self.rows = visible(&levels, &folded);
     }
 
     fn toggle_fold(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(key) = self.keys.get(ix) else { return };
-        if !self.folded.remove(key) {
-            self.folded.insert(key.clone());
-        }
+        let (Some(path), Some(heading)) = (&self.path, self.headings.get(ix)) else {
+            return;
+        };
+        self.folded.toggle(path, &heading.id);
         self.rebuild_rows();
         cx.notify();
     }
@@ -81,7 +93,7 @@ impl OutlinePanel {
                 let heading = &self.headings[ix];
                 let offset = heading.offset;
                 let depth = heading.level.saturating_sub(self.top_level);
-                let marker = match (self.has_children(ix), self.folded.contains(&self.keys[ix])) {
+                let marker = match (self.has_children(ix), self.is_folded(ix)) {
                     (true, true) => "▸",
                     (true, false) => "▾",
                     (false, _) => "",
@@ -127,16 +139,23 @@ impl OutlinePanel {
     }
 }
 
-fn keys(headings: &[Heading]) -> Vec<Key> {
-    let mut seen: std::collections::HashMap<(u8, SharedString), usize> = Default::default();
-    headings
-        .iter()
-        .map(|h| {
-            let n = seen.entry((h.level, h.text.clone())).or_insert(0);
-            *n += 1;
-            (h.level, h.text.clone(), *n - 1)
-        })
-        .collect()
+/// Folded headings by document, named by heading id (its offset moves with
+/// edits). Kept while switching tabs.
+#[derive(Default)]
+struct Folds(HashMap<PathBuf, HashSet<SharedString>>);
+
+impl Folds {
+    fn contains(&self, path: Option<&Path>, id: &SharedString) -> bool {
+        path.and_then(|p| self.0.get(p))
+            .is_some_and(|f| f.contains(id))
+    }
+
+    fn toggle(&mut self, path: &Path, id: &SharedString) {
+        let folded = self.0.entry(path.to_path_buf()).or_default();
+        if !folded.remove(id) {
+            folded.insert(id.clone());
+        }
+    }
 }
 
 /// The headings not hidden by a folded heading above them: a folded
@@ -192,7 +211,21 @@ impl Render for OutlinePanel {
 
 #[cfg(test)]
 mod tests {
-    use super::visible;
+    use super::{Folds, visible};
+    use std::path::PathBuf;
+
+    #[test]
+    fn folds_belong_to_one_document() {
+        let (a, b) = (PathBuf::from("a.md"), PathBuf::from("b.md"));
+        let notes = "notes".into();
+        let mut folds = Folds::default();
+        folds.toggle(&a, &notes);
+        assert!(folds.contains(Some(&a), &notes));
+        assert!(!folds.contains(Some(&b), &notes), "same heading in b.md");
+        assert!(!folds.contains(None, &notes));
+        folds.toggle(&a, &notes);
+        assert!(!folds.contains(Some(&a), &notes));
+    }
 
     #[test]
     fn folding_hides_deeper_headings_only() {
@@ -204,6 +237,12 @@ mod tests {
             [0, 1, 3, 4]
         );
         assert_eq!(visible(&levels, &[true, true, false, false, false]), [0, 4]);
+        // The last heading folded, and a level skip (# then ###).
+        assert_eq!(
+            visible(&levels, &[false, false, false, false, true]),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(visible(&[1, 3, 2], &[true, false, false]), [0]);
         // A folded heading inside a folded one stays folded when shown again.
         assert_eq!(
             visible(&levels, &[false, true, true, false, false]),

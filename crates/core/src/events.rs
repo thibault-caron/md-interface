@@ -16,12 +16,19 @@ pub struct Heading {
     pub text: SharedString,
     /// Byte offset of the heading line in the document.
     pub offset: usize,
+    /// Its `#anchor` id: unique in the document, stable while the
+    /// headings above keep their text (names it across edits).
+    pub id: SharedString,
 }
 
 /// Emitted by the main area when the active document's headings change,
 /// or another tab becomes active (empty: no tab, or not markdown).
 #[derive(Debug, Clone, Default)]
-pub struct OutlineChanged(pub Rc<[Heading]>);
+pub struct OutlineChanged {
+    /// The document they belong to (`None`: no tab).
+    pub path: Option<PathBuf>,
+    pub headings: Rc<[Heading]>,
+}
 
 /// Emitted by a panel (the outline) to show this byte offset of the active
 /// document: the cursor goes there in Source, the Preview scrolls to it.
