@@ -293,3 +293,18 @@ Cost: the rules read our block model instead of pulldown-cmark events
 (keep `mdi_markdown` portable). The whole-text `lint(text, config)` stays
 as the interface, for rumdl. Do it together with P3.
 
+### 5. Outline: rebuild only when a heading changed [x]
+
+The heading list is rebuilt 300 ms after typing. `headings()` skips the
+parts of the tree without headings, so it costs per heading, not per
+block (12-15 ms for the 58k headings of the 8.5 MB test file). **Fix:** skip it when the reparse's old and new blocks hold no
+heading (the click already maps stale offsets to the current heading).
+**Pros:** O(window) per pause. **Cons:** one more condition.
+
+Done 2026-12-19: `Splice::headings` says whether a heading was among the
+replaced or new blocks; `SharedParse::headings_version` is the last
+version where that happened (or a whole parse). The outline skips its
+rebuild when nothing newer touched a heading, keeping the list's own
+version so `reveal` maps its stale offsets. An edit right after a heading
+still rebuilds (the window starts at it): conservative. The exhaustive
+insert/delete test asserts that every heading change is flagged.

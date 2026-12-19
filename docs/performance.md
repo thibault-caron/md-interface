@@ -32,7 +32,8 @@ the same CPU, RAM and frame times on big files; not adopted.
 
 ## Where we are (2026-12-19)
 
-Done: 6, 2, 1 (sum tree), parallel first parse, 4. Next: 5 and 7.
+Done: 6, 2, 1 (sum tree), parallel first parse, 4, 5. Next: 7 (in core
+redesign stage 2).
 
 P3 measured 2026-12-19 (dev build, 8.5 MB, headless window: `window.input`
 of one character, median of 30, rendering not included): **~4.1 ms per
@@ -86,15 +87,6 @@ save" step.
 - **Peak memory 1.8 GB** on that file in Source: not investigated yet.
 
 ## Open fixes
-
-### 5. Outline: rebuild only when a heading changed [ ]
-
-The heading list is rebuilt 300 ms after typing. `headings()` skips the
-parts of the tree without headings, so it costs per heading, not per
-block (12-15 ms for the 58k headings of the 8.5 MB test file). **Fix:** skip it when the reparse's old and new blocks hold no
-heading (the click already maps stale offsets to the current heading).
-**Pros:** O(window) per pause. **Cons:** one more condition.
-
 
 ### 7. Smaller blocks [ ]
 

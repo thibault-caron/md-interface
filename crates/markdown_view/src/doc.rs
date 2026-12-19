@@ -23,6 +23,10 @@ struct State {
     parsed: Rc<Parsed>,
     /// Bumped each time `parsed` changes; 0 until the first parse is done.
     version: u64,
+    /// The last version whose headings (levels, texts, ids) may differ
+    /// from the version before: a whole parse, or a re-parse that touched
+    /// a heading.
+    headings_version: u64,
     /// How the blocks of `version - 1` became those of `version`, when it
     /// was a re-parse around an edit.
     last_splice: Option<Splice>,
@@ -38,6 +42,7 @@ impl Default for State {
         Self {
             parsed: Rc::default(),
             version: 0,
+            headings_version: 0,
             last_splice: None,
             change: Change::NONE,
             parsing: None,
@@ -49,6 +54,13 @@ impl SharedParse {
     /// Changes each time the parse does; 0 until the first parse is done.
     pub fn version(&self) -> u64 {
         self.0.borrow().version
+    }
+
+    /// The last version whose headings may differ from the one before.
+    /// Headings read at version `v >= headings_version()` are current except
+    /// for their offsets (an edit before a heading moves it).
+    pub fn headings_version(&self) -> u64 {
+        self.0.borrow().headings_version
     }
 
     /// The latest parse (empty before the first one; behind the text while
@@ -103,6 +115,9 @@ impl SharedParse {
             if let Some(splice) = Rc::make_mut(&mut s.parsed).reparse(&text, change, MAX_SYNC_PARSE)
             {
                 s.version += 1;
+                if splice.headings {
+                    s.headings_version = s.version;
+                }
                 s.last_splice = Some(splice);
                 return true;
             }
@@ -110,6 +125,7 @@ impl SharedParse {
             s.parsed = Rc::new(mdi_markdown::parse(&text.slice(0..len)));
             s.change = Change::NONE;
             s.version += 1;
+            s.headings_version = s.version;
             s.last_splice = None;
             return true;
         }
@@ -125,6 +141,7 @@ impl SharedParse {
                 let mut s = state.borrow_mut();
                 s.parsed = Rc::new(parsed);
                 s.version += 1;
+                s.headings_version = s.version;
                 s.last_splice = None;
                 s.parsing = None;
             }
@@ -159,6 +176,15 @@ mod tests {
             assert_eq!((parse.version(), headings(&parse)), (2, 2));
             assert!(parse.splice_from(1).is_some());
             assert!(parse.splice_from(0).is_none());
+            assert_eq!(parse.headings_version(), 2, "a heading was added");
+            // A paragraph after it (the window starts at the heading).
+            parse.note_edit(9, 15, 15);
+            assert!(parse.sync("# A\n\n# B\n\npara\n".to_string(), cx, |_| panic!()));
+            assert_eq!(parse.headings_version(), 3);
+            // Typing in that paragraph: no heading touched.
+            parse.note_edit(12, 13, 16);
+            assert!(parse.sync("# A\n\n# B\n\npaxra\n".to_string(), cx, |_| panic!()));
+            assert_eq!((parse.version(), parse.headings_version()), (4, 3));
         });
     }
 

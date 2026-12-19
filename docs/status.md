@@ -16,12 +16,10 @@ _Last updated: 2026-12-19_
 
 Plan from the 2026-12-18 review: done (text-damaging bugs, lint freeze,
 stage 0 release figures, L1, cleanup L5, L7-L9 + B12/B16, R5-R13, UI tests,
-load/save split and timing). Remaining:
+load/save split and timing), and perf fix 5. Remaining:
 
-1. Perf fix 5: rebuild the outline only when a heading changed
-   ([performance.md](performance.md#open-fixes)).
-2. Core redesign stages 2-5 ([core-redesign.md](core-redesign.md)).
-3. Lint: a `"lint"` on/off setting, then more rules and rule options
+1. Core redesign stages 2-5 ([core-redesign.md](core-redesign.md)).
+2. Lint: a `"lint"` on/off setting, then more rules and rule options
    ([commands-and-lint.md](commands-and-lint.md)).
 
 In parallel: outline panel fold/unfold all and current-section

@@ -76,6 +76,11 @@ impl MainArea {
 
     fn show_outline(&mut self, ix: usize, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[ix];
+        // No heading touched since the list was made: keep it. Its offsets
+        // may be stale, which `reveal` handles (`version` stays the list's).
+        if tab.outline.version > 0 && tab.parse.headings_version() <= tab.outline.version {
+            return;
+        }
         let headings = tab.parse.read(headings);
         let outline = &mut tab.outline;
         outline.version = tab.parse.version();

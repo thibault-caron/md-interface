@@ -486,3 +486,46 @@ fn right_dock_keys(cx: &mut TestAppContext) {
     assert_eq!(shown("ctrl-alt-b", cx), (false, false));
     assert_eq!(shown("ctrl-alt-b", cx), (false, true), "reopens on git");
 }
+
+/// Fix 5: typing in a paragraph keeps the outline (no rebuild, nothing
+/// sent), and its now stale offsets still reveal the right heading.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn typing_in_a_paragraph_keeps_the_outline(cx: &mut TestAppContext) {
+    let text = "# A\n\npara\n\n## B\n";
+    let b = text.find("## B").unwrap();
+    let file = TempFile::new(text);
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        for key in ["ctrl-2", "ctrl-home", "down", "down"] {
+            window.press(key, cx);
+        }
+    })
+    .unwrap();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    let seen = watch_outline(window, cx);
+    cx.update_window(window.into(), |_, window, cx| window.input("xxx", cx))
+        .unwrap();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(
+        seen.borrow().is_empty(),
+        "outline resent: {:?}",
+        seen.borrow()
+    );
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |m, cx| m.reveal(b, window, cx));
+        window.input("^", cx);
+        window.press("ctrl-s", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(&file.0).unwrap(),
+        "# A\n\nxxxpara\n\n^## B\n"
+    );
+}

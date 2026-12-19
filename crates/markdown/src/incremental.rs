@@ -109,6 +109,10 @@ impl Change {
 pub struct Splice {
     pub old: Range<usize>,
     pub new_count: usize,
+    /// A heading was among the replaced or the new blocks. When false, the
+    /// headings' levels, texts and anchor ids are unchanged (only the
+    /// offsets of those after the edit moved).
+    pub headings: bool,
 }
 
 /// A window grows at most this many times before taking the rest of the text.
@@ -130,6 +134,7 @@ impl Parsed {
             return Some(Splice {
                 old: 0..0,
                 new_count: 0,
+                headings: false,
             });
         }
         let head = change.head.min(old_len).min(new_len);
@@ -258,6 +263,12 @@ impl Parsed {
             }
 
             let new_count = window.blocks.len();
+            let is_heading = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
+            let headings = window.blocks.iter().any(is_heading)
+                || self
+                    .blocks_from(first)
+                    .take(end_ix - first)
+                    .any(|b| is_heading(&b));
             let tree = self.spliced(first, from_top, end_ix, window);
             // They borrow the old tree.
             drop((c, old_labels));
@@ -265,6 +276,7 @@ impl Parsed {
             return Some(Splice {
                 old: first..end_ix,
                 new_count,
+                headings,
             });
         }
     }
@@ -342,14 +354,25 @@ mod tests {
         let mut change = Change::NONE;
         change.note(range.start, range.start + insert.len(), new.len());
         let full = parse(&new);
-        let done = parsed.reparse(&new, change, usize::MAX).is_some();
-        if done {
+        let heads = |p: &Parsed| -> Vec<(String, String)> {
+            p.heading_ids()
+                .map(|(b, id)| (b.inlines.text.clone(), id))
+                .collect()
+        };
+        let before = heads(&parsed);
+        let splice = parsed.reparse(&new, change, usize::MAX);
+        if let Some(splice) = &splice {
             assert_eq!(
                 parsed, full,
                 "edit {range:?} -> {insert:?}\n--- new text:\n{new}"
             );
+            // Fix 5: the outline skips a rebuild on `headings: false`.
+            assert!(
+                splice.headings || heads(&full) == before,
+                "headings changed but not flagged: {range:?} -> {insert:?}"
+            );
         }
-        done
+        splice.is_some()
     }
 
     fn boundaries(text: &str) -> Vec<usize> {
@@ -474,6 +497,36 @@ mod tests {
         }
         parsed.reparse(&text, change, usize::MAX).unwrap();
         assert_eq!(parsed, parse(&text));
+    }
+
+    /// Whether replacing `range` of `text` by `insert` flags headings.
+    fn flags_headings(text: &str, range: Range<usize>, insert: &str) -> bool {
+        let mut parsed = parse(text);
+        let mut new = text.to_string();
+        new.replace_range(range.clone(), insert);
+        let mut change = Change::NONE;
+        change.note(range.start, range.start + insert.len(), new.len());
+        parsed.reparse(&new, change, usize::MAX).unwrap().headings
+    }
+
+    #[test]
+    fn splice_flags_heading_changes_only() {
+        let text = "# A\n\npara one\n\npara two\n\n## B\n";
+        let at = |s: &str| text.find(s).unwrap();
+        // Typing in a paragraph between headings: not flagged.
+        assert!(!flags_headings(text, at("one")..at("one"), "x"));
+        // A new heading between two blocks.
+        let p2 = at("para two");
+        assert!(flags_headings(text, p2..p2, "### C\n\n"));
+        // Editing a heading's text.
+        assert!(flags_headings(text, at("B")..at("B"), "x"));
+        // `===` under a line turns the paragraph into a heading.
+        let end = at("para one") + "para one".len();
+        assert!(flags_headings(text, end..end, "\n==="));
+        // Removing the space after `##` makes it a paragraph.
+        assert!(flags_headings(text, at(" B")..at("B"), ""));
+        // An unclosed fence swallows the heading below.
+        assert!(flags_headings(text, p2..p2, "```\n"));
     }
 
     #[test]

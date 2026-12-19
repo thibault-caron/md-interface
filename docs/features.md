@@ -36,7 +36,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (the same heading in another file stays open) and last across edits and
   tab switches while the heading's text, and those of same-named headings
   above it, don't change (folds follow the `#anchor` id). It follows the active tab and is rebuilt from the
-  tab's parse (no parse of its own) 300 ms after typing stops; a click
+  tab's parse (no parse of its own) 300 ms after typing stops, only if
+  the edits touched a heading (typing in prose costs nothing); a click
   right after typing still lands on the heading.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
   `Ctrl+W` closes one.
