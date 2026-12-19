@@ -27,7 +27,7 @@ highlight. After that: terminal, git panel, Live mode
 ([roadmap.md](roadmap.md)).
 
 On gpui-kit 1.0.0. Waiting on upstream: the next release (lint pop-up
-fix #4859, not in 1.0). Next upstream task: the re-wrap PR for #4911 (plan agreed)
+fix #4859, not in 1.0). Re-wrap fix for #4911: PR #4920, awaiting review
 ([gpui-kit-upstream.md](gpui-kit-upstream.md)).
 
 ## Known problems

@@ -34,7 +34,11 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   the first visible buffer row. Tests asked: visible rows right in the
   same frame, row count converges to a full wrap's, stable scroll
   anchor. They offer their `#[ignore]` timing test in
-  `text_wrapper.rs`. Needed before resizable docks.
+  `text_wrapper.rs`. Needed before resizable docks. Our PR: #4920
+  (opened 2026-12-19, awaiting review). Tried in mdi (release, 9 MB
+  prose): smooth drag, ~50 s settle per wrap at <=44 % of a core, caret
+  and search land right; the wrap pauses while the window is hidden.
+  Work notes live in the gpui-kit clone, `docs/issue-4911/`.
 
 ## Related issues worth knowing
 
