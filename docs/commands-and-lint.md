@@ -30,8 +30,8 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
 
 ### Where the code goes
 
-- **Commands are pure functions** `(text, selections) -> Transaction`, in the
-  planned `markdown` crate (`commands/`). They need no UI, so they are unit
+- **Commands are pure functions** `(text, selections) -> Transaction`, in
+  `mdi_markdown` (`commands/`). They need no UI, so they are unit
   tested on strings.
 - **Lint rules** return diagnostics, each with an optional fix (a
   `Transaction`). Ours live in `mdi_markdown` (`lint/`, Cargo feature
@@ -100,7 +100,7 @@ MD032, MD040, MD047. The rules read their own pulldown-cmark pass
 results pushed into the editor's built-in diagnostics (gpui-component
 `DiagnosticSet`: squiggle + hover popover; the editor clears them on each
 edit). A later edit cancels a pending run, so results always match the
-text. Config keys come from `mdi_core::markdownlint` (nearest
+text. Config keys come from `main_area/src/markdownlint.rs` (nearest
 `.markdownlint.jsonc`/`.json`, keys in file order: serde_json
 `preserve_order`). Fix one captures the editor's `ToggleCodeActions`
 (`Ctrl+.`); its code-action menu needs `lsp_types::CodeAction`, which
@@ -114,8 +114,10 @@ markdownlint (B13, 2026-12-19).
 
 ### Done so far
 
-`commands::{toggle_bold, toggle_italic, toggle_task}`. Each takes the text
-and one selection; tests use `|` / `«...»` notation
+`commands::{toggle_bold, toggle_italic, toggle_strikethrough, toggle_code,
+heading_up, heading_down, indent_list, outdent_list, continue_list,
+format_table, next_cell, toggle_task, toc}`. Each takes the text and one
+selection; tests use `|` / `«...»` notation
 (`commands::test_util::run`). `MainArea::run_command` reads the active
 editor's text and selection, runs the command and applies the transaction.
 

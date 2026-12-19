@@ -29,9 +29,9 @@ B4-B7 unchanged, B3 worse (see B15).
    diagnostics, else lints in the background and fixes when done.
 4. [x] Panels describe their own status bar button and toggle action (L1):
    one `#[cfg]` block per panel in `workspace.rs` instead of three.
-5. [ ] Cleanup L5-L9, split `main_area/src/lib.rs` (L8), docs R6-R13 and
+5. [x] Cleanup L5-L9, split `main_area/src/lib.rs` (L8), docs R6-R13 and
    the perf figures in features.md.
-6. [ ] UI tests: outline, right dock, status bar, help palette (list below).
+6. [x] UI tests: outline, right dock, status bar, help palette (list below).
 
 Later: P3 (keystroke cost on big files), B13 (front matter), B14, B16, B17.
 
@@ -162,7 +162,7 @@ IDs continue from the step-4 report.
 - **B11** Outline offsets are only refreshed 300 ms after typing stops.
   Delete text above a heading and click it at once: the cursor lands too
   far (maybe inside a multibyte char). Fixed by plan step 2.
-- **B12** `main_area/src/outline.rs:101-107`: in Source, `reveal` moves the
+- **B12** [fixed 2026-12-19] `main_area/src/outline.rs:101-107`: in Source, `reveal` moves the
   cursor but does not focus the editor (the Preview branch does).
 - **B13** [fixed 2026-12-19: own detection at byte 0, as pulldown-cmark's
   option also matches mid-document] YAML front matter is not recognised: `title: A` above `---`
@@ -172,7 +172,7 @@ IDs continue from the step-4 report.
   (MD009 misses `"a   \r"`). Fix: strip a trailing `\r` in `Doc::line_range`.
 - **B15** `main_area/src/lint.rs:92-95`: an invalid `.markdownlint.json`
   sets the error banner on every lint run, on every tab, after each pause.
-- **B16** `panel_outline/src/lib.rs:29`: fold state is global, keyed by
+- **B16** [fixed 2026-12-19] `panel_outline/src/lib.rs:29`: fold state is global, keyed by
   (level, text, n): folding "## Notes" in a.md folds it in b.md too.
 - **B17** [fixed 2026-12-19: reported, no fix in code blocks] `lint/rules.rs:122`: the MD010 fix replaces tabs inside code
   blocks (breaks a Makefile snippet). markdownlint does too; consider
@@ -193,17 +193,17 @@ toggles for compiled-out panels, saving (unchanged).
 - **L4** Source highlight and Preview hold the same incremental-parse state
   machine (`views/highlight.rs:36-100`, `markdown_view/src/lib.rs:84-180`);
   shared by plan step 2 if the Preview reuses the highlighter's `Parsed`.
-- **L5** Outline fold keys recount duplicate headings, as
+- **L5** [fixed 2026-12-19] Outline fold keys recount duplicate headings, as
   `Parsed::heading_ids` already does. Fold by heading id (also helps B16).
 - **L6** File tree and outline draw the same tree row: a
   `shared::ui::tree_row` helper. ~-20 lines.
-- **L7** `core/src/settings.rs:136-166` rebuilds JSON per key to
+- **L7** [fixed 2026-12-19] `core/src/settings.rs:136-166` rebuilds JSON per key to
   deserialize it; read the three keys from the `Value` directly and drop
   `serde` from `mdi_core`. ~-15 lines.
-- **L8** `main_area/src/lib.rs` is 674 lines. Split: `links.rs` (open_link,
+- **L8** [fixed 2026-12-19] `main_area/src/lib.rs` is 674 lines. Split: `links.rs` (open_link,
   percent_decode), `commands.rs` (run_command, list/table/toc),
   `unsaved.rs` (close, confirm, save), `preview.rs`. Leaves ~280 lines.
-- **L9** Dead: `Document::text` (no callers); `GitPanel` implements
+- **L9** [fixed 2026-12-19] Dead: `Document::text` (no callers); `GitPanel` implements
   `EventEmitter<OpenFile>` but never emits it, yet `workspace.rs` subscribes.
 - Dependencies: all used; `cargo tree -d` duplicates all come from gpui.
 
@@ -212,21 +212,21 @@ toggles for compiled-out panels, saving (unchanged).
 Dependency rules hold (no direct `gpui`, no feature crate depends on
 another, portable crates stay portable).
 
-- **R5** `core/src/markdownlint.rs` (lint config file I/O) has one user,
+- **R5** [fixed 2026-12-19] `core/src/markdownlint.rs` (lint config file I/O) has one user,
   `main_area/src/lint.rs`. Move it there, or say in architecture.md why it
   is in `mdi_core`.
-- **R6** architecture.md says cfg lines live only in `workspace.rs`;
+- **R6** [fixed 2026-12-19] architecture.md says cfg lines live only in `workspace.rs`;
   AGENTS.md and development.md also allow `keymap.rs`. None mention the
   library features `gfm`/`lint` in `mdi_markdown`.
-- **R7/R8** architecture.md: "lint later", "a future `markdown` crate":
+- **R7/R8** [fixed 2026-12-19] architecture.md: "lint later", "a future `markdown` crate":
   both exist now.
-- **R9** The dependency diagram leaves out `main_area -> mdi_markdown`.
-- **R10** development.md:143 says bindings with context `None` work
+- **R9** [fixed 2026-12-19] The dependency diagram leaves out `main_area -> mdi_markdown`.
+- **R10** [fixed 2026-12-19] development.md:143 says bindings with context `None` work
   everywhere; app-wide bindings must use `Workspace` (keymap.rs comment).
-- **R11** markdown.md "Done so far" lists only three commands.
-- **R12** features.md: `Ctrl+.` (fix one lint issue) is the editor's own
+- **R11** [fixed 2026-12-19] markdown.md "Done so far" lists only three commands.
+- **R12** [fixed 2026-12-19] features.md: `Ctrl+.` (fix one lint issue) is the editor's own
   binding, so the help palette does not list it.
-- **R13** features.md "Build options": update after M1/M2.
+- **R13** [fixed 2026-12-19] features.md "Build options": update after M1/M2.
 
 ## Missing tests
 

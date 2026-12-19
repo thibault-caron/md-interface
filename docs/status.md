@@ -14,18 +14,14 @@ _Last updated: 2026-12-19_
 
 ## Next step
 
-Plan from the 2026-12-18 review (done: text-damaging bugs, lint freeze,
-stage 0 release figures, L1):
+Plan from the 2026-12-18 review: done (text-damaging bugs, lint freeze,
+stage 0 release figures, L1, cleanup L5, L7-L9 + B12/B16, R5-R13, UI tests,
+load/save split and timing). Remaining:
 
-1. Review cleanup: L5 + B16, B12, L7, L8, L9, R5, docs R6-R13; UI tests
-   for outline, right dock, status bar, help palette; split
-   `Document::load`/`save` into plain I/O (no GPUI, testable) and the
-   editor part, then time both on the 8.5 MB file ([roadmap.md](roadmap.md)). Item details:
-   `docs/history/checkpoint-report-2026-12-18.md`.
-2. Perf fix 5: rebuild the outline only when a heading changed
+1. Perf fix 5: rebuild the outline only when a heading changed
    ([performance.md](performance.md#open-fixes)).
-3. Core redesign stages 2-5 ([core-redesign.md](core-redesign.md)).
-4. Lint: a `"lint"` on/off setting, then more rules and rule options
+2. Core redesign stages 2-5 ([core-redesign.md](core-redesign.md)).
+3. Lint: a `"lint"` on/off setting, then more rules and rule options
    ([commands-and-lint.md](commands-and-lint.md)).
 
 In parallel: outline panel fold/unfold all and current-section

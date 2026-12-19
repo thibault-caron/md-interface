@@ -120,7 +120,7 @@ md-interface/
 ```
 app ──► main_area, panel_* ──► mdi_core ──► shared ──► gpui-kit
 main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
-                 └──► gpui-kit
+main_area ──► mdi_markdown   └──► gpui-kit
 mdi_core ──► mdi_text
 ```
 
@@ -133,7 +133,7 @@ mdi_core ──► mdi_text
   `shared` and library crates, **never on each other**.
 - **`mdi_markdown`** (folder `crates/markdown`) is a library crate, not a
   feature: markdown logic with no UI (parser, block model, incremental
-  re-parse, commands; lint later). Any feature crate may use it. It depends only on `mdi_text`,
+  re-parse, commands, lint). Any feature crate may use it. It depends only on `mdi_text`,
   `pulldown-cmark`, `sum_tree` (Zed's, a plain data structure) and `rayon`, never on GPUI or `mdi_core`, so other editors can reuse
   it ([portability.md](portability.md)); a test enforces this.
 - **`mdi_markdown_view`** (folder `crates/markdown_view`): the Preview,
@@ -170,11 +170,13 @@ Later: reload when the file changes, a command to open the file.
 
 Each panel is a Cargo feature of the `app` crate: `file-tree`, `outline`,
 `git`, `terminal` (all on by default). `cargo build --no-default-features` builds core,
-shared and the main area only. The `#[cfg(feature = ...)]` lines live only in
-`app/src/workspace.rs`, which is why feature crates must never depend on each
-other.
+shared and the main area only. The panels' `#[cfg(feature = ...)]` lines
+live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`
+(their keys), which is why feature crates must never depend on each other.
+Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
+task lists, strikethrough) and `lint` (the rules), both on by default.
 
 Today the panels are tiny, so leaving them out saves little: most of the build
 time and binary size is GPUI. That changes once the terminal (`alacritty_terminal`)
-and git (`gix`) panels are real. Markdown extensions will work the same way, as
-features of a future `markdown` crate (e.g. `gfm`).
+and git (`gix`) panels are real. Further markdown extensions will be
+features of `mdi_markdown` too, like `gfm`.

@@ -32,8 +32,10 @@ default, its name to `KNOWN_KEYS`, and a line in the `match` in
 
 Add it to `gpui_kit::actions!` in `crates/core/src/actions.rs`, bind it in
 `app/src/keymap.rs`, and handle it with `.on_action(cx.listener(..))` in
-`Workspace::render` (`app/src/workspace.rs`). Bindings with context `None`
-work everywhere; check the editor's own bindings (`Input` context, in
+`Workspace::render` (`app/src/workspace.rs`). App-wide bindings use context
+`Some("Workspace")`, never `None` (a `None` binding counts as matching at
+the deepest level and beats every context-specific one); check the
+editor's own bindings (`Input` context, in
 `gpui-base-*/src/input/`) for clashes on Linux.
 
 The help palette (`app/src/help.rs`) lists it by itself, from the keymap.

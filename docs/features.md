@@ -32,8 +32,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   lists and quotes), indented by level, one line each (long ones end in
   `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, or scrolls the
   Preview to it. A heading with subheadings has a chevron (`▾`/`▸`) that
-  folds them, like folders in the file tree; a heading stays folded across
-  edits and tab switches while its level and text don't change. It follows the active tab and is rebuilt from the
+  folds them, like folders in the file tree; folds belong to their file
+  (the same heading in another file stays open) and last across edits and
+  tab switches while the heading's text, and those of same-named headings
+  above it, don't change (folds follow the `#anchor` id). It follows the active tab and is rebuilt from the
   tab's parse (no parse of its own) 300 ms after typing stops; a click
   right after typing still lands on the heading.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
@@ -102,8 +104,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   it scrolls, so any number of problems costs ~4 ms to show (123k on
   8.5 MB, dev build). The nearest `.markdownlint.jsonc` /
   `.markdownlint.json` in the file's folder or above turns rules on/off
-  (unreadable file: a banner, default rules used). `Ctrl+.` fixes the
-  problem under the cursor (else the first fixable one on its line);
+  (unreadable file: a banner, default rules used). `Ctrl+.` (the editor's own
+  key, so the help palette doesn't list it) fixes the problem under the cursor (else the first fixable one on its line);
   `Alt+Shift+L` fixes all, as one undo step, from the current results
   (right after typing: once a background run ends; typing meanwhile
   cancels it).
