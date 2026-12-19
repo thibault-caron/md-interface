@@ -235,14 +235,37 @@ fn ctrl_dot_fixes_the_lint_problem_on_the_line(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn alt_shift_l_fixes_all_lint_problems(cx: &mut TestAppContext) {
-    let fixed = run(cx, "# Title\nSome text^   \n\n\n- a", &[Key("alt-shift-l")]);
+    let fixed = run(
+        cx,
+        "# Title\nSome text^   \n\n\n- a",
+        &[Key("alt-shift-l"), Park],
+    );
     assert_eq!(fixed, "# Title\n\nSome text^\n\n- a\n");
+}
+
+/// Lint already ran: the fixes apply at once, from its diagnostics.
+#[gpui_kit::test]
+fn alt_shift_l_uses_current_diagnostics(cx: &mut TestAppContext) {
+    let fixed = run(cx, "# Title\nSome text^   \n", &[Park, Key("alt-shift-l")]);
+    assert_eq!(fixed, "# Title\n\nSome text^\n");
+}
+
+/// Right after typing: lints the new text first, then fixes.
+#[gpui_kit::test]
+fn alt_shift_l_right_after_typing(cx: &mut TestAppContext) {
+    let steps = [Park, Type("   \n\n\nmore"), Key("alt-shift-l"), Park];
+    let fixed = run(cx, "# Title\n\ntext^\n", &steps);
+    assert_eq!(fixed, "# Title\n\ntext\n\nmore^\n");
 }
 
 /// Every fix after the cursor: used to panic ("offset below 0").
 #[gpui_kit::test]
 fn alt_shift_l_with_cursor_before_all_fixes(cx: &mut TestAppContext) {
-    let fixed = run(cx, "# Title^\n\ntext\n\n\n\nmore\n", &[Key("alt-shift-l")]);
+    let fixed = run(
+        cx,
+        "# Title^\n\ntext\n\n\n\nmore\n",
+        &[Key("alt-shift-l"), Park],
+    );
     assert_eq!(fixed, "# Title^\n\ntext\n\nmore\n");
 }
 

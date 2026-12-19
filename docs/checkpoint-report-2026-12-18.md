@@ -25,7 +25,8 @@ B4-B7 unchanged, B3 worse (see B15).
    `mdi_markdown_view::SharedParse`, driven by `MainArea`; B11 fixed by
    mapping a stale click to the same heading in the current parse (the
    list itself still waits 300 ms). Fixes L3, L4 too.
-3. [ ] Fix all lint off the UI thread (P4).
+3. [x] Fix all lint off the UI thread (P4): reuses the current
+   diagnostics, else lints in the background and fixes when done.
 4. [ ] Panels describe their own status bar button and toggle action (L1):
    one `#[cfg]` block per panel in `workspace.rs` instead of three.
 5. [ ] Cleanup L5-L9, split `main_area/src/lib.rs` (L8), docs R6-R13 and

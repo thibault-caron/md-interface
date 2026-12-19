@@ -24,12 +24,19 @@ use crate::MainArea;
 
 /// Quiet time after the last edit before linting.
 const DEBOUNCE: Duration = Duration::from_millis(400);
+/// Above this size a run costs ~0.5 s of CPU (8.5 MB: 464 ms, debug), so
+/// wait for a longer pause: `BIG_DEBOUNCE`.
+const BIG_FILE: usize = 1 << 20;
+const BIG_DEBOUNCE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(crate) struct Lint {
     /// The last run's results, for the text as it is now (empty after an
     /// edit until the next run).
     diagnostics: Vec<Diagnostic>,
+    /// `diagnostics` belong to the current text (false from an edit until
+    /// the next run ends).
+    fresh: bool,
     /// The pending run; replacing it cancels it.
     task: Option<Task<()>>,
 }
@@ -75,6 +82,14 @@ impl ConfigCache {
     }
 }
 
+/// The work of one lint run of the file at `path`, holding `rope`, to run
+/// in the background.
+fn job(path: &Path, configs: &ConfigCache, rope: Rope) -> impl Future<Output = Outcome> + use<> {
+    let dir = path.parent().map(Path::to_path_buf);
+    let configs = configs.clone();
+    async move { run(&rope.to_string(), dir.as_deref(), &configs) }
+}
+
 /// Lints `text` with the `.markdownlint.json(c)` that applies in `dir`.
 fn run(text: &str, dir: Option<&Path>, configs: &ConfigCache) -> Outcome {
     let (config, config_error) = configs.get(dir);
@@ -95,19 +110,22 @@ impl MainArea {
             return;
         }
         tab.lint.diagnostics.clear();
+        tab.lint.fresh = false;
         let editor = tab.document.editor.clone();
         // Any edit replaces this task, so the text can't change before the
         // result is shown.
         let rope = editor.read(cx).text().clone();
-        let dir = tab.document.path.parent().map(Path::to_path_buf);
-        let configs = self.lint_configs.clone();
+        let delay = match (debounce, rope.len() > BIG_FILE) {
+            (false, _) => None,
+            (true, false) => Some(DEBOUNCE),
+            (true, true) => Some(BIG_DEBOUNCE),
+        };
+        let job = job(&tab.document.path, &self.lint_configs, rope);
         tab.lint.task = Some(cx.spawn(async move |this, cx| {
-            if debounce {
-                cx.background_executor().timer(DEBOUNCE).await;
+            if let Some(delay) = delay {
+                cx.background_executor().timer(delay).await;
             }
-            let outcome = cx
-                .background_spawn(async move { run(&rope.to_string(), dir.as_deref(), &configs) })
-                .await;
+            let outcome = cx.background_spawn(job).await;
             this.update(cx, |this, cx| this.show_lint(editor, outcome, cx))
                 .ok();
         }));
@@ -139,6 +157,7 @@ impl MainArea {
             cx.notify();
         });
         tab.lint.diagnostics = outcome.diagnostics;
+        tab.lint.fresh = true;
     }
 
     /// `Ctrl+.`: fixes the problem under the cursor, else the first fixable
@@ -175,29 +194,53 @@ impl MainArea {
         true
     }
 
-    /// `Alt+Shift+L`: every fix that applies, as one undo step. Lints the
-    /// current text first, so it also works right after typing.
+    /// `Alt+Shift+L`: every fix that applies, as one undo step. Uses the
+    /// current diagnostics; right after typing, lints first (in the
+    /// background) and fixes when that run ends. An edit meanwhile cancels.
     pub(crate) fn fix_all_lint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         if tab.document.kind != FileKind::Markdown {
             return;
         }
         let editor = tab.document.editor.clone();
-        let dir: Option<PathBuf> = tab.document.path.parent().map(Path::to_path_buf);
-        let (text, cursor) = {
-            let state = editor.read(cx);
-            (state.text().to_string(), state.selected_range().start)
-        };
-        let outcome = run(&text, dir.as_deref(), &self.lint_configs);
-        // Keep the cursor where it was, not after the last fix.
-        let fixes = lint::fix_all(&outcome.diagnostics);
-        let cursor = fixes.map_offset(cursor);
-        fixes
-            .with_selection(cursor..cursor)
-            .apply(&editor, window, cx);
+        if tab.lint.fresh {
+            apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
+            return;
+        }
+        let job = job(
+            &tab.document.path,
+            &self.lint_configs,
+            editor.read(cx).text().clone(),
+        );
+        tab.lint.task = Some(cx.spawn_in(window, async move |this, cx| {
+            let outcome = cx.background_spawn(job).await;
+            this.update_in(cx, |this, window, cx| {
+                this.show_lint(editor.clone(), outcome, cx);
+                if let Some(tab) = this.tabs.iter().find(|t| t.document.editor == editor) {
+                    apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
+                }
+            })
+            .ok();
+        }));
     }
+}
+
+/// Applies every fix in `diagnostics` as one undo step, keeping the cursor
+/// where it was (not after the last fix).
+fn apply_fix_all(
+    diagnostics: &[Diagnostic],
+    editor: &Entity<EditorState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let cursor = editor.read(cx).selected_range().start;
+    let fixes = lint::fix_all(diagnostics);
+    let cursor = fixes.map_offset(cursor);
+    fixes
+        .with_selection(cursor..cursor)
+        .apply(editor, window, cx);
 }
 
 /// Where to underline: a problem at a single point (a missing blank line or

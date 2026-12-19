@@ -282,7 +282,7 @@ block (12-15 ms for the 58k headings of the 8.5 MB test file). **Fix:** skip it 
 heading (the click already maps stale offsets to the current heading).
 **Pros:** O(window) per pause. **Cons:** one more condition.
 
-### 4. Lint: less work on big files [ ]
+### 4. Lint: less work on big files [x]
 
 The whole file is linted 400 ms after each pause (464 ms CPU on 8.5 MB,
 off the UI thread) with its own pulldown-cmark pass. Options: lint big
@@ -290,6 +290,10 @@ files (over ~1 MB) only on save or after a longer pause (simple); lint
 only the changed lines for the line rules (MD009, MD010, MD012...)
 (complex, the structural rules still need the whole text). Decide with
 plan step 3 (Fix all off the UI thread).
+
+Done (2026-12-19), the simple option: over 1 MB, lint after a 2 s pause
+instead of 400 ms. Fix all no longer lints on the UI thread: it uses the
+current diagnostics, or lints in the background first.
 
 ### 7. Smaller blocks [ ]
 

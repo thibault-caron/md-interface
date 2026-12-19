@@ -95,13 +95,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   left dock.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
   (`mdi_markdown::lint`, 10 rules so far) run off the UI thread when a file
-  opens and 400 ms after typing stops. Problems are underlined (warning
+  opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they disappear while typing
   and come back after the next run. The nearest `.markdownlint.jsonc` /
   `.markdownlint.json` in the file's folder or above turns rules on/off
   (unreadable file: a banner, default rules used). `Ctrl+.` fixes the
   problem under the cursor (else the first fixable one on its line);
-  `Alt+Shift+L` fixes all, as one undo step.
+  `Alt+Shift+L` fixes all, as one undo step, from the current results
+  (right after typing: once a background run ends; typing meanwhile
+  cancels it).
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
   [desktop-integration.md](desktop-integration.md)), Wayland shows the MI
