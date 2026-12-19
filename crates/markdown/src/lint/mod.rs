@@ -267,5 +267,12 @@ mod tests {
         // MD022 and MD032 both want a blank line at the same place.
         assert_eq!(fixed("# Title\n- a\n"), "# Title\n\n- a\n");
         assert_eq!(fixed("#Title   \n\n\n\ntext"), "# Title\n\ntext\n");
+        // MD012 + MD047 at the end of the text: the MD047 fix turns the
+        // last line into a new blank line, so a second run finishes it.
+        let once = fixed("a\n\n\n ");
+        assert_eq!(once, "a\n\n\n");
+        assert_eq!(fixed(&once), "a\n\n");
+        assert!(lint("a\n\n", &Config::default()).is_empty());
+        assert_eq!(fixed("a   "), "a\n");
     }
 }

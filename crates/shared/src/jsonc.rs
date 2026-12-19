@@ -83,6 +83,21 @@ mod tests {
     }
 
     #[test]
+    fn unterminated_block_comment_is_invalid_json_not_a_panic() {
+        let stripped = strip("{ \"a\": 1 /* open");
+        assert!(serde_json::from_str::<serde_json::Value>(&stripped).is_err());
+    }
+
+    #[test]
+    fn a_string_ending_in_a_backslash_ends_there() {
+        // `"a\\"` is the string `a\`: the quote after it closes it.
+        let input = r#"{"a": "a\\", "b": 1, // c
+        }"#;
+        let value: serde_json::Value = serde_json::from_str(&strip(input)).unwrap();
+        assert_eq!(value, serde_json::json!({ "a": "a\\", "b": 1 }));
+    }
+
+    #[test]
     fn keeps_escaped_quotes_in_strings() {
         assert_eq!(strip(r#"{"a": "x\"//y"}"#), r#"{"a": "x\"//y"}"#);
     }

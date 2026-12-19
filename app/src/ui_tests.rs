@@ -370,3 +370,119 @@ fn panel_keys_toggle_their_panels(cx: &mut TestAppContext) {
     assert_eq!(shown(Some("ctrl-`"), cx), (false, true));
     assert_eq!(shown(Some("ctrl-shift-o"), cx), (true, true));
 }
+
+/// The workspace in `window`.
+fn workspace(window: WindowHandle<Root>, cx: &mut TestAppContext) -> gpui_kit::Entity<Workspace> {
+    cx.update_window(window.into(), |root, _, cx| {
+        let root = root.downcast::<Root>().unwrap();
+        let view = root.read(cx).view().clone();
+        view.downcast::<Workspace>().unwrap()
+    })
+    .unwrap()
+}
+
+/// Every outline the main area sends from now on, as heading texts.
+#[cfg(feature = "outline")]
+fn watch_outline(
+    window: WindowHandle<Root>,
+    cx: &mut TestAppContext,
+) -> std::rc::Rc<std::cell::RefCell<Vec<Vec<String>>>> {
+    let seen = std::rc::Rc::<std::cell::RefCell<Vec<Vec<String>>>>::default();
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let sink = seen.clone();
+    cx.update(|cx| {
+        cx.subscribe(&main, move |_, event: &mdi_core::OutlineChanged, _| {
+            let texts = event.headings.iter().map(|h| h.text.to_string()).collect();
+            sink.borrow_mut().push(texts);
+        })
+        .detach()
+    });
+    seen
+}
+
+/// The outline follows the active tab: none for a `.txt` file, the
+/// headings again when going back.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn outline_lists_the_active_tabs_headings(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n\n## B\n");
+    let other = TempFile::named("notes.txt", "# not a heading\n");
+    let window = open(cx, &file);
+    let seen = watch_outline(window, cx);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |m, cx| m.open(other.0.clone(), window, cx));
+        main.update(cx, |m, cx| m.activate(0, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let seen = seen.borrow();
+    assert_eq!(seen.first(), Some(&Vec::<String>::new()), "the .txt tab");
+    assert_eq!(seen.last(), Some(&vec!["A".to_string(), "B".to_string()]));
+}
+
+/// A heading typed in Source shows in the outline once typing stops.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn outline_updates_after_an_edit(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n");
+    let window = open(cx, &file);
+    let seen = watch_outline(window, cx);
+    for key in ["ctrl-2", "ctrl-end"] {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+    }
+    cx.update_window(window.into(), |_, window, cx| window.input("\n# C\n", cx))
+        .unwrap();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(
+        seen.borrow().last(),
+        Some(&vec!["A".to_string(), "C".to_string()])
+    );
+}
+
+/// B12: revealing a heading in Source puts the cursor there and gives the
+/// editor the keyboard.
+#[gpui_kit::test]
+fn reveal_in_source_moves_the_cursor_and_focuses(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n\n## B\n");
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        window.press("ctrl-2", cx);
+        // Keyboard elsewhere first: the reveal must bring it back.
+        window.blur(cx);
+        main.update(cx, |m, cx| m.reveal(5, window, cx));
+        window.input("^", cx);
+        window.press("ctrl-s", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "# A\n\n^## B\n");
+}
+
+/// `Ctrl+Shift+G` switches the right dock to the git panel, and
+/// `Ctrl+Alt+B` hides the whole dock.
+#[cfg(all(feature = "outline", feature = "git"))]
+#[gpui_kit::test]
+fn right_dock_keys(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n");
+    let window = open(cx, &file);
+    let ws = workspace(window, cx);
+    let shown = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+        ws.read_with(cx, |ws, cx| {
+            let dock = ws.right.read(cx);
+            (
+                dock.is_panel_visible(panel_outline::PANEL_ID, cx),
+                dock.is_panel_visible(panel_git::PANEL_ID, cx),
+            )
+        })
+    };
+    assert_eq!(shown("ctrl-shift-g", cx), (false, true));
+    assert_eq!(shown("ctrl-alt-b", cx), (false, false));
+    assert_eq!(shown("ctrl-alt-b", cx), (false, true), "reopens on git");
+}
