@@ -78,7 +78,7 @@ goals.)
   workspace code and upstream `gpui` (we use the `gpui-pre`
   snapshot): port code from them, don't depend
   on them.
-- `gpui-kit` 0.13 needs **Rust 1.100 or newer**.
+- `gpui-kit` (since 0.13) needs **Rust 1.100 or newer**.
 
 ## Three modes in one tab
 

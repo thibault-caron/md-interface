@@ -26,8 +26,8 @@ In parallel: outline panel fold/unfold all and current-section
 highlight. After that: terminal, git panel, Live mode
 ([roadmap.md](roadmap.md)).
 
-Waiting on upstream: upgrade gpui-kit at its next release (lint pop-up
-fix #4859). Next upstream task: the re-wrap PR for #4911 (plan agreed)
+On gpui-kit 1.0.0. Waiting on upstream: the next release (lint pop-up
+fix #4859, not in 1.0). Next upstream task: the re-wrap PR for #4911 (plan agreed)
 ([gpui-kit-upstream.md](gpui-kit-upstream.md)).
 
 ## Known problems

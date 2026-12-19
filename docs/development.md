@@ -6,7 +6,7 @@ panel, a setting, an action), styling and gotchas:
 
 ## Toolchain
 
-- **Rust 1.100 or newer** (needed by `gpui-kit` 0.13). The workspace declares
+- **Rust 1.100 or newer** (needed by `gpui-kit` since 0.13). The workspace declares
   `rust-version = "1.100"`, so an older compiler fails with a clear message.
 - Use a single rustup-managed `stable` toolchain and update it in place with
   `rustup update stable`. There is deliberately no `rust-toolchain.toml`,

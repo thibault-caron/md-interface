@@ -2,7 +2,7 @@
 
 What we know about [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit)
 (our UI kit: `gpui-base` = editor engine, `gpui-component` = widgets,
-`gpui-kit` = facade). Checked 2026-12-19, at gpui-kit 1.0.0; we use 0.13.0.
+`gpui-kit` = facade). Checked 2026-12-19, at gpui-kit 1.0.0; we use 1.0.0.
 
 ## Releases
 

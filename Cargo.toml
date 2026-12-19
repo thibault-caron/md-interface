@@ -14,7 +14,7 @@ rust-version = "1.100"
 # `tree-sitter`: only for the editor's real status colors (warning
 # underline, diagnostic popup); without it they are transparent stubs. No
 # grammar for markdown: our own parser highlights it (docs/editor.md).
-gpui-kit = { version = "0.13", features = ["tree-sitter"] }
+gpui-kit = { version = "1.0", features = ["tree-sitter"] }
 anyhow = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "6"
