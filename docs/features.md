@@ -134,8 +134,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (`app/src/gpu.rs`). Idle on a text file: ~68 MB instead of ~200 MB on an
   Intel + NVIDIA laptop, and the NVIDIA GPU stays asleep. Skipped when the
   user picked a GPU (`DRI_PRIME`, `prime-run`, `VK_*` variables,
-  `ZED_DEVICE_ID`). Limit: no OpenGL fallback, so if Vulkan fails on that
-  GPU no window appears; `"gpu_drivers": "all"` restores GPUI's default.
+  `ZED_DEVICE_ID`). If the window can't open that way (broken driver),
+  the app restarts once with every driver; `"gpu_drivers": "all"` always
+  uses GPUI's default.
   Windows and macOS need nothing like it: GPUI uses Direct3D 11 (Windows)
   or Metal, and loads only the driver of the GPU it renders on.
 - **One parse per markdown file:** the Source colors, the Preview and the

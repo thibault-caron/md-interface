@@ -84,3 +84,34 @@ mapped on our dual-GPU laptop; numbers in
   hardware adapter or not the compositor's GPU). Every installed Vulkan
   driver (NVIDIA too) is still loaded; only `VK_LOADER_DRIVERS_SELECT`
   avoids that ([desktop-integration.md](desktop-integration.md)).
+
+### What to remove in mdi once it is fixed
+
+Check what a fixed engine (new gpui-kit release, or gpui-fast) loads: run
+mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
+`grep -c -E 'nvidia|libgallium|libLLVM' /proc/$(pgrep -x mdi)/maps`
+(Intel screen; for an NVIDIA screen look for `libvulkan_intel`/`iris`).
+
+- **Only OpenGL fixed** (what zed#65755, zed#63346 and gpui-fast do;
+  `libgallium`/`libLLVM` gone, `nvidia` still there): in
+  `app/src/gpu.rs`, drop the OpenGL part: `USER_EGL`, `NO_EGL_VENDOR`,
+  the `__EGL_VENDOR_LIBRARY_FILENAMES` push in `plan()`, its test
+  expectations, and "turns OpenGL off" in `docs/features.md`. Keep the
+  Vulkan driver choice.
+- **Fully fixed** (only the screen GPU's Vulkan driver mapped): remove
+  - `app/src/gpu.rs`, `mod gpu` and its two calls in `app/src/main.rs`
+    (`keep_display_driver_only`, `retry_with_all_drivers`; the `match`
+    on `opened.await` goes back to `opened.await?`);
+  - the `gpu_drivers` setting: `GpuDrivers`, its field, `KNOWN_KEYS`
+    entry, parse arm and tests in `crates/core/src/settings.rs`, the
+    re-export in `crates/core/src/lib.rs`, the README example;
+  - in `crates/shared/src/process.rs`, `set_by_app`, `app_set_vars` and
+    `SET_BY_APP`; `command()` becomes a plain `Command::new` (keep it, or
+    replace its callers);
+  - the docs: the "Only the screen's GPU driver" item in
+    `docs/features.md`, the dual-GPU paragraph in
+    `docs/desktop-integration.md`, the "Starting another program" item in
+    `docs/development.md`, and this section (keep a line in the history).
+- Users who set `"gpu_drivers"` then get an "unknown key" warning; keep
+  the key as ignored for a release if that matters.
+
