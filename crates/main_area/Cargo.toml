@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+serde_json.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
 mdi_markdown.workspace = true

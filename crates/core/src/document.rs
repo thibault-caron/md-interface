@@ -111,41 +111,89 @@ impl SavedText {
     }
 }
 
+/// A file read and decoded (UTF-8, BOM, line endings). Plain I/O, no
+/// GPUI: can run off the UI thread.
+pub struct LoadedFile {
+    pub text: String,
+    pub format: FileFormat,
+}
+
+impl LoadedFile {
+    pub fn read(path: &Path) -> io::Result<Self> {
+        let (text, format) = FileFormat::decode(std::fs::read(path)?)?;
+        Ok(Self { text, format })
+    }
+}
+
+/// What a save writes: the text as it was when the save started. Plain
+/// data, no GPUI: [`SaveJob::write`] can run off the UI thread.
+pub struct SaveJob {
+    path: PathBuf,
+    format: FileFormat,
+    text: Rope,
+}
+
+impl SaveJob {
+    /// Writes the text to disk, through a temporary file renamed over the
+    /// original, so a crash never leaves a half-written file. Line endings
+    /// and BOM are written back as the file had them.
+    pub fn write(&self) -> io::Result<()> {
+        let text = self.text.to_string();
+        write_atomic(&self.path, self.format.encode(&text).as_bytes())
+    }
+}
+
 impl Document {
+    /// Reads `path` and opens it in a new editor.
     pub fn load(path: PathBuf, window: &mut Window, cx: &mut App) -> io::Result<Self> {
-        let (text, format) = FileFormat::decode(std::fs::read(&path)?)?;
+        let file = LoadedFile::read(&path)?;
+        Ok(Self::new(path, file, window, cx))
+    }
+
+    /// The editor for a file already read. UI thread (the editor is a GPUI
+    /// entity).
+    pub fn new(path: PathBuf, file: LoadedFile, window: &mut Window, cx: &mut App) -> Self {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .line_number(true)
                 .soft_wrap(true)
-                .default_value(text)
+                .default_value(file.text)
         });
         let saved = SavedText::new(editor.read(cx).text().clone());
-        Ok(Self {
+        Self {
             kind: FileKind::from_path(&path),
             path,
             editor,
             dirty: false,
-            format,
+            format: file.format,
             saved,
-        })
+        }
     }
 
-    /// The whole text. Copies it: fine for saving, avoid in hot paths.
-    pub fn text(&self, cx: &App) -> SharedString {
-        self.editor.read(cx).value()
-    }
-
-    /// Writes the text to disk, through a temporary file renamed over the
-    /// original, so a crash never leaves a half-written file. Line endings
-    /// and BOM are written back as the file had them.
+    /// Saves now: [`Self::save_job`], [`SaveJob::write`], [`Self::saved`].
     pub fn save(&mut self, cx: &App) -> io::Result<()> {
-        let state = self.editor.read(cx);
-        let value = state.value();
-        write_atomic(&self.path, self.format.encode(&value).as_bytes())?;
-        self.saved = SavedText::new(state.text().clone());
-        self.dirty = false;
+        let job = self.save_job(cx);
+        job.write()?;
+        self.saved(job);
         Ok(())
+    }
+
+    /// A snapshot of the text to write (cheap: the rope is shared).
+    pub fn save_job(&self, cx: &App) -> SaveJob {
+        SaveJob {
+            path: self.path.clone(),
+            format: self.format,
+            text: self.editor.read(cx).text().clone(),
+        }
+    }
+
+    /// Records a finished save. Call before any later edit is noted: the
+    /// document becomes clean (edits made while a background save runs
+    /// will need their own handling, roadmap "Background file load and
+    /// save").
+    pub fn saved(&mut self, job: SaveJob) {
+        self.saved = SavedText::new(job.text);
+        self.dirty = false;
     }
 
     /// Updates `dirty` from the editor's `InputEditsEvent`: undoing back to

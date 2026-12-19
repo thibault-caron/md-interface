@@ -1,7 +1,7 @@
 //! Reads a project's `.markdownlint.jsonc` / `.markdownlint.json`, so lint
-//! matches CI and other editors. Returns the keys in file order; the caller
-//! feeds them to `mdi_markdown::lint::Config::set` (this crate does not
-//! depend on `mdi_markdown`).
+//! matches CI and other editors. Returns the keys in file order, for
+//! `mdi_markdown::lint::Config::set` (`lint.rs`). File I/O, so it stays out
+//! of the portable `mdi_markdown`.
 
 use std::path::{Path, PathBuf};
 
@@ -70,6 +70,22 @@ mod tests {
     fn bad_files_are_errors() {
         assert!(parse("{ nope").is_err());
         assert!(parse("[1]").is_err());
+    }
+
+    #[test]
+    fn jsonc_wins_over_json_and_a_bom_is_fine() {
+        let dir =
+            std::env::temp_dir().join(format!("mdi-markdownlint-jsonc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".markdownlint.json"), r#"{"MD009": true}"#).unwrap();
+        std::fs::write(
+            dir.join(".markdownlint.jsonc"),
+            "\u{feff}{\"MD010\": false}",
+        )
+        .unwrap();
+        let found = find(&dir).map(|p| read(&p));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(found, Some(Ok(vec![("MD010".to_string(), false)])));
     }
 
     #[test]

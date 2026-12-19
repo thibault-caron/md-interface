@@ -8,11 +8,10 @@ pub mod document;
 pub mod edit;
 pub mod events;
 pub mod file_format;
-pub mod markdownlint;
 pub mod settings;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
-pub use document::{Document, ViewMode};
+pub use document::{Document, LoadedFile, SaveJob, ViewMode};
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{Heading, OpenFile, OutlineChanged, RevealOffset};
 pub use file_format::FileFormat;

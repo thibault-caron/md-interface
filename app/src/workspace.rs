@@ -56,7 +56,9 @@ impl Workspace {
             subscriptions.push(cx.subscribe(
                 &main,
                 move |_, _, event: &mdi_core::OutlineChanged, cx| {
-                    panel.update(cx, |o, cx| o.set_headings(event.path.clone(), event.headings.clone(), cx))
+                    panel.update(cx, |o, cx| {
+                        o.set_headings(event.path.clone(), event.headings.clone(), cx)
+                    })
                 },
             ));
             right.update(cx, |dock, cx| dock.add_panel(Box::new(outline), cx));
@@ -64,7 +66,6 @@ impl Workspace {
         #[cfg(feature = "git")]
         {
             let git = cx.new(|_| panel_git::GitPanel::new(root.clone()));
-            subscriptions.push(cx.subscribe_in(&git, window, Self::on_open_file));
             right.update(cx, |dock, cx| dock.add_panel(Box::new(git), cx));
         }
         #[cfg(feature = "terminal")]

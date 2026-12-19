@@ -79,7 +79,7 @@ impl ConfigCache {
     /// could not be read. The error is returned only when the file is
     /// (re)read, so the banner does not come back on every run.
     fn get(&self, dir: Option<&Path>) -> (Config, Option<String>) {
-        let Some(path) = dir.and_then(mdi_core::markdownlint::find) else {
+        let Some(path) = dir.and_then(crate::markdownlint::find) else {
             return (Config::default(), None);
         };
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -90,7 +90,7 @@ impl ConfigCache {
         {
             return (cached.config.clone().unwrap_or_default(), None);
         }
-        let config = mdi_core::markdownlint::read(&path)
+        let config = crate::markdownlint::read(&path)
             .map(|keys| Config::from_keys(keys.iter().map(|(k, on)| (k.as_str(), *on))));
         let error = config.as_ref().err().cloned();
         let shown = config.clone().unwrap_or_default();

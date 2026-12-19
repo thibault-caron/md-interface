@@ -15,10 +15,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::Global;
-use serde::Deserialize;
+use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeSetting {
     #[default]
     Dark,
@@ -28,8 +27,7 @@ pub enum ThemeSetting {
 }
 
 /// Which GPU drivers the app may load (Linux). See `app/src/gpu.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GpuDrivers {
     /// Only the Vulkan driver of the GPU that drives the screen, no OpenGL:
     /// ~140 MB less RAM on an Intel + NVIDIA laptop.
@@ -40,8 +38,7 @@ pub enum GpuDrivers {
     All,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default)]
 pub struct Settings {
     pub theme: ThemeSetting,
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
@@ -53,7 +50,6 @@ pub struct Settings {
     pub content_font_size: Option<f32>,
     /// `Ctrl+=` / `Ctrl+-`: px added to the content size, this session only
     /// (`Ctrl+0` resets it; the file is not changed).
-    #[serde(skip)]
     pub content_zoom: f32,
     /// Read once, before the window opens: a change needs a restart.
     pub gpu_drivers: GpuDrivers,
@@ -132,7 +128,7 @@ impl Settings {
         let mut warnings = Vec::new();
         let mut settings = Self::default();
 
-        let value: serde_json::Value = match serde_json::from_str(&shared::jsonc::strip(text)) {
+        let value: Value = match serde_json::from_str(&shared::jsonc::strip(text)) {
             Ok(value) => value,
             Err(err) => {
                 return (
@@ -154,30 +150,43 @@ impl Settings {
                 continue;
             }
             // One key at a time, so a bad value only resets that key.
-            let single = serde_json::json!({ key: value });
-            match serde_json::from_value::<Settings>(single) {
-                Ok(parsed) => match key.as_str() {
-                    "theme" => settings.theme = parsed.theme,
-                    "gpu_drivers" => settings.gpu_drivers = parsed.gpu_drivers,
-                    "ui_font_size" | "content_font_size" => {
-                        let size = parsed.ui_font_size.or(parsed.content_font_size);
-                        if size.is_some_and(|s| !FONT_SIZES.contains(&s)) {
-                            warnings.push(format!(
-                                "\"{key}\" must be between {} and {}; using default",
-                                FONT_SIZES.start(),
-                                FONT_SIZES.end()
-                            ));
-                        } else if key == "ui_font_size" {
-                            settings.ui_font_size = size;
-                        } else {
-                            settings.content_font_size = size;
-                        }
-                    }
-                    _ => unreachable!("every KNOWN_KEYS entry is handled"),
+            let bad = |expected: &str| {
+                format!("invalid value for \"{key}\" (expected {expected}); using default")
+            };
+            match key.as_str() {
+                "theme" => match value.as_str() {
+                    Some("dark") => settings.theme = ThemeSetting::Dark,
+                    Some("light") => settings.theme = ThemeSetting::Light,
+                    Some("system") => settings.theme = ThemeSetting::System,
+                    _ => warnings.push(bad("\"dark\", \"light\" or \"system\"")),
                 },
-                Err(err) => warnings.push(format!(
-                    "invalid value for \"{key}\" ({err}); using default"
-                )),
+                "gpu_drivers" => match value.as_str() {
+                    Some("display") => settings.gpu_drivers = GpuDrivers::Display,
+                    Some("all") => settings.gpu_drivers = GpuDrivers::All,
+                    _ => warnings.push(bad("\"display\" or \"all\"")),
+                },
+                "ui_font_size" | "content_font_size" => {
+                    let size = match value {
+                        Value::Null => None,
+                        Value::Number(n) => n.as_f64().map(|n| n as f32),
+                        _ => {
+                            warnings.push(bad("a number"));
+                            continue;
+                        }
+                    };
+                    if size.is_some_and(|s| !FONT_SIZES.contains(&s)) {
+                        warnings.push(format!(
+                            "\"{key}\" must be between {} and {}; using default",
+                            FONT_SIZES.start(),
+                            FONT_SIZES.end()
+                        ));
+                    } else if key == "ui_font_size" {
+                        settings.ui_font_size = size;
+                    } else {
+                        settings.content_font_size = size;
+                    }
+                }
+                _ => unreachable!("every KNOWN_KEYS entry is handled"),
             }
         }
         (settings, warnings)

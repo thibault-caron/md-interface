@@ -4250,6 +4250,7 @@ dependencies = [
  "mdi_core",
  "mdi_markdown",
  "mdi_markdown_view",
+ "serde_json",
  "shared",
 ]
 
@@ -4341,7 +4342,6 @@ dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
  "mdi_text",
- "serde",
  "serde_json",
  "shared",
  "windows-sys 0.61.2",

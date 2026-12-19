@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
-use mdi_core::{OpenFile, Panel};
+use mdi_core::Panel;
 
 pub const PANEL_ID: &str = "git";
 
@@ -15,8 +15,6 @@ pub struct GitPanel {
     /// Read once: `render` runs on every frame while the panel is shown.
     branch: Option<String>,
 }
-
-impl EventEmitter<OpenFile> for GitPanel {}
 
 impl GitPanel {
     pub fn new(root: PathBuf) -> Self {

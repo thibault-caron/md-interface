@@ -16,7 +16,6 @@ rust-version = "1.100"
 # grammar for markdown: our own parser highlights it (docs/editor.md).
 gpui-kit = { version = "0.13", features = ["tree-sitter"] }
 anyhow = "1"
-serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "6"
 # `canonicalize` without Windows `\\?\` prefixes.
