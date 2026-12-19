@@ -41,10 +41,18 @@ After that: the terminal, the git panel, and Live mode.
   2026-12-13 on an 8.5 MB `.md`, debug build): a noticeable pause when the
   file opens and on each Preview <-> Source switch; smooth once in a mode.
   The text is now parsed once per document (was three to four times);
-  opening 8.5 MB costs ~35% less CPU and ~190 MB less peak memory. Left:
-  typing near the top costs 33-50 ms per key (P3). See
+  opening 8.5 MB costs ~35% less CPU and ~190 MB less peak memory.
+  Typing (P3) is fixed: ~4 ms per key at the top or the end (measured
+  2026-12-19, was 33-50 ms near the top). See
   [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
   and the planned fixes in [performance.md](performance.md).
+
+- **Lint results on a file with many problems freeze the UI briefly**
+  (measured 2026-12-19, dev build, 8.5 MB with 39k problems): ~330 ms on
+  the UI thread each time a run's results are shown (every 2 s pause):
+  ~150 ms building the underlines (could move to the background), ~180 ms
+  in the editor adding them one by one (its API has no faster way). Fix
+  ideas in [performance.md](performance.md) (fix 4).
 
 ## Placeholders (not built yet)
 

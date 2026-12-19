@@ -31,13 +31,17 @@ const DEBOUNCE: Duration = Duration::from_millis(400);
 /// wait for a longer pause: `BIG_DEBOUNCE`.
 const BIG_FILE: usize = 1 << 20;
 const BIG_DEBOUNCE: Duration = Duration::from_secs(2);
+/// Above this many problems, edits hide them until the next run instead
+/// of moving them: re-adding costs ~9 us each (dev build), all on the UI
+/// thread, on every key (39k problems: 340 ms per key).
+const FOLLOW_MAX: usize = 1000;
 
 #[derive(Default)]
 pub(crate) struct Lint {
     /// The last run's results, with offsets in the text it ran on.
     diagnostics: Vec<Diagnostic>,
     /// Where each of `diagnostics` is in the current text; `None` once an
-    /// edit touched it.
+    /// edit touched it; empty once an edit hid them all (`FOLLOW_MAX`).
     shown: Vec<Option<Range<usize>>>,
     /// `diagnostics` belong to the current text (false from an edit until
     /// the next run ends): only then are their fixes used.
@@ -165,6 +169,9 @@ impl MainArea {
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
         };
+        if tab.lint.shown.len() > FOLLOW_MAX {
+            tab.lint.shown.clear();
+        }
         if tab.lint.shown.iter().all(Option::is_none) {
             return;
         }

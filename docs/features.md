@@ -98,7 +98,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they stay while typing,
   moved with the text (those the edit touched are hidden until the next
-  run). The nearest `.markdownlint.jsonc` /
+  run; with over 1000 problems, all are hidden until then). The nearest `.markdownlint.jsonc` /
   `.markdownlint.json` in the file's folder or above turns rules on/off
   (unreadable file: a banner, default rules used). `Ctrl+.` fixes the
   problem under the cursor (else the first fixable one on its line);

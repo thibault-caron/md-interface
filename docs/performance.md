@@ -52,10 +52,16 @@ typing, ~6-7 ms each): no difference beyond run-to-run noise (+-1 ms).
 Code +2.5 MB with fast, build +0.5 GB of `target/`. Not measured: real
 GPU frames while scrolling (no input automation on Wayland here).
 
-## Where we are (2026-12-18)
+## Where we are (2026-12-19)
 
-Done: 6, 2, 1 (sum tree), parallel first parse. Next: 4 with review
-plan step 3, then 5 and 7. Binary: our crates are ~0.4 MB of the dev
+Done: 6, 2, 1 (sum tree), parallel first parse, 4. Next: 5 and 7.
+
+P3 measured 2026-12-19 (dev build, 8.5 MB, headless window: `window.input`
+of one character, median of 30, rendering not included): **~4.1 ms per
+key, the same at the top and at the end** (was 33-50 ms near the top).
+The parser's part is ~0.1 ms; the rest is the editor itself. Bench: a
+throwaway `#[ignore]` UI test that opens the file, parks, then times
+`window.input` after `ctrl-home` / `ctrl-end`. Binary: our crates are ~0.4 MB of the dev
 build's 38 MB of code; the rest is GPUI (D-Bus ~5 MB, wgpu + shader
 compiler ~2.3 MB, fonts ~2 MB, image decoders ~0.7 MB, kept: images are
 planned in Preview).
@@ -295,7 +301,18 @@ Done (2026-12-19), the simple option: over 1 MB, lint after a 2 s pause
 instead of 400 ms. Fix all no longer lints on the UI thread: it uses the
 current diagnostics, or lints in the background first. The underlines no
 longer blink while typing (the last run's move with each edit), so the
-longer pause is barely visible.
+longer pause is barely visible. Only up to 1000 problems
+(`FOLLOW_MAX`): re-adding them to the editor costs ~9 us each on the UI
+thread (dev), so with 39k problems moving them cost 340 ms per key;
+above the cap they are hidden until the next run, as before.
+
+Left on such a file: showing a run's results costs ~330 ms on the UI
+thread (dev, 39k problems): ~150 ms ours (building the editor's
+diagnostics: positions, message and code strings), ~180 ms the editor's
+`DiagnosticSet::push` (offset -> position -> offset and one tree insert
+each). Ideas: build them in the background job (it has the rope); add
+them in chunks across frames; or show only the problems near the
+viewport.
 
 **Later, only if a release build shows a need** (measure lint on 8.5 MB
 in release first): lint per block over the shared parse
