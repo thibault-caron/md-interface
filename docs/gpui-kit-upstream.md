@@ -65,3 +65,22 @@ tracker again rather than trusting this list.
 - Platform and engine bugs belong to gpui-fast or Zed, not gpui-kit.
 - `main` moves daily: work on a fresh clone of `main`, rebase before
   opening.
+
+## The graphics engine below: unused GPU drivers on Linux
+
+Not gpui-kit's code: Zed's `gpui_wgpu` (published as `gpui-pre-wgpu`,
+the default engine) creates its wgpu instance with `VULKAN | GL`, which
+loads every Vulkan driver and EGL/Mesa before picking the GPU (~150 MB
+mapped on our dual-GPU laptop; numbers in
+[performance.md](performance.md)). Already known upstream (checked
+2026-12-19, nothing new to report):
+
+- Zed: issue zed-industries/gpui#138 (open, 2026-08-27); PRs
+  zed-industries/zed#65755 (Vulkan first, GL only if it fails; open,
+  supersedes #65137), #63346 (skip software Vulkan drivers and GL on
+  Linux; open), #64227 (`WGPU_BACKEND` to pick the backend; open).
+- gpui-fast: already done on its `main` (`new_with_surface`: a
+  Vulkan-only instance first, `VULKAN | GL` only when Vulkan finds no
+  hardware adapter or not the compositor's GPU). Every installed Vulkan
+  driver (NVIDIA too) is still loaded; only `VK_LOADER_DRIVERS_SELECT`
+  avoids that ([desktop-integration.md](desktop-integration.md)).
