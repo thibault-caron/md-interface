@@ -14,3 +14,4 @@ our code as the worked example. One topic per file.
 | [crates-and-performance.md](crates-and-performance.md) | Does splitting an app into crates cost speed? Inlining, LTO, build time |
 | [rust-lessons.md](rust-lessons.md) | Rust language points met along the way |
 | [gpui-lessons.md](gpui-lessons.md) | How GPUI behaves where its docs are thin |
+| [gpui-kit.md](gpui-kit.md) | Lessons from fixing gpui-kit #4911 (work spread over frames, scroll anchors, testing incremental work) and its practices worth borrowing |
