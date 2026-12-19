@@ -291,3 +291,50 @@ fn ctrl_equal_and_minus_zoom_the_content(cx: &mut TestAppContext) {
     press("ctrl-0", cx);
     assert_eq!(mono(cx), start);
 }
+
+/// A file with a problem on each of 5000 lines: the editor gets only
+/// those near the rows on screen, and those near the end after `Ctrl+End`.
+#[gpui_kit::test]
+fn lint_gives_the_editor_only_the_problems_on_screen(cx: &mut TestAppContext) {
+    let mut text = String::from("# Title\n\n");
+    for i in 0..5000 {
+        text.push_str(&format!("line {i}   \n\n"));
+    }
+    let file = TempFile::new(&text);
+    let window = open(cx, &file);
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+    };
+    // (count, last row) of the editor's diagnostics.
+    let shown = |cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |root, window, cx| {
+            window.refresh();
+            let root = root.downcast::<Root>().unwrap();
+            let view = root
+                .read(cx)
+                .view()
+                .clone()
+                .downcast::<Workspace>()
+                .unwrap();
+            let main = view.read(cx).main.clone();
+            let state = main.read(cx).active_editor().unwrap().read(cx);
+            let set = state.diagnostics().unwrap();
+            let last = set.iter().map(|d| d.range.start).max().unwrap_or(0);
+            (
+                set.len(),
+                gpui_kit::component::input::RopeExt::offset_to_point(state.text(), last).row,
+            )
+        })
+        .unwrap()
+    };
+    press("ctrl-2", cx); // Source mode
+    cx.run_until_parked();
+    let (count, _) = shown(cx);
+    assert!(0 < count && count < 1000, "{count} problems given");
+    press("ctrl-end", cx);
+    cx.run_until_parked();
+    let (count, last) = shown(cx);
+    assert!(0 < count && count < 1000, "{count} problems given");
+    assert!(last > 9000, "last problem given on row {last}");
+}

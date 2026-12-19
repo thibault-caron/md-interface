@@ -18,7 +18,7 @@ use crate::help::{Dismissed, HelpPalette};
 
 pub struct Workspace {
     focus: FocusHandle,
-    main: Entity<MainArea>,
+    pub(crate) main: Entity<MainArea>,
     left: Entity<Dock>,
     right: Entity<Dock>,
     bottom: Entity<Dock>,

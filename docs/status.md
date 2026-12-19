@@ -22,7 +22,7 @@ Order (decided 2026-12-19; the review is
 
 1. Bugs that damage text: B13, B17, B14 done 2026-12-19.
 2. The freeze when lint results arrive on a file with many problems:
-   stage 1 of [core-redesign.md](core-redesign.md) (own diagnostics store).
+   stage 1 of [core-redesign.md](core-redesign.md), done 2026-12-19.
 3. Stage 0: measure and profile a release build.
 4. Review plan steps 4-6: L1 (panels own their status bar button);
    cleanup L5 + B16, B12, L7, L8, L9, R5, docs R6-R13; UI tests.
@@ -55,12 +55,16 @@ After that: the terminal, the git panel, and Live mode.
   [checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)
   and the planned fixes in [performance.md](performance.md).
 
-- **Lint results on a file with many problems freeze the UI briefly**
-  (measured 2026-12-19, dev build, 8.5 MB with 39k problems): ~330 ms on
-  the UI thread each time a run's results are shown (every 2 s pause):
-  ~150 ms building the underlines (could move to the background), ~180 ms
-  in the editor adding them one by one (its API has no faster way). Fix
-  ideas in [performance.md](performance.md) (fix 4).
+- **The first switch to Source on a big file freezes for seconds**
+  (seen 2026-12-19, 8.5 MB, dev build), then a second freeze shortly
+  after (cause not found yet; not lint: that file has one problem). The
+  editor lays out its whole text with soft wrap the first time it is
+  drawn: every line is shaped to find its wrap points, on the UI thread
+  (`gpui-base` `TextWrapper::set_wrap_width`, all lines). Building the
+  editor (P6) is cheap; this wrap is the cost. Not ours to fix inside the
+  editor; options: wrap only the rows near the viewport (patch upstream),
+  or Source without soft wrap above a size. Measure in release first
+  (stage 0), with `perf` on the real switch.
 
 ## Placeholders (not built yet)
 

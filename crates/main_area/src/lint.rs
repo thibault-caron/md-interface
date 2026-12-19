@@ -2,9 +2,13 @@
 //! once typing stops, shows the results as the editor's diagnostics
 //! (underline + message on hover), and applies their fixes.
 //!
-//! The editor clears its diagnostics on every edit. We put the last run's
-//! back at once, moved with the edit (those the edit touched are left out),
-//! so the underlines don't blink while typing; the next run replaces them.
+//! Every problem is kept here (`Lint::shown`, moved by each edit); the
+//! editor gets only those near the rows on screen, again when it scrolls
+//! away from them. Adding one to the editor costs ~9 us (dev build), so
+//! giving it all 39k of a big file froze the UI for ~330 ms.
+//! The editor clears its diagnostics on every edit: we give them back at
+//! once, moved with the edit (those it touched are left out), so the
+//! underlines don't blink while typing; the next run replaces them.
 //! Fixes are only used from a run on the current text: a run in progress
 //! is cancelled by the next edit, so a result always matches its text.
 
@@ -31,23 +35,35 @@ const DEBOUNCE: Duration = Duration::from_millis(400);
 /// wait for a longer pause: `BIG_DEBOUNCE`.
 const BIG_FILE: usize = 1 << 20;
 const BIG_DEBOUNCE: Duration = Duration::from_secs(2);
-/// Above this many problems, edits hide them until the next run instead
-/// of moving them: re-adding costs ~9 us each (dev build), all on the UI
-/// thread, on every key (39k problems: 340 ms per key).
-const FOLLOW_MAX: usize = 1000;
+/// Rows given to the editor on each side of the rows on screen, as a
+/// multiple of their count (at least `MIN_MARGIN`): scrolling within them
+/// needs no update.
+const MARGIN: usize = 2;
+const MIN_MARGIN: usize = 50;
 
 #[derive(Default)]
 pub(crate) struct Lint {
     /// The last run's results, with offsets in the text it ran on.
     diagnostics: Vec<Diagnostic>,
-    /// Where each of `diagnostics` is in the current text; `None` once an
-    /// edit touched it; empty once an edit hid them all (`FOLLOW_MAX`).
-    shown: Vec<Option<Range<usize>>>,
+    /// Where `diagnostics` are in the current text, sorted by start; those
+    /// an edit touched are dropped.
+    shown: Vec<Shown>,
+    /// The longest of `shown`: those starting this far before a range may
+    /// still reach it.
+    longest: usize,
+    /// The rows whose problems the editor has.
+    rows: Range<usize>,
     /// `diagnostics` belong to the current text (false from an edit until
     /// the next run ends): only then are their fixes used.
     fresh: bool,
     /// The pending run; replacing it cancels it.
     task: Option<Task<()>>,
+}
+
+struct Shown {
+    range: Range<usize>,
+    /// Index in `Lint::diagnostics`.
+    ix: usize,
 }
 
 struct Outcome {
@@ -147,11 +163,20 @@ impl MainArea {
             self.error = Some(format!("Lint config: {err}").into());
             cx.notify();
         }
-        tab.lint.shown = outcome
-            .diagnostics
-            .iter()
-            .map(|d| Some(d.range.clone()))
+        // `lint` sorts by start.
+        tab.lint.shown = (outcome.diagnostics.iter().enumerate())
+            .map(|(ix, d)| Shown {
+                range: d.range.clone(),
+                ix,
+            })
             .collect();
+        tab.lint.longest = tab
+            .lint
+            .shown
+            .iter()
+            .map(|s| s.range.len())
+            .max()
+            .unwrap_or(0);
         tab.lint.diagnostics = outcome.diagnostics;
         tab.lint.fresh = true;
         tab.lint.show(&editor, cx);
@@ -169,18 +194,46 @@ impl MainArea {
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
         };
-        if tab.lint.shown.len() > FOLLOW_MAX {
-            tab.lint.shown.clear();
-        }
-        if tab.lint.shown.iter().all(Option::is_none) {
+        if tab.lint.shown.is_empty() {
             return;
         }
         for (start, old_end, new_end) in edits {
-            for shown in &mut tab.lint.shown {
-                *shown = shown.take().and_then(|r| shift(r, start, old_end, new_end));
-            }
+            tab.lint.follow_edit(start, old_end, new_end);
         }
         tab.lint.show(&tab.document.editor, cx);
+    }
+
+    /// `editor` was laid out (its Source view prepaints): if its rows on
+    /// screen moved out of those whose problems it has (scrolling), gives
+    /// it the problems near the new ones, after this frame.
+    pub(crate) fn lint_check_viewport(
+        this: &WeakEntity<Self>,
+        editor: &Entity<EditorState>,
+        cx: &mut App,
+    ) {
+        let Some(visible) = editor.read(cx).visible_row_range() else {
+            return;
+        };
+        let Some(main) = this.upgrade() else {
+            return;
+        };
+        let main = main.read(cx);
+        let Some(tab) = main.tabs.iter().find(|t| t.document.editor == *editor) else {
+            return;
+        };
+        let rows = &tab.lint.rows;
+        if tab.lint.shown.is_empty() || (rows.start <= visible.start && visible.end <= rows.end) {
+            return;
+        }
+        let (this, editor) = (this.clone(), editor.clone());
+        cx.defer(move |cx| {
+            this.update(cx, |this, cx| {
+                if let Some(tab) = this.tabs.iter_mut().find(|t| t.document.editor == editor) {
+                    tab.lint.show(&editor, cx);
+                }
+            })
+            .ok();
+        });
     }
 
     /// `Ctrl+.`: fixes the problem under the cursor, else the first fixable
@@ -254,35 +307,76 @@ impl MainArea {
 }
 
 impl Lint {
-    /// Replaces the editor's diagnostics with the shown problems.
-    fn show(&self, editor: &Entity<EditorState>, cx: &mut App) {
+    /// Moves the problems after `start..old_end` (now `start..new_end`)
+    /// and drops those it touched. Only those starting after
+    /// `start - longest` can be touched; those starting after `old_end`
+    /// all move by the same amount (a plain loop: up to 123k per key).
+    fn follow_edit(&mut self, start: usize, old_end: usize, new_end: usize) {
+        let first = (self.shown).partition_point(|s| s.range.start + self.longest < start);
+        let after = first + self.shown[first..].partition_point(|s| s.range.start <= old_end);
+        for s in &mut self.shown[after..] {
+            s.range.start = s.range.start - old_end + new_end;
+            s.range.end = s.range.end - old_end + new_end;
+        }
+        let mut kept = first;
+        for i in first..after {
+            if let Some(range) = shift(self.shown[i].range.clone(), start, old_end, new_end) {
+                self.shown[i].range = range;
+                self.shown.swap(kept, i);
+                kept += 1;
+            }
+        }
+        self.shown.drain(kept..after);
+    }
+
+    /// The problems that may touch bytes `range`, in order.
+    fn within(&self, range: Range<usize>) -> impl Iterator<Item = &Shown> {
+        let first = (self.shown).partition_point(|s| s.range.start + self.longest < range.start);
+        self.shown[first..]
+            .iter()
+            .take_while(move |s| s.range.start <= range.end)
+            .filter(move |s| s.range.end >= range.start)
+    }
+
+    /// Replaces the editor's diagnostics with the problems near the rows
+    /// on screen (around the cursor before the first layout).
+    fn show(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
+        let rows = rows_to_give(editor.read(cx));
         editor.update(cx, |state, cx| {
             let rope = state.text().clone();
             let Some(set) = state.diagnostics_mut() else {
                 return;
             };
             set.reset(&rope);
-            set.extend(
-                self.diagnostics
-                    .iter()
-                    .zip(&self.shown)
-                    .filter_map(|(d, shown)| {
-                        let range = shown_range(&rope, shown.clone()?);
-                        Some(
-                            EditorDiagnostic::new(
-                                rope.offset_to_position(range.start)
-                                    ..rope.offset_to_position(range.end),
-                                d.message.clone(),
-                            )
-                            .with_severity(DiagnosticSeverity::Warning)
-                            .with_code(format!("{}/{}", d.rule.id, d.rule.alias))
-                            .with_source("markdownlint"),
-                        )
-                    }),
-            );
+            let bytes = rope.line_start_offset(rows.start)
+                ..rope.line_end_offset(rows.end.saturating_sub(1).max(rows.start));
+            set.extend(self.within(bytes).map(|shown| {
+                let d = &self.diagnostics[shown.ix];
+                let range = shown_range(&rope, shown.range.clone());
+                EditorDiagnostic::new(
+                    rope.offset_to_position(range.start)..rope.offset_to_position(range.end),
+                    d.message.clone(),
+                )
+                .with_severity(DiagnosticSeverity::Warning)
+                .with_code(format!("{}/{}", d.rule.id, d.rule.alias))
+                .with_source("markdownlint")
+            }));
             cx.notify();
         });
+        self.rows = rows;
     }
+}
+
+/// The rows on screen with `MARGIN` around them, clamped to the text.
+fn rows_to_give(state: &EditorState) -> Range<usize> {
+    let rope = state.text();
+    let visible = state.visible_row_range().unwrap_or_else(|| {
+        let row = rope.offset_to_point(state.selected_range().start).row;
+        row..row + 1
+    });
+    let margin = (visible.len() * MARGIN).max(MIN_MARGIN);
+    let lines = rope.lines_len().max(1);
+    visible.start.saturating_sub(margin).min(lines - 1)..(visible.end + margin).min(lines)
 }
 
 /// `range` after bytes `start..old_end` became `start..new_end`; `None` if
@@ -341,7 +435,44 @@ fn shown_range(rope: &Rope, range: Range<usize>) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::shift;
+    use super::{Lint, Shown, shift};
+
+    fn lint(ranges: &[std::ops::Range<usize>]) -> Lint {
+        let shown: Vec<_> = (ranges.iter().cloned().enumerate())
+            .map(|(ix, range)| Shown { range, ix })
+            .collect();
+        Lint {
+            longest: ranges.iter().map(|r| r.len()).max().unwrap_or(0),
+            shown,
+            ..Lint::default()
+        }
+    }
+
+    fn ranges(lint: &Lint) -> Vec<(usize, std::ops::Range<usize>)> {
+        lint.shown.iter().map(|s| (s.ix, s.range.clone())).collect()
+    }
+
+    #[test]
+    fn edits_move_or_drop_the_problems_after_them() {
+        // A long one (0..30) that an edit far into it still touches.
+        let mut lint = lint(&[0..30, 2..4, 10..12, 40..41]);
+        // "abc" typed at 20: touches 0..30 only.
+        lint.follow_edit(20, 20, 23);
+        assert_eq!(ranges(&lint), [(1, 2..4), (2, 10..12), (3, 43..44)]);
+        // 10..12 deleted.
+        lint.follow_edit(10, 12, 10);
+        assert_eq!(ranges(&lint), [(1, 2..4), (3, 41..42)]);
+    }
+
+    #[test]
+    fn within_finds_the_problems_touching_a_range() {
+        let lint = lint(&[0..30, 2..4, 10..12, 40..41]);
+        let found = |r| lint.within(r).map(|s| s.ix).collect::<Vec<_>>();
+        assert_eq!(found(25..35), [0]);
+        assert_eq!(found(5..10), [0, 2]);
+        assert_eq!(found(41..50), [3]);
+        assert_eq!(found(42..50), Vec::<usize>::new());
+    }
 
     #[test]
     fn shift_keeps_moves_or_drops() {

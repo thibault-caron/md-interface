@@ -19,7 +19,16 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     if tab.document.kind != FileKind::Markdown {
         return root.into_any_element();
     }
-    root.key_context(MARKDOWN_CONTEXT)
+    // Prepaints after the editor, which has just found its rows on screen.
+    let (this, editor) = (cx.entity().downgrade(), tab.document.editor.clone());
+    let lint_check = canvas(
+        move |_, _, cx| MainArea::lint_check_viewport(&this, &editor, cx),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0();
+    root.child(lint_check)
+        .key_context(MARKDOWN_CONTEXT)
         .on_action(cx.listener(|this, _: &ToggleBold, window, cx| {
             this.run_command(commands::toggle_bold, window, cx)
         }))

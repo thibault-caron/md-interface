@@ -235,6 +235,11 @@ impl MainArea {
         view
     }
 
+    /// The active tab's editor.
+    pub fn active_editor(&self) -> Option<&Entity<EditorState>> {
+        self.tabs.get(self.active).map(|t| &t.document.editor)
+    }
+
     fn active_tab(&mut self) -> Option<&mut TabItem> {
         self.tabs.get_mut(self.active)
     }

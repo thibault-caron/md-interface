@@ -306,7 +306,8 @@ longer pause is barely visible. Only up to 1000 problems
 thread (dev), so with 39k problems moving them cost 340 ms per key;
 above the cap they are hidden until the next run, as before.
 
-Left on such a file: showing a run's results costs ~330 ms on the UI
+Fixed 2026-12-19 by core-redesign stage 1 (the editor only holds the
+problems near the viewport; showing 123k costs ~4 ms). Before: showing a run's results cost ~330 ms on the UI
 thread (dev, 39k problems): ~150 ms ours (building the editor's
 diagnostics: positions, message and code strings), ~180 ms the editor's
 `DiagnosticSet::push` (offset -> position -> offset and one tree insert
@@ -338,6 +339,8 @@ each tree item (one allocation per block since fix 1).
 - Computing marks per frame instead of storing them: a mark's meaning
   depends on context (lists, link definitions); risky.
 - Building the editor off the UI thread (P6): it is a GPUI entity; small
-  next to the rest.
+  next to the rest. The slow first switch to Source is the editor's first
+  soft-wrap layout of every line, not its construction
+  ([status.md](status.md#known-problems)).
 - Most of the remaining idle memory is probably the editor (soft wrap and
   layout caches), not our code: measure before acting.
