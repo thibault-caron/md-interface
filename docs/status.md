@@ -17,17 +17,27 @@ _Last updated: 2026-12-19_
 
 ## Next step
 
-First, finish the plan of the last review
-([checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)):
-steps 4-6 (panels own their status bar button, cleanup, UI tests).
+Order (decided 2026-12-19; the review is
+[checkpoint-report-2026-12-18.md](checkpoint-report-2026-12-18.md)):
+
+1. Bugs that damage text, with their tests: B13 (front matter) done
+   2026-12-19; next **B17** (MD010 fix inside code blocks), **B14** (`\r`
+   kept, MD009 misses it).
+2. The freeze when lint results arrive on a file with many problems:
+   stage 1 of [core-redesign.md](core-redesign.md) (own diagnostics store).
+3. Stage 0: measure and profile a release build.
+4. Review plan steps 4-6: L1 (panels own their status bar button);
+   cleanup L5 + B16, B12, L7, L8, L9, R5, docs R6-R13; UI tests.
+5. Perf fix 5 (outline rebuilds only when a heading changed).
+6. Core redesign stages 2-5 ([core-redesign.md](core-redesign.md)).
 
 Then lint and auto-fix ([roadmap](roadmap.md) step 5): our own
 markdownlint-compatible rules by default, rumdl when installed
 ([decision](markdown.md#lint-own-rules-rumdl-when-installed)). Ten rules
 run in Source view (underlines, `Ctrl+.` fix one, `Alt+Shift+L` fix all,
 `.markdownlint.json(c)` read). Next: a `"lint"` key in `settings.json`
-(on/off, rumdl path), then the rumdl engine behind the same interface,
-then more rules and rule options.
+(on/off), then more rules and rule options, aiming at every case rumdl
+handles ([decision](markdown.md#lint-own-rules-rumdl-when-installed)).
 
 In parallel: the outline panel ([roadmap](roadmap.md), under step 5).
 Headings, click to jump and folding work, in the right dock; next:

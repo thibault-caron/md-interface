@@ -99,7 +99,7 @@ fn md001(doc: &Doc, sink: &mut Sink) {
 }
 
 fn md009(doc: &Doc, sink: &mut Sink) {
-    for line in 0..doc.line_count() {
+    for line in doc.body..doc.line_count() {
         if doc.in_code[line] {
             continue;
         }
@@ -121,7 +121,7 @@ fn md009(doc: &Doc, sink: &mut Sink) {
 fn md010(doc: &Doc, sink: &mut Sink) {
     // Code blocks too (`code_blocks: true`); each tab becomes one space
     // (`spaces_per_tab: 1`).
-    for line in 0..doc.line_count() {
+    for line in doc.body..doc.line_count() {
         let start = doc.line_start(line);
         let bytes = doc.line(line).as_bytes();
         let mut i = 0;
@@ -146,7 +146,7 @@ fn md010(doc: &Doc, sink: &mut Sink) {
 fn md012(doc: &Doc, sink: &mut Sink) {
     // `maximum: 1`; blank lines inside code blocks are fine.
     let mut run = 0;
-    for line in 0..doc.line_count() {
+    for line in doc.body..doc.line_count() {
         if doc.in_code[line] || !doc.is_blank(line) {
             run = 0;
             continue;
@@ -161,7 +161,7 @@ fn md012(doc: &Doc, sink: &mut Sink) {
 }
 
 fn md018(doc: &Doc, sink: &mut Sink) {
-    for line in 0..doc.line_count() {
+    for line in doc.body..doc.line_count() {
         if doc.in_code[line] {
             continue;
         }
@@ -210,11 +210,11 @@ fn md032(doc: &Doc, sink: &mut Sink) {
 }
 
 /// MD022 / MD032: the lines just before and after `range` must be blank
-/// (or the start / end of the text). The fix inserts a blank line.
+/// (or the start / end of the text; the front matter counts as outside). The fix inserts a blank line.
 fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>) {
     let (first, last) = doc.lines_of(range);
     let underline = doc.line_range(first).start..doc.line_range(last).end;
-    if first > 0 && !doc.is_blank(first - 1) {
+    if first > doc.body && !doc.is_blank(first - 1) {
         let at = doc.line_start(first);
         let detail = "Expected: 1; Actual: 0; Above".to_string();
         sink.report(

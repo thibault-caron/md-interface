@@ -282,7 +282,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
                 .into_any_element()
         }
-        BlockKind::CodeBlock { .. } | BlockKind::Html => div()
+        BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter => div()
             .mb_3()
             .p_3()
             .rounded_md()

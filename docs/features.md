@@ -143,13 +143,19 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links, nested lists, tasks, ordered
-  lists, quotes, code blocks, tables (with alignment), rules. The first
+  lists, quotes, code blocks, tables (with alignment), rules. Front
+  matter (YAML `---` or TOML `+++`, only at the very start of the file,
+  `mdi_markdown::front_matter`) is shown as a code block, colored as one
+  in Source, left out of the outline and of lint. The first
   parse runs off the UI thread above 256 KB (6.5 MB / 240k blocks: ~0.6 s, debug build;
   ~0.25 s before the Source highlight marks were added).
   After edits, only a window around them is re-parsed (`Parsed::reparse`,
   1-7 ms for a small edit in that file, slower near the top) and spliced into the list; a window
   over 256 KB, or a changed link reference definition, falls back to a full
-  parse off the UI thread, with the old blocks shown meanwhile.
+  parse off the UI thread, with the old blocks shown meanwhile. So does
+  every edit in a file that opens with a `---` / `+++` line but has no
+  front matter (a closing line typed anywhere would change the top), and
+  an edit that breaks the front matter's closing line.
 - **Preview: selection, links, keys.** Drag to select across blocks and
   table cells (double-click: word, triple-click: paragraph/cell,
   `Shift`+click: extend); `Ctrl+C` copies it as plain text (tabs between

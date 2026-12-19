@@ -44,8 +44,10 @@ impl Chunk {
 }
 
 fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
+    // No cut inside the front matter: it can hold blank lines.
+    let front = crate::front_matter::end(text).unwrap_or(0);
     let mut cuts = vec![0];
-    while let Some(cut) = cut_after(text, cuts[cuts.len() - 1] + size) {
+    while let Some(cut) = cut_after(text, (cuts[cuts.len() - 1] + size).max(front)) {
         cuts.push(cut);
     }
     cuts.push(text.len());
@@ -63,7 +65,13 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
         chunks
             .par_iter_mut()
             .filter(|c| c.window.is_none())
-            .for_each(|c| c.window = Some(parse_window(&text[c.range.clone()], &no_labels)));
+            .for_each(|c| {
+                c.window = Some(parse_window(
+                    &text[c.range.clone()],
+                    &no_labels,
+                    c.range.start == 0,
+                ))
+            });
         let mut joined: Vec<Chunk> = Vec::with_capacity(chunks.len());
         for c in chunks {
             match joined.last_mut() {
@@ -101,7 +109,13 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
         chunks
             .par_iter_mut()
             .filter(|c| c.window().asked.iter().any(|l| labels.contains_key(l)))
-            .for_each(|c| c.window = Some(parse_window(&text[c.range.clone()], &labels)));
+            .for_each(|c| {
+                c.window = Some(parse_window(
+                    &text[c.range.clone()],
+                    &labels,
+                    c.range.start == 0,
+                ))
+            });
     }
 
     let parts: Vec<Vec<Item>> = chunks
@@ -168,11 +182,14 @@ mod tests {
     const BODY: &str = "# Title\n\nSome *em* and [ref] and [link](u) and [nodef].\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\nafter list\n\n1. one\n2. two\n\nthree\n\n> quote\n> more\n\nq\n\n```rust\nfn x() {}\n\nlet y;\n\n# not a heading\n```\n\n    indented\n\npara\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n<!--\n\nhidden\n\n-->\n\n<pre>\n\nraw\n\n</pre>\n\n---\n\nSetext\n===\n\n1. ---\n\nlast *one* [ref]\n\n";
 
     fn text() -> String {
-        format!("{}[ref]: https://x\n\n{}", BODY.repeat(2), BODY)
+        // Front matter with a blank line and a column-0 line in it, where
+        // a chunk must not be cut.
+        let front = "---\ntitle: A\n\ntags: [b]\n---\n";
+        format!("{front}{}[ref]: https://x\n\n{}", BODY.repeat(2), BODY)
     }
 
     fn on_one_core(text: &str) -> Vec<Item> {
-        parse_window(text, &HashMap::new()).into_items()
+        parse_window(text, &HashMap::new(), true).into_items()
     }
 
     #[test]

@@ -9,6 +9,7 @@
 pub mod anchor;
 mod blocks;
 pub mod commands;
+pub mod front_matter;
 mod incremental;
 #[cfg(feature = "lint")]
 pub mod lint;

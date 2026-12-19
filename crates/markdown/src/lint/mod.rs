@@ -200,6 +200,20 @@ mod tests {
         }
     }
 
+    /// B13: front matter is neither linted nor fixed, and the first heading
+    /// after it needs no blank line above.
+    #[test]
+    fn front_matter_is_skipped() {
+        let text = "---\ntitle: A   \nb:\t1\n\n\n---\n# H\n\nx\n";
+        assert_eq!(found(text), []);
+        assert_eq!(fixed(text), text);
+        // The body is still linted.
+        assert_eq!(
+            found("---\na: 1\n---\n# H\nx   \n"),
+            [("MD022", 4), ("MD009", 5)]
+        );
+    }
+
     #[test]
     fn clean_text_has_nothing() {
         let text = "# Title\n\nSome text.\n\n- a\n- b\n\n```rs\nx\n```\n";

@@ -214,6 +214,14 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
 
 ### Lint: own rules, rumdl when installed
 
+**Updated 2026-12-19:** rumdl is the yardstick, not a dependency. Our
+linter aims to handle, in time, every case rumdl does (markdownlint's
+rules plus rumdl's own) and their fixes. It moves to its own crate,
+`mdi_lint` ([core-redesign.md](core-redesign.md#stage-3-lint-on-the-shared-parse-in-its-own-crate)).
+We keep markdownlint's IDs, aliases and config files (rumdl reads them
+too), but drop compatibility with rumdl wherever it would constrain our
+design. The rumdl engine below is optional and not planned for now.
+
 Decided 2026-12-16. rumdl as a library was ruled out: ~420k lines, heavy
 non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
 `ignore`...), a 0.x CLI-first API, and `mdi_markdown` must stay light.
@@ -262,7 +270,8 @@ gpui-component does not re-export.
 **Not yet:** rule options (`br_spaces`, `maximum`...; an options object
 only turns the rule on), headings/lists inside block quotes and list items
 for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),
-`.markdownlint.yaml` and `extends`, front matter.
+`.markdownlint.yaml` and `extends`. Front matter is skipped, as in
+markdownlint (B13, 2026-12-19).
 
 ### Done so far
 

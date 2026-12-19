@@ -164,7 +164,8 @@ IDs continue from the step-4 report.
   far (maybe inside a multibyte char). Fixed by plan step 2.
 - **B12** `main_area/src/outline.rs:101-107`: in Source, `reveal` moves the
   cursor but does not focus the editor (the Preview branch does).
-- **B13** YAML front matter is not recognised: `title: A` above `---`
+- **B13** [fixed 2026-12-19: own detection at byte 0, as pulldown-cmark's
+  option also matches mid-document] YAML front matter is not recognised: `title: A` above `---`
   becomes a setext heading (outline, MD022), and Fix all can edit the YAML.
   Fix: `ENABLE_YAML_STYLE_METADATA_BLOCKS`, skip those lines in lint.
 - **B14** `\r\n` pasted into the editor stays; `Doc::line` keeps the `\r`

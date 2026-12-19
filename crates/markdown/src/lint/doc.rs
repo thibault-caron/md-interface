@@ -13,6 +13,9 @@ pub(super) struct Doc<'a> {
     line_starts: Vec<usize>,
     /// Per line: inside a code block or an HTML block.
     pub in_code: Vec<bool>,
+    /// The first line after the front matter (0 if none). Rules skip the
+    /// lines before it, like markdownlint.
+    pub body: usize,
     pub headings: Vec<Heading>,
     /// Top-level lists outside block quotes, trailing blank lines trimmed.
     pub lists: Vec<Range<usize>>,
@@ -46,6 +49,7 @@ impl<'a> Doc<'a> {
             text,
             in_code: vec![false; line_starts.len()],
             line_starts,
+            body: 0,
             headings: vec![],
             lists: vec![],
             fences: vec![],
@@ -56,8 +60,16 @@ impl<'a> Doc<'a> {
 
     fn scan(&mut self) {
         let (mut lists, mut quotes) = (0usize, 0usize);
-        let parser = Parser::new_ext(self.text, crate::parse::options());
+        // The markdown starts after the front matter; ranges shifted back.
+        let base = crate::front_matter::end(self.text).unwrap_or(0);
+        self.body = if base < self.text.len() {
+            self.line_of(base)
+        } else {
+            self.line_count()
+        };
+        let parser = Parser::new_ext(&self.text[base..], crate::parse::options());
         for (event, range) in parser.into_offset_iter() {
+            let range = range.start + base..range.end + base;
             match event {
                 Event::Start(Tag::Heading { level, .. }) => self.headings.push(Heading {
                     level: level as u8,

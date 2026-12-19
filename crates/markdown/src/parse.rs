@@ -55,7 +55,7 @@ pub(crate) struct RefDef {
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
     let items = crate::parallel::items(text)
-        .unwrap_or_else(|| parse_window(text, &HashMap::new()).into_items());
+        .unwrap_or_else(|| parse_window(text, &HashMap::new(), true).into_items());
     Parsed { tree: tree(items) }
 }
 
@@ -116,8 +116,21 @@ impl Window {
 
 /// Parses `window`, a slice of the text. `known_labels` are the reference
 /// definitions found outside it (normalized label -> url), so `[label]`
-/// inside it is still a link, to the right url.
-pub(crate) fn parse_window(window: &str, known_labels: &HashMap<String, String>) -> Window {
+/// inside it is still a link, to the right url. `at_start`: the slice
+/// starts the text, so it may begin with front matter.
+pub(crate) fn parse_window(
+    window: &str,
+    known_labels: &HashMap<String, String>,
+    at_start: bool,
+) -> Window {
+    // pulldown-cmark reads the markdown after the front matter; its ranges
+    // are shifted back by `base`.
+    let base = if at_start {
+        crate::front_matter::end(window).unwrap_or(0)
+    } else {
+        0
+    };
+    let shifted = |r: Range<usize>| r.start + base..r.end + base;
     let mut asked = HashSet::new();
     let callback = |link: BrokenLink| {
         let label = normalize_label(&link.reference);
@@ -125,12 +138,12 @@ pub(crate) fn parse_window(window: &str, known_labels: &HashMap<String, String>)
         asked.insert(label);
         url.map(|url| (CowStr::Borrowed(url.as_str()), CowStr::Borrowed("")))
     };
-    let parser = Parser::new_with_broken_link_callback(window, options(), Some(callback));
+    let parser = Parser::new_with_broken_link_callback(&window[base..], options(), Some(callback));
     let mut defs: Vec<RefDef> = parser
         .reference_definitions()
         .iter()
         .map(|(label, def)| RefDef {
-            range: def.span.clone(),
+            range: shifted(def.span.clone()),
             label: normalize_label(label),
             url: def.dest.to_string(),
         })
@@ -141,8 +154,11 @@ pub(crate) fn parse_window(window: &str, known_labels: &HashMap<String, String>)
         src: window,
         ..Builder::default()
     };
+    if base > 0 {
+        b.front_matter(base);
+    }
     for (event, range) in parser.into_offset_iter() {
-        b.event(event, range);
+        b.event(event, shifted(range));
     }
     b.flush();
     for d in &defs {
@@ -345,6 +361,23 @@ impl<'a> Builder<'a> {
     }
 
     /// A fenced code block's opening and closing fence lines as delimiters.
+    /// The front matter, bytes `0..end`: one block holding the lines
+    /// between its delimiters, colored as a code block.
+    fn front_matter(&mut self, end: usize) {
+        let block = self.trim_end(0..end);
+        self.mark(block.clone(), MarkKind::CodeBlock);
+        let s = self.src(&block);
+        let open = s.find('\n').unwrap_or(s.len());
+        let close = s.rfind('\n').map_or(s.len(), |nl| nl + 1);
+        self.mark(self.trim_end(0..open), MarkKind::Delimiter);
+        self.mark(close..block.end, MarkKind::Delimiter);
+        let content = (open + 1).min(close)..close;
+        let text = self.src(&content).trim_end_matches(['\n', '\r']);
+        self.start(BlockKind::FrontMatter, 0..end);
+        self.text(text, Style::PLAIN, 0..end);
+        self.flush();
+    }
+
     fn mark_fences(&mut self, range: Range<usize>) {
         let s = self.src(&range);
         let first = s.find('\n').unwrap_or(s.len());
@@ -853,6 +886,30 @@ mod tests {
                 (Heading(1), "Set\n==="),
                 (Delimiter, "==="),
                 (LinkUrl, "[r]: https://x")
+            ]
+        );
+    }
+
+    #[test]
+    fn front_matter_at_the_start_only() {
+        use BlockKind::*;
+        let blocks = kinds("---\ntitle: A\n---\n# H\n");
+        assert_eq!(blocks[0], (FrontMatter, 0, 0, "title: A".into()));
+        assert_eq!(blocks[1].0, Heading(1));
+        assert_eq!(blocks.len(), 2);
+        // Elsewhere, `---` / text / `---` is a rule and a setext heading.
+        let blocks = kinds("x\n\n---\ntitle: A\n---\n");
+        assert_eq!(blocks[1].0, Rule);
+        assert_eq!(blocks[2].0, Heading(2));
+        // Unclosed: markdown.
+        assert_eq!(kinds("---\ntitle: A\n")[0].0, Rule);
+        use MarkKind::{CodeBlock, Delimiter};
+        assert_eq!(
+            marks("+++\na = 1\n+++\n"),
+            vec![
+                (CodeBlock, "+++\na = 1\n+++"),
+                (Delimiter, "+++"),
+                (Delimiter, "+++")
             ]
         );
     }

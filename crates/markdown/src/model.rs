@@ -33,6 +33,9 @@ pub enum BlockKind {
     },
     /// Raw HTML, shown as text.
     Html,
+    /// YAML or TOML at the start of the text ([`crate::front_matter`]):
+    /// its lines between the delimiters, shown as text.
+    FrontMatter,
     Rule,
     Table(Table),
 }

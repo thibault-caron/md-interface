@@ -25,7 +25,7 @@ use sum_tree::{Bias, SumTree};
 
 use crate::Parsed;
 use crate::blocks::{Index, Item, Offset, Pos};
-use crate::model::Block;
+use crate::model::{Block, BlockKind};
 use crate::parse::{Window, parse_window};
 
 /// Read access to the text being re-parsed. [`Parsed::reparse`] reads only
@@ -138,6 +138,18 @@ impl Parsed {
         // Old offset -> new offset, in the unchanged tail.
         let shift = |pos: usize| pos - old_end + new_end;
 
+        // A text opening with `---` / `+++` but no front matter (yet): any
+        // later such line may close it, anywhere. Rare (or just typed):
+        // parse the whole text.
+        let opens_front_matter = crate::front_matter::opens(text);
+        if opens_front_matter
+            && self
+                .block(0)
+                .is_none_or(|b| b.kind != BlockKind::FrontMatter)
+        {
+            return None;
+        }
+
         // Start: the last safe block starting at or before the change. Not
         // right after a list: the edit may turn the block into an item that
         // joins that list (items can be separated by blank lines).
@@ -218,7 +230,17 @@ impl Parsed {
                 }
             }
 
-            let window = parse_window(&text.slice(start..end), &known);
+            let window = parse_window(&text.slice(start..end), &known, start == 0);
+            // The edit broke the front matter's closing line: the next one
+            // may be past the window.
+            let front_matter_open = opens_front_matter
+                && window
+                    .blocks
+                    .first()
+                    .is_none_or(|b| b.kind != BlockKind::FrontMatter);
+            if start == 0 && front_matter_open && end < new_len {
+                return None;
+            }
             let open_at_end = window.blocks.iter().any(|b| b.range.end >= window.len);
             if open_at_end && end < new_len {
                 c.next();
@@ -414,6 +436,31 @@ mod tests {
         for (pos, s) in [(12, "1. "), (12, "- "), (21, "- "), (21, "1. ")] {
             assert!(check(doc, pos..pos, s), "gave up: {pos} {s:?}");
         }
+    }
+
+    #[test]
+    fn front_matter_edits_match_full_parse() {
+        let text = format!("---\ntitle: A\n\ntags: b\n---\n{DOC}");
+        for insert in ["x", "\n", "---\n", "\n---\n", "..."] {
+            for at in boundaries(&text) {
+                check(&text, at..at, insert);
+            }
+        }
+        for at in boundaries(&text) {
+            let end = text[at..].chars().next().map_or(at, |c| at + c.len_utf8());
+            check(&text, at..end, "");
+        }
+    }
+
+    /// A text opening with `---` but no closing line: any edit may close
+    /// it far below, so the re-parse gives up (a full parse follows).
+    #[test]
+    fn unclosed_front_matter_gives_up() {
+        // `***`: `DOC`'s `---` rule would close it.
+        let text = format!("---\ntitle: A\n\n{}", DOC.replace("\n---\n", "\n***\n"));
+        let at = text.len() - "last *one*\n".len();
+        assert!(!check(&text, at..at, "---\n"));
+        assert!(!check(&text, at..at, "x"));
     }
 
     #[test]
