@@ -18,6 +18,7 @@ your task needs; don't re-read them unless needed:
 | Speed work: measurements, planned fixes | `docs/performance.md` |
 | Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
 | Writing a speed trick in the core crates | `docs/fast-code.md` |
+| gpui-kit bugs, upstream issues/PRs, contributing there | `docs/gpui-kit-upstream.md` |
 
 ## Layout & rules
 
