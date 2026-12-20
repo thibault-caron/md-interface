@@ -33,8 +33,8 @@ fix #4859, not in 1.0). Re-wrap fix for #4911: PR #4920, awaiting review
 ## Known problems
 
 - Big files: pause on open and on each mode switch; the Source editor
-  re-wraps the whole text for seconds on the first switch and on window
-  resize; 1.8 GB peak in Source ([performance.md](performance.md#known-slow-spots-on-big-files)).
+  freezes seconds to re-wrap and peaks at 1.8 GB, both fixed by #4920 on
+  gpui-kit `main` (next release) ([performance.md](performance.md#known-slow-spots-on-big-files)).
 
 ## Placeholders (not built yet)
 

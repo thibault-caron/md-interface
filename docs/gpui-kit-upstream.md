@@ -49,7 +49,8 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 - #4086 (closed, 1.0 has it): the editor's accessibility text copied the
   whole document (8.3 GB on 100 MB); now an excerpt around the caret.
   #4791 (closed): typing slowed with document size while an
-  accessibility client was active. Check against our 1.8 GB on 8.5 MB.
+  accessibility client was active. Our 1.8 GB on big files was the old wrap instead (gone with #4920,
+  performance.md fix 8 tracks what is left).
 - #2710 (closed): diagnostic position conversion blocked the UI on long
   lines.
 - #4883 (open): background work that changes row heights after the first

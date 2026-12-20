@@ -83,9 +83,18 @@ save" step.
   (gpui-base `TextWrapper::set_wrap_width`): 13.6 s on the first switch
   to Source (release, 8.5 MB), ~4.2 s on each wrap width change (window
   resize; lint pop-ups, fixed upstream, unreleased). The cost is text
-  shaping per break probe, so it gets spread over frames. Details, upstream
-  issue and the planned fix: [gpui-kit-upstream.md](gpui-kit-upstream.md).
-- **Peak memory 1.8 GB** on that file in Source: not investigated yet.
+  shaping per break probe, so it gets spread over frames. Fixed on
+  gpui-kit `main` by our #4920 (merged 2026-12-20), not released yet:
+  no freeze, the wrap runs under a per-frame budget (9 MB book, 123k
+  lines: ~103 s at ~20 % of a core). Details:
+  [gpui-kit-upstream.md](gpui-kit-upstream.md).
+- **Peak memory 1.8 GB in Source came from the old wrap.** Release,
+  9 MB book (`Super Supportive.md`), private memory, 2026-12-20: on
+  gpui-kit 1.0, 107 MB in Preview, 1,748 MB after the first switch to
+  Source (all of it during the ~17 s freeze, never freed), 1,850 MB
+  after two resizes. On gpui-kit `main` (#4920): 108 MB in Preview,
+  147 MB in Source, flat through the whole wrap. Goes away when we
+  upgrade to the next release. What is left: fix 8 below.
 
 ## Open fixes
 
@@ -96,6 +105,17 @@ carry two empty `Vec`s (48 B). `BlockKind` is 48 B because of `Table`
 (15k tables out of 313k blocks). Boxing `Table` and the code language,
 and `Box<[T]>` for spans/links, would save ~15 MB on 8.5 MB. Also shrinks
 each tree item (one allocation per block since fix 1).
+
+### 8. Big-file memory: baseline and the Source uptick [ ]
+
+Small files idle at 58 MB private (README, dev build); the 9 MB book
+sits at 108 MB in Preview and 147 MB in Source (release, gpui-kit
+`main`). To find: what the extra ~50 MB in Preview holds (parse model,
+Preview layout), and what the +39 MB on switching to Source holds
+(rope, wrap row tree, line layouts, highlight spans, our lint store).
+Likely needs reading gpui-kit's editor (`crates/base/src/input/`) for
+caches that could be dropped or shrunk; any fix there goes upstream
+([gpui-kit-upstream.md](gpui-kit-upstream.md)).
 
 ### Not planned
 
