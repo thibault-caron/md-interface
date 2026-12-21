@@ -2844,16 +2844,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui-pre-sum-tree"
-version = "0.3.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "151c48c8971486d0592134388451afb871d8a586f7c4cefb29a4645e7e83c825"
-dependencies = [
- "heapless",
- "rayon",
-]
-
-[[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4253,7 +4243,7 @@ name = "main_area"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
- "gpui-pre-sum-tree",
+ "gpui_sum_tree",
  "mdi_core",
  "mdi_markdown",
  "mdi_markdown_view",
@@ -4349,7 +4339,7 @@ dependencies = [
 name = "mdi_markdown"
 version = "0.1.0"
 dependencies = [
- "gpui-pre-sum-tree",
+ "gpui_sum_tree",
  "mdi_text",
  "pulldown-cmark",
  "rayon",

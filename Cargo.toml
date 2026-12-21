@@ -25,7 +25,7 @@ windows-sys = "0.61"
 # Markdown parser (gives source ranges); no default features = no HTML writer/CLI.
 pulldown-cmark = { version = "0.13", default-features = false }
 # Zed's sum tree (Apache-2.0), already built for GPUI: the parsed blocks.
-sum_tree = { package = "gpui-pre-sum-tree", version = "0.3.16" }
+sum_tree = { package = "gpui_sum_tree", version = "0.3" }
 # Parallel first parse of big files; already built for GPUI and sum_tree.
 rayon = "1.12"
 # Embeds the app icon into mdi.exe (app/build.rs); already pulled in by GPUI.

@@ -9,9 +9,10 @@ What we know about [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit)
 Weekly, on Mondays (0.9.1 2026-11-09 ... 0.13.0 2026-12-07, 1.0.0
 2026-12-14, 1.1.0 2026-12-21). In the repo: `crates/base` = gpui-base, `crates/component` =
 gpui-component, `crates/kit` = gpui-kit. The default engine is
-`gpui-pre` (snapshot of Zed's GPUI); `gpui-fast` is Longbridge's fork,
-where most platform fixes land first. They plan to move to the official
-GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
+Zed's published `gpui` 0.3 crates (crates.io, `zed-industries/gpui`;
+earlier releases used the `gpui-pre` snapshot); `gpui-fast` is
+Longbridge's fork, an opt-in feature, where most platform fixes land
+first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 
 ## Our issues there
 
@@ -102,8 +103,8 @@ tracker again rather than trusting this list.
 
 ## The graphics engine below: unused GPU drivers on Linux
 
-Not gpui-kit's code: Zed's `gpui_wgpu` (published as `gpui-pre-wgpu`,
-the default engine) creates its wgpu instance with `VULKAN | GL`, which
+Not gpui-kit's code: Zed's `gpui_renderer_wgpu` 0.3 (the
+default engine's renderer) creates its wgpu instance with `VULKAN | GL`, which
 loads every Vulkan driver and EGL/Mesa before picking the GPU (~150 MB
 mapped on our dual-GPU laptop; numbers in
 [performance.md](performance.md)). Already known upstream (checked

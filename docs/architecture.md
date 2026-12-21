@@ -75,9 +75,9 @@ goals.)
 - GPUI's documentation is thin and its API still changes. You learn it by
   reading Zed's source and the `gpui-component` source. Zed's own `editor`,
   `terminal_view` and `git_ui` crates are GPL-3.0-or-later like us, but tightly tied to Zed's
-  workspace code and upstream `gpui` (we use the `gpui-pre`
-  snapshot): port code from them, don't depend
-  on them.
+  workspace code: port code from them, don't depend on them. GPUI
+  itself comes through `gpui-kit`, which runs on Zed's published `gpui`
+  0.3 crates (Apache-2.0).
 - `gpui-kit` (since 0.13) needs **Rust 1.100 or newer**.
 
 ## Three modes in one tab
@@ -147,6 +147,32 @@ mdi_core ──► mdi_text
 - **`app`** is the only place where feature crates meet. It builds the panels,
   puts them in docks, and routes events (for example, the tree emits
   `OpenFile`, and the app forwards it to the main area).
+
+### External crates
+
+All declared once, in `[workspace.dependencies]` of the root `Cargo.toml`
+(checked 2026-12-21, gpui-kit 1.1). Cargo builds each crate once per
+version, so a crate gpui-kit already pulls costs nothing; only a crate we
+alone use, or a second version of one, adds build time and size.
+
+| Crate | Used by | Why | Also in gpui-kit's tree |
+|---|---|---|---|
+| `gpui-kit` | all but `mdi_markdown`, `mdi_text` | UI | - |
+| `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
+| `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
+| `rayon` | `mdi_markdown` | parallel first parse | yes |
+| `serde_json` | `mdi_core`, `main_area`, `shared` | settings (`preserve_order`) | yes |
+| `anyhow` | `app` | `main` errors | yes |
+| `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
+| `dunce` | `shared` | Windows path cleanup | yes |
+| `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
+| `embed-resource` | `app` (build) | Windows icon | yes |
+
+Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
+duplicates); don't reach into gpui-kit's hidden re-exports
+(`gpui::private`); `mdi_markdown` and `mdi_text` keep their own short
+list ([portability.md](portability.md)). Licences: all MIT and/or
+Apache-2.0, compatible with our GPL-3.0-or-later.
 
 ### Settings
 

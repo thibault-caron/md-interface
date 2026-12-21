@@ -21,8 +21,8 @@ editor crates, so Zed can include this code and we can reuse Zed's GPL code.
 1. **`mdi_text` has no dependencies.** A test (`has_no_dependencies`)
    fails if its `Cargo.toml` gets a `[dependencies]` section.
 2. **`mdi_markdown` depends only on `mdi_text`, `pulldown-cmark`,
-   `sum_tree` and `rayon`** (`sum_tree` is `gpui-pre-sum-tree`, a
-   published copy of Zed's: a plain data structure, no UI; inside Zed, use
+   `sum_tree` and `rayon`** (`sum_tree` is `gpui_sum_tree`, Zed's
+   published crate, the same one gpui-kit's engine uses: a plain data structure, no UI; inside Zed, use
    Zed's own. `rayon`: the parallel first parse).
    No GPUI, no `mdi_core`, no `shared`. A test (`only_ui_free_dependencies`
    in `crates/markdown/src/lib.rs`) fails otherwise. Adding a pure library

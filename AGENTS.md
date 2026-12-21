@@ -62,9 +62,9 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 - Don't run release builds or many feature combos without need: disk is tight.
 - Don't change the git object format (SHA-1 on purpose).
 - Zed's GPL-3.0-or-later code may be reused (we are GPL-3.0-or-later too):
-  say where it came from in a comment. Port it, don't depend on Zed's git
-  crates (they pull upstream `gpui`; we use `gpui-pre`, a crates.io
-  snapshot of it, through `gpui-kit`).
+  say where it came from in a comment. Port it, don't depend on Zed's app
+  crates (`editor`, `git_ui`...: tied to Zed's workspace). GPUI itself
+  comes through `gpui-kit` (Zed's published `gpui` 0.3 crates).
 
 ## GPUI APIs
 
