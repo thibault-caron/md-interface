@@ -308,3 +308,18 @@ rebuild when nothing newer touched a heading, keeping the list's own
 version so `reveal` maps its stale offsets. An edit right after a heading
 still rebuilds (the window starts at it): conservative. The exhaustive
 insert/delete test asserts that every heading change is flagged.
+
+## Source re-wrap freeze and the 1.8 GB peak (fixed in gpui-kit 1.1)
+
+Until gpui-kit 1.0, gpui-base `TextWrapper::set_wrap_width` re-wrapped
+the whole text in one frame on the UI thread: 13.6 s on the first switch
+to Source (release, 8.5 MB), ~4.2 s per wrap width change (window
+resize; lint pop-ups too, until #4859). The cost is text shaping per
+break probe. Our #4911 / PR #4920 (merged 2026-12-20, released in 1.1.0
+on 2026-12-21) spreads it over frames.
+
+Memory, release, 9 MB book, private, 2026-12-20: on 1.0, 107 MB in
+Preview, 1,748 MB after the first switch to Source (all during the
+~17 s freeze, never freed), 1,850 MB after two resizes. On gpui-kit
+`main` at the #4920 merge (same code as 1.1.0): 108 MB in Preview,
+147 MB in Source, flat through the whole wrap.

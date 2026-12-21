@@ -59,7 +59,7 @@ Its public API has no "several edits, one undo step" call, so
 they cover and sends that. For a "fix all" spread over a big file the span can
 be most of the file; that is one string build per command, not per keystroke.
 
-API entry points (in `$R/gpui-base-1.0.0/src/input/`, see the
+API entry points (in `$R/gpui-base-1.1.0/src/input/`, see the
 `gpui-api-lookup` skill): `EditorState` builder methods (`line_number`,
 `soft_wrap`, `language`, `searchable`, `tab_size`) and `value`, `text`
 (rope), `selected_range`, `set_selected_range`, `replace`, `insert`,

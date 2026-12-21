@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-21_
 
 ## State of the build
 
@@ -26,15 +26,14 @@ In parallel: outline panel fold/unfold all and current-section
 highlight. After that: terminal, git panel, Live mode
 ([roadmap.md](roadmap.md)).
 
-On gpui-kit 1.0.0. Waiting on upstream: the next release (lint pop-up
-fix #4859, not in 1.0). Re-wrap fix for #4911: PR #4920, awaiting review
-([gpui-kit-upstream.md](gpui-kit-upstream.md)).
+On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
+(#4859) ([gpui-kit-upstream.md](gpui-kit-upstream.md)).
 
 ## Known problems
 
-- Big files: pause on open and on each mode switch; the Source editor
-  freezes seconds to re-wrap and peaks at 1.8 GB, both fixed by #4920 on
-  gpui-kit `main` (next release) ([performance.md](performance.md#known-slow-spots-on-big-files)).
+- Big files: pause on open and on each mode switch; in Source the
+  scrollbar is approximate until the background wrap ends (~100 s on
+  9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).
 
 ## Placeholders (not built yet)
 

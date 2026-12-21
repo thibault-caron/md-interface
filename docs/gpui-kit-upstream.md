@@ -2,12 +2,12 @@
 
 What we know about [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit)
 (our UI kit: `gpui-base` = editor engine, `gpui-component` = widgets,
-`gpui-kit` = facade). Checked 2026-12-19, at gpui-kit 1.0.0; we use 1.0.0.
+`gpui-kit` = facade). Checked 2026-12-21, at gpui-kit 1.1.0; we use 1.1.0.
 
 ## Releases
 
 Weekly, on Mondays (0.9.1 2026-11-09 ... 0.13.0 2026-12-07, 1.0.0
-2026-12-14). In the repo: `crates/base` = gpui-base, `crates/component` =
+2026-12-14, 1.1.0 2026-12-21). In the repo: `crates/base` = gpui-base, `crates/component` =
 gpui-component, `crates/kit` = gpui-kit. The default engine is
 `gpui-pre` (snapshot of Zed's GPUI); `gpui-fast` is Longbridge's fork,
 where most platform fixes land first. They plan to move to the official
@@ -17,8 +17,7 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 
 - **Pop-ups take 6 px from the editor** (each one re-wrapped the whole
   text, ~4 s on 8.5 MB): reported by someone else as #4858, fixed in
-  #4859, merged 2026-12-18, not released yet (expected in the release
-  after 1.0.0). We get it by upgrading.
+  #4859, merged 2026-12-18, released in 1.1.0 (we have it).
 - **A wrap-width change re-wraps every line on the UI thread** (13.6 s
   first layout, ~4.2 s per width change on 8.5 MB of prose): not
   fixed on `main`; reported by us as #4911 (2026-12-19). huacnlee
@@ -35,7 +34,7 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   same frame, row count converges to a full wrap's, stable scroll
   anchor. They offer their `#[ignore]` timing test in
   `text_wrapper.rs`. Needed before resizable docks. Our PR: #4920
-  (opened 2026-12-19, awaiting review). Tried in mdi (release, 9 MB
+  (opened 2026-12-19, merged 2026-12-20, released in 1.1.0; we have it). Tried in mdi (release, 9 MB
   prose): smooth drag, ~50 s settle per wrap at <=44 % of a core, caret
   and search land right; the wrap pauses while the window is hidden.
   Work notes live in the gpui-kit clone, `docs/issue-4911/`.
@@ -49,7 +48,7 @@ GPUI crates. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 - #4086 (closed, 1.0 has it): the editor's accessibility text copied the
   whole document (8.3 GB on 100 MB); now an excerpt around the caret.
   #4791 (closed): typing slowed with document size while an
-  accessibility client was active. Our 1.8 GB on big files was the old wrap instead (gone with #4920,
+  accessibility client was active. Our 1.8 GB on big files was the old wrap instead (gone in 1.1,
   performance.md fix 8 tracks what is left).
 - #2710 (closed): diagnostic position conversion blocked the UI on long
   lines.

@@ -79,22 +79,14 @@ save" step.
 - **Open and mode switch** (8.5 MB `.md`): a pause when the file opens
   and on each Preview <-> Source switch; smooth once in a mode. The text
   is parsed once per document; typing costs ~4 ms per key anywhere.
-- **The Source editor re-wraps the whole text on the UI thread**
-  (gpui-base `TextWrapper::set_wrap_width`): 13.6 s on the first switch
-  to Source (release, 8.5 MB), ~4.2 s on each wrap width change (window
-  resize; lint pop-ups, fixed upstream, unreleased). The cost is text
-  shaping per break probe, so it gets spread over frames. Fixed on
-  gpui-kit `main` by our #4920 (merged 2026-12-20), not released yet:
-  no freeze, the wrap runs under a per-frame budget (9 MB book, 123k
-  lines: ~103 s at ~20 % of a core). Details:
-  [gpui-kit-upstream.md](gpui-kit-upstream.md).
-- **Peak memory 1.8 GB in Source came from the old wrap.** Release,
-  9 MB book (`Super Supportive.md`), private memory, 2026-12-20: on
-  gpui-kit 1.0, 107 MB in Preview, 1,748 MB after the first switch to
-  Source (all of it during the ~17 s freeze, never freed), 1,850 MB
-  after two resizes. On gpui-kit `main` (#4920): 108 MB in Preview,
-  147 MB in Source, flat through the whole wrap. Goes away when we
-  upgrade to the next release. What is left: fix 8 below.
+- **Source wrap runs in the background** (gpui-kit 1.1, our #4920): the
+  rows near the screen wrap at once, the rest under a per-frame budget,
+  so neither the first switch to Source nor a resize freezes. Until it
+  finishes, rows off screen are estimates (scrollbar not exact). 9 MB
+  book (`Super Supportive.md`, 123k lines, release): ~103 s at ~20 % of
+  a core. Private memory: 108 MB in Preview, 147 MB in Source, flat
+  through the wrap (fix 8). The old freeze and 1.8 GB peak:
+  `history/performance-fixes.md`.
 
 ## Open fixes
 
