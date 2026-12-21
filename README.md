@@ -98,4 +98,7 @@ in [docs/architecture.md](docs/architecture.md).
 
 ## License
 
-GPL-3.0-or-later, see [LICENSE.md](LICENSE.md).
+GPL-3.0-or-later, see [LICENSE.md](LICENSE.md). The markdown core
+(`crates/text`, `crates/markdown`, `crates/markdown_view`) is also
+available under a commercial licence for closed-source use; ask the
+author.

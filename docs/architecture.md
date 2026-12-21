@@ -172,7 +172,8 @@ Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
 duplicates); don't reach into gpui-kit's hidden re-exports
 (`gpui::private`); `mdi_markdown` and `mdi_text` keep their own short
 list ([portability.md](portability.md)). Licences: all MIT and/or
-Apache-2.0, compatible with our GPL-3.0-or-later.
+Apache-2.0, compatible with our GPL-3.0-or-later and with the
+markdown crates' dual licence ([portability.md](portability.md)).
 
 ### Settings
 

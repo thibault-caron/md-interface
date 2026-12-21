@@ -13,8 +13,29 @@ rest of the app (docks, tabs, file tree, git, terminal, settings).
 | Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
-License: GPL-3.0-or-later, like the whole project and like Zed's own
-editor crates, so Zed can include this code and we can reuse Zed's GPL code.
+## Licence: these three crates are dual-licensed
+
+Decided 2026-12-21. `mdi_text`, `mdi_markdown` and `mdi_markdown_view`:
+**GPL-3.0-or-later, or a paid commercial licence** from the copyright
+holder (for closed-source users). Everything else (app, `mdi_core`,
+`shared`, `main_area`, `panel_*`) is GPL-3.0-or-later only, so it may
+reuse Zed's GPL code. The whole app is usable by anyone under GPL-3.0.
+`Cargo.toml` keeps `GPL-3.0-or-later` for all crates: the commercial
+licence is granted separately, not through crates.io.
+
+Dual licensing only works while we own every line of these three crates:
+
+- **No GPL or other outside copyleft code**, ported or copied (not from
+  Zed, not from anywhere). Write it ourselves, or take MIT/Apache/BSD code
+  and keep its notice. Ports from Zed go in the GPL-only crates.
+- **Dependencies: permissive only** (MIT, Apache-2.0, BSD, Zlib, ISC);
+  today `pulldown-cmark` (MIT), `rayon`, `gpui_sum_tree`, `gpui-kit`
+  (Apache-2.0). The dependency tests below must stay on purpose.
+- **Outside contributions** to these crates need a contributor licence
+  agreement (or copyright assignment) first; without one, merge nothing.
+- AI-assisted code: what we design, choose and edit is ours; purely
+  generated parts may have weaker copyright in some countries. Ask a
+  lawyer before selling the first licence.
 
 ## Rules (keep these true)
 

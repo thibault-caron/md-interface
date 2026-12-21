@@ -16,7 +16,7 @@ depth. Don't re-read docs unless needed:
 | Toolchain, build/test commands, disk space, samples | `docs/development.md` |
 | What comes after the next step | `docs/roadmap.md` |
 | App logo, `.desktop` launcher, desktop icon, dual-GPU drivers | `docs/desktop-integration.md` |
-| Touching `crates/markdown`/`text`/`markdown_view` deps or API | `docs/portability.md` |
+| Touching `crates/markdown`/`text`/`markdown_view` deps, API or licence | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
 | Speed work: how to measure, current figures, open fixes | `docs/performance.md` |
 | Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
@@ -62,7 +62,10 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 - Don't run release builds or many feature combos without need: disk is tight.
 - Don't change the git object format (SHA-1 on purpose).
 - Zed's GPL-3.0-or-later code may be reused (we are GPL-3.0-or-later too):
-  say where it came from in a comment. Port it, don't depend on Zed's app
+  say where it came from in a comment. **Never in `mdi_text`,
+  `mdi_markdown`, `mdi_markdown_view`**: they are dual-licensed (GPL +
+  commercial), so only our own or permissive code and deps go there
+  (`docs/portability.md`). Port it, don't depend on Zed's app
   crates (`editor`, `git_ui`...: tied to Zed's workspace). GPUI itself
   comes through `gpui-kit` (Zed's published `gpui` 0.3 crates).
 
