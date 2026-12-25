@@ -32,7 +32,10 @@ pub enum BlockKind {
     /// Following paragraphs of the item are `Paragraph`s with the same `depth`.
     ListItem(ListMarker),
     CodeBlock {
+        /// The first word of a fence's info string.
         lang: Option<Box<str>>,
+        /// Between ``` or ~~~ fences, not indented.
+        fenced: bool,
     },
     /// Raw HTML, shown as text.
     Html,

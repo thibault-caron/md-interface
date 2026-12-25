@@ -108,7 +108,8 @@ md-interface/
     │                       # Preview glue, outline feed, lint + problems, commands
     ├── text/               # crate `mdi_text`: Edit, Transaction (no deps)
     ├── markdown/           # crate `mdi_markdown`: parser, block model,
-    │                       # incremental re-parse, commands, lint
+    │                       # incremental re-parse, commands
+    ├── lint/               # crate `mdi_lint`: lint rules + fixes on the parse
     ├── markdown_view/      # crate `mdi_markdown_view`: the Preview (GPUI)
     ├── panel_tree/         # folder tree
     ├── panel_outline/      # headings of the active file
@@ -122,6 +123,7 @@ md-interface/
 app ──► main_area, panel_* ──► mdi_core ──► shared ──► gpui-kit
 main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
 main_area ──► mdi_markdown   └──► gpui-kit
+main_area ──► mdi_lint ──► mdi_markdown, mdi_text
 mdi_core ──► mdi_text
 ```
 
@@ -134,9 +136,12 @@ mdi_core ──► mdi_text
   `shared` and library crates, **never on each other**.
 - **`mdi_markdown`** (folder `crates/markdown`) is a library crate, not a
   feature: markdown logic with no UI (parser, block model, incremental
-  re-parse, commands, lint). Any feature crate may use it. It depends only on `mdi_text`,
+  re-parse, commands). Any feature crate may use it. It depends only on `mdi_text`,
   `pulldown-cmark`, `sum_tree` (Zed's, a plain data structure) and `rayon`, never on GPUI or `mdi_core`, so other editors can reuse
   it ([portability.md](portability.md)); a test enforces this.
+- **`mdi_lint`** (folder `crates/lint`): markdownlint-compatible rules
+  and fixes, reading `mdi_markdown`'s `Parsed`. Depends only on
+  `mdi_markdown` and `mdi_text` (a test enforces this): portable too.
 - **`mdi_markdown_view`** (folder `crates/markdown_view`): the Preview,
   a GPUI entity (`MarkdownView`) fed text + edits, styled by a
   `PreviewStyle` (no theme reads), emitting `PreviewEvent`s; its actions
@@ -158,7 +163,7 @@ alone use, or a second version of one, adds build time and size.
 
 | Crate | Used by | Why | Also in gpui-kit's tree |
 |---|---|---|---|
-| `gpui-kit` | all but `mdi_markdown`, `mdi_text` | UI | - |
+| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text` | UI | - |
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
@@ -202,7 +207,7 @@ shared and the main area only. The panels' `#[cfg(feature = ...)]` lines
 live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`
 (their keys), plus the UI tests of the panels (`app/src/ui_tests.rs`), which is why feature crates must never depend on each other.
 Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
-task lists, strikethrough) and `lint` (the rules), both on by default.
+task lists, strikethrough), on by default.
 
 Today the panels are tiny, so leaving them out saves little: most of the build
 time and binary size is GPUI. That changes once the terminal (`alacritty_terminal`)

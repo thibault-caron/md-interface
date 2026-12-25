@@ -83,6 +83,14 @@ block; an edit re-checks its blocks and their neighbours. Fixes are
 built only when asked for (`Ctrl+.`, Fix all). Goal: every case rumdl
 handles ([commands-and-lint.md](commands-and-lint.md#lint-own-rules-rumdl-when-installed)).
 
+Step 1 done 2026-12-25: `crates/lint`, rules on the shared parse (the
+parse gained `Parsed::lists` and `CodeBlock::fenced`; a one-off test
+compared the old and new scans field by field on the docs, the samples,
+both big files and edge cases: identical). Lint run, 6.5 MB / 240k
+blocks: 119 -> 37 ms release, 509 -> 324 ms dev. Next: fixes and
+messages built only when asked (7 MB held for 30k problems), then
+per-block caching.
+
 ## Stage 4: lazy inline parsing, then our own block scanner
 
 The expensive part of parsing is the inline content (emphasis, links,

@@ -34,7 +34,6 @@ crates/markdown/src/
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
-├── lint/             # markdownlint rules -> diagnostics + fixes (feature `lint`)
 └── extensions/
     ├── gfm/          # GitHub group (see below)
     ├── html.rs       # allowlisted HTML tags (see "HTML" below)

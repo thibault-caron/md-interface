@@ -1,4 +1,4 @@
-//! Lint in the Source editor: runs `mdi_markdown::lint` off the UI thread
+//! Lint in the Source editor: runs `mdi_lint` on the tab's parse off the UI thread
 //! once typing stops, shows the results as the editor's diagnostics
 //! (underline + message on hover), and applies their fixes.
 //!
@@ -24,7 +24,8 @@ use gpui_kit::base::input::{Diagnostic as EditorDiagnostic, DiagnosticSeverity};
 use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
 use gpui_kit::*;
 use mdi_core::TransactionExt as _;
-use mdi_markdown::lint::{self, Config, Diagnostic};
+use mdi_lint::{self as lint, Config, Diagnostic};
+use mdi_markdown::Parsed;
 use shared::FileKind;
 
 use crate::MainArea;
@@ -100,19 +101,24 @@ impl ConfigCache {
 }
 
 /// The work of one lint run of the file at `path`, holding `rope`, to run
-/// in the background.
-fn job(path: &Path, configs: &ConfigCache, rope: Rope) -> impl Future<Output = Outcome> + use<> {
+/// in the background. `parsed`: the tab's parse of that same text if it is
+/// current, else the text is parsed here.
+fn job(
+    path: &Path,
+    configs: &ConfigCache,
+    rope: Rope,
+    parsed: Option<Parsed>,
+) -> impl Future<Output = Outcome> + use<> {
     let dir = path.parent().map(Path::to_path_buf);
     let configs = configs.clone();
-    async move { run(&rope.to_string(), dir.as_deref(), &configs) }
-}
-
-/// Lints `text` with the `.markdownlint.json(c)` that applies in `dir`.
-fn run(text: &str, dir: Option<&Path>, configs: &ConfigCache) -> Outcome {
-    let (config, config_error) = configs.get(dir);
-    Outcome {
-        diagnostics: lint::lint(text, &config),
-        config_error,
+    async move {
+        let text = rope.to_string();
+        let parsed = parsed.unwrap_or_else(|| mdi_markdown::parse(&text));
+        let (config, config_error) = configs.get(dir.as_deref());
+        Outcome {
+            diagnostics: lint::lint_parsed(&text, &parsed, &config),
+            config_error,
+        }
     }
 }
 
@@ -136,11 +142,20 @@ impl MainArea {
             (true, false) => Some(DEBOUNCE),
             (true, true) => Some(BIG_DEBOUNCE),
         };
-        let job = job(&tab.document.path, &self.lint_configs, rope);
+        let (path, configs) = (tab.document.path.clone(), self.lint_configs.clone());
         tab.lint.task = Some(cx.spawn(async move |this, cx| {
             if let Some(delay) = delay {
                 cx.background_executor().timer(delay).await;
             }
+            // Read now: the edits before the pause are in the parse by now
+            // (unless a whole parse still runs).
+            let parsed = this
+                .update(cx, |this, _| {
+                    this.tabs[this.tab_of(&editor)?].parse.current()
+                })
+                .ok()
+                .flatten();
+            let job = job(&path, &configs, rope, parsed);
             let outcome = cx.background_spawn(job).await;
             this.update(cx, |this, cx| this.show_lint(editor, outcome, cx))
                 .ok();
@@ -272,6 +287,7 @@ impl MainArea {
             &tab.document.path,
             &self.lint_configs,
             editor.read(cx).text().clone(),
+            tab.parse.current(),
         );
         tab.lint.task = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = cx.background_spawn(job).await;

@@ -1,5 +1,5 @@
 //! Markdown logic with no UI: editing commands, and the parser + flat block
-//! model used by the preview, and markdownlint-compatible lint (see
+//! model used by the views and by lint (`mdi_lint`; see
 //! `docs/parser.md`).
 //!
 //! Sits under the views: `main_area -> mdi_markdown -> mdi_text`. It must
@@ -11,9 +11,7 @@ mod blocks;
 pub mod commands;
 pub mod front_matter;
 mod incremental;
-mod lines;
-#[cfg(feature = "lint")]
-pub mod lint;
+pub mod lines;
 pub mod model;
 mod parallel;
 mod parse;

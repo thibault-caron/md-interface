@@ -1,0 +1,11 @@
+[package]
+name = "mdi_lint"
+description = "markdownlint-compatible lint rules and fixes, read from mdi_markdown's parse. No UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mdi_text.workspace = true
+mdi_markdown.workspace = true

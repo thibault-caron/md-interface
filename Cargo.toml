@@ -40,6 +40,7 @@ mdi_text = { path = "crates/text" }
 main_area = { path = "crates/main_area" }
 # Folder is `markdown`, crate is `mdi_markdown`: a `markdown` crate is already in the dependency tree.
 mdi_markdown = { path = "crates/markdown" }
+mdi_lint = { path = "crates/lint" }
 # Folder is `markdown_view`, crate is `mdi_markdown_view` (matches `mdi_markdown`).
 mdi_markdown_view = { path = "crates/markdown_view" }
 panel_tree = { path = "crates/panel_tree" }

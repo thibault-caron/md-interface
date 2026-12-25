@@ -18,8 +18,8 @@ Plan from the 2026-12-18 review: done (text-damaging bugs, lint freeze,
 stage 0 release figures, L1, cleanup L5, L7-L9 + B12/B16, R5-R13, UI tests,
 load/save split and timing), and perf fix 5. Remaining:
 
-1. Core redesign stages 3-5 ([core-redesign.md](core-redesign.md));
-   stage 2 (chunked storage, smaller blocks) done 2026-12-25.
+1. Core redesign stage 3, then 4-5 ([core-redesign.md](core-redesign.md)):
+   `mdi_lint` reads the shared parse; next, fixes built on demand.
 2. Lint: a `"lint"` on/off setting, then more rules and rule options
    ([commands-and-lint.md](commands-and-lint.md)).
 

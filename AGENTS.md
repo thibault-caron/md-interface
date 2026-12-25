@@ -16,7 +16,7 @@ depth. Don't re-read docs unless needed:
 | Toolchain, build/test commands, disk space, samples | `docs/development.md` |
 | What comes after the next step | `docs/roadmap.md` |
 | App logo, `.desktop` launcher, desktop icon, dual-GPU drivers | `docs/desktop-integration.md` |
-| Touching `crates/markdown`/`text`/`markdown_view` deps, API or licence | `docs/portability.md` |
+| Touching `crates/markdown`/`text`/`lint`/`markdown_view` deps, API or licence | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
 | Speed work: how to measure, current figures, open fixes | `docs/performance.md` |
 | Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
@@ -30,14 +30,14 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 ## Layout & rules
 
 - `app/` = binary `mdi` and the only place crates are wired together.
-- `crates/{shared,text,core,markdown,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
-  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`.
+- `crates/{shared,text,core,markdown,lint,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
+  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`.
 - Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
   `mdi_markdown`, `mdi_core` -> `mdi_text` (no deps). Feature crates never
   depend on each other. `shared` knows nothing of the app.
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
-- `mdi_markdown` and `mdi_text` never depend on GPUI or `mdi_core`;
+- `mdi_markdown`, `mdi_lint` and `mdi_text` never depend on GPUI or `mdi_core`;
   `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown`
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `outline`, `git`, `terminal`);
@@ -64,7 +64,7 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 - Don't change the git object format (SHA-1 on purpose).
 - Zed's GPL-3.0-or-later code may be reused (we are GPL-3.0-or-later too):
   say where it came from in a comment. **Never in `mdi_text`,
-  `mdi_markdown`, `mdi_markdown_view`**: they are dual-licensed (GPL +
+  `mdi_markdown`, `mdi_lint`, `mdi_markdown_view`**: they are dual-licensed (GPL +
   commercial), so only our own or permissive code and deps go there
   (`docs/portability.md`). Port it, don't depend on Zed's app
   crates (`editor`, `git_ui`...: tied to Zed's workspace). GPUI itself

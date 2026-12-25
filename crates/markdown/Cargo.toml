@@ -1,6 +1,6 @@
 [package]
 name = "mdi_markdown"
-description = "Markdown logic with no UI: commands (bold, italic, tasks...) as pure functions returning a Transaction. and the parser + block model used by the preview, and lint rules."
+description = "Markdown logic with no UI: commands (bold, italic, tasks...) as pure functions returning a Transaction, and the parser + block model used by the views and lint."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,8 +13,6 @@ sum_tree.workspace = true
 rayon.workspace = true
 
 [features]
-default = ["gfm", "lint"]
+default = ["gfm"]
 # GitHub extensions: tables, task lists, strikethrough.
 gfm = []
-# markdownlint-compatible lint rules and fixes (`lint` module).
-lint = []

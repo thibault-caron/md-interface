@@ -10,12 +10,14 @@ rest of the app (docks, tabs, file tree, git, terminal, settings).
 |---|---|---|
 | Edits: `Edit`, `Transaction`, offset mapping | `crates/text` (`mdi_text`) | Yes: no dependencies. |
 | Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark` + `sum_tree` + `rayon`. |
+| Lint rules and fixes, on the parse | `crates/lint` (`mdi_lint`) | Yes: only `mdi_markdown` + `mdi_text`. |
 | Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
-## Licence: these three crates are dual-licensed
+## Licence: these four crates are dual-licensed
 
-Decided 2026-12-21. `mdi_text`, `mdi_markdown` and `mdi_markdown_view`:
+Decided 2026-12-21. `mdi_text`, `mdi_markdown`, `mdi_lint` (split out of
+`mdi_markdown` on 2026-12-25) and `mdi_markdown_view`:
 **GPL-3.0-or-later, or a paid commercial licence** from the copyright
 holder (for closed-source users). Everything else (app, `mdi_core`,
 `shared`, `main_area`, `panel_*`) is GPL-3.0-or-later only, so it may
@@ -23,7 +25,7 @@ reuse Zed's GPL code. The whole app is usable by anyone under GPL-3.0.
 `Cargo.toml` keeps `GPL-3.0-or-later` for all crates: the commercial
 licence is granted separately, not through crates.io.
 
-Dual licensing only works while we own every line of these three crates:
+Dual licensing only works while we own every line of these four crates:
 
 - **No GPL or other outside copyleft code**, ported or copied (not from
   Zed, not from anywhere). Write it ourselves, or take MIT/Apache/BSD code

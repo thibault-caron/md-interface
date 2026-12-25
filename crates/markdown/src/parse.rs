@@ -134,6 +134,7 @@ pub(crate) fn parse_window(
             blocks: b.blocks,
             defs,
             marks: b.marks,
+            lists: b.list_ranges,
             len: window.len(),
         },
         asked,
@@ -170,6 +171,8 @@ struct Builder<'a> {
     marks: Vec<Mark>,
     open: Option<Open>,
     table: Option<TableBuilder>,
+    /// Top-level lists outside quotes ([`Flat::lists`]).
+    list_ranges: Vec<Range<usize>>,
     /// One entry per open list: next number for ordered lists.
     lists: Vec<Option<u64>>,
     quote: u8,
@@ -506,11 +509,13 @@ impl<'a> Builder<'a> {
                     self.mark_fences(block);
                 }
                 self.flush();
-                let lang = match kind {
-                    CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(Box::from),
-                    CodeBlockKind::Indented => None,
+                let (lang, fenced) = match kind {
+                    CodeBlockKind::Fenced(info) => {
+                        (info.split_whitespace().next().map(Box::from), true)
+                    }
+                    CodeBlockKind::Indented => (None, false),
                 };
-                self.start(BlockKind::CodeBlock { lang }, range)
+                self.start(BlockKind::CodeBlock { lang, fenced }, range)
             }
             Tag::HtmlBlock => {
                 let block = self.trim_end(range.clone());
@@ -525,6 +530,10 @@ impl<'a> Builder<'a> {
             }
             Tag::List(first) => {
                 self.flush();
+                if self.lists.is_empty() && self.quote == 0 {
+                    let len = self.src(&range).trim_end().len();
+                    self.list_ranges.push(range.start..range.start + len);
+                }
                 self.lists.push(first);
             }
             Tag::Item => {
@@ -807,7 +816,8 @@ mod tests {
             got[0],
             (
                 BlockKind::CodeBlock {
-                    lang: Some("rust".into())
+                    lang: Some("rust".into()),
+                    fenced: true,
                 },
                 0,
                 0,

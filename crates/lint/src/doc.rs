@@ -1,10 +1,9 @@
 //! What the rules need to know about a text: its lines, and its headings,
-//! lists and code blocks from one pulldown-cmark pass. Its own pass, not
-//! `Parsed`: the flat preview model drops list boundaries and fence info.
+//! lists and code blocks, read from the shared parse (`Parsed`).
 
 use std::ops::Range;
 
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use mdi_markdown::{Parsed, model::BlockKind};
 
 pub(super) struct Doc<'a> {
     pub text: &'a str,
@@ -35,7 +34,8 @@ pub(super) struct Heading {
 }
 
 impl<'a> Doc<'a> {
-    pub fn new(text: &'a str) -> Self {
+    /// `parsed` must be the parse of `text`.
+    pub fn new(text: &'a str, parsed: &Parsed) -> Self {
         let mut line_starts = vec![];
         if !text.is_empty() {
             line_starts.push(0);
@@ -54,52 +54,41 @@ impl<'a> Doc<'a> {
             lists: vec![],
             fences: vec![],
         };
-        doc.scan();
+        doc.scan(parsed);
         doc
     }
 
-    fn scan(&mut self) {
-        let (mut lists, mut quotes) = (0usize, 0usize);
-        // The markdown starts after the front matter; ranges shifted back.
-        let base = crate::front_matter::end(self.text).unwrap_or(0);
+    fn scan(&mut self, parsed: &Parsed) {
+        // Rules skip the front matter, like markdownlint.
+        let base = mdi_markdown::front_matter::end(self.text).unwrap_or(0);
         self.body = if base < self.text.len() {
             self.line_of(base)
         } else {
             self.line_count()
         };
-        let parser = Parser::new_ext(&self.text[base..], crate::parse::options());
-        for (event, range) in parser.into_offset_iter() {
-            let range = range.start + base..range.end + base;
-            match event {
-                Event::Start(Tag::Heading { level, .. }) => self.headings.push(Heading {
-                    level: level as u8,
-                    atx: self.text[range.start..].trim_start().starts_with('#'),
-                    range: self.trim_end(range),
-                    nested: lists > 0 || quotes > 0,
+        for b in parsed.blocks() {
+            match &b.kind {
+                BlockKind::Heading(level) => self.headings.push(Heading {
+                    level: *level,
+                    atx: self.text[b.range.start..].trim_start().starts_with('#'),
+                    range: self.trim_end(b.range.clone()),
+                    nested: b.depth > 0 || b.quote > 0,
                 }),
-                Event::Start(Tag::CodeBlock(kind)) => {
-                    let range = self.trim_end(range);
+                BlockKind::CodeBlock { lang, fenced } => {
+                    let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
-                    if let CodeBlockKind::Fenced(info) = kind {
-                        self.fences.push((range, !info.trim().is_empty()));
+                    if *fenced {
+                        self.fences.push((range, lang.is_some()));
                     }
                 }
-                Event::Start(Tag::HtmlBlock) => {
-                    let range = self.trim_end(range);
+                BlockKind::Html => {
+                    let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
                 }
-                Event::Start(Tag::List(_)) => {
-                    if lists == 0 && quotes == 0 {
-                        self.lists.push(self.trim_end(range));
-                    }
-                    lists += 1;
-                }
-                Event::End(TagEnd::List(_)) => lists -= 1,
-                Event::Start(Tag::BlockQuote(_)) => quotes += 1,
-                Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
                 _ => {}
             }
         }
+        self.lists = parsed.lists().collect();
     }
 
     fn trim_end(&self, range: Range<usize>) -> Range<usize> {
@@ -131,10 +120,10 @@ impl<'a> Doc<'a> {
         self.line_starts[line]
     }
 
-    /// Bytes of `line`, without its `\n` or `\r\n` ([`crate::lines`]).
+    /// Bytes of `line`, without its `\n` or `\r\n` ([`mdi_markdown::lines`]).
     pub fn line_range(&self, line: usize) -> Range<usize> {
         let start = self.line_starts[line];
-        start..crate::lines::end(self.text, start)
+        start..mdi_markdown::lines::end(self.text, start)
     }
 
     pub fn line(&self, line: usize) -> &'a str {

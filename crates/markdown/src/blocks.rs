@@ -70,6 +70,9 @@ pub(crate) struct Content {
     marks: Box<[ChunkMark]>,
     /// The link definitions starting in this chunk, ranges relative to it.
     defs: Box<[RefDef]>,
+    /// The top-level lists (outside block quotes) starting in this chunk,
+    /// relative to it.
+    lists: Box<[Range<u32>]>,
 }
 
 impl Deref for Chunk {
@@ -116,6 +119,10 @@ pub(crate) struct Flat {
     pub(crate) marks: Vec<Mark>,
     /// Sorted by start.
     pub(crate) defs: Vec<RefDef>,
+    /// Top-level lists outside block quotes, trailing whitespace trimmed;
+    /// sorted. A list never crosses a parse window's or chunk's edge
+    /// (both start at a top-level block after a blank line).
+    pub(crate) lists: Vec<Range<usize>>,
     pub(crate) len: usize,
 }
 
@@ -153,6 +160,13 @@ impl Flat {
                     ..d.clone()
                 }),
         );
+        self.lists.extend(
+            chunk
+                .lists
+                .iter()
+                .filter(|l| inside(l.start))
+                .map(|l| shift(l.start)..shift(l.end)),
+        );
         self.len += to.min(chunk.len as usize) - from;
     }
 
@@ -177,6 +191,8 @@ impl Flat {
             range: d.range.start + at..d.range.end + at,
             ..d
         }));
+        let lists = other.lists.into_iter();
+        self.lists.extend(lists.map(|l| l.start + at..l.end + at));
         self.len += other.len;
     }
 
@@ -202,6 +218,7 @@ impl Flat {
         let mut blocks = self.blocks.into_iter();
         let mut marks = self.marks.into_iter().peekable();
         let mut defs = self.defs.into_iter().peekable();
+        let mut lists = self.lists.into_iter().peekable();
         let mut start = 0;
         let mut out = Vec::with_capacity(count);
         for k in 0..count {
@@ -229,12 +246,16 @@ impl Flat {
                     ..d
                 })
                 .collect();
+            let lists = std::iter::from_fn(|| lists.next_if(|l| here(l.start)))
+                .map(|l| small(l.start - start)..small(l.end - start))
+                .collect();
             out.push(Chunk(Arc::new(Content {
                 len: small(end - start),
                 headings: small(own.iter().filter(|b| is_heading(b)).count()),
                 blocks: own.into(),
                 marks,
                 defs,
+                lists,
             })));
             start = end;
         }
@@ -487,6 +508,25 @@ impl Parsed {
         .flat_map(|(start, chunk)| chunk.defs.iter().map(move |d| (start + d.range.start, d)))
     }
 
+    /// The top-level lists outside block quotes, in order: from the first
+    /// item's marker to the end of the last item's text.
+    pub fn lists(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        let mut c = self.cursor();
+        c.next();
+        std::iter::from_fn(move || {
+            let found = (c.start().bytes, c.item()?);
+            c.next();
+            Some(found)
+        })
+        .flat_map(|(at, chunk)| {
+            let shift = move |p: u32| at + p as usize;
+            chunk
+                .lists
+                .iter()
+                .map(move |l| shift(l.start)..shift(l.end))
+        })
+    }
+
     /// Every mark, in order.
     pub(crate) fn all_marks(&self) -> impl Iterator<Item = Mark> {
         let mut c = self.cursor();
@@ -587,6 +627,7 @@ impl PartialEq for Parsed {
             && block_fields(self) == block_fields(other)
             && self.all_marks().eq(other.all_marks())
             && def_fields(self) == def_fields(other)
+            && self.lists().eq(other.lists())
     }
 }
 

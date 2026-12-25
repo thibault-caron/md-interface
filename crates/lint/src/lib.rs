@@ -2,7 +2,10 @@
 //! and fixes, so results match a CI running markdownlint) returning
 //! [`Diagnostic`]s, each with an optional fix as a [`Transaction`].
 //!
-//! Pure and synchronous: the app runs [`lint`] off the UI thread. Reading
+//! Rules read the shared parse ([`Parsed`]): blocks, list ranges and a
+//! line index, no parse of their own.
+//!
+//! Pure and synchronous: the app runs [`lint_parsed`] off the UI thread. Reading
 //! `.markdownlint.json` is the caller's job; it feeds the keys to
 //! [`Config::set`]. See `docs/commands-and-lint.md`.
 
@@ -11,6 +14,7 @@ mod rules;
 
 use std::ops::Range;
 
+use mdi_markdown::Parsed;
 use mdi_text::{Edit, Transaction};
 
 use doc::Doc;
@@ -108,9 +112,14 @@ impl Config {
 }
 
 /// Checks `text` (`\n` line breaks) with the enabled rules. Sorted by
-/// position.
+/// position. Parses it first: with a parse at hand, use [`lint_parsed`].
 pub fn lint(text: &str, config: &Config) -> Vec<Diagnostic> {
-    let doc = Doc::new(text);
+    lint_parsed(text, &mdi_markdown::parse(text), config)
+}
+
+/// [`lint`] reading `parsed`, the current parse of `text`.
+pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnostic> {
+    let doc = Doc::new(text, parsed);
     let mut out = Vec::new();
     for (rule, &on) in rules().iter().zip(&config.enabled) {
         if on {
@@ -274,5 +283,29 @@ mod tests {
         assert_eq!(fixed(&once), "a\n\n");
         assert!(lint("a\n\n", &Config::default()).is_empty());
         assert_eq!(fixed("a   "), "a\n");
+    }
+}
+
+/// Keeps this crate portable: see `docs/portability.md`.
+#[cfg(test)]
+mod portability {
+    #[test]
+    fn only_ui_free_dependencies() {
+        let manifest = include_str!("../Cargo.toml");
+        let deps = manifest
+            .split("[dependencies]")
+            .nth(1)
+            .and_then(|rest| rest.split("\n[").next())
+            .unwrap_or("");
+        for line in deps.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let name = line.split(['.', ' ', '=']).next().unwrap();
+            assert!(
+                ["mdi_text", "mdi_markdown"].contains(&name),
+                "`{name}`: mdi_lint must stay free of UI crates (docs/portability.md)"
+            );
+        }
     }
 }

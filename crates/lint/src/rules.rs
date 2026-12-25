@@ -251,7 +251,7 @@ fn md047(doc: &Doc, sink: &mut Sink) {
 /// last line (no break after it), the break before it.
 fn whole_line(doc: &Doc, line: usize) -> Range<usize> {
     let range = doc.line_range(line);
-    if let Some(next) = crate::lines::next(doc.text, range.start) {
+    if let Some(next) = mdi_markdown::lines::next(doc.text, range.start) {
         range.start..next
     } else {
         let before = if doc.text[..range.start].ends_with("\r\n") {

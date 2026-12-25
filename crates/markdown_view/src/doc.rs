@@ -80,6 +80,14 @@ impl SharedParse {
         self.0.borrow().parsed.clone()
     }
 
+    /// A copy of the parse (cheap: one shared tree) if it matches the
+    /// text: done, no edit since, no whole parse running. For work off the
+    /// UI thread on the same text (lint).
+    pub fn current(&self) -> Option<Parsed> {
+        let s = self.0.borrow();
+        (s.version > 0 && s.parsing.is_none() && s.change.is_none()).then(|| (*s.parsed).clone())
+    }
+
     /// Reads the latest parse without cloning it.
     pub fn read<R>(&self, f: impl FnOnce(&Parsed) -> R) -> R {
         f(&self.0.borrow().parsed)

@@ -34,8 +34,7 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   `mdi_markdown` (`commands/`). They need no UI, so they are unit
   tested on strings.
 - **Lint rules** return diagnostics, each with an optional fix (a
-  `Transaction`). Ours live in `mdi_markdown` (`lint/`, Cargo feature
-  `lint`); the rumdl engine (a process call) goes in `mdi_core`.
+  `Transaction`). Ours live in `mdi_lint` (`crates/lint`); the rumdl engine (a process call) goes in `mdi_core`.
 - **Lint runs off the UI thread**, debounced after typing stops, and on save.
   Results for an old version of the text are dropped.
 - **Config:** read the project's `.markdownlint.json` / `.markdownlint.jsonc`
@@ -87,14 +86,18 @@ non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
 - Both engines sit behind one interface (text in, diagnostics with fixes
   out), so the UI never knows which one ran.
 
-**Done** (`mdi_markdown::lint`): `lint(text, &Config) -> Vec<Diagnostic>`,
+**Done** (`mdi_lint`): `lint_parsed(text, &Parsed, &Config) -> Vec<Diagnostic>`
+(`lint(text, &Config)` parses first),
 `fix_all(&[Diagnostic]) -> Transaction` (one undo step; fixes touching the
 same text as a wider one are left to the next run), `Config::set(key, on)`
 for `.markdownlint.json` keys (`default`, ID, alias, tag;
 case-insensitive). Rules: MD001, MD009 (2 spaces allowed: `br_spaces`),
 MD010 (code blocks too, tab -> 1 space; no fix in code and HTML blocks, unlike markdownlint: B17), MD012, MD018, MD019, MD022,
-MD032, MD040, MD047. The rules read their own pulldown-cmark pass
-(`lint/doc.rs`), not `Parsed`, which drops list boundaries and fence info.
+MD032, MD040, MD047. The rules read the shared parse (`lint/src/doc.rs`): its blocks
+(headings, code and HTML blocks, `fenced`), `Parsed::lists` (top-level
+lists outside quotes) and a line index. The app hands the lint job the
+tab's parse when it matches the text (`SharedParse::current`), else the
+job parses the text itself.
 
 **Wired to the app** (`main_area/src/lint.rs`): debounced background run,
 results pushed into the editor's built-in diagnostics (gpui-component

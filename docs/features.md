@@ -98,7 +98,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
   left dock.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
-  (`mdi_markdown::lint`, 10 rules so far) run off the UI thread when a file
+  (`mdi_lint`, 10 rules so far) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they stay while typing,
   moved with the text (those the edit touched are hidden until the next

@@ -7,12 +7,12 @@
 //! the `\r` of a CRLF line in the line's content (B14).
 
 /// Start of the line holding byte `pos`.
-pub(crate) fn start(text: &str, pos: usize) -> usize {
+pub fn start(text: &str, pos: usize) -> usize {
     text[..pos].rfind('\n').map_or(0, |i| i + 1)
 }
 
 /// End of the line holding byte `pos`: before its `\r\n` or `\n`.
-pub(crate) fn end(text: &str, pos: usize) -> usize {
+pub fn end(text: &str, pos: usize) -> usize {
     match text[pos..].find('\n') {
         Some(i) if i > 0 && text.as_bytes()[pos + i - 1] == b'\r' => pos + i - 1,
         Some(i) => pos + i,
@@ -21,18 +21,18 @@ pub(crate) fn end(text: &str, pos: usize) -> usize {
 }
 
 /// The line starting at `start`, without its line break.
-pub(crate) fn at(text: &str, start: usize) -> &str {
+pub fn at(text: &str, start: usize) -> &str {
     &text[start..end(text, start)]
 }
 
 /// Start of the line after the one holding `pos`, if there is a line
 /// break (an empty last line after a final break counts).
-pub(crate) fn next(text: &str, pos: usize) -> Option<usize> {
+pub fn next(text: &str, pos: usize) -> Option<usize> {
     text[pos..].find('\n').map(|i| pos + i + 1)
 }
 
 /// Start of the line before the one starting at `start`.
-pub(crate) fn prev(text: &str, start: usize) -> Option<usize> {
+pub fn prev(text: &str, start: usize) -> Option<usize> {
     Some(self::start(text, start.checked_sub(1)?))
 }
 
