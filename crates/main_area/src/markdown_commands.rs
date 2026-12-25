@@ -59,6 +59,12 @@ impl MainArea {
         self.run_command_with(usize::MAX, toc, window, cx);
     }
 
+    /// Needs the highest note number and the end: sees the whole document.
+    pub(crate) fn insert_footnote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let footnote = |text: &str, sel| Some(commands::insert_footnote(text, sel));
+        self.run_command_with(usize::MAX, footnote, window, cx);
+    }
+
     /// Runs `command` on the lines of the selection plus `around` lines
     /// above and below, so a command never copies the whole document.
     /// Commands only look at the lines they change (and the lines around).

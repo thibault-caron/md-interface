@@ -51,7 +51,7 @@ crates/markdown/src/
 - **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
   features). The model is **flat** (list items and quoted paragraphs are
   separate blocks with `depth` / `quote` numbers) so the preview list can
-  virtualize long lists. The GFM options (tables, task lists, strikethrough)
+  virtualize long lists. The GFM options (tables, task lists, strikethrough, footnotes)
   are behind the `gfm` feature (default on).
 - **Links** keep their url in `Inlines::links` (byte ranges of the
   inline text). Reference links (`[x][label]`) get the definition's url,
@@ -63,6 +63,17 @@ crates/markdown/src/
   in `inlines`, shown as its caption (pandoc's implicit figures); a row of
   them (badges) has none. Images inside text, headings, list items' first
   line and table cells stay alt text.
+- **Footnotes** (`gfm`; `footnotes.rs`): a reference `[^1]` is a `Link`
+  with `footnote` set (`url` = the label), its text shown as `¹` (or
+  `[label]`); a definition is a `BlockKind::Footnote(label)` block (its
+  first paragraph) with its other blocks at `depth` + 1, in place.
+  pulldown-cmark only makes `[^x]` a reference when the parse holds its
+  definition, so the parser also turns the plain `[`, `^x`, `]` it emits
+  otherwise into one: a window re-parse and a full parse agree. Next to a
+  link's brackets (`[[^1] x](u)`, `[^1](u)`) the definition changes how
+  brackets pair: the window is marked `footnote_unsure` and the
+  incremental and parallel parses fall back to a full one; so does a
+  window whose footnote definitions changed.
 - **Selection** in the preview is a pair of `selection::TextPos` (block,
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse

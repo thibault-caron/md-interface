@@ -238,7 +238,28 @@ impl Parsed {
                 .iter()
                 .map(|d| (d.label.as_str(), d.url.as_str()))
                 .collect();
-            if old_labels != new_labels {
+            if old_labels != new_labels || window.footnote_unsure {
+                return None;
+            }
+            // A footnote defined or undefined: no change outside the
+            // window, except next to links (`footnote_unsure`) elsewhere.
+            let footnotes = |kinds: &mut dyn Iterator<Item = &BlockKind>| -> Vec<Box<str>> {
+                let mut labels: Vec<_> = kinds
+                    .filter_map(|k| match k {
+                        BlockKind::Footnote(l) => Some(l.to_lowercase().into()),
+                        _ => None,
+                    })
+                    .collect();
+                labels.sort();
+                labels
+            };
+            let old_footnotes = footnotes(
+                &mut self
+                    .blocks_from(first)
+                    .take(end_ix - first)
+                    .map(|b| &b.block.kind),
+            );
+            if old_footnotes != footnotes(&mut window.blocks.iter().map(|b| &b.kind)) {
                 return None;
             }
 
@@ -287,7 +308,7 @@ mod tests {
     use super::*;
     use crate::parse;
 
-    const DOC: &str = "# Title\n\nSome *em* and [ref] and [link](u).\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\n1. one\n2. two\n\n> quote\n> more\n\n```rust\nfn x() {}\n\nlet y;\n```\n\n    indented\n\npara\n\n![i](p.png) [![j][ref]](u)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n[ref]: https://x\n\n---\n\nSetext\n===\n\nlast *one*\n";
+    const DOC: &str = "# Title\n\nSome *em* and [ref] and [link](u).\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\n1. one\n2. two\n\n> quote\n> more\n\n```rust\nfn x() {}\n\nlet y;\n```\n\n    indented\n\npara\n\n![i](p.png) [![j][ref]](u)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n[ref]: https://x\n\n---\n\nSetext\n===\n\nlast *one*[^1] and[^n]\n\n[^1]: note *one*\n\n    more\n\n[^n]:\n";
 
     /// Replaces `range` of `text` by `insert`, re-parses incrementally, and
     /// checks the result against a full parse.
@@ -348,6 +369,9 @@ mod tests {
             "1. ",
             "!",
             "![a](b.png)",
+            "[^1]",
+            "[^",
+            "[^2]: x\n",
         ];
         let (mut total, mut gave_up) = (0, 0);
         for pos in boundaries(DOC) {
@@ -364,7 +388,9 @@ mod tests {
 
     #[test]
     fn without_definitions_only_new_definitions_give_up() {
-        let doc = DOC.replace("[ref]: https://x\n\n", "");
+        let doc = DOC
+            .replace("[ref]: https://x\n\n", "")
+            .replace("\n\n[^1]: note *one*\n\n    more\n\n[^n]:\n", "\n");
         for pos in boundaries(&doc) {
             for s in ["x", "\n\n", "```\n", "<!--", "- ", "[a]: b\n"] {
                 let done = check(&doc, pos..pos, s);

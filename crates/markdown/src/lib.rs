@@ -9,6 +9,7 @@
 pub mod anchor;
 mod blocks;
 pub mod commands;
+pub mod footnotes;
 pub mod front_matter;
 mod incremental;
 pub mod lines;

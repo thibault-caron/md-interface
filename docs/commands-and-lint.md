@@ -178,7 +178,7 @@ markdownlint (B13, 2026-12-19).
 
 `commands::{toggle_bold, toggle_italic, toggle_strikethrough, toggle_code,
 heading_up, heading_down, indent_list, outdent_list, continue_list,
-format_table, next_cell, toggle_task, toc}`. Each takes the text and one
+format_table, next_cell, toggle_task, toc, insert_footnote}`. Each takes the text and one
 selection; tests use `|` / `«...»` notation
 (`commands::test_util::run`). `MainArea::run_command` reads the active
 editor's text and selection, runs the command and applies the transaction.

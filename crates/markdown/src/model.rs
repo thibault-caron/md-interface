@@ -14,7 +14,8 @@ pub struct Block {
     /// Bytes of the source text this block comes from, relative to its
     /// chunk or parse window (outside the parser: `BlockRef::range`).
     pub(crate) range: Range<u32>,
-    /// List nesting: 0 outside lists, 1 inside a top-level list item, ...
+    /// List (and footnote definition) nesting: 0 outside, 1 inside a
+    /// top-level list item or a footnote definition, ...
     pub depth: u8,
     /// Block quote nesting: 0 outside quotes.
     pub quote: u8,
@@ -51,6 +52,11 @@ pub enum BlockKind {
     /// `inlines` are empty. Images inside text stay alt text in a
     /// `Paragraph`.
     Image(Box<[Image]>),
+    /// The first paragraph of a footnote definition (`[^label]: text`),
+    /// drawn after its label like a list item after its marker; the
+    /// definition's other blocks follow with the same `depth`. The label
+    /// as written. Empty if the definition starts with another block.
+    Footnote(Box<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,8 +131,10 @@ pub struct Link {
     /// Bytes of `Inlines::text`.
     pub range: Range<usize>,
     /// As written (`https://...`, `other.md#part`, `#part`), except that
-    /// email autolinks get `mailto:`.
+    /// email autolinks get `mailto:`. For a footnote reference: its label.
     pub url: Box<str>,
+    /// A footnote reference (`[^1]`): goes to the definition, not a URL.
+    pub footnote: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

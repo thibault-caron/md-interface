@@ -5,7 +5,7 @@
 //! re-parses only a window of it after an edit, via [`parse_window`].
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     ops::Range,
 };
 
@@ -28,6 +28,7 @@ pub(crate) fn options() -> Options {
     {
         options |= Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
         options |= Options::ENABLE_STRIKETHROUGH;
+        options |= Options::ENABLE_FOOTNOTES;
     }
     options
 }
@@ -67,6 +68,10 @@ pub(crate) struct Window {
     pub(crate) flat: Flat,
     /// The `[labels]` used but not defined in the slice (normalized).
     pub(crate) asked: HashSet<String>,
+    /// A footnote reference touches a link's brackets: whether its
+    /// definition is in the slice changes how they pair, so only a parse
+    /// of the whole text is right (see `footnotes.rs`).
+    pub(crate) footnote_unsure: bool,
 }
 
 impl std::ops::Deref for Window {
@@ -120,7 +125,29 @@ pub(crate) fn parse_window(
     if base > 0 {
         b.front_matter(base);
     }
-    for (event, range) in parser.into_offset_iter() {
+    let mut events = parser.into_offset_iter();
+    // Up to two events read ahead (an undefined footnote reference).
+    let mut ahead: VecDeque<(Event, Range<usize>)> = VecDeque::new();
+    while let Some((event, range)) = ahead.pop_front().or_else(|| events.next()) {
+        if cfg!(feature = "gfm") && matches!(&event, Event::Text(t) if &**t == "[") {
+            while ahead.len() < 2 {
+                match events.next() {
+                    Some(e) => ahead.push_back(e),
+                    None => break,
+                }
+            }
+            if let [(Event::Text(label), _), (Event::Text(close), end)] = ahead.make_contiguous()
+                && &**close == "]"
+                && let Some(label) = crate::footnotes::label_of(label)
+            {
+                b.footnote_unsure |= b.link.is_some() || b.image_depth > 0;
+                let reference = Event::FootnoteReference(CowStr::from(label.to_string()));
+                let range = range.start..end.end;
+                ahead.clear();
+                b.event(reference, shifted(range));
+                continue;
+            }
+        }
         b.event(event, shifted(range));
     }
     b.flush();
@@ -139,6 +166,7 @@ pub(crate) fn parse_window(
             len: window.len(),
         },
         asked,
+        footnote_unsure: b.footnote_unsure,
     }
 }
 
@@ -195,6 +223,13 @@ struct Builder<'a> {
     link: Option<(Option<usize>, String)>,
     /// Images of the open block, to tell an images-only paragraph.
     images: Vec<ImageAt>,
+    /// Label of a footnote definition whose first block has not started,
+    /// and where the definition starts.
+    footnote: Option<(Box<str>, usize)>,
+    /// Footnote definitions open (they nest their blocks, like list items).
+    footnotes: u8,
+    /// See [`Window::footnote_unsure`].
+    footnote_unsure: bool,
     /// Image tags open: an image's alt text may hold another.
     image_depth: u8,
 }
@@ -205,7 +240,7 @@ impl<'a> Builder<'a> {
     }
 
     fn depth(&self) -> u8 {
-        self.lists.len().min(u8::MAX as usize) as u8
+        (self.lists.len() + self.footnotes as usize).min(u8::MAX as usize) as u8
     }
 
     /// Starts a block, unless one is open already. The first block of a list
@@ -214,6 +249,18 @@ impl<'a> Builder<'a> {
         if self.open.is_some() {
             return;
         }
+        let kind = match (kind, self.footnote.take()) {
+            (BlockKind::Paragraph, Some((label, _))) => BlockKind::Footnote(label),
+            (kind, Some((label, _))) => {
+                self.push_block(
+                    BlockKind::Footnote(label),
+                    range.start..range.start,
+                    Inlines::default(),
+                );
+                kind
+            }
+            (kind, None) => kind,
+        };
         let kind = match (kind, self.marker.take()) {
             (BlockKind::Paragraph, Some(marker)) => BlockKind::ListItem(marker),
             (kind, Some(marker)) => {
@@ -344,6 +391,7 @@ impl<'a> Builder<'a> {
                 inlines.links.push(Link {
                     range: start..end,
                     url: url.into(),
+                    footnote: false,
                 });
             }
         }
@@ -529,7 +577,20 @@ impl<'a> Builder<'a> {
                 let style = self.style() | Style::CODE | Style::HTML;
                 self.text(&s, style, range)
             }
-            Event::FootnoteReference(s) => self.text(&format!("[^{s}]"), Style::LINK, range),
+            Event::FootnoteReference(label) => {
+                self.mark(range.clone(), MarkKind::Link);
+                let shown = crate::footnotes::display(&label);
+                let style = self.style() | Style::LINK;
+                self.text(&shown, style, range);
+                if let Some(inlines) = self.inlines() {
+                    let end = inlines.text.len();
+                    inlines.links.push(Link {
+                        range: end - shown.len()..end,
+                        url: label.as_ref().into(),
+                        footnote: true,
+                    });
+                }
+            }
             Event::SoftBreak => self.text(" ", self.style(), range),
             Event::HardBreak => self.text("\n", Style::PLAIN, range),
             Event::Rule => {
@@ -665,6 +726,8 @@ impl<'a> Builder<'a> {
                 dest_url,
                 ..
             } => {
+                // `[^1](u)`, `[^1][x]`: a link only without a definition.
+                self.footnote_unsure |= self.src(&range).starts_with("[^");
                 self.mark_link(range, link_type == LinkType::Inline);
                 self.styles.push(Style::LINK);
                 let url = match link_type {
@@ -684,8 +747,17 @@ impl<'a> Builder<'a> {
                 self.start_image(&dest_url, &title, range);
             }
             Tag::Superscript | Tag::Subscript => self.styles.push(Style::PLAIN),
-            Tag::FootnoteDefinition(_)
-            | Tag::DefinitionList
+            Tag::FootnoteDefinition(label) => {
+                self.flush();
+                // `[^label]:`
+                let src = self.src(&range);
+                if let Some(end) = src.find("]:") {
+                    self.mark(range.start..range.start + end + 2, MarkKind::Link);
+                }
+                self.footnote = Some((label.as_ref().into(), range.start));
+                self.footnotes = self.footnotes.saturating_add(1);
+            }
+            Tag::DefinitionList
             | Tag::DefinitionListTitle
             | Tag::DefinitionListDefinition
             | Tag::MetadataBlock(_) => self.flush(),
@@ -698,10 +770,17 @@ impl<'a> Builder<'a> {
             | TagEnd::Heading(_)
             | TagEnd::CodeBlock
             | TagEnd::HtmlBlock
-            | TagEnd::FootnoteDefinition
             | TagEnd::DefinitionListTitle
             | TagEnd::DefinitionListDefinition
             | TagEnd::MetadataBlock(_) => self.flush(),
+            TagEnd::FootnoteDefinition => {
+                self.flush();
+                if let Some((label, at)) = self.footnote.take() {
+                    // Empty definition: still show its label.
+                    self.push_block(BlockKind::Footnote(label), at..at, Inlines::default());
+                }
+                self.footnotes = self.footnotes.saturating_sub(1);
+            }
             TagEnd::BlockQuote(_) => {
                 self.flush();
                 self.quote = self.quote.saturating_sub(1);
@@ -1011,6 +1090,56 @@ mod tests {
         assert_eq!(&*t.rows[0][1].text, "b");
         assert_eq!(t.rows[0][1].spans[0].style, Style::BOLD);
         assert_eq!(&*t.rows[1][0].text, "1");
+    }
+
+    #[test]
+    fn footnote_references_are_links_shown_as_superscript() {
+        let doc = parse("A[^1], b[^Note] and c[^2].\n\n[^1]: one\n");
+        let block = doc.block(0).unwrap();
+        assert_eq!(&*block.inlines.text, "A¹, b[Note] and c².");
+        let links: Vec<_> = block
+            .inlines
+            .links
+            .iter()
+            .map(|l| (&block.inlines.text[l.range.clone()], &*l.url, l.footnote))
+            .collect();
+        // `[^Note]` and `[^2]` have no definition: still references.
+        assert_eq!(
+            links,
+            [("¹", "1", true), ("[Note]", "Note", true), ("²", "2", true)]
+        );
+        // Not a reference: spaces, empty, not `^`.
+        let text = &*parse("[^a b] [^] [x]\n")
+            .block(0)
+            .unwrap()
+            .inlines
+            .text
+            .clone();
+        assert_eq!(text, "[^a b] [^] [x]");
+    }
+
+    #[test]
+    fn footnote_definitions_are_blocks_with_their_content_nested() {
+        let text = "Text[^1].\n\n[^1]: one *two*\n\n    more\n\n    - item\n\n[^e]:\n\n[^c]: ```\n    code\n    ```\n\nafter\n";
+        let got: Vec<_> = kinds(text)
+            .into_iter()
+            .map(|(k, d, _, s)| (k, d, s))
+            .collect();
+        let footnote = |l: &str| BlockKind::Footnote(l.into());
+        assert_eq!(got[1], (footnote("1"), 1, "one two".into()));
+        assert_eq!(got[2], (BlockKind::Paragraph, 1, "more".into()));
+        assert!(matches!(got[3], (BlockKind::ListItem(_), 2, _)));
+        assert_eq!(got[4], (footnote("e"), 1, "".into()));
+        // A definition starting with code: an empty label row, then the code.
+        assert_eq!(got[5], (footnote("c"), 1, "".into()));
+        assert!(matches!(got[6], (BlockKind::CodeBlock { .. }, 1, _)));
+        assert_eq!(got[7], (BlockKind::Paragraph, 0, "after".into()));
+        let marked: Vec<_> = marks(text)
+            .into_iter()
+            .filter(|(k, _)| *k == MarkKind::Link)
+            .map(|(_, s)| s)
+            .collect();
+        assert_eq!(marked, ["[^1]", "[^1]:", "[^e]:", "[^c]:"]);
     }
 
     /// The marks of `text` as `(kind, marked text)`.

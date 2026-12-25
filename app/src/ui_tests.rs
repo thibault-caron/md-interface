@@ -197,6 +197,14 @@ fn toc_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn footnote_key(cx: &mut TestAppContext) {
+    assert_eq!(
+        run(cx, "A word^ here.\n", &[Key("ctrl-alt-f"), Type("note")]),
+        "A word[^1] here.\n\n[^1]: note^\n"
+    );
+}
+
+#[gpui_kit::test]
 fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
     let file = TempFile::new("a");
     let window = open(cx, &file);

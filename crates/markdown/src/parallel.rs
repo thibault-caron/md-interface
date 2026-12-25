@@ -87,6 +87,9 @@ fn chunks_in_parts(text: &str, size: usize) -> Option<Vec<Chunk>> {
             break;
         }
     }
+    if parts.iter().any(|c| c.window().footnote_unsure) {
+        return None;
+    }
 
     // Link definitions: the first url of each label, all parts together.
     let mut defined: HashMap<&str, (usize, &str)> = HashMap::new();
@@ -163,7 +166,7 @@ mod tests {
     /// Every kind of block, with blank lines and letter lines inside code
     /// fences and HTML blocks (wrong cuts), and `[ref]` used before and
     /// after its definition.
-    const BODY: &str = "# Title\n\nSome *em* and [ref] and [link](u) and [nodef].\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\nafter list\n\n1. one\n2. two\n\nthree\n\n> quote\n> more\n\nq\n\n```rust\nfn x() {}\n\nlet y;\n\n# not a heading\n```\n\n    indented\n\npara\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n<!--\n\nhidden\n\n-->\n\n<pre>\n\nraw\n\n</pre>\n\n---\n\nSetext\n===\n\n1. ---\n\nlast *one* [ref]\n\n";
+    const BODY: &str = "# Title\n\nSome *em* and [ref] and [link](u) and [nodef].\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\nafter list\n\n1. one\n2. two\n\nthree\n\n> quote\n> more\n\nq\n\n```rust\nfn x() {}\n\nlet y;\n\n# not a heading\n```\n\n    indented\n\npara\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n<!--\n\nhidden\n\n-->\n\n<pre>\n\nraw\n\n</pre>\n\n---\n\nSetext\n===\n\n1. ---\n\nnote[^1] and[^w]\n\n[^1]: one\n\n    more\n\n[^w]: w\n\nlast *one* [ref]\n\n";
 
     fn text() -> String {
         // Front matter with a blank line and a column-0 line in it, where
@@ -200,6 +203,17 @@ mod tests {
     fn label_defined_in_two_parts_gives_up() {
         let text = "[a]: x\n\npara [a]\n\nb\n\n[a]: y\n\nc [a]\n";
         assert!(chunks_in_parts(text, 1).is_none());
+    }
+
+    /// A footnote reference in a link's text pairs the brackets one way
+    /// with its definition, another without: parts without it give up.
+    #[test]
+    fn footnotes_in_other_parts_match_one_parse() {
+        let text = "a [[^1] x](u) b\n\nc [^1](v) d\n\ne[^1]\n\n[^1]: note\n";
+        assert!(chunks_in_parts(text, 1).is_none());
+        let text = "a [^1] b\n\nc[^2]\n\n[^1]: one\n\n[^2]: two\n";
+        let chunks = chunks_in_parts(text, 1).expect("plain references are safe");
+        assert_eq!(joined(chunks), on_one_core(text));
     }
 
     #[test]

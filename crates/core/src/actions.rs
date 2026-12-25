@@ -38,6 +38,7 @@ gpui_kit::actions!(
         HeadingDown,
         FormatTable,
         InsertToc,
+        InsertFootnote,
         // Lint (key context `MarkdownEditor`)
         FixAllLint,
         // Lint, anywhere in the window: the status bar's problem count

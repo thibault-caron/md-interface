@@ -3,6 +3,7 @@
 //! line breaks (the editor never holds `\r\n`).
 
 mod emphasis;
+mod footnote;
 mod heading;
 mod indent;
 mod list;
@@ -17,6 +18,7 @@ use std::ops::Range;
 use mdi_text::Transaction;
 
 pub use emphasis::{toggle_bold, toggle_code, toggle_italic, toggle_strikethrough};
+pub use footnote::insert_footnote;
 pub use heading::{heading_down, heading_up};
 pub use indent::{indent_list, outdent_list};
 pub use list::continue_list;

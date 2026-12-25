@@ -295,6 +295,25 @@ impl MarkdownView {
         }
     }
 
+    /// A footnote reference (`to_definition`) or a definition's label was
+    /// clicked: scrolls to the other end. Nothing if it isn't written.
+    fn footnote_clicked(&mut self, label: &str, to_definition: bool, cx: &mut Context<Self>) {
+        if self.has_selection() {
+            return;
+        }
+        let ix = self.doc.read(|p| {
+            let block = match to_definition {
+                true => p.footnote_definition(label),
+                false => p.footnote_reference(label),
+            };
+            block.map(|b| b.ix)
+        });
+        if let Some(ix) = ix {
+            self.scroll_to_block(ix);
+            cx.notify();
+        }
+    }
+
     fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.selected_text() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -329,6 +348,63 @@ enum Scroll {
     Page(f32),
     Top,
     Bottom,
+}
+
+/// A style for tests (all gray).
+#[cfg(test)]
+pub(crate) fn test_style() -> PreviewStyle {
+    let gray = gpui_kit::hsla(0., 0., 0.5, 1.);
+    PreviewStyle {
+        text: gray,
+        muted_text: gray,
+        border: gray,
+        code_background: gray,
+        link: gray,
+        selection: gray,
+        font_family: "Arial".into(),
+        mono_font_family: "Courier".into(),
+        font_size: px(16.),
+    }
+}
+
+#[cfg(test)]
+mod footnote_tests {
+    use gpui_kit::{TestAppContext, px, size};
+
+    use crate::{MarkdownView, SharedParse, test_style};
+
+    /// A reference scrolls to its definition, the definition's label back.
+    #[gpui_kit::test]
+    fn footnotes_go_to_each_other(cx: &mut TestAppContext) {
+        let mut text = "Intro[^Note].\n\n".to_string();
+        for i in 0..200 {
+            text.push_str(&format!("Paragraph {i}.\n\n"));
+        }
+        text.push_str("[^note]: The note.\n");
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text, cx, |_| {})));
+        let (view, cx) =
+            cx.add_window_view(|_, cx| MarkdownView::new(parse.clone(), test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(400.)));
+        let draw = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        draw(cx);
+        let top = |cx: &mut gpui_kit::VisualTestContext| {
+            view.update(cx, |v, _| v.list.logical_scroll_top().item_ix)
+        };
+        assert_eq!(top(cx), 0);
+        assert!(cx.debug_bounds("footnote-note").is_none(), "off screen");
+        view.update(cx, |v, cx| v.footnote_clicked("Note", true, cx));
+        draw(cx);
+        // The last block: the list shows it at the bottom.
+        assert!(top(cx) > 150);
+        let label = cx.debug_bounds("footnote-note").expect("label drawn");
+        cx.simulate_click(label.center(), gpui_kit::Modifiers::none());
+        draw(cx);
+        assert_eq!(top(cx), 0);
+    }
 }
 
 #[cfg(test)]

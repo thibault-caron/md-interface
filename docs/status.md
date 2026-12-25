@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 ## State of the build
 
@@ -16,7 +16,8 @@ _Last updated: 2026-12-25_
 
 Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
 stage 3's per-block cache on hold, 4-5 not needed now). Images in the
-Preview done ([features.md](features.md#images-preview)).
+Preview done ([features.md](features.md#images-preview)), footnotes too
+(Preview and `Ctrl+Alt+F`).
 
 Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next

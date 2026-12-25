@@ -194,13 +194,21 @@ impl Texts<'_> {
         if inlines.links.is_empty() {
             return text.into_any_element();
         }
-        let urls: Rc<[Box<str>]> = inlines.links.iter().map(|l| l.url.clone()).collect();
+        let links: Rc<[(Box<str>, bool)]> = inlines
+            .links
+            .iter()
+            .map(|l| (l.url.clone(), l.footnote))
+            .collect();
         let ranges = inlines.links.iter().map(|l| l.range.clone()).collect();
         let this = self.this.clone();
         InteractiveText::new(self.cell - 1, text)
             .on_click(ranges, move |ix, _, cx| {
-                this.update(cx, |this, cx| this.link_clicked(&urls[ix], cx))
-                    .ok();
+                let (url, footnote) = &links[ix];
+                this.update(cx, |this, cx| match footnote {
+                    true => this.footnote_clicked(url, true, cx),
+                    false => this.link_clicked(url, cx),
+                })
+                .ok();
             })
             .into_any_element()
     }
@@ -298,6 +306,30 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
                 .into_any_element()
         }
+        BlockKind::Footnote(label) => {
+            // Its label in the margin; a click goes back to the reference.
+            let this = t.this.clone();
+            let back = label.clone();
+            div()
+                .flex()
+                .pb_1()
+                .child(
+                    div()
+                        .id(("footnote", t.block))
+                        .debug_selector(|| format!("footnote-{}", back))
+                        .flex_none()
+                        .w(px(INDENT))
+                        .text_color(p.link)
+                        .cursor_pointer()
+                        .child(mdi_markdown::footnotes::display(label))
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, |this, cx| this.footnote_clicked(&back, false, cx))
+                                .ok();
+                        }),
+                )
+                .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
+                .into_any_element()
+        }
         BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter => div()
             .mb_3()
             .p_3()
@@ -313,7 +345,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
 
     // Lists: the item's marker sits in the parent level's indent column.
     let levels = match block.kind {
-        BlockKind::ListItem(_) => block.depth.saturating_sub(1),
+        BlockKind::ListItem(_) | BlockKind::Footnote(_) => block.depth.saturating_sub(1),
         _ => block.depth,
     };
     let mut el = div().pl(px(INDENT * levels as f32)).child(body);

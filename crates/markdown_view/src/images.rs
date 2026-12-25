@@ -442,7 +442,7 @@ mod tests {
     fn images_fit_the_column_and_decode_at_the_size_shown(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::{px, size};
 
-        use crate::{MarkdownView, PreviewStyle, SharedParse};
+        use crate::{MarkdownView, SharedParse, test_style};
 
         let dir = std::env::temp_dir().join(format!("mdi-images-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -455,18 +455,7 @@ mod tests {
         let text = "![Big](<big pic.png>)\n\n![small](small.png)\n\n![gone](gone.png)\n";
         let parse = SharedParse::default();
         cx.update(|cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
-        let gray = gpui_kit::hsla(0., 0., 0.5, 1.);
-        let style = PreviewStyle {
-            text: gray,
-            muted_text: gray,
-            border: gray,
-            code_background: gray,
-            link: gray,
-            selection: gray,
-            font_family: "Arial".into(),
-            mono_font_family: "Courier".into(),
-            font_size: px(16.),
-        };
+        let style = test_style();
         let (view, cx) = cx.add_window_view(|_, cx| {
             let mut view = MarkdownView::new(parse.clone(), style, cx);
             view.set_base_dir(Some(dir.clone()), cx);

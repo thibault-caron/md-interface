@@ -859,6 +859,14 @@ mod tests {
         assert!(crate::lint(&text, &config).is_empty());
     }
 
+    /// Footnotes (references, one- and multi-paragraph definitions, one
+    /// starting with a list or code) are clean markdown: no rule fires.
+    #[test]
+    fn footnotes_are_clean() {
+        let text = "# Notes\n\nText[^1] and[^long] and[^c].\n\n[^1]: One.\n[^2]: Two.\n\n[^long]: First.\n\n    Second.\n\n    - item\n\n[^c]: ```rust\n    let x;\n    ```\n";
+        assert_eq!(found(text), []);
+    }
+
     #[test]
     fn options_change_the_rules() {
         use crate::OptionValue::{Bool, Int, List, Str};

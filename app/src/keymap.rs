@@ -63,6 +63,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-{", HeadingDown, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-f", FormatTable, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-alt-f", InsertFootnote, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
         // Help palette: beats its filter field's own keys (same depth, added later).
         KeyBinding::new("up", help::SelectPrev, Some(HELP)),

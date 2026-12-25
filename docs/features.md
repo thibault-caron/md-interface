@@ -89,7 +89,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   contents:** `Alt+Shift+T` inserts a linked list of the headings between
   `<!-- toc -->` and `<!-- tocstop -->` at the cursor's line, or updates
   it where those markers already are (`<!-- omit from toc -->` on a heading
-  leaves it out). Outside lists and tables, `Tab` / `Shift+Tab` work as
+  leaves it out). **Footnote:** `Ctrl+Alt+F` inserts `[^n]` after the
+  cursor or selection (next free number) and `[^n]: ` at the end of the
+  file, with the cursor there to write the note. Outside lists and tables, `Tab` / `Shift+Tab` work as
   before. They live in
   `crates/markdown` (crate `mdi_markdown`) as pure functions, and only see
   the lines they touch (plus 200 lines around for list commands, so a
@@ -210,6 +212,15 @@ below and its title as a tooltip; a row of images (badges) wraps, no
 caption. A linked image opens its link. Missing or unreadable: a short
 message instead. Try it: `samples/images/test.md`.
 
+## Footnotes (Preview)
+
+`text[^1]` shows a superscript `¹` (a named note `[^source]`: `[source]`)
+that scrolls to its note; the note's label scrolls back to the first
+reference. Notes stay where they are written (usually the end), drawn
+like list items with their label in the margin; several paragraphs,
+lists or code inside a note work. A reference whose note isn't written
+yet still shows as one. Try it: `samples/footnotes/test.md`.
+
 ## Limits
 
 - **Preview limits:** images inside a sentence, web (`https://`) and
@@ -225,9 +236,10 @@ message instead. Try it: `samples/images/test.md`.
   emoji, updating the TOC on save, and an "insert table" command (type a
   header row and `-|-`, then `Alt+Shift+F`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
-- **Lint limits:** no gutter marks, no problem list or count, no "fix"
-  menu (`Ctrl+.` applies the fix directly). Rule options in the config
-  are ignored (an options object just turns the rule on). No rumdl engine
+- **Lint limits:** no gutter marks, no problem list (on purpose: the
+  count and `F8` cover one file), no "fix" menu (`Ctrl+.` applies the fix
+  directly). Only the rule options listed in
+  [commands-and-lint.md](commands-and-lint.md) are read. No rumdl engine
   yet. Settings are read at startup only (no reload on save yet). Lint config is
   re-read on each run (a few file checks up the folder tree).
 - **Source highlighting limits:** code inside fenced blocks is one color
