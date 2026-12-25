@@ -55,36 +55,24 @@ pub(crate) struct RefDef {
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
     let chunks = crate::parallel::chunks(text)
-        .unwrap_or_else(|| parse_window(text, &HashMap::new(), true).into_chunks());
+        .unwrap_or_else(|| parse_window(text, &HashMap::new(), true).flat.into_chunks());
     Parsed { tree: tree(chunks) }
 }
 
-/// A parsed slice of the text, before it is cut into [`Chunk`]s. Ranges
-/// are in the slice.
+/// A parsed slice of the text, before it is cut into [`Chunk`]s: its
+/// blocks, marks and definitions (ranges in the slice), and the labels it
+/// asked for.
 pub(crate) struct Window {
-    pub(crate) blocks: Vec<Block>,
-    /// Sorted by start, outer first.
-    pub(crate) marks: Vec<Mark>,
-    /// Sorted by start.
-    pub(crate) defs: Vec<RefDef>,
-    pub(crate) len: usize,
+    pub(crate) flat: Flat,
     /// The `[labels]` used but not defined in the slice (normalized).
     pub(crate) asked: HashSet<String>,
 }
 
-impl Window {
-    /// Cut into chunks, positions relative to each.
-    pub(crate) fn into_chunks(self) -> Vec<Chunk> {
-        self.into_flat().into_chunks()
-    }
+impl std::ops::Deref for Window {
+    type Target = Flat;
 
-    pub(crate) fn into_flat(self) -> Flat {
-        Flat {
-            blocks: self.blocks,
-            marks: self.marks,
-            defs: self.defs,
-            len: self.len,
-        }
+    fn deref(&self) -> &Flat {
+        &self.flat
     }
 }
 
@@ -142,10 +130,12 @@ pub(crate) fn parse_window(
     // Stable: marks starting at the same byte keep their order, outer first.
     b.marks.sort_by_key(|m| m.range.start);
     Window {
-        blocks: b.blocks,
-        defs,
-        marks: b.marks,
-        len: window.len(),
+        flat: Flat {
+            blocks: b.blocks,
+            defs,
+            marks: b.marks,
+            len: window.len(),
+        },
         asked,
     }
 }

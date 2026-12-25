@@ -75,7 +75,7 @@ fn chunks_in_parts(text: &str, size: usize) -> Option<Vec<Chunk>> {
         let mut joined: Vec<Part> = Vec::with_capacity(parts.len());
         for c in parts {
             match joined.last_mut() {
-                Some(prev) if prev.window.as_ref().is_some_and(runs_to_end) => {
+                Some(prev) if prev.window.as_ref().is_some_and(|w| w.open_at_end()) => {
                     prev.range.end = c.range.end;
                     prev.window = None;
                 }
@@ -122,22 +122,16 @@ fn chunks_in_parts(text: &str, size: usize) -> Option<Vec<Chunk>> {
     // of the part before, which is how parts are read anyway.
     let per_part: Vec<Vec<Chunk>> = parts
         .into_par_iter()
-        .map(|c| c.window.expect("parsed").into_chunks())
+        .map(|c| c.window.expect("parsed").flat.into_chunks())
         .collect();
     Some(per_part.into_iter().flatten().collect())
-}
-
-/// A block runs to the chunk's end: something (a code fence, an HTML
-/// block) was still open there, so the cut after it is wrong.
-fn runs_to_end(w: &Window) -> bool {
-    w.blocks.iter().any(|b| b.range.end as usize >= w.len)
 }
 
 /// The first line start after `from` where a top-level block starts,
 /// whatever comes before: right after a blank line, with a letter or `#`.
 /// Not a list marker, `>`, fence, indent, `|` or `<`, which could continue
 /// or close something above. Only an open code fence or HTML block can
-/// still run over it ([`runs_to_end`] catches that).
+/// still run over it (`Flat::open_at_end` catches that).
 fn cut_after(text: &str, from: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut start = from + bytes.get(from..)?.iter().position(|&b| b == b'\n')? + 1;
@@ -180,7 +174,7 @@ mod tests {
 
     fn on_one_core(text: &str) -> Parsed {
         Parsed {
-            tree: tree(parse_window(text, &HashMap::new(), true).into_chunks()),
+            tree: tree(parse_window(text, &HashMap::new(), true).flat.into_chunks()),
         }
     }
 

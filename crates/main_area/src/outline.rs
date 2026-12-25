@@ -65,7 +65,7 @@ impl MainArea {
         tab.outline.task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;
             this.update(cx, |this, cx| {
-                if let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) {
+                if let Some(ix) = this.tab_of(&editor) {
                     this.tabs[ix].outline.task = None;
                     this.show_outline(ix, cx);
                 }

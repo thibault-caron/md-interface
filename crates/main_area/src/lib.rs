@@ -131,13 +131,18 @@ impl MainArea {
         cx.notify();
     }
 
+    /// The index of the tab whose editor is `editor`.
+    pub(crate) fn tab_of(&self, editor: &Entity<EditorState>) -> Option<usize> {
+        self.tabs.iter().position(|t| t.document.editor == *editor)
+    }
+
     fn on_editor_event(
         &mut self,
         editor: Entity<EditorState>,
         event: &InputEditsEvent,
         cx: &mut Context<Self>,
     ) {
-        if let Some(ix) = self.tabs.iter().position(|t| t.document.editor == editor) {
+        if let Some(ix) = self.tab_of(&editor) {
             let tab = &mut self.tabs[ix];
             tab.document.note_edits(event.edits());
             for (edit, after) in event.edits() {
@@ -172,7 +177,7 @@ impl MainArea {
         let this = cx.entity().downgrade();
         let done = move |cx: &mut App| {
             this.update(cx, |this, cx| {
-                if let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) {
+                if let Some(ix) = this.tab_of(&editor) {
                     this.parsed(ix, false, cx);
                     this.sync_parse(ix, false, cx);
                 }

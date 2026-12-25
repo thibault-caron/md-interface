@@ -14,8 +14,9 @@ const MAX_SYNC_PARSE: usize = 256 * 1024;
 /// The parse of one text. Clones share it. The host notes each edit
 /// ([`Self::note_edit`]) and then calls [`Self::sync`].
 ///
-/// Don't keep the `Rc<Parsed>` of [`Self::parsed`] across edits: while a
-/// clone is alive, the next re-parse has to copy every block.
+/// A `Parsed` is one shared sum tree: cloning it (or keeping the
+/// `Rc<Parsed>` of [`Self::parsed`]) is cheap, and the next re-parse copies
+/// only the tree nodes it changes.
 #[derive(Clone, Default)]
 pub struct SharedParse(Rc<RefCell<State>>);
 
@@ -47,6 +48,16 @@ impl Default for State {
             change: Change::NONE,
             parsing: None,
         }
+    }
+}
+
+impl State {
+    /// A whole parse is in: it replaces the old one.
+    fn replace(&mut self, parsed: Parsed) {
+        self.parsed = Rc::new(parsed);
+        self.version += 1;
+        self.headings_version = self.version;
+        self.last_splice = None;
     }
 }
 
@@ -122,11 +133,8 @@ impl SharedParse {
                 return true;
             }
         } else if len <= MAX_SYNC_PARSE {
-            s.parsed = Rc::new(mdi_markdown::parse(&text.slice(0..len)));
+            s.replace(mdi_markdown::parse(&text.slice(0..len)));
             s.change = Change::NONE;
-            s.version += 1;
-            s.headings_version = s.version;
-            s.last_splice = None;
             return true;
         }
         s.change = Change::NONE;
@@ -139,10 +147,7 @@ impl SharedParse {
             };
             {
                 let mut s = state.borrow_mut();
-                s.parsed = Rc::new(parsed);
-                s.version += 1;
-                s.headings_version = s.version;
-                s.last_splice = None;
+                s.replace(parsed);
                 s.parsing = None;
             }
             cx.update(done);

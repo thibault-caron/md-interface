@@ -28,7 +28,7 @@ impl MainArea {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| {
                 // Find the tab again: others may have been closed meanwhile.
-                let Some(ix) = this.tabs.iter().position(|t| t.document.editor == editor) else {
+                let Some(ix) = this.tab_of(&editor) else {
                     return;
                 };
                 match answer {

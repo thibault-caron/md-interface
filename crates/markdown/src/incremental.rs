@@ -22,6 +22,7 @@ use std::{
 };
 
 use crate::Parsed;
+use crate::blocks::is_heading;
 use crate::model::{Block, BlockKind};
 use crate::parse::parse_window;
 
@@ -226,11 +227,7 @@ impl Parsed {
             if start == 0 && front_matter_open && end < new_len {
                 return None;
             }
-            let open_at_end = window
-                .blocks
-                .iter()
-                .any(|b| b.range.end as usize >= window.len);
-            if open_at_end && end < new_len {
+            if window.open_at_end() && end < new_len {
                 from = end_ix + 1;
                 grown += 1;
                 continue;
@@ -246,14 +243,13 @@ impl Parsed {
             }
 
             let new_count = window.blocks.len();
-            let is_heading = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
             let headings = window.blocks.iter().any(is_heading)
                 || self
                     .blocks_from(first)
                     .take(end_ix - first)
                     .any(|b| is_heading(&b));
             drop(old_labels); // It borrows the old tree.
-            self.tree = self.spliced(first..end_ix, start..old_window_end, window.into_flat());
+            self.tree = self.spliced(first..end_ix, start..old_window_end, window.flat);
             return Some(Splice {
                 old: first..end_ix,
                 new_count,

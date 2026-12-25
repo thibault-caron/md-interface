@@ -67,7 +67,7 @@ pub(crate) struct Content {
     /// How many blocks are headings (for [`Summary`]).
     headings: u32,
     /// The marks starting in this chunk, sorted (see [`Mark`]).
-    marks: Box<[ItemMark]>,
+    marks: Box<[ChunkMark]>,
     /// The link definitions starting in this chunk, ranges relative to it.
     defs: Box<[RefDef]>,
 }
@@ -83,13 +83,13 @@ impl Deref for Chunk {
 /// A [`Mark`] in a chunk: offsets from the chunk's start, in `u32` to halve
 /// its size (a chunk over 4 GiB is not expected).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ItemMark {
+struct ChunkMark {
     start: u32,
     end: u32,
     kind: MarkKind,
 }
 
-impl ItemMark {
+impl ChunkMark {
     /// With offsets in the document, for a chunk starting at `at`.
     fn mark(&self, at: usize) -> Mark {
         Mark {
@@ -103,7 +103,7 @@ pub(crate) fn small(n: usize) -> u32 {
     u32::try_from(n).expect("a parse window or chunk under 4 GiB")
 }
 
-fn is_heading(b: &Block) -> bool {
+pub(crate) fn is_heading(b: &Block) -> bool {
     matches!(b.kind, BlockKind::Heading(_))
 }
 
@@ -154,6 +154,12 @@ impl Flat {
                 }),
         );
         self.len += to.min(chunk.len as usize) - from;
+    }
+
+    /// A block runs to the end: something (a code fence, an HTML block)
+    /// was still open there, so what follows may belong to it.
+    pub(crate) fn open_at_end(&self) -> bool {
+        self.blocks.iter().any(|b| b.range.end as usize >= self.len)
     }
 
     /// Adds `other`, which follows.
@@ -211,7 +217,7 @@ impl Flat {
                 b.range = b.range.start - small(start)..b.range.end - small(start);
             }
             let marks = std::iter::from_fn(|| marks.next_if(|m| here(m.range.start)))
-                .map(|m| ItemMark {
+                .map(|m| ChunkMark {
                     start: small(m.range.start - start),
                     end: small(m.range.end - start),
                     kind: m.kind,
