@@ -199,9 +199,14 @@ impl Texts<'_> {
             .iter()
             .map(|l| (l.url.clone(), l.footnote))
             .collect();
-        let ranges = inlines.links.iter().map(|l| l.range.clone()).collect();
+        let ranges: Vec<Range<usize>> = inlines.links.iter().map(|l| l.range.clone()).collect();
         let this = self.this.clone();
+        let notes =
+            inlines.links.iter().any(|l| l.footnote).then(|| {
+                footnote_tooltip(ranges.clone(), links.clone(), self.p.clone(), this.clone())
+            });
         InteractiveText::new(self.cell - 1, text)
+            .when_some(notes, |text, tooltip| text.tooltip(tooltip))
             .on_click(ranges, move |ix, _, cx| {
                 let (url, footnote) = &links[ix];
                 this.update(cx, |this, cx| match footnote {
@@ -212,6 +217,74 @@ impl Texts<'_> {
             })
             .into_any_element()
     }
+}
+
+/// The note's blocks shown at most in a pop-up (a long note is cut).
+const NOTE_BLOCKS: usize = 20;
+
+/// Hovering a footnote reference: a card with its note, rendered like the
+/// Preview. The note is read from the whole parse, wherever it is.
+fn footnote_tooltip(
+    ranges: Vec<Range<usize>>,
+    links: Rc<[(Box<str>, bool)]>,
+    style: PreviewStyle,
+    this: WeakEntity<MarkdownView>,
+) -> impl Fn(usize, &mut Window, &mut App) -> Option<AnyView> + 'static {
+    move |ix, window, cx| {
+        let k = ranges.iter().position(|r| r.contains(&ix))?;
+        let (label, true) = &links[k] else {
+            return None;
+        };
+        let view = this.upgrade()?;
+        let blocks: Rc<[Block]> = view.read(cx).doc.read(|p| {
+            let note = p.footnote_blocks(label, NOTE_BLOCKS);
+            let depth = note.first().map_or(0, |b| b.depth);
+            note.iter().map(|b| note_block(b, depth)).collect()
+        });
+        let (style, this) = (style.clone(), this.clone());
+        let card = gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+            note_card(&blocks, &style, &this)
+        });
+        Some(card.build(window, cx))
+    }
+}
+
+/// A block of a note, as drawn in its pop-up: its label left out (the
+/// first block is a plain paragraph), unindented, images as their alt.
+fn note_block(block: &Block, depth: u8) -> Block {
+    let mut block = block.clone();
+    block.depth = block.depth.saturating_sub(depth);
+    if matches!(block.kind, BlockKind::Footnote(_) | BlockKind::Image(_)) {
+        block.kind = BlockKind::Paragraph;
+    }
+    block
+}
+
+fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownView>) -> Div {
+    let card = div()
+        .debug_selector(|| "footnote-popup".into())
+        .py_1()
+        .max_w(px(420.))
+        .max_h(px(320.))
+        .overflow_hidden()
+        .font_family(style.font_family.clone())
+        .text_size(style.font_size * 0.875)
+        .text_color(style.text);
+    if blocks.is_empty() {
+        return card
+            .text_color(style.muted_text)
+            .child("No note written yet");
+    }
+    let mut texts = Texts {
+        p: style,
+        this,
+        block: usize::MAX,
+        cell: 0,
+        selection: None,
+        layouts: Vec::new(),
+        images: Vec::new(),
+    };
+    card.children(blocks.iter().map(|b| block_element(b, &mut texts)))
 }
 
 /// Adds the selected range `sel` to sorted, non-overlapping highlights:

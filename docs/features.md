@@ -216,10 +216,14 @@ message instead. Try it: `samples/images/test.md`.
 
 `text[^1]` shows a superscript `¹` (a named note `[^source]`: `[source]`)
 that scrolls to its note; the note's label scrolls back to the first
-reference. Notes stay where they are written (usually the end), drawn
+reference. Hovering a reference shows its note in a card, rendered like
+the Preview (also in the Source: the editor's pop-up, as markdown);
+the note can be anywhere in the file, the card is capped in size and
+shows up to 20 of its blocks. Notes stay where they are written (usually the end), drawn
 like list items with their label in the margin; several paragraphs,
 lists or code inside a note work. A reference whose note isn't written
-yet still shows as one. Try it: `samples/footnotes/test.md`.
+yet still shows as one (its card says so). Notes in another file (a
+book split by chapter) aren't found: footnotes belong to their file. Try it: `samples/footnotes/test.md`.
 
 ## Limits
 

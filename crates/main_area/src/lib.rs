@@ -115,6 +115,7 @@ impl MainArea {
                     let parse = SharedParse::default();
                     if document.kind == FileKind::Markdown {
                         views::highlight::install(&document.editor, parse.clone(), cx);
+                        views::footnote_hover::install(&document.editor, parse.clone(), cx);
                     }
                     let changes = cx.subscribe(&document.editor, Self::on_editor_event);
                     let cursor = (document.kind == FileKind::Markdown)

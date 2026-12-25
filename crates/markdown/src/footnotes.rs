@@ -51,6 +51,21 @@ impl Parsed {
             .find(|b| matches!(&b.kind, BlockKind::Footnote(l) if same(l, label)))
     }
 
+    /// The blocks of the note `label`: its definition, then the blocks
+    /// nested in it (more paragraphs, lists, code), up to `max`. Empty if
+    /// the note isn't written. Searches the whole document: the note can
+    /// be anywhere (usually the end).
+    pub fn footnote_blocks(&self, label: &str, max: usize) -> Vec<BlockRef<'_>> {
+        let Some(definition) = self.footnote_definition(label) else {
+            return Vec::new();
+        };
+        let depth = definition.depth;
+        let rest = self.blocks_from(definition.ix + 1).take_while(|b| {
+            b.depth >= depth && !(b.depth == depth && matches!(b.kind, BlockKind::Footnote(_)))
+        });
+        std::iter::once(definition).chain(rest).take(max).collect()
+    }
+
     /// The block holding the first reference to footnote `label`.
     pub fn footnote_reference(&self, label: &str) -> Option<BlockRef<'_>> {
         self.blocks().find(|b| {
@@ -78,6 +93,51 @@ pub fn next_number(text: &str) -> u64 {
     highest + 1
 }
 
+/// The footnote reference `[^label]` in `line` covering byte `at`: its
+/// byte range in the line and its label. Not a definition's `[^label]:`.
+pub fn reference_at(line: &str, at: usize) -> Option<(std::ops::Range<usize>, &str)> {
+    let mut from = 0;
+    while let Some(found) = line[from..].find("[^") {
+        let start = from + found;
+        let close = start + line[start..].find(']')?;
+        let label = label_of(&line[start + 1..close]);
+        let end = close + 1;
+        let definition = line[..start].trim().is_empty() && line[end..].starts_with(':');
+        if let Some(label) = label
+            && !definition
+            && (start..end).contains(&at)
+        {
+            return Some((start..end, label));
+        }
+        if start > at {
+            return None;
+        }
+        from = start + 2;
+    }
+    None
+}
+
+/// A note's markdown as written (`[^1]: text` and its indented lines),
+/// without the `[^1]:` label and the 4-space indent of the lines after:
+/// the note as markdown of its own (for a hover pop-up).
+pub fn note_markdown(source: &str) -> String {
+    let body = match source.find("]:") {
+        Some(end) if source.starts_with("[^") => &source[end + 2..],
+        _ => source,
+    };
+    let mut out = String::with_capacity(body.len());
+    for (i, line) in body.trim_start_matches([' ', '\t']).split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+            let indent = line.len() - line.trim_start_matches(' ').len();
+            out.push_str(&line[indent.min(4)..]);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +155,30 @@ mod tests {
     }
 
     #[test]
+    fn reference_under_the_pointer() {
+        let line = "See[^1] and [^note] here";
+        assert_eq!(reference_at(line, 3), Some((3..7, "1")));
+        assert_eq!(reference_at(line, 6), Some((3..7, "1")));
+        assert_eq!(reference_at(line, 7), None);
+        assert_eq!(reference_at(line, 15), Some((12..19, "note")));
+        assert_eq!(reference_at(line, 0), None);
+        // A definition's label is not a reference; one in its text is.
+        assert_eq!(reference_at("[^1]: see [^2]", 1), None);
+        assert_eq!(reference_at("[^1]: see [^2]", 11), Some((10..14, "2")));
+        assert_eq!(reference_at("[^a b] [x]", 2), None);
+    }
+
+    #[test]
+    fn note_as_its_own_markdown() {
+        assert_eq!(note_markdown("[^1]: One *two*.\n"), "One *two*.");
+        assert_eq!(
+            note_markdown("[^n]: First.\n\n    Second.\n\n    - item\n      more\n"),
+            "First.\n\nSecond.\n\n- item\n  more"
+        );
+        assert_eq!(note_markdown("[^e]:"), "");
+    }
+
+    #[test]
     fn next_number_after_the_highest() {
         assert_eq!(next_number("no notes"), 1);
         assert_eq!(next_number("a[^1] b[^7] c[^note]\n\n[^3]: x\n"), 8);
@@ -108,5 +192,24 @@ mod tests {
         assert_eq!(doc.footnote_definition("NOTE").map(|b| b.ix), Some(3));
         assert_eq!(doc.footnote_reference("note").map(|b| b.ix), Some(0));
         assert!(doc.footnote_definition("2").is_none());
+    }
+
+    #[test]
+    fn a_note_is_its_definition_and_nested_blocks() {
+        let mut text = "A[^1].\n\n".to_string();
+        for i in 0..200 {
+            text.push_str(&format!("Far {i}.\n\n"));
+        }
+        text.push_str("[^1]: one\n\n    two\n\n    - three\n\n[^2]: next\n\nafter\n");
+        let doc = parse(&text);
+        let note: Vec<_> = doc
+            .footnote_blocks("1", 10)
+            .iter()
+            .map(|b| b.inlines.text.to_string())
+            .collect();
+        assert_eq!(note, ["one", "two", "three"]);
+        assert_eq!(doc.footnote_blocks("1", 2).len(), 2);
+        assert_eq!(doc.footnote_blocks("2", 10).len(), 1);
+        assert!(doc.footnote_blocks("3", 10).is_empty());
     }
 }

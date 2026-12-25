@@ -405,6 +405,41 @@ mod footnote_tests {
         draw(cx);
         assert_eq!(top(cx), 0);
     }
+
+    /// Hovering a reference shows its note, 200 paragraphs away.
+    #[gpui_kit::test]
+    fn hovering_a_reference_shows_its_note(cx: &mut TestAppContext) {
+        let mut text = "[^Note] starts this line.\n\n".to_string();
+        for i in 0..200 {
+            text.push_str(&format!("Paragraph {i}.\n\n"));
+        }
+        text.push_str("[^note]: The **far** note.\n\n    Its second paragraph.\n");
+        let parse = SharedParse::default();
+        cx.update(|cx| {
+            // The pop-up uses the kit's theme.
+            gpui_kit::init(cx);
+            assert!(parse.sync(text, cx, |_| {}));
+        });
+        let (_view, cx) =
+            cx.add_window_view(|_, cx| MarkdownView::new(parse.clone(), test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(400.)));
+        let draw = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        draw(cx);
+        assert!(cx.debug_bounds("footnote-popup").is_none());
+        // `[Note]` starts the first row: 32 px padding, 24 px above.
+        cx.simulate_mouse_move(
+            gpui_kit::point(px(38.), px(34.)),
+            None,
+            gpui_kit::Modifiers::none(),
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        draw(cx);
+        assert!(cx.debug_bounds("footnote-popup").is_some(), "note shown");
+    }
 }
 
 #[cfg(test)]

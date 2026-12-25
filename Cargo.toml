@@ -16,6 +16,8 @@ rust-version = "1.100"
 # grammar for markdown: our own parser highlights it (docs/editor.md).
 gpui-kit = { version = "1.1", features = ["tree-sitter"] }
 anyhow = "1"
+# The editor's hover type (already built by gpui-kit, same features).
+lsp-types = { version = "0.97", features = ["proposed"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "6"
 # `canonicalize` without Windows `\\?\` prefixes.

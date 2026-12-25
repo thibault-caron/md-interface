@@ -168,7 +168,8 @@ alone use, or a second version of one, adds build time and size.
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `serde_json` | `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
-| `anyhow` | `app` | `main` errors | yes |
+| `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
+| `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |

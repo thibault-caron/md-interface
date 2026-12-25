@@ -73,7 +73,9 @@ crates/markdown/src/
   link's brackets (`[[^1] x](u)`, `[^1](u)`) the definition changes how
   brackets pair: the window is marked `footnote_unsure` and the
   incremental and parallel parses fall back to a full one; so does a
-  window whose footnote definitions changed.
+  window whose footnote definitions changed. `Parsed::footnote_blocks`
+  gives a note's blocks (both views' hover pop-ups);
+  `footnotes::{reference_at, note_markdown}` serve the Source's.
 - **Selection** in the preview is a pair of `selection::TextPos` (block,
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
