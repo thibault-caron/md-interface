@@ -28,6 +28,12 @@
    (pure Rust). AVIF (AV1) too: the `image` crate's `avif-native` feature
    uses the C library dav1d (a system dependency); a pure-Rust port
    (`rav1d`) may do. Check licenses and size before adding them.
+   Then **footnotes** (`gfm`) *(done:
+   [features.md](features.md#footnotes-preview))*: superscript references,
+   notes drawn in place, click to go and come back, the note in a pop-up
+   on hover (Preview and Source). Later from `gfm`: alerts
+   (`> [!NOTE]`), each as a parser option, a model type and its own
+   module like `footnotes.rs`.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list

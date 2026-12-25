@@ -16,8 +16,9 @@ _Last updated: 2026-12-26_
 
 Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
 stage 3's per-block cache on hold, 4-5 not needed now). Images in the
-Preview done ([features.md](features.md#images-preview)), footnotes too
-(Preview and `Ctrl+Alt+F`).
+Preview done ([features.md](features.md#images-preview)); footnotes
+done: Preview, hover pop-up, `Ctrl+Alt+F`
+([features.md](features.md#footnotes-preview)).
 
 Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
