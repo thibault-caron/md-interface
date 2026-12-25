@@ -23,8 +23,10 @@ enum Step<'a> {
     Type(&'a str),
     /// Let background work (lint) finish.
     Park,
+    /// Set `"lint": false`.
+    LintOff,
 }
-use Step::{Key, Park, Type};
+use Step::{Key, LintOff, Park, Type};
 
 /// A markdown file in its own temp folder, removed on drop.
 struct TempFile(PathBuf);
@@ -99,6 +101,7 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
                 .update_window(window.into(), |_, window, cx| window.input(text, cx))
                 .unwrap(),
             Park => cx.run_until_parked(),
+            LintOff => cx.update(|cx| cx.global_mut::<Settings>().lint = false),
         }
     }
     // Type `^` at the cursor so the saved file shows where it is.
@@ -241,6 +244,14 @@ fn alt_shift_l_fixes_all_lint_problems(cx: &mut TestAppContext) {
         &[Key("alt-shift-l"), Park],
     );
     assert_eq!(fixed, "# Title\n\nSome text^\n\n- a\n");
+}
+
+/// `"lint": false`: no fix applies, even with problems found before.
+#[gpui_kit::test]
+fn lint_off_fixes_nothing(cx: &mut TestAppContext) {
+    let steps = [Park, LintOff, Key("ctrl-."), Key("alt-shift-l"), Park];
+    let text = run(cx, "# Title\nSome text^   \n", &steps);
+    assert_eq!(text, "# Title\nSome text^   \n");
 }
 
 /// Lint already ran: the fixes apply at once, from its diagnostics.

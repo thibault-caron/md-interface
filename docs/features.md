@@ -120,7 +120,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   or, **portable mode**, a `settings.json` next to the executable (for an
   AppImage, next to the `.AppImage` file), which then wins,
-  has four keys. `"theme": "dark" | "light" | "system"`; `system` follows
+  has five keys. `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"content_font_size"` (px): the document's text in Source and Preview
@@ -129,7 +129,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.
-  `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below. Unknown keys and bad values show a warning
+  `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
+  `"lint": false` (or `{ "enabled": false }`) turns lint off: no
+  underlines, `Ctrl+.` and `Alt+Shift+L` do nothing; which rules run is the
+  project's `.markdownlint.json`. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
 - **Only the screen's GPU driver (Linux):** at startup the app tells the
@@ -194,8 +197,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   layout (`Ctrl+{`/`}` are also bound).
 - **Lint limits:** no gutter marks, no problem list or count, no "fix"
   menu (`Ctrl+.` applies the fix directly). Rule options in the config
-  are ignored (an options object just turns the rule on). Settings have no
-  `"lint"` key yet to turn it off; no rumdl engine yet. Lint config is
+  are ignored (an options object just turns the rule on). No rumdl engine
+  yet. Settings are read at startup only (no reload on save yet). Lint config is
   re-read on each run (a few file checks up the folder tree).
 - **Source highlighting limits:** code inside fenced blocks is one color
   (no per-language colors), headings keep the editor's font size, other

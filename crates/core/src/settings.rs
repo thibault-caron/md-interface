@@ -38,7 +38,7 @@ pub enum GpuDrivers {
     All,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Settings {
     pub theme: ThemeSetting,
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
@@ -53,12 +53,35 @@ pub struct Settings {
     pub content_zoom: f32,
     /// Read once, before the window opens: a change needs a restart.
     pub gpu_drivers: GpuDrivers,
+    /// Lint markdown files (`"lint": false` or `{ "enabled": false }` turns
+    /// it off: no underlines, no fixes). Which rules run is the project's
+    /// `.markdownlint.json`, not this file.
+    pub lint: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeSetting::default(),
+            ui_font_size: None,
+            content_font_size: None,
+            content_zoom: 0.0,
+            gpu_drivers: GpuDrivers::default(),
+            lint: true,
+        }
+    }
 }
 
 impl Global for Settings {}
 
 /// Keys `Settings` understands; anything else gets an "unknown key" warning.
-const KNOWN_KEYS: &[&str] = &["theme", "ui_font_size", "content_font_size", "gpu_drivers"];
+const KNOWN_KEYS: &[&str] = &[
+    "theme",
+    "ui_font_size",
+    "content_font_size",
+    "gpu_drivers",
+    "lint",
+];
 
 /// Font sizes outside this range (px) are refused: a typo like `140` would
 /// make the window unusable.
@@ -165,6 +188,19 @@ impl Settings {
                     Some("all") => settings.gpu_drivers = GpuDrivers::All,
                     _ => warnings.push(bad("\"display\" or \"all\"")),
                 },
+                "lint" => match value {
+                    Value::Bool(on) => settings.lint = *on,
+                    Value::Object(lint) => {
+                        for (sub, value) in lint {
+                            match (sub.as_str(), value) {
+                                ("enabled", Value::Bool(on)) => settings.lint = *on,
+                                ("enabled", _) => warnings.push("invalid value for \"lint.enabled\" (expected true or false); using default".into()),
+                                _ => warnings.push(format!("unknown setting \"lint.{sub}\" (ignored)")),
+                            }
+                        }
+                    }
+                    _ => warnings.push(bad("true, false or { \"enabled\": ... }")),
+                },
                 "ui_font_size" | "content_font_size" => {
                     let size = match value {
                         Value::Null => None,
@@ -241,6 +277,22 @@ mod tests {
         let (settings, warnings) = Settings::parse(r#"{ "theme": "purple", "font": 3 }"#);
         assert_eq!(settings.theme, ThemeSetting::Dark);
         assert_eq!(warnings.len(), 2);
+    }
+
+    #[test]
+    fn reads_lint_on_off() {
+        assert!(Settings::parse("{}").0.lint);
+        assert!(!Settings::parse(r#"{ "lint": false }"#).0.lint);
+        let (settings, warnings) = Settings::parse(r#"{ "lint": { "enabled": false } }"#);
+        assert!(!settings.lint);
+        assert!(warnings.is_empty());
+        let (settings, warnings) =
+            Settings::parse(r#"{ "lint": { "enabled": "no", "rumdl": "auto" } }"#);
+        assert!(settings.lint);
+        assert_eq!(warnings.len(), 2);
+        let (settings, warnings) = Settings::parse(r#"{ "lint": 0 }"#);
+        assert!(settings.lint);
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]

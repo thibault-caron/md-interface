@@ -20,8 +20,8 @@ load/save split and timing), and perf fix 5. Remaining:
 
 1. Core redesign stage 3, then 4-5 ([core-redesign.md](core-redesign.md)):
    `mdi_lint` on the shared parse, fixes on demand (per-block cache on hold).
-2. Lint: a `"lint"` on/off setting, then more rules and rule options
-   ([commands-and-lint.md](commands-and-lint.md)).
+2. Lint: more rules and rule options ([commands-and-lint.md](commands-and-lint.md));
+   the `"lint"` on/off setting is done.
 
 In parallel: outline panel fold/unfold all and current-section
 highlight. After that: terminal, git panel, Live mode

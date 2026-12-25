@@ -39,7 +39,8 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   Results for an old version of the text are dropped.
 - **Config:** read the project's `.markdownlint.json` / `.markdownlint.jsonc`
   so the rules match CI and other editors (rumdl reads it too, plus its
-  `.rumdl.toml`); a `"lint"` key in `settings.json` can turn linting off.
+  `.rumdl.toml`); `"lint": false` (or `{ "enabled": false }`) in
+  `settings.json` turns linting off (done 2026-12-25).
 - `main_area` only draws diagnostics and maps keys to commands.
 - **Code blocks** (idea, after the markdown rules): check only blocks whose
   text changed (cache results by a hash of the block). JSON / TOML / YAML:

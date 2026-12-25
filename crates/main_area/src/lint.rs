@@ -132,6 +132,14 @@ impl MainArea {
         if tab.document.kind != FileKind::Markdown {
             return;
         }
+        if !lint_enabled(cx) {
+            // Turned off: drop what an earlier run showed.
+            if !tab.lint.diagnostics.is_empty() {
+                tab.lint = Lint::default();
+                tab.lint.show(&tab.document.editor, cx);
+            }
+            return;
+        }
         tab.lint.fresh = false;
         let editor = tab.document.editor.clone();
         // Any edit replaces this task, so the text can't change before the
@@ -252,7 +260,7 @@ impl MainArea {
                 rope.line_start_offset(row)..rope.line_end_offset(row),
             )
         };
-        if !tab.lint.fresh {
+        if !tab.lint.fresh || !lint_enabled(cx) {
             return false;
         }
         let fixable = || tab.lint.diagnostics.iter().filter(|d| d.is_fixable());
@@ -275,7 +283,7 @@ impl MainArea {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if tab.document.kind != FileKind::Markdown {
+        if tab.document.kind != FileKind::Markdown || !lint_enabled(cx) {
             return;
         }
         let editor = tab.document.editor.clone();
@@ -330,6 +338,11 @@ impl Lint {
         });
         self.rows = rows;
     }
+}
+
+/// The `"lint"` setting (on without settings, as in tests).
+fn lint_enabled(cx: &App) -> bool {
+    cx.try_global::<mdi_core::Settings>().is_none_or(|s| s.lint)
 }
 
 /// The rows on screen with `MARGIN` around them, clamped to the text.
