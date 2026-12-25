@@ -54,8 +54,9 @@ Dual licensing only works while we own every line of these three crates:
 4. **No app state in the model**: settings, theme, paths, and file I/O stay
    in the app crates. Pass what is needed as arguments (e.g. `Extensions`).
 
-Check by hand: `cargo tree -q -p mdi_markdown -e normal | grep gpui`
-(must print nothing).
+Checked by the test `only_ui_free_dependencies` (`crates/markdown/src/lib.rs`).
+By hand: `cargo tree -q -p mdi_markdown -e normal | grep -E 'gpui-kit|gpui v|mdi_core'`
+must print nothing (`gpui_sum_tree` is allowed: a plain data structure).
 
 ## The preview: `mdi_markdown_view`
 

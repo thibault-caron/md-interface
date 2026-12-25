@@ -39,7 +39,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   tab's parse (no parse of its own) 300 ms after typing stops, only if
   the edits touched a heading (typing in prose costs nothing); a click
   right after typing still lands on the heading.
-- **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
+- **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
+  `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
   `Ctrl+W` closes one.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
@@ -166,12 +167,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   an edit that breaks the front matter's closing line.
 - **Preview: selection, links, keys.** Drag to select across blocks and
   table cells (double-click: word, triple-click: paragraph/cell,
-  `Shift`+click: extend); `Ctrl+C` copies it as plain text (tabs between
+  `Shift`+click: extend); `Ctrl+C` (or `Ctrl+Insert`) copies it as plain text (tabs between
   cells), `Ctrl+A` selects all; on Linux the selection is also the primary
   selection. Links open on click: `#heading` scrolls to it (GitHub anchors),
   `http(s)`/`mailto` go to the system, relative files open in a tab
   (`other.md#heading` too). Keys: arrows, `PageUp`/`PageDown`,
-  `Space`/`Shift+Space`, `Home`/`End`.
+  `Space`/`Shift+Space`, `Home`/`End` (or `Ctrl+Home`/`Ctrl+End`).
 - **Bold with variable UI fonts:** GPUI on Linux ignores the weight axis of
   variable fonts, so with Adwaita Sans (one file for all weights) bold drew
   as regular. `app/src/theme.rs` switches the UI font to an installed family

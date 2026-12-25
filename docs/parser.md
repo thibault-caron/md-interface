@@ -42,8 +42,8 @@ crates/markdown/src/
     └── wikilinks.rs  # low priority
 ```
 
-- **`model`** is the block/inline tree shared by Preview and Live. Every node
-  keeps its **source range**. Next to the blocks, `Parsed` keeps **marks**
+- **`model`** is the flat block list (each block with its inlines) shared
+  by Preview and Live. Every block keeps its **source range**. Next to the blocks, `Parsed` keeps **marks**
   (`model::Mark`): each piece of syntax (`**`, a heading, a link url, a
   table pipe...) with its source range, for the Source editor's colors
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).

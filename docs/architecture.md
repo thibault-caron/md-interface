@@ -104,7 +104,8 @@ md-interface/
     ├── shared/             # app-agnostic helpers: file kinds, JSONC, UI helpers
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
     │                       # Document, ViewMode, events, Settings
-    ├── main_area/          # tabs, mode switcher, views (source/live), links
+    ├── main_area/          # tabs, mode switcher, views (source/live), links,
+    │                       # Preview glue, outline feed, lint + problems, commands
     ├── text/               # crate `mdi_text`: Edit, Transaction (no deps)
     ├── markdown/           # crate `mdi_markdown`: parser, block model,
     │                       # incremental re-parse, commands, lint
@@ -161,7 +162,7 @@ alone use, or a second version of one, adds build time and size.
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
-| `serde_json` | `mdi_core`, `main_area`, `shared` | settings (`preserve_order`) | yes |
+| `serde_json` | `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app` | `main` errors | yes |
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
@@ -199,7 +200,7 @@ Each panel is a Cargo feature of the `app` crate: `file-tree`, `outline`,
 `git`, `terminal` (all on by default). `cargo build --no-default-features` builds core,
 shared and the main area only. The panels' `#[cfg(feature = ...)]` lines
 live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`
-(their keys), which is why feature crates must never depend on each other.
+(their keys), plus the UI tests of the panels (`app/src/ui_tests.rs`), which is why feature crates must never depend on each other.
 Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
 task lists, strikethrough) and `lint` (the rules), both on by default.
 

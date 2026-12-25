@@ -325,7 +325,7 @@ mod tests {
             }
             let name = line.split(['.', ' ', '=']).next().unwrap();
             assert!(
-                ["gpui-kit", "mdi_markdown", "mdi_text"].contains(&name),
+                ["gpui-kit", "mdi_markdown"].contains(&name),
                 "`{name}`: mdi_markdown_view must not depend on app crates (docs/portability.md)"
             );
         }

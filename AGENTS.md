@@ -41,7 +41,8 @@ old figures; read only when a doc names a file there) and `docs/learn/`
   `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown`
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `outline`, `git`, `terminal`);
-  `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`.
+  `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`
+  (and the panels' UI tests in `ui_tests.rs`).
 
 ## Commands (keep output small)
 
