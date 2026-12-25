@@ -112,6 +112,19 @@ text. Config keys come from `main_area/src/markdownlint.rs` (nearest
 (`Ctrl+.`); its code-action menu needs `lsp_types::CodeAction`, which
 gpui-component does not re-export.
 
+**Planned (decided 2026-12-25):**
+
+- **User-level rule defaults**, so no `.markdownlint.json` is needed per
+  notes folder: `"lint": { "rules": { "MD013": false, "whitespace": false } }`
+  in `settings.json`, same keys as `.markdownlint.json` (ID, alias, tag,
+  `default`). Used when no project file is found up the folder tree; a
+  project file wins whole (no merge), so a repo's CI config is followed
+  exactly. Reminder: one file at a notes root already covers every
+  subfolder (the lookup walks up the tree).
+- **Fix on save**: `"lint": { "fix_on_save": true }` (off by default)
+  applies "fix all" for the enabled rules before writing, one undo step;
+  uses fresh diagnostics or lints first (like `Alt+Shift+L`), then saves.
+
 **Not yet:** rule options (`br_spaces`, `maximum`...; an options object
 only turns the rule on), headings/lists inside block quotes and list items
 for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),
