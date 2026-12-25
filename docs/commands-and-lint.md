@@ -129,9 +129,17 @@ gpui-component does not re-export.
   after `Ctrl+S` still saves, without the fixes (they would not match).
   `Ctrl+S` only: the close prompt's save and "Save All" on quit don't fix.
 
-**Wanted (user):** an own rule, off by default: link and image targets
-in `<>` (`[a](b.md)` -> `[a](<b.md>)`, with a fix). Not in markdownlint
-(MD034 is about bare URLs in text).
+**Three groups of rules** (user, 2026-12-25), each named as the source
+in the hover and status bar: 1. markdownlint's (standard IDs,
+`.markdownlint.json`); 2. rumdl's extra rules (later); 3. **the user's
+preferences** (`mdi` tag, own IDs, off by default, set in
+`settings.json`, each with a fix). A preference a standard rule option
+already covers uses that option: `*` over `_` is MD049/MD050
+`"style": "asterisk"`; aligned table pipes: check markdownlint's MD060
+(`table-column-style`) first. Preferences with no standard rule: link
+and image targets with spaces in `<>`, never `%20` (MD034 only flags
+bare URLs in text). Whatever the app writes as a link (paste/drop a
+file, completion, rename updates) follows it too.
 
 **Not yet:** rule options (`br_spaces`, `maximum`...; an options object
 only turns the rule on), headings/lists inside block quotes and list items
