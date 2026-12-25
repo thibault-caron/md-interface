@@ -4,9 +4,11 @@
 
 use std::ops::Range;
 
+use mdi_markdown::model::MarkKind;
+
 use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
-pub(super) static RULES: [Rule; 14] = [
+pub(super) static RULES: [Rule; 16] = [
     Rule {
         id: "MD001",
         alias: "heading-increment",
@@ -85,6 +87,13 @@ pub(super) static RULES: [Rule; 14] = [
         check: md032,
     },
     Rule {
+        id: "MD034",
+        alias: "no-bare-urls",
+        tags: &["links", "url"],
+        description: "Bare URL used",
+        check: md034,
+    },
+    Rule {
         id: "MD040",
         alias: "fenced-code-language",
         tags: &["code", "language"],
@@ -97,6 +106,13 @@ pub(super) static RULES: [Rule; 14] = [
         tags: &["blank_lines"],
         description: "Files should end with a single newline character",
         check: md047,
+    },
+    Rule {
+        id: "MD051",
+        alias: "link-fragments",
+        tags: &["links"],
+        description: "Link fragments should be valid",
+        check: md051,
     },
     Rule {
         id: "MD058",
@@ -314,6 +330,238 @@ fn md058(doc: &Doc, sink: &mut Sink) {
     }
 }
 
+/// URLs (`http://`, `https://`, `www.`) and emails in plain text, as GFM
+/// would autolink them; not in links, code or HTML. The fix wraps them in
+/// `<>`, except `www.` ones (`<www.x>` is no autolink in CommonMark).
+fn md034(doc: &Doc, sink: &mut Sink) {
+    // Candidates first (most lines have none), then one walk over the
+    // marks, both in text order: asking the parse for each line's marks
+    // cost ~10 us a line.
+    let mut urls = Vec::new();
+    for line in doc.body..doc.line_count() {
+        let text = doc.line(line);
+        let maybe = text.contains("://") || text.contains("www.") || text.contains('@');
+        if doc.in_code[line] || !maybe {
+            continue;
+        }
+        let start = doc.line_start(line);
+        urls.extend(
+            bare_urls(text)
+                .into_iter()
+                .map(|u| start + u.start..start + u.end),
+        );
+    }
+    if urls.is_empty() {
+        return;
+    }
+    // Where URLs are not bare, merged into disjoint ranges.
+    let mut covered: Vec<Range<usize>> = Vec::new();
+    for mark in doc.parsed.marks_in(0..doc.text.len()) {
+        let hides = matches!(
+            mark.kind,
+            MarkKind::Link | MarkKind::LinkUrl | MarkKind::Code | MarkKind::Html
+        );
+        match covered.last_mut() {
+            _ if !hides => {}
+            Some(last) if mark.range.start <= last.end => last.end = last.end.max(mark.range.end),
+            _ => covered.push(mark.range),
+        }
+    }
+    let mut c = covered.iter().peekable();
+    for url in urls {
+        while c.peek().is_some_and(|r| r.end <= url.start) {
+            c.next();
+        }
+        if c.peek().is_some_and(|r| r.start <= url.start) {
+            continue;
+        }
+        let fixable = !doc.text[url.clone()].starts_with("www.");
+        let fix = fixable.then(|| Fix::new(url.clone(), Insert::Wrap));
+        sink.report(url, Detail::None, fix);
+    }
+}
+
+/// Byte ranges of GFM "autolink literals" in `line`: `http://`, `https://`,
+/// `www.` URLs and emails, trailing punctuation left out.
+fn bare_urls(line: &str) -> Vec<Range<usize>> {
+    let bytes = line.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    // Jumps to the bytes a URL or an email can start at; all ASCII, so
+    // every slice below is at a character boundary.
+    while let Some(skip) = bytes[i..]
+        .iter()
+        .position(|b| matches!(b, b'h' | b'H' | b'w' | b'W' | b'@'))
+    {
+        i += skip;
+        if bytes[i] == b'@' {
+            if let Some(email) = email_at(line, i) {
+                // Not again from inside it.
+                out.retain(|u: &Range<usize>| u.end <= email.start);
+                i = email.end;
+                out.push(email);
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        // A URL starts a word, or follows `*`, `_`, `~` or `(`.
+        let starts_word =
+            i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b'*' | b'_' | b'~' | b'(');
+        let scheme = [&b"https://"[..], b"http://", b"www."]
+            .into_iter()
+            .find(|p| bytes.len() > i + p.len() && bytes[i..i + p.len()].eq_ignore_ascii_case(p));
+        if let (true, Some(scheme)) = (starts_word, scheme) {
+            let after = i + scheme.len();
+            let end = after + url_end(&line[after..]);
+            if end > after {
+                out.push(i..end);
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Length of a URL's part after its scheme: up to a space or `<`, minus
+/// trailing punctuation and unbalanced `)` (GFM's rules).
+fn url_end(s: &str) -> usize {
+    let mut end = s.find([' ', '\t', '<']).unwrap_or(s.len());
+    loop {
+        let t = &s[..end];
+        let punct = t.ends_with(['?', '!', '.', ',', ':', '*', '_', '~', '\'', '"']);
+        let unbalanced = t.ends_with(')') && t.matches(')').count() > t.matches('(').count();
+        if !(punct || unbalanced) {
+            return end;
+        }
+        end -= 1;
+    }
+}
+
+/// The email around the `@` at byte `at`: letters, digits, `.+-_` before,
+/// a domain with a dot after.
+fn email_at(line: &str, at: usize) -> Option<Range<usize>> {
+    let bytes = line.as_bytes();
+    let local = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'_');
+    let mut start = at;
+    while start > 0 && local(bytes[start - 1]) {
+        start -= 1;
+    }
+    let domain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
+    let mut end = at + 1;
+    while end < bytes.len() && domain(bytes[end]) {
+        end += 1;
+    }
+    while end > at + 1 && bytes[end - 1] == b'.' {
+        end -= 1;
+    }
+    let host = &line[at + 1..end];
+    let ok = start < at
+        && (start == 0 || !bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'/')
+        && host.contains('.')
+        && !host.ends_with(['-', '_']);
+    ok.then_some(start..end)
+}
+
+/// `[t](#part)` links (and `[r]: #part` definitions) must name a heading
+/// (GitHub's anchors), an HTML `id`/`name`, `#top` or a `#L12` line. Case
+/// counts (`ignore_case: false`). No fix.
+fn md051(doc: &Doc, sink: &mut Sink) {
+    // One walk over the marks: the `#` links, and the HTML (ids).
+    let mut links = Vec::new();
+    let mut html = Vec::new();
+    for mark in doc.parsed.marks_in(0..doc.text.len()) {
+        match mark.kind {
+            MarkKind::LinkUrl => {
+                if let Some(fragment) = fragment_link(doc.text, mark.range) {
+                    links.push(fragment);
+                }
+            }
+            MarkKind::Html => html.push(mark.range),
+            _ => {}
+        }
+    }
+    if links.is_empty() {
+        return;
+    }
+    let ids = anchors(doc, &html);
+    for range in links {
+        let fragment = &doc.text[range.start + 1..range.end];
+        if !ids.contains(fragment) {
+            sink.report(range, Detail::None, None);
+        }
+    }
+}
+
+/// The `#fragment` (its bytes, `#` included) of a link's `(#x "title")` or
+/// a `[r]: #x` definition, unless it always works: empty, `#top`, a `#L12`
+/// line.
+fn fragment_link(text: &str, mark: Range<usize>) -> Option<Range<usize>> {
+    let src = &text[mark.clone()];
+    let dest_at = match src.strip_prefix('(') {
+        Some(_) => 1,
+        None => src.find("]:")? + 2,
+    };
+    let dest = src[dest_at..].trim_start();
+    let dest = dest.strip_prefix('<').unwrap_or(dest);
+    let fragment = dest.strip_prefix('#')?;
+    let len = fragment
+        .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>'))
+        .unwrap_or(fragment.len());
+    let fragment = &fragment[..len];
+    if fragment.is_empty() || fragment == "top" || is_line_fragment(fragment) {
+        return None;
+    }
+    let at = mark.start + (src.len() - dest.len());
+    Some(at..at + 1 + len)
+}
+
+/// `L12`, `L12-L20`, `L12C3-L20C1`: GitHub's line links.
+fn is_line_fragment(f: &str) -> bool {
+    f.split('-').all(|part| {
+        let Some(rest) = part.strip_prefix('L') else {
+            return false;
+        };
+        let (line, col) = rest.split_once('C').unwrap_or((rest, "1"));
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        digits(line) && digits(col)
+    })
+}
+
+/// What a `#fragment` may name: heading anchors (GitHub's, lowercase:
+/// `#Intro` is reported) and the HTML's `id="x"` and `name="x"`.
+fn anchors(doc: &Doc, html: &[Range<usize>]) -> std::collections::HashSet<String> {
+    let mut ids: std::collections::HashSet<String> =
+        doc.parsed.heading_ids().map(|(_, id)| id).collect();
+    for range in html {
+        let html = &doc.text[range.clone()];
+        for key in ["id=", "name="] {
+            let mut from = 0;
+            while let Some(i) = html[from..].find(key) {
+                let at = from + i;
+                from = at + key.len();
+                let before_ok = at == 0 || html.as_bytes()[at - 1].is_ascii_whitespace();
+                let value = &html[from..];
+                let (quote, value) = match value.as_bytes().first() {
+                    Some(&q @ (b'"' | b'\'')) => (Some(q as char), &value[1..]),
+                    _ => (None, value),
+                };
+                let end = match quote {
+                    Some(q) => value.find(q),
+                    None => value.find(|c: char| c.is_whitespace() || c == '>'),
+                }
+                .unwrap_or(value.len());
+                if before_ok && end > 0 {
+                    ids.insert(value[..end].to_string());
+                }
+            }
+        }
+    }
+    ids
+}
+
 fn md040(doc: &Doc, sink: &mut Sink) {
     for (range, has_lang) in &doc.fences {
         if !has_lang {
@@ -418,6 +666,34 @@ mod tests {
             "| h |\n|---|\n| 1 |\n\n```rs\nx\n```\n"
         );
         assert_eq!(found("| h |\n|---|\n"), []);
+    }
+
+    #[test]
+    fn md034_bare_urls() {
+        let text = "See https://x.io/a_(b). Mail me@x.org, or www.x.io!\n";
+        assert_eq!(found(text), [("MD034", 1), ("MD034", 1), ("MD034", 1)]);
+        assert_eq!(
+            fixed(text),
+            "See <https://x.io/a_(b)>. Mail <me@x.org>, or www.x.io!\n"
+        );
+        // Links, autolinks, code, HTML, definitions: not bare.
+        let ok = "[https://x.io](https://x.io) <https://y.io> `https://z.io`\n\n<a href=\"https://h.io\">h</a>\n\n[r]: https://r.io\n\n```txt\nhttps://c.io\n```\n";
+        assert_eq!(found(ok), []);
+        // Inside a word or a path: not a URL start.
+        assert_eq!(found("xhttps://x.io and a/b@c.io\n"), []);
+        // Non-ASCII text around: no slicing inside a character.
+        assert_eq!(found("Été é https://x.io/é ü ünï@x.org\n"), [("MD034", 1)]);
+    }
+
+    #[test]
+    fn md051_link_fragments() {
+        let text = "# Intro\n\n## Intro\n\n<a id=\"here\"></a>\n\n[a](#intro) [b](#intro-1) [c](#here) [d](#top) [e](#L12-L20)\n[f](#nope) [g](#Intro) [h](other.md#nope)\n\n[r]: #gone\n";
+        let got: Vec<_> = crate::lint(text, &crate::Config::default())
+            .into_iter()
+            .filter(|d| d.rule.id == "MD051")
+            .map(|d| &text[d.range])
+            .collect();
+        assert_eq!(got, ["#nope", "#Intro", "#gone"]);
     }
 
     #[test]

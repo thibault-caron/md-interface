@@ -99,7 +99,10 @@ MD010 (code blocks too, tab -> 1 space; no fix in code and HTML blocks, unlike m
 MD024 (any two headings with the same text, `siblings_only: false`), MD025 (a
 document starting with an h1, or with a front matter `title:`, has no other h1),
 MD031 and MD058 (blank lines around fences and tables, list items included,
-not yet in block quotes),
+not yet in block quotes), MD034 (bare `http(s)://`, `www.` URLs and emails
+in text, as GFM autolinks them; the fix wraps them in `<>`, not `www.` ones),
+MD051 (`#fragment` links and definitions must name a heading anchor, an
+HTML `id`/`name`, `#top` or a `#L12` line; case counts),
 MD032, MD040, MD047. The rules read the shared parse (`lint/src/doc.rs`): its blocks
 (headings, code and HTML blocks, `fenced`), `Parsed::lists` (top-level
 lists outside quotes) and a line index. The app hands the lint job the

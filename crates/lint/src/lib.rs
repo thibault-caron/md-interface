@@ -74,7 +74,7 @@ pub(crate) enum Detail {
     Column(u32),
 }
 
-/// A fix: replace `range` by `insert`. One edit is all our rules need.
+/// A fix: replace `range` by `insert` (or, for `Wrap`, put `<` `>` around it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fix {
     start: usize,
@@ -88,6 +88,9 @@ pub(crate) enum Insert {
     Newline,
     /// This many spaces.
     Spaces(u32),
+    /// `<` before the range and `>` after it (MD034: a bare URL becomes an
+    /// autolink).
+    Wrap,
 }
 
 impl Fix {
@@ -99,13 +102,19 @@ impl Fix {
         }
     }
 
-    fn edit(&self) -> Edit {
+    /// One edit, or two for `Wrap`.
+    fn push_edits(&self, edits: &mut Vec<Edit>) {
         let text = match self.insert {
             Insert::Nothing => String::new(),
             Insert::Newline => "\n".to_string(),
             Insert::Spaces(n) => " ".repeat(n as usize),
+            Insert::Wrap => {
+                edits.push(Edit::new(self.start..self.start, "<".to_string()));
+                edits.push(Edit::new(self.end..self.end, ">".to_string()));
+                return;
+            }
         };
-        Edit::new(self.start..self.end, text)
+        edits.push(Edit::new(self.start..self.end, text));
     }
 }
 
@@ -137,7 +146,9 @@ impl Diagnostic {
 
     /// The fix, as one transaction; `None` if the rule has none.
     pub fn fix(&self) -> Option<Transaction> {
-        Some(Transaction::new(vec![self.fix?.edit()]))
+        let mut edits = Vec::new();
+        self.fix?.push_edits(&mut edits);
+        Some(Transaction::new(edits))
     }
 }
 
@@ -244,7 +255,7 @@ pub fn fix_all(diagnostics: &[Diagnostic]) -> Transaction {
         let clash = range.start < reach || group.iter().any(|t| overlap(&range, t));
         if !clash {
             group.push(range);
-            edits.push(fix.edit());
+            fix.push_edits(&mut edits);
         }
     }
     Transaction::new(edits)

@@ -7,6 +7,8 @@ use mdi_markdown::{Parsed, model::BlockKind};
 
 pub(super) struct Doc<'a> {
     pub text: &'a str,
+    /// For what the fields below don't hold (marks: links, code, HTML).
+    pub parsed: &'a Parsed,
     /// Byte where each line starts. The empty "line" after a final `\n`
     /// is not one.
     line_starts: Vec<usize>,
@@ -45,7 +47,7 @@ pub(super) struct Heading {
 
 impl<'a> Doc<'a> {
     /// `parsed` must be the parse of `text`.
-    pub fn new(text: &'a str, parsed: &Parsed) -> Self {
+    pub fn new(text: &'a str, parsed: &'a Parsed) -> Self {
         let mut line_starts = vec![];
         if !text.is_empty() {
             line_starts.push(0);
@@ -57,6 +59,7 @@ impl<'a> Doc<'a> {
         );
         let mut doc = Doc {
             text,
+            parsed,
             in_code: vec![false; line_starts.len()],
             line_starts,
             body: 0,

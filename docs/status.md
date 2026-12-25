@@ -19,7 +19,7 @@ stage 3's per-block cache on hold, 4-5 not needed now). Images in the
 Preview done ([features.md](features.md#images-preview)).
 
 1. Lint rules, in this order ([roadmap.md](roadmap.md) step 5):
-   MD024/MD025, MD031/MD058 *(done)*; MD034, MD051, then rule options +
+   MD024/MD025, MD031/MD058, MD034, MD051 *(done)*; next rule options +
    MD013.
 2. Then the problem count in the status bar, a problems panel, the
    HTML allowlist (before Live mode).
