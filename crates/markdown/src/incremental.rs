@@ -183,9 +183,12 @@ impl Parsed {
             } else {
                 self.blocks_from(from)
                     .find(|b| {
+                        // The blank line's first `\n` must be old text:
+                        // a blank line the edit made does not make the
+                        // block after it safe in the old parse.
                         top_level(b)
                             && blank_line_before(text, shift(b.range.start))
-                                .is_some_and(|p| p >= new_end)
+                                .is_some_and(|p| p > new_end)
                     })
                     .map_or(count, |b| b.ix)
             };
@@ -432,6 +435,44 @@ mod tests {
         let at = text.len() - "last *one*\n".len();
         assert!(!check(&text, at..at, "---\n"));
         assert!(!check(&text, at..at, "x"));
+    }
+
+    /// The blank line before the block after the edit was typed just now:
+    /// that block was not a safe point in the old text (review 2026-12-25).
+    #[test]
+    fn blank_line_made_by_the_edit_is_not_a_safe_end() {
+        for item in ["- ", "* ", "1. "] {
+            let text = format!("[r]: u\n{item}");
+            check(&text, 6..6, "\n");
+        }
+    }
+
+    /// Edits re-parsed one after the other: each splices a tree that an
+    /// earlier one spliced (tests use 3-block chunks).
+    #[test]
+    fn chained_reparses_match_full_parse() {
+        let text = format!("{DOC}- \n  ```\n  d\n  ```\n\np\n\n- \n\nq\n");
+        for step in [1, 5] {
+            let (mut parsed, mut text) = (parse(&text), text.clone());
+            for (k, at) in boundaries(&text.clone())
+                .into_iter()
+                .step_by(step)
+                .enumerate()
+            {
+                let at = at.min(text.len());
+                if !text.is_char_boundary(at) {
+                    continue;
+                }
+                let insert = ["x", "\n", "- ", "\n\n"][k % 4];
+                text.insert_str(at, insert);
+                let mut change = Change::NONE;
+                change.note(at, at + insert.len(), text.len());
+                if parsed.reparse(text.as_str(), change, usize::MAX).is_none() {
+                    parsed = parse(&text);
+                }
+                assert_eq!(parsed, parse(&text), "insert {insert:?} at {at}\n{text}");
+            }
+        }
     }
 
     #[test]

@@ -174,23 +174,32 @@ impl Flat {
         self.len += other.len;
     }
 
-    /// Cut into chunks of about the same size, at most [`CHUNK`] blocks.
-    /// Marks and definitions go to the chunk they start in. With an empty
-    /// block (`- ` before a code block) starting where the next chunk
-    /// does, the next chunk gets what starts there.
+    /// Cut into chunks of about the same size, about [`CHUNK`] blocks.
+    /// Marks and definitions go to the chunk they start in. A chunk never
+    /// ends on an empty block (`- ` before a code block) starting where the
+    /// next chunk does: a seek to that byte lands on the next chunk, so
+    /// the block goes there too.
     pub(crate) fn into_chunks(self) -> Vec<Chunk> {
         let n = self.blocks.len();
         if n == 0 && self.len == 0 {
             return Vec::new();
         }
         let count = n.div_ceil(CHUNK).max(1);
+        let mut cuts: Vec<usize> = (1..=count).map(|k| n * k / count).collect();
+        for k in 0..count - 1 {
+            let first = if k == 0 { 0 } else { cuts[k - 1] };
+            let starts = |i: usize| self.blocks[i].range.start;
+            while cuts[k] > first + 1 && starts(cuts[k] - 1) == starts(cuts[k]) {
+                cuts[k] -= 1;
+            }
+        }
         let mut blocks = self.blocks.into_iter();
         let mut marks = self.marks.into_iter().peekable();
         let mut defs = self.defs.into_iter().peekable();
         let mut start = 0;
         let mut out = Vec::with_capacity(count);
         for k in 0..count {
-            let take = n * (k + 1) / count - n * k / count;
+            let take = cuts[k] - if k == 0 { 0 } else { cuts[k - 1] };
             let mut own: Vec<Block> = blocks.by_ref().take(take).collect();
             // The next chunk's start: its first block's.
             let end = blocks
@@ -585,15 +594,22 @@ mod tests {
     /// and marks (chunks are 3 blocks in tests, so this crosses many).
     #[test]
     fn readers_match_a_plain_scan() {
-        let text = "intro\n\n# A\n\n- a *x*\n- b\n\n  more\n  - `c`\n\n> q **y**\n\n```\ncode\n```\n\n## B\n\n[l]: u\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nend [l]\n\n";
+        let texts = [
+            "intro\n\n# A\n\n- a *x*\n- b\n\n  more\n  - `c`\n\n> q **y**\n\n```\ncode\n```\n\n## B\n\n[l]: u\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nend [l]\n\n",
+            // Six blocks, two chunks: the third is the empty block of `- `,
+            // starting where the code block after it does.
+            "p\n\nq\n\n- \n  ```\n  d\n  ```\n\nr\n\ns\n",
+        ];
+        for text in texts {
+            check_readers(text);
+        }
+    }
+
+    fn check_readers(text: &str) {
         let p = parse(text);
         let blocks: Vec<_> = p.blocks().collect();
         let marks: Vec<_> = p.all_marks().collect();
-        assert!(
-            blocks.len() > 3 * 3,
-            "spans several chunks: {}",
-            blocks.len()
-        );
+        assert!(blocks.len() > 3, "spans several chunks: {}", blocks.len());
         assert_eq!(p.block_count(), blocks.len());
         for (ix, b) in blocks.iter().enumerate() {
             assert_eq!(b.ix, ix);
