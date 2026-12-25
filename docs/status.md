@@ -18,12 +18,12 @@ Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
 stage 3's per-block cache on hold, 4-5 not needed now). Images in the
 Preview done ([features.md](features.md#images-preview)).
 
-Lint: the roadmap's first rules and rule options done
-([commands-and-lint.md](commands-and-lint.md)). Next ([roadmap.md](roadmap.md) step 5):
+Lint: the roadmap's first rules, rule options, the status bar count and
+`F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
+([roadmap.md](roadmap.md) step 5):
 
-1. A problems panel (the status bar count and `F8` are done).
-2. The HTML allowlist (before Live mode).
-3. More rules toward rumdl's coverage, in-file `markdownlint-disable`
+1. The HTML allowlist (before Live mode).
+2. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.
 
 In parallel: outline panel fold/unfold all and current-section
