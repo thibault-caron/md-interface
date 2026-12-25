@@ -87,9 +87,13 @@ Step 1 done 2026-12-25: `crates/lint`, rules on the shared parse (the
 parse gained `Parsed::lists` and `CodeBlock::fenced`; a one-off test
 compared the old and new scans field by field on the docs, the samples,
 both big files and edge cases: identical). Lint run, 6.5 MB / 240k
-blocks: 119 -> 37 ms release, 509 -> 324 ms dev. Next: fixes and
-messages built only when asked (7 MB held for 30k problems), then
-per-block caching.
+blocks: 119 -> 37 ms release, 509 -> 324 ms dev.
+
+Step 2 done 2026-12-25: a `Diagnostic` keeps a one-edit fix descriptor
+and its message's numbers; `fix()` and `message()` build them when asked.
+30k problems: 7.0 -> 2.9 MB held; `fix_all` linear (0.9 ms release). The
+run time did not move (315 ms dev): it is the rules' passes over every
+line. Next: per-block caching, so an edit re-checks only its blocks.
 
 ## Stage 4: lazy inline parsing, then our own block scanner
 

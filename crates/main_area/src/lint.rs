@@ -255,11 +255,11 @@ impl MainArea {
         if !tab.lint.fresh {
             return false;
         }
-        let fixable = || tab.lint.diagnostics.iter().filter(|d| d.fix.is_some());
+        let fixable = || tab.lint.diagnostics.iter().filter(|d| d.is_fixable());
         let found = fixable()
             .find(|d| d.range.start <= cursor && cursor <= d.range.end)
             .or_else(|| fixable().find(|d| d.range.start <= line.end && line.start <= d.range.end));
-        let Some(fix) = found.and_then(|d| d.fix.clone()) else {
+        let Some(fix) = found.and_then(Diagnostic::fix) else {
             return false;
         };
         let cursor = fix.map_offset(cursor);
@@ -320,7 +320,7 @@ impl Lint {
                 let range = shown_range(&rope, range);
                 EditorDiagnostic::new(
                     rope.offset_to_position(range.start)..rope.offset_to_position(range.end),
-                    d.message.clone(),
+                    d.message(),
                 )
                 .with_severity(DiagnosticSeverity::Warning)
                 .with_code(format!("{}/{}", d.rule.id, d.rule.alias))

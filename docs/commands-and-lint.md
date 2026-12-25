@@ -87,7 +87,9 @@ non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
   out), so the UI never knows which one ran.
 
 **Done** (`mdi_lint`): `lint_parsed(text, &Parsed, &Config) -> Vec<Diagnostic>`
-(`lint(text, &Config)` parses first),
+(`lint(text, &Config)` parses first). A `Diagnostic` holds its rule,
+range, the numbers of its message and a one-edit fix descriptor, no heap
+data; `message()` and `fix()` (a `Transaction`) are built when asked;
 `fix_all(&[Diagnostic]) -> Transaction` (one undo step; fixes touching the
 same text as a wider one are left to the next run), `Config::set(key, on)`
 for `.markdownlint.json` keys (`default`, ID, alias, tag;

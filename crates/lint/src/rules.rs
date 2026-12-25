@@ -4,9 +4,7 @@
 
 use std::ops::Range;
 
-use mdi_text::Edit;
-
-use super::{Rule, Sink, doc::Doc};
+use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
 pub(super) static RULES: [Rule; 10] = [
     Rule {
@@ -84,6 +82,16 @@ pub(super) static RULES: [Rule; 10] = [
 /// markdownlint's MD009 `br_spaces` default: two trailing spaces are a
 /// line break, not a mistake.
 const BR_SPACES: usize = 2;
+const BR_SPACES_EXPECTED: &str = "0 or 2";
+
+/// MD022 / MD032: no blank line on `side` (`Above`, `Below`).
+fn missing_blank(side: &'static str) -> Detail {
+    Detail::Count {
+        expected: "1",
+        actual: 0,
+        side: Some(side),
+    }
+}
 
 fn md001(doc: &Doc, sink: &mut Sink) {
     let mut prev: Option<u8> = None;
@@ -91,8 +99,11 @@ fn md001(doc: &Doc, sink: &mut Sink) {
         if let Some(p) = prev
             && h.level > p + 1
         {
-            let detail = format!("Expected: h{}; Actual: h{}", p + 1, h.level);
-            sink.report(h.range.clone(), Some(detail), None);
+            let detail = Detail::Level {
+                expected: p + 1,
+                actual: h.level,
+            };
+            sink.report(h.range.clone(), detail, None);
         }
         prev = Some(h.level);
     }
@@ -109,11 +120,15 @@ fn md009(doc: &Doc, sink: &mut Sink) {
             continue;
         }
         let end = doc.line_range(line).end;
-        let detail = format!("Expected: 0 or {BR_SPACES}; Actual: {n}");
+        let detail = Detail::Count {
+            expected: BR_SPACES_EXPECTED,
+            actual: n as u32,
+            side: None,
+        };
         sink.report(
             end - n..end,
-            Some(detail),
-            Some(vec![Edit::new(end - n..end, "")]),
+            detail,
+            Some(Fix::new(end - n..end, Insert::Nothing)),
         );
     }
 }
@@ -135,9 +150,9 @@ fn md010(doc: &Doc, sink: &mut Sink) {
             }
             let run = bytes[i..].iter().take_while(|&&b| b == b'\t').count();
             let range = start + i..start + i + run;
-            let detail = format!("Column: {}", i + 1);
-            let fix = fixable.then(|| vec![Edit::new(range.clone(), " ".repeat(run))]);
-            sink.report(range, Some(detail), fix);
+            let detail = Detail::Column(i as u32 + 1);
+            let fix = fixable.then(|| Fix::new(range.clone(), Insert::Spaces(run as u32)));
+            sink.report(range, detail, fix);
             i += run;
         }
     }
@@ -153,9 +168,13 @@ fn md012(doc: &Doc, sink: &mut Sink) {
         }
         run += 1;
         if run > 1 {
-            let detail = format!("Expected: 1; Actual: {run}");
-            let fix = Edit::new(whole_line(doc, line), "");
-            sink.report(doc.line_range(line), Some(detail), Some(vec![fix]));
+            let detail = Detail::Count {
+                expected: "1",
+                actual: run,
+                side: None,
+            };
+            let fix = Fix::new(whole_line(doc, line), Insert::Nothing);
+            sink.report(doc.line_range(line), detail, Some(fix));
         }
     }
 }
@@ -174,8 +193,8 @@ fn md018(doc: &Doc, sink: &mut Sink) {
         let at = doc.line_start(line) + hashes;
         sink.report(
             doc.line_range(line),
-            None,
-            Some(vec![Edit::new(at..at, " ")]),
+            Detail::None,
+            Some(Fix::new(at..at, Insert::Spaces(1))),
         );
     }
 }
@@ -191,7 +210,8 @@ fn md019(doc: &Doc, sink: &mut Sink) {
         if spaces > 1 && spaces < rest.len() {
             let start = h.range.start + indent + hashes;
             let range = start..start + spaces;
-            sink.report(range.clone(), None, Some(vec![Edit::new(range, " ")]));
+            let fix = Fix::new(range.clone(), Insert::Spaces(1));
+            sink.report(range, Detail::None, Some(fix));
         }
     }
 }
@@ -216,17 +236,13 @@ fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>) {
     let underline = doc.line_range(first).start..doc.line_range(last).end;
     if first > doc.body && !doc.is_blank(first - 1) {
         let at = doc.line_start(first);
-        let detail = "Expected: 1; Actual: 0; Above".to_string();
-        sink.report(
-            underline.clone(),
-            Some(detail),
-            Some(vec![Edit::new(at..at, "\n")]),
-        );
+        let fix = Fix::new(at..at, Insert::Newline);
+        sink.report(underline.clone(), missing_blank("Above"), Some(fix));
     }
     if last + 1 < doc.line_count() && !doc.is_blank(last + 1) {
         let at = doc.line_start(last + 1);
-        let detail = "Expected: 1; Actual: 0; Below".to_string();
-        sink.report(underline, Some(detail), Some(vec![Edit::new(at..at, "\n")]));
+        let fix = Fix::new(at..at, Insert::Newline);
+        sink.report(underline, missing_blank("Below"), Some(fix));
     }
 }
 
@@ -234,7 +250,7 @@ fn md040(doc: &Doc, sink: &mut Sink) {
     for (range, has_lang) in &doc.fences {
         if !has_lang {
             let line_end = doc.line_range(doc.line_of(range.start)).end;
-            sink.report(range.start..line_end, None, None);
+            sink.report(range.start..line_end, Detail::None, None);
         }
     }
 }
@@ -243,7 +259,11 @@ fn md047(doc: &Doc, sink: &mut Sink) {
     let len = doc.text.len();
     if len > 0 && !doc.text.ends_with('\n') {
         let last = doc.line_range(doc.line_count() - 1);
-        sink.report(last, None, Some(vec![Edit::new(len..len, "\n")]));
+        sink.report(
+            last,
+            Detail::None,
+            Some(Fix::new(len..len, Insert::Newline)),
+        );
     }
 }
 

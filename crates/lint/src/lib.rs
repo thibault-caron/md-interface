@@ -43,16 +43,102 @@ pub fn rules() -> &'static [Rule] {
     &rules::RULES
 }
 
-/// One problem found.
+/// One problem found. Small and with no heap data (a big file can have
+/// 100k of them): its message and fix are built when asked for.
 #[derive(Clone, Debug)]
 pub struct Diagnostic {
     pub rule: &'static Rule,
     /// Bytes of the text: what to underline.
     pub range: Range<usize>,
-    /// The rule's description, plus details (`Expected: h2; Actual: h3`).
-    pub message: String,
+    detail: Detail,
     /// `None` if the rule cannot fix it automatically.
-    pub fix: Option<Transaction>,
+    fix: Option<Fix>,
+}
+
+/// The numbers behind a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Detail {
+    None,
+    /// MD001: `Expected: h2; Actual: h3`.
+    Level {
+        expected: u8,
+        actual: u8,
+    },
+    /// `Expected: 1; Actual: 3`, then `; Above` or `; Below` if `side`.
+    Count {
+        expected: &'static str,
+        actual: u32,
+        side: Option<&'static str>,
+    },
+    /// MD010: `Column: 5`.
+    Column(u32),
+}
+
+/// A fix: replace `range` by `insert`. One edit is all our rules need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Fix {
+    start: usize,
+    end: usize,
+    insert: Insert,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Insert {
+    Nothing,
+    Newline,
+    /// This many spaces.
+    Spaces(u32),
+}
+
+impl Fix {
+    pub(crate) fn new(range: Range<usize>, insert: Insert) -> Self {
+        Self {
+            start: range.start,
+            end: range.end,
+            insert,
+        }
+    }
+
+    fn edit(&self) -> Edit {
+        let text = match self.insert {
+            Insert::Nothing => String::new(),
+            Insert::Newline => "\n".to_string(),
+            Insert::Spaces(n) => " ".repeat(n as usize),
+        };
+        Edit::new(self.start..self.end, text)
+    }
+}
+
+impl Diagnostic {
+    /// The rule's description, plus details (`Expected: h2; Actual: h3`).
+    pub fn message(&self) -> String {
+        let description = self.rule.description;
+        match self.detail {
+            Detail::None => description.to_string(),
+            Detail::Level { expected, actual } => {
+                format!("{description} [Expected: h{expected}; Actual: h{actual}]")
+            }
+            Detail::Count {
+                expected,
+                actual,
+                side,
+            } => {
+                let side = side.map(|s| format!("; {s}")).unwrap_or_default();
+                format!("{description} [Expected: {expected}; Actual: {actual}{side}]")
+            }
+            Detail::Column(c) => format!("{description} [Column: {c}]"),
+        }
+    }
+
+    /// The rule can fix this one.
+    pub fn is_fixable(&self) -> bool {
+        self.fix.is_some()
+    }
+
+    /// The fix, as one transaction; `None` if the rule has none.
+    pub fn fix(&self) -> Option<Transaction> {
+        Some(Transaction::new(vec![self.fix?.edit()]))
+    }
 }
 
 /// Which rules run. Starts with every rule on, like markdownlint.
@@ -140,18 +226,25 @@ pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnost
 /// `diagnostics` that don't touch the same text as an earlier one. Fixes
 /// left out are found again by the next lint run.
 pub fn fix_all(diagnostics: &[Diagnostic]) -> Transaction {
-    let mut fixes: Vec<&Transaction> = diagnostics.iter().filter_map(|d| d.fix.as_ref()).collect();
+    let mut fixes: Vec<Fix> = diagnostics.iter().filter_map(|d| d.fix).collect();
     // The widest fix first where two start together: deleting a line wins
     // over trimming its spaces.
-    fixes.sort_by_key(|tx| tx.span().map(|s| (s.start, std::cmp::Reverse(s.end))));
+    fixes.sort_by_key(|f| (f.start, std::cmp::Reverse(f.end)));
+    // Linear: a fix clashes with a taken one starting before it only if it
+    // starts before the furthest end of those (`reach`); the taken ones
+    // starting at the same byte (`group`) are compared one by one.
+    let mut reach = 0;
+    let mut group: Vec<Range<usize>> = Vec::new();
     let mut edits: Vec<Edit> = Vec::new();
-    for tx in fixes {
-        let clash = tx
-            .edits
-            .iter()
-            .any(|e| edits.iter().any(|taken| overlap(&e.range, &taken.range)));
+    for fix in fixes {
+        let range = fix.start..fix.end;
+        if group.first().is_some_and(|g| g.start < range.start) {
+            reach = group.drain(..).map(|g| g.end).fold(reach, usize::max);
+        }
+        let clash = range.start < reach || group.iter().any(|t| overlap(&range, t));
         if !clash {
-            edits.extend(tx.edits.iter().cloned());
+            group.push(range);
+            edits.push(fix.edit());
         }
     }
     Transaction::new(edits)
@@ -175,16 +268,12 @@ struct Sink<'a> {
 }
 
 impl Sink<'_> {
-    fn report(&mut self, range: Range<usize>, detail: Option<String>, fix: Option<Vec<Edit>>) {
-        let message = match detail {
-            Some(detail) => format!("{} [{detail}]", self.rule.description),
-            None => self.rule.description.to_string(),
-        };
+    fn report(&mut self, range: Range<usize>, detail: Detail, fix: Option<Fix>) {
         self.out.push(Diagnostic {
             rule: self.rule,
             range,
-            message,
-            fix: fix.map(Transaction::new),
+            detail,
+            fix,
         });
     }
 }
@@ -269,6 +358,45 @@ mod tests {
             .map(|r| r.id)
             .collect();
         assert_eq!(on, ["MD009"]);
+    }
+
+    /// `fix_all` against the plain rule: a fix is taken unless it overlaps
+    /// one taken before it (in start order, widest first).
+    #[test]
+    fn fix_all_skips_exactly_the_clashes() {
+        let fix = |s: usize, e: usize| Diagnostic {
+            rule: &rules()[0],
+            range: s..e,
+            detail: Detail::None,
+            fix: Some(Fix::new(s..e, Insert::Nothing)),
+        };
+        let mut seed = 7u64;
+        for _ in 0..300 {
+            let diags: Vec<Diagnostic> = (0..12)
+                .map(|_| {
+                    seed = seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    let s = (seed >> 33) as usize % 20;
+                    let len = (seed >> 50) as usize % 4;
+                    fix(s, s + len)
+                })
+                .collect();
+            let mut want: Vec<Range<usize>> = diags.iter().map(|d| d.range.clone()).collect();
+            want.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
+            let mut taken: Vec<Range<usize>> = Vec::new();
+            for r in want {
+                if !taken.iter().any(|t| overlap(&r, t)) {
+                    taken.push(r);
+                }
+            }
+            let got: Vec<Range<usize>> = fix_all(&diags)
+                .edits
+                .iter()
+                .map(|e| e.range.clone())
+                .collect();
+            assert_eq!(got, taken);
+        }
     }
 
     #[test]
