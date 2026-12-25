@@ -45,4 +45,4 @@ shows the branch; only Source mode edits.
 
 At ~15,600 lines of Rust or before Live mode, whichever comes first
 ([code-review.md](code-review.md)). Last: 2026-12-25, open items in
-`history/checkpoint-report-2026-12-25.md` (outline/anchor speed S1-S2).
+`history/checkpoint-report-2026-12-25.md`.

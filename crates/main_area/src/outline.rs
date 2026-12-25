@@ -74,6 +74,8 @@ impl MainArea {
         }));
     }
 
+    /// Lists tab `ix`'s headings off the UI thread (95 ms in a dev build
+    /// for 45k headings), from a copy of its parse (one shared tree: free).
     fn show_outline(&mut self, ix: usize, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[ix];
         // No heading touched since the list was made: keep it. Its offsets
@@ -81,15 +83,28 @@ impl MainArea {
         if tab.outline.version > 0 && tab.parse.headings_version() <= tab.outline.version {
             return;
         }
-        let headings = tab.parse.read(headings);
-        let outline = &mut tab.outline;
-        outline.version = tab.parse.version();
-        if *outline.headings != *headings {
-            outline.headings = headings.into();
-            if ix == self.active {
-                self.emit_outline(cx);
-            }
-        }
+        let parsed = tab.parse.read(Parsed::clone);
+        let version = tab.parse.version();
+        let editor = tab.document.editor.clone();
+        let list = cx.background_spawn(async move { headings(&parsed) });
+        tab.outline.task = Some(cx.spawn(async move |this, cx| {
+            let headings = list.await;
+            this.update(cx, |this, cx| {
+                let Some(ix) = this.tab_of(&editor) else {
+                    return;
+                };
+                let outline = &mut this.tabs[ix].outline;
+                outline.task = None;
+                outline.version = version;
+                if *outline.headings != *headings {
+                    outline.headings = headings.into();
+                    if ix == this.active {
+                        this.emit_outline(cx);
+                    }
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Sends the active tab's headings (none without a tab).

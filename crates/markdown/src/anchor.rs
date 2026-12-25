@@ -6,6 +6,11 @@ use crate::{BlockRef, Parsed};
 /// letters, digits, `-` and `_` kept. (Repeated headings get `-1`, `-2`...:
 /// see [`Parsed::find_anchor`].)
 pub fn slug(heading: &str) -> String {
+    slug_chars(heading).collect()
+}
+
+/// The characters of [`slug`], without building it.
+fn slug_chars(heading: &str) -> impl Iterator<Item = char> + '_ {
     heading
         .trim()
         .chars()
@@ -16,7 +21,6 @@ pub fn slug(heading: &str) -> String {
             _ => None,
         })
         .flat_map(char::to_lowercase)
-        .collect()
 }
 
 impl Parsed {
@@ -34,11 +38,39 @@ impl Parsed {
     }
 
     /// The heading block `#anchor` points to (`anchor` without the `#`).
+    /// Same ids as [`Self::heading_ids`], without building them: each
+    /// heading's slug is compared as it is produced (most stop at the
+    /// first character), and only the two slugs the anchor can come from
+    /// are counted: the anchor itself, and its base before a `-N`.
     pub fn find_anchor(&self, anchor: &str) -> Option<usize> {
         let anchor = anchor.to_lowercase();
-        self.heading_ids()
-            .find(|(_, id)| *id == anchor)
-            .map(|(block, _)| block.ix)
+        // `intro-2`: the third `intro` (or a heading whose slug is `intro-2`).
+        let numbered = anchor.rsplit_once('-').and_then(|(base, n)| {
+            // As `heading_ids` writes it: digits, no leading zero.
+            let all_digits =
+                !n.starts_with('0') && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+            let n: usize = n.parse().ok().filter(|_| all_digits)?;
+            (n > 0).then_some((base, n))
+        });
+        let (mut whole_seen, mut base_seen) = (0, 0);
+        for block in self.headings() {
+            let text = &*block.inlines.text;
+            if slug_chars(text).eq(anchor.chars()) {
+                if whole_seen == 0 {
+                    return Some(block.ix);
+                }
+                whole_seen += 1;
+            }
+            if let Some((base, n)) = numbered
+                && slug_chars(text).eq(base.chars())
+            {
+                if base_seen == n {
+                    return Some(block.ix);
+                }
+                base_seen += 1;
+            }
+        }
+        None
     }
 }
 
@@ -52,6 +84,24 @@ mod tests {
         assert_eq!(slug("Hello, World!"), "hello-world");
         assert_eq!(slug("  Step 3: the `list`  "), "step-3-the-list");
         assert_eq!(slug("Ünïcode_and-dash"), "ünïcode_and-dash");
+    }
+
+    /// `find_anchor` agrees with `heading_ids` for every id, also when a
+    /// heading's own slug looks numbered (`Intro 1`).
+    #[test]
+    fn find_anchor_matches_heading_ids() {
+        let doc = parse(
+            "# Intro\n\n## Intro 1\n\n## Intro\n\n### Intro\n\n# A-1\n\n# A\n\n# A\n\n# x-0\n\n# x\n\n# x\n",
+        );
+        let ids: Vec<(usize, String)> = doc.heading_ids().map(|(b, id)| (b.ix, id)).collect();
+        for (ix, id) in &ids {
+            let first = ids.iter().find(|(_, other)| other == id).unwrap().0;
+            assert_eq!(doc.find_anchor(id), Some(first), "#{id} (block {ix})");
+        }
+        for missing in ["intro-3", "a-3", "x-01", "intro-", "nope"] {
+            let want = ids.iter().find(|(_, id)| id == missing).map(|(ix, _)| *ix);
+            assert_eq!(doc.find_anchor(missing), want, "#{missing}");
+        }
     }
 
     #[test]

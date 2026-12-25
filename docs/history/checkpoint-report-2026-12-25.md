@@ -15,7 +15,7 @@ are open: pick them up when touching that code.
 2. [x] Docs and tests drifting from the code (D1-D7).
 3. [x] Less code before stage 3 (L2, L5, L8, L9 in part).
 4. [ ] Stage 3 takes S3 (lint on the shared parse, fixes built on demand).
-5. [ ] Outline and anchors off the UI thread or incremental (S1, S2).
+5. [x] Outline and anchors off the UI thread or incremental (S1, S2).
 
 ## Correctness
 
@@ -74,14 +74,18 @@ the flat model a tree. Also the `SharedParse` comment that a kept
 | Lint whole file | 17 / 37 ms | 98 / 449 ms, 30k problems |
 | Lint results kept | 0 | 7.0 MB (~233 B per problem) |
 
-- **S1** [ ] Outline list rebuilt in full on the UI thread on open and
+- **S1** [x] Outline list rebuilt in full on the UI thread on open and
   after a key touching a heading (95 ms dev on dense, ~5 allocations per
   heading, then the panel diffs and rebuilds rows). Build it in the
   background (cloning `Parsed` is free), or patch only the spliced
-  headings.
-- **S2** [ ] `find_anchor` slugs every heading on each `#anchor` click
+  headings. Done: built in the background; the compare with the old list
+  and the panel's row rebuild stay on the UI thread (not measured).
+- **S2** [x] `find_anchor` slugs every heading on each `#anchor` click
   (68 ms dev on dense). Compare slugs without allocating, or reuse the
-  outline's ids.
+  outline's ids. Done: slugs compared as produced, only the anchor's two
+  possible slugs counted; test against `heading_ids`. Dense (15k headings
+  with the same name) 10 -> 6 ms release, 68 -> 47 ms dev; the book's 54
+  headings 0.1 ms.
 - **S3** [ ] Lint keeps every fix and message (7 MB for 30k problems),
   copies the rope to a string and re-parses each run: stage 3.
 - **S4** [ ] Lint diagnostics re-pushed to the editor on every key
