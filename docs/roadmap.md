@@ -49,7 +49,7 @@
    (blank lines around fences and tables) *(done)*, MD034 (bare URLs), MD051
    (broken `#anchor` links, reusing `anchor.rs`) *(done)*, MD013 (line length,
    needs rule options) *(done)*. Also: the problem count in the status bar (click:
-   next problem), then a problems panel listing them.
+   next problem) *(done)*, then a problems panel listing them.
    Then **HTML allowlist** (`html` extension group,
    [parser.md](parser.md#html-a-short-allowlist-the-rest-shown-as-text)):
    foldable `<details>`/`<summary>` and hidden comments first, then

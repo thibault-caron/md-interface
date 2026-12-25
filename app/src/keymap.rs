@@ -37,6 +37,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-2", ShowSource, Some(WORKSPACE)),
         KeyBinding::new("ctrl-3", ShowLivePreview, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-v", CycleViewMode, Some(WORKSPACE)),
+        // As in VS Code and Zed.
+        KeyBinding::new("f8", NextProblem, Some(WORKSPACE)),
+        KeyBinding::new("shift-f8", PreviousProblem, Some(WORKSPACE)),
         KeyBinding::new("ctrl-tab", NextTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-pagedown", NextTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some(WORKSPACE)),

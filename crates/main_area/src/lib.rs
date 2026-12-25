@@ -8,6 +8,7 @@ mod markdown_commands;
 mod markdownlint;
 mod outline;
 mod preview;
+mod problem_count;
 mod problems;
 mod rope_text;
 mod unsaved;
@@ -34,6 +35,7 @@ pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
 
 /// The Preview's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
+pub use problem_count::ProblemCount;
 
 /// A markdown command: `(text, selection) -> Transaction`.
 type Command = fn(&str, Range<usize>) -> Transaction;
@@ -49,6 +51,8 @@ pub struct TabItem {
     lint: lint::Lint,
     outline: outline::Outline,
     _changes: Subscription,
+    /// Markdown: closes the lint pop-up when the cursor moves.
+    _cursor: Option<Subscription>,
 }
 
 struct Preview {
@@ -69,6 +73,8 @@ pub struct MainArea {
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
     lint_configs: lint::ConfigCache,
+    /// The status bar's problem count.
+    problem_count: Entity<ProblemCount>,
     /// The outline panel is built in: list each tab's headings.
     outline_enabled: bool,
     /// Redraws when the settings change (content zoom): the Preview reads
@@ -80,7 +86,9 @@ impl EventEmitter<mdi_core::OutlineChanged> for MainArea {}
 
 impl MainArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let this = cx.weak_entity();
         Self {
+            problem_count: cx.new(|_| ProblemCount::new(this)),
             focus: cx.focus_handle(),
             tabs: Vec::new(),
             active: 0,
@@ -109,6 +117,8 @@ impl MainArea {
                         views::highlight::install(&document.editor, parse.clone(), cx);
                     }
                     let changes = cx.subscribe(&document.editor, Self::on_editor_event);
+                    let cursor = (document.kind == FileKind::Markdown)
+                        .then(|| cx.observe(&document.editor, Self::lint_popup_follow_cursor));
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
                         document,
@@ -117,6 +127,7 @@ impl MainArea {
                         lint: lint::Lint::default(),
                         outline: outline::Outline::default(),
                         _changes: changes,
+                        _cursor: cursor,
                     });
                     self.active = self.tabs.len() - 1;
                     self.schedule_lint(self.active, false, cx);
@@ -294,6 +305,8 @@ impl MainArea {
 impl Render for MainArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_preview(window, cx);
+        // Tab switches, closes, mode changes all redraw this.
+        self.sync_problem_count(cx);
         let theme = cx.theme();
         let (bg, danger) = (theme.background, theme.danger);
 

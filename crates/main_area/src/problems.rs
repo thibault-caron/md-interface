@@ -29,14 +29,18 @@ impl sum_tree::Item for Item {
     type Summary = Summary;
 
     fn summary(&self, _: ()) -> Summary {
-        Summary { lead: self.lead }
+        Summary {
+            lead: self.lead,
+            count: 1,
+        }
     }
 }
 
-/// The items' leads, summed: the start of the last one.
+/// The items' leads, summed (the start of the last one), and their number.
 #[derive(Clone, Debug, Default)]
 struct Summary {
     lead: usize,
+    count: usize,
 }
 
 impl ContextLessSummary for Summary {
@@ -46,6 +50,7 @@ impl ContextLessSummary for Summary {
 
     fn add_summary(&mut self, other: &Self) {
         self.lead += other.lead;
+        self.count += other.count;
     }
 }
 
@@ -95,6 +100,41 @@ impl Problems {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.tree.is_empty()
+    }
+
+    /// How many there are (O(1)).
+    pub(crate) fn len(&self) -> usize {
+        self.tree.summary().count
+    }
+
+    /// The first problem starting after byte `offset`, else the first one
+    /// (wraps); with `!forward`, the last one starting before it, else the
+    /// last one. O(log n).
+    pub(crate) fn next(&self, offset: usize, forward: bool) -> Option<Range<usize>> {
+        let mut c = self.tree.cursor::<Pos>(());
+        let at = |c: &sum_tree::Cursor<Item, Pos>| {
+            let item = c.item()?;
+            let start = c.start().0 + item.lead;
+            Some(start..start + item.len)
+        };
+        if forward {
+            c.seek(&Offset(offset), Bias::Right);
+            if let Some(range) = at(&c) {
+                return Some(range);
+            }
+            c = self.tree.cursor::<Pos>(());
+            c.next();
+            return at(&c);
+        }
+        c.seek(&Offset(offset), Bias::Left);
+        c.prev();
+        if let Some(range) = at(&c) {
+            return Some(range);
+        }
+        c = self.tree.cursor::<Pos>(());
+        c.seek(&Offset(usize::MAX), Bias::Left);
+        c.prev();
+        at(&c)
     }
 
     /// Bytes `start..old_end` became `start..new_end`: moves the problems
@@ -182,6 +222,20 @@ mod tests {
 
     fn all(p: &Problems) -> Vec<(usize, std::ops::Range<usize>)> {
         p.within(0..usize::MAX).map(|(r, ix)| (ix, r)).collect()
+    }
+
+    #[test]
+    fn next_and_previous_wrap() {
+        let p = Problems::new([2..3, 10..12, 10..11, 20..25]);
+        assert_eq!(p.len(), 4);
+        assert_eq!(p.next(0, true), Some(2..3));
+        assert_eq!(p.next(2, true), Some(10..12));
+        assert_eq!(p.next(20, true), Some(2..3), "wraps to the first");
+        assert_eq!(p.next(21, false), Some(20..25));
+        assert_eq!(p.next(20, false), Some(10..11));
+        assert_eq!(p.next(2, false), Some(20..25), "wraps to the last");
+        assert_eq!(Problems::default().next(5, true), None);
+        assert_eq!(Problems::default().len(), 0);
     }
 
     #[test]

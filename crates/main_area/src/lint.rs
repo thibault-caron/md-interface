@@ -49,7 +49,7 @@ pub(crate) struct Lint {
     diagnostics: Vec<Diagnostic>,
     /// Where `diagnostics` are in the current text; those an edit touched
     /// are dropped.
-    shown: Problems,
+    pub(crate) shown: Problems,
     /// The rows whose problems the editor has.
     rows: Range<usize>,
     /// `diagnostics` belong to the current text (false from an edit until
@@ -57,6 +57,8 @@ pub(crate) struct Lint {
     fresh: bool,
     /// The pending run; replacing it cancels it.
     task: Option<Task<()>>,
+    /// The editor's selection when last seen: a change closes the pop-up.
+    selection: Range<usize>,
 }
 
 struct Outcome {
@@ -219,6 +221,7 @@ impl MainArea {
         tab.lint.diagnostics = outcome.diagnostics;
         tab.lint.fresh = true;
         tab.lint.show(&editor, cx);
+        self.sync_problem_count(cx);
     }
 
     /// The text of tab `ix` changed (`start..old_end` became
@@ -240,6 +243,29 @@ impl MainArea {
             tab.lint.shown.edit(start, old_end, new_end);
         }
         tab.lint.show(&tab.document.editor, cx);
+        // The edit dropped the problems it touched.
+        self.sync_problem_count(cx);
+    }
+
+    /// The editor redrew: if its cursor or selection moved, closes the
+    /// problem pop-up (from `F8` or a hover), as in other editors.
+    pub(crate) fn lint_popup_follow_cursor(
+        &mut self,
+        editor: Entity<EditorState>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.tab_of(&editor) else {
+            return;
+        };
+        let selection = editor.read(cx).selected_range();
+        let lint = &mut self.tabs[ix].lint;
+        if lint.selection == selection {
+            return;
+        }
+        lint.selection = selection;
+        if editor.read(cx).diagnostic_popover().is_some() {
+            editor.update(cx, |state, cx| state.clear_diagnostic_popover(cx));
+        }
     }
 
     /// `editor` was laid out (its Source view prepaints): if its rows on
@@ -411,6 +437,39 @@ impl Lint {
     /// on screen (around the cursor before the first layout).
     fn show(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
         let rows = rows_to_give(editor.read(cx));
+        self.show_rows(editor, rows, cx);
+    }
+
+    /// Shows the message of the problem at byte `offset` (just jumped to:
+    /// `F8`) in the editor's pop-up, replacing one a hover left. A far jump
+    /// lands outside the rows the editor has: give it the rows there first.
+    pub(crate) fn present_at(&mut self, editor: &Entity<EditorState>, offset: usize, cx: &mut App) {
+        let has = |cx: &App| {
+            editor
+                .read(cx)
+                .diagnostics()
+                .and_then(|set| set.for_offset(offset))
+                .cloned()
+        };
+        let entry = match has(cx) {
+            Some(entry) => Some(entry),
+            None => {
+                let state = editor.read(cx);
+                let row = state.text().offset_to_point(offset).row;
+                let lines = state.text().lines_len().max(1);
+                let rows = row.saturating_sub(MIN_MARGIN)..(row + MIN_MARGIN).min(lines);
+                self.show_rows(editor, rows, cx);
+                has(cx)
+            }
+        };
+        if let Some(entry) = entry {
+            editor.update(cx, |state, cx| state.present_diagnostic(entry, cx));
+        }
+        // Seen here: the jump's own cursor move doesn't close it.
+        self.selection = editor.read(cx).selected_range();
+    }
+
+    fn show_rows(&mut self, editor: &Entity<EditorState>, rows: Range<usize>, cx: &mut App) {
         editor.update(cx, |state, cx| {
             let rope = state.text().clone();
             let Some(set) = state.diagnostics_mut() else {
@@ -441,7 +500,7 @@ fn lint_settings(cx: &App) -> Option<&mdi_core::LintSettings> {
 }
 
 /// The `"lint"` setting (on without settings, as in tests).
-fn lint_enabled(cx: &App) -> bool {
+pub(crate) fn lint_enabled(cx: &App) -> bool {
     lint_settings(cx).is_none_or(|s| s.enabled)
 }
 

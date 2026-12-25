@@ -21,8 +21,7 @@ Preview done ([features.md](features.md#images-preview)).
 Lint: the roadmap's first rules and rule options done
 ([commands-and-lint.md](commands-and-lint.md)). Next ([roadmap.md](roadmap.md) step 5):
 
-1. The problem count in the status bar (click: next problem), then a
-   problems panel.
+1. A problems panel (the status bar count and `F8` are done).
 2. The HTML allowlist (before Live mode).
 3. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.

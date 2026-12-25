@@ -569,3 +569,79 @@ fn typing_in_a_paragraph_keeps_the_outline(cx: &mut TestAppContext) {
         "# A\n\nxxxpara\n\n^## B\n"
     );
 }
+
+/// F8 / Shift+F8 go to the next / previous lint problem, wrapping around
+/// (the status bar's problem count does the same on click).
+#[gpui_kit::test]
+fn f8_goes_to_the_next_problem(cx: &mut TestAppContext) {
+    let text = "^Line one\ntwo   \n# Head\n";
+    assert_eq!(
+        run(cx, text, &[Park, Key("f8")]),
+        "Line one\ntwo^   \n# Head\n"
+    );
+    assert_eq!(
+        run(cx, text, &[Park, Key("f8"), Key("f8")]),
+        "Line one\ntwo   \n^# Head\n"
+    );
+    // Before the first: back to the last.
+    assert_eq!(
+        run(cx, text, &[Park, Key("shift-f8")]),
+        "Line one\ntwo   \n^# Head\n"
+    );
+}
+
+/// The status bar counts the active file's problems once linted.
+#[gpui_kit::test]
+fn status_bar_counts_the_problems(cx: &mut TestAppContext) {
+    let file = TempFile::new("Line one\ntwo   \n# Head\n");
+    let window = open(cx, &file);
+    cx.run_until_parked();
+    let count = cx
+        .update_window(window.into(), |root, window, cx| {
+            window.press("ctrl-2", cx); // Source: the file is linted there
+            let root = root.downcast::<Root>().unwrap();
+            let view = root.read(cx).view().clone();
+            let ws = view.downcast::<Workspace>().unwrap().read(cx);
+            ws.main.read(cx).problem_count()
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(count.read_with(cx, |c, _| c.count()), Some(2));
+}
+
+/// After F8 the editor's pop-up shows the message of the problem jumped
+/// to, not one a hover left; moving the cursor closes it.
+#[gpui_kit::test]
+fn f8_shows_the_message_of_the_problem(cx: &mut TestAppContext) {
+    let file = TempFile::new("Line one\ntwo   \n# Head\n");
+    let window = open(cx, &file);
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+    };
+    press("ctrl-2", cx);
+    cx.run_until_parked();
+    let popup = |cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |root, _, cx| {
+            let root = root.downcast::<Root>().unwrap();
+            let view = root.read(cx).view().clone();
+            let ws = view.downcast::<Workspace>().unwrap().read(cx);
+            let main = ws.main.read(cx);
+            let editor = main.active_editor().unwrap().read(cx);
+            editor
+                .diagnostic_popover()
+                .and_then(|d| d.code.clone())
+                .map(|c| c.to_string())
+        })
+        .unwrap()
+    };
+    press("f8", cx);
+    assert_eq!(popup(cx).as_deref(), Some("MD009/no-trailing-spaces"));
+    press("f8", cx);
+    cx.run_until_parked();
+    assert_eq!(popup(cx).as_deref(), Some("MD022/blanks-around-headings"));
+    // Moving the cursor closes it.
+    press("right", cx);
+    cx.run_until_parked();
+    assert_eq!(popup(cx), None);
+}

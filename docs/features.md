@@ -97,6 +97,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   copy big documents. These shortcuts only apply inside a markdown editor
   (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
   left dock.
+- **Problem count** (status bar, left; `main_area/src/problem_count.rs`):
+  the active markdown file's lint problems (a check mark when none;
+  hidden for other files or with lint off), updated as edits drop the
+  problems they touch. Click or `F8`: the next problem after the cursor,
+  its message shown in the editor's pop-up (any cursor move closes the
+  pop-up, a hover's too);
+  `Shift+F8`: the previous one; both wrap around, and switch from the
+  Preview to Source.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
   (`mdi_lint`, 17 rules so far, with their options) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning

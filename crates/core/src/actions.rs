@@ -40,5 +40,8 @@ gpui_kit::actions!(
         InsertToc,
         // Lint (key context `MarkdownEditor`)
         FixAllLint,
+        // Lint, anywhere in the window: the status bar's problem count
+        NextProblem,
+        PreviousProblem,
     ]
 );

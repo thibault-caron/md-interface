@@ -165,11 +165,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Bottom bar: buttons for the left dock's panels on the left; the
-    /// terminal (bottom dock), then the right dock's panels on the right.
+    /// Bottom bar: buttons for the left dock's panels on the left, then the
+    /// active file's problem count; the terminal (bottom dock), then the
+    /// right dock's panels on the right.
     fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let buttons = |dock| Dock::panel_buttons(dock, crate::keymap::WORKSPACE, cx);
-        let left = div().flex().items_center().children(buttons(&self.left));
+        let left = div()
+            .flex()
+            .items_center()
+            .children(buttons(&self.left))
+            .child(self.main.read(cx).problem_count());
         let right = div()
             .flex()
             .items_center()
@@ -226,6 +231,16 @@ impl Render for Workspace {
                     this.bottom.update(cx, |d, cx| d.toggle(cx))
                 }))
             })
+            .on_action(cx.listener(|this, _: &NextProblem, window, cx| {
+                this.with_main(window, cx, |m, window, cx| {
+                    m.go_to_problem(true, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &PreviousProblem, window, cx| {
+                this.with_main(window, cx, |m, window, cx| {
+                    m.go_to_problem(false, window, cx)
+                })
+            }))
             // Main area
             .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
                 this.with_main(window, cx, |m, window, cx| {
