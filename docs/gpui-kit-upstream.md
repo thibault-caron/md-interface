@@ -20,8 +20,8 @@ first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   text, ~4 s on 8.5 MB): reported by someone else as #4858, fixed in
   #4859, merged 2026-12-18, released in 1.1.0 (we have it).
 - **A wrap-width change re-wraps every line on the UI thread** (13.6 s
-  first layout, ~4.2 s per width change on 8.5 MB of prose): not
-  fixed on `main`; reported by us as #4911 (2026-12-19). huacnlee
+  first layout, ~4.2 s per width change on 8.5 MB of prose): fixed by
+  our #4920 (below); reported by us as #4911 (2026-12-19). huacnlee
   reproduced it on `main` (9-15 s per wrap, 9 MB, several fonts).
   Cause: shaping, not `stale_rows` (the row tree alone takes ~40 ms):
   each break probe re-shapes a paragraph prefix, ~115-150 us per visual

@@ -33,8 +33,8 @@ in release a full parse takes 13 ms on a real 8.5 MB book and
 a re-parse per key is under 0.1 ms; lint 30-145 ms in the background.
 So stage 4 (lazy inlines, own scanner) does not pay now: only the
 worst case is over 100 ms, and only when a file opens. Stages 2-3 stay
-for memory and lint. `lto = "fat"` gained nothing. The slow part is the
-Source editor's first layout (status.md), measured on the real switch.
+for memory and lint. `lto = "fat"` gained nothing. The slow part was the
+Source editor's first layout, fixed upstream in gpui-kit 1.1 (#4920).
 
 ## Stage 1: our own diagnostics store
 

@@ -76,9 +76,9 @@ save" step.
 
 ## Known slow spots on big files
 
-- **Open and mode switch** (8.5 MB `.md`): a pause when the file opens
-  and on each Preview <-> Source switch; smooth once in a mode. The text
-  is parsed once per document; typing costs ~4 ms per key anywhere.
+- **Open and mode switch** (8.5 MB `.md`): no freeze since gpui-kit 1.1
+  (the pause came from the Source wrap, below). The text is parsed once
+  per document, off the UI thread; typing costs ~4 ms per key anywhere.
 - **Source wrap runs in the background** (gpui-kit 1.1, our #4920): the
   rows near the screen wrap at once, the rest under a per-frame budget,
   so neither the first switch to Source nor a resize freezes. Until it
