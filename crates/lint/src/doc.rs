@@ -121,9 +121,15 @@ impl<'a> Doc<'a> {
     }
 
     /// Bytes of `line`, without its `\n` or `\r\n` ([`mdi_markdown::lines`]).
+    /// O(1): the next line's start gives the end (rules call this for
+    /// every line, several times).
     pub fn line_range(&self, line: usize) -> Range<usize> {
         let start = self.line_starts[line];
-        start..mdi_markdown::lines::end(self.text, start)
+        let Some(&next) = self.line_starts.get(line + 1) else {
+            return start..mdi_markdown::lines::end(self.text, start);
+        };
+        let crlf = next >= start + 2 && self.text.as_bytes()[next - 2] == b'\r';
+        start..next - 1 - usize::from(crlf)
     }
 
     pub fn line(&self, line: usize) -> &'a str {

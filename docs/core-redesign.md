@@ -93,7 +93,19 @@ Step 2 done 2026-12-25: a `Diagnostic` keeps a one-edit fix descriptor
 and its message's numbers; `fix()` and `message()` build them when asked.
 30k problems: 7.0 -> 2.9 MB held; `fix_all` linear (0.9 ms release). The
 run time did not move (315 ms dev): it is the rules' passes over every
-line. Next: per-block caching, so an edit re-checks only its blocks.
+line.
+
+Profiled per rule (dev, 6.5 MB, 495k lines): the scan 50 ms, each
+per-line rule (MD009, MD010, MD012, MD018) 40-50 ms, as `Doc::line`
+searched for each line's end again. Line ranges now come from the next
+line's start: 308 -> 230 ms dev; 24 ms release (book: 5 ms), off the UI
+thread after a 2 s pause.
+
+Step 3 (results cached per block) **on hold** (decided 2026-12-25): it
+would save ~20 ms of background CPU per pause in release, for a lot of
+code (how far each rule must look around an edit, moving kept results
+and their fixes with edits, merging). Revisit if a rule gets expensive
+or files reach ~50 MB.
 
 ## Stage 4: lazy inline parsing, then our own block scanner
 
