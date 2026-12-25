@@ -15,16 +15,12 @@
    links and keyboard scrolling *(done)*. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
    Then **images** (`![alt](src)`, local paths first, then URLs) in
-   Preview, later Live (decided 2026-12-25): 1. parser/model *(done:
-   [parser.md](parser.md#crate-cratesmarkdown-crate-name-mdi_markdown))*;
-   2. sources resolved against the file's folder (`%20`, `file://`);
-   3. size from the file header (`imagesize`, so the row has its height
-   before decoding), width capped at the text column like CSS
-   `max-width: 100%` (Obsidian), never upscaled; decoded off the UI thread
-   **always at the size shown** (device pixels; decoded again only when
-   it grows; SVG drawn at that size), cached per Preview; the alt text as
-   a caption below a lone image, the title as tooltip; alt text and path
-   until loaded or on error; a linked image opens its link.
+   Preview, later Live (decided 2026-12-25) *(done:
+   [features.md](features.md#images-preview))*: size from the file header
+   first (the row gets its height before decoding), width capped at the
+   text column, decoded off the UI thread at no more than the column
+   width in device pixels (not again when the window narrows), alt text
+   as caption, title as tooltip.
    4. Later: URLs (HTTP client + disk cache), reload on file change,
    `![[pic.png]]` embeds, `<img>`. Formats: PNG, JPEG,
    GIF, WebP, SVG come with GPUI (the `image` crate with those features

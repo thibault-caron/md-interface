@@ -186,9 +186,23 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   as regular. `app/src/theme.rs` switches the UI font to an installed family
   with a real bold face (Noto Sans, DejaVu Sans, ...) when needed.
 
+## Images (Preview)
+
+A paragraph of only images shows them (`crates/markdown_view/src/images.rs`):
+PNG, JPEG, GIF and WebP (animated too), SVG. Paths relative to the file's
+folder, absolute, or `file://`; `<my pic.png>` and `my%20pic.png` both
+work. Never wider than the text column (like CSS `max-width: 100%`),
+never enlarged; decoded off the UI thread at no more than the column
+width in device pixels (a 4000 px photo is not kept at full size); phone
+photos turned upright (EXIF). A lone image has its alt text as a caption
+below and its title as a tooltip; a row of images (badges) wraps, no
+caption. A linked image opens its link. Missing or unreadable: a short
+message instead. Try it: `samples/images/test.md`.
+
 ## Limits
 
-- **Preview limits:** images show their alt text, no syntax colors in code
+- **Preview limits:** images inside a sentence, web (`https://`) and
+  `data:` images show their alt text; no syntax colors in code
   blocks, a huge code block is one block (laid out whole). Selecting does
   not auto-scroll when dragging past the edge (scroll with the wheel while
   dragging), and an edit in Source clears the Preview's selection.

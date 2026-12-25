@@ -114,7 +114,7 @@ screenshot.
 ## Samples
 
 `samples/` holds files for trying features by hand (the automated tests are
-in each crate). `samples/lint/test.md` breaks several lint rules; the
+in each crate). `samples/images/test.md` shows every image case. `samples/lint/test.md` breaks several lint rules; the
 `.markdownlint.json` next to it turns MD009 off, for that folder only.
 
 ## Learning GPUI

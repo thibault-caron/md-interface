@@ -38,7 +38,7 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
 - `mdi_markdown`, `mdi_lint` and `mdi_text` never depend on GPUI or `mdi_core`;
-  `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown`
+  `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown` (+ `image`)
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `outline`, `git`, `terminal`);
   `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`

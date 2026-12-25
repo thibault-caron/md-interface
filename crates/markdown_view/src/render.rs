@@ -6,13 +6,14 @@ use std::{ops::Range, rc::Rc};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_markdown::model::{Align, Block, BlockKind, Inlines, ListMarker, Style, Table};
+use mdi_markdown::model::{Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table};
 use mdi_markdown::selection::{TextPos, selected_range};
 
 use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
     SelectAll,
 };
+use crate::images::Shown;
 use crate::{KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
 
 /// Max width of the text column, like a book page.
@@ -29,9 +30,20 @@ impl Render for MarkdownView {
         let selection = self.ordered_selection();
         let this = cx.entity().downgrade();
         let count = parsed.block_count();
-        let items = list(list_state.clone(), move |ix, _, _| {
+        let images = self.images.clone();
+        let items = list(list_state.clone(), move |ix, window, cx| {
             // The list has `count` rows: `ix` is always a block.
             let block = parsed.block(ix).expect("row past the last block");
+            let shown = match &block.kind {
+                BlockKind::Image(list) => {
+                    let mut images = images.borrow_mut();
+                    let scale = window.scale_factor();
+                    list.iter()
+                        .map(|i| images.get(&i.src, ix, COLUMN_WIDTH, scale, &this, cx))
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
             let mut texts = Texts {
                 p: &style,
                 this: &this,
@@ -39,6 +51,7 @@ impl Render for MarkdownView {
                 cell: 0,
                 selection,
                 layouts: Vec::new(),
+                images: shown,
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
@@ -150,6 +163,8 @@ struct Texts<'a> {
     cell: usize,
     selection: Option<(TextPos, TextPos)>,
     layouts: Vec<TextLayout>,
+    /// For an image block: what to show for each of its images.
+    images: Vec<Shown>,
 }
 
 impl Texts<'_> {
@@ -258,8 +273,8 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             }
             .into_any_element()
         }
-        // Images: drawn in a later step; for now their caption only.
-        BlockKind::Paragraph | BlockKind::Image(_) => div()
+        BlockKind::Image(images) => images_element(images, block, t),
+        BlockKind::Paragraph => div()
             .pb_3()
             .child(t.styled(&block.inlines))
             .into_any_element(),
@@ -311,6 +326,110 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .child(el);
     }
     el.into_any_element()
+}
+
+/// A lone image with its alt text as caption below, centered on it; or a
+/// row of images (badges), wrapped. Never wider than the column.
+fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
+    let p = t.p;
+    let shown = std::mem::take(&mut t.images);
+    if let ([image], [shown]) = (images, shown.as_slice()) {
+        let caption = (!block.inlines.text.is_empty()).then(|| {
+            div()
+                .w_full()
+                .pt_1()
+                .text_center()
+                .text_size(p.font_size * 0.875)
+                .text_color(p.muted_text)
+                .child(t.styled(&block.inlines))
+        });
+        let width = match shown {
+            Shown::Sized { width, .. } => px(*width as f32),
+            _ => px(COLUMN_WIDTH),
+        };
+        return div()
+            .pb_3()
+            .w_full()
+            .max_w(width)
+            .child(image_element(image, shown, 0, true, t))
+            .children(caption)
+            .into_any_element();
+    }
+    div()
+        .pb_3()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .children(
+            images
+                .iter()
+                .zip(&shown)
+                .enumerate()
+                .map(|(k, (image, shown))| image_element(image, shown, k, false, t)),
+        )
+        .into_any_element()
+}
+
+/// One image at its size (shrunk to the column, proportions kept), its
+/// alt text while loading or on error; clickable when linked.
+fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) -> AnyElement {
+    let p = t.p;
+    let id = ElementId::NamedInteger("image".into(), (t.block * 64 + k.min(63)) as u64);
+    let el = match shown {
+        Shown::Sized {
+            width,
+            height,
+            pixels,
+        } => {
+            let ratio = *width as f32 / *height as f32;
+            div()
+                .id(id)
+                .debug_selector(move || format!("image-{}-{k}", t.block))
+                .w_full()
+                .max_w(px(*width as f32))
+                .aspect_ratio(ratio)
+                .when(!lone, |d| d.w(px(*width as f32)).max_w_full())
+                .children(pixels.clone().map(|pixels| img(pixels).size_full()))
+        }
+        // A lone image's alt text is already its caption.
+        Shown::Loading => div()
+            .id(id)
+            .text_color(p.muted_text)
+            .when(!lone, |d| d.child(alt_or_src(image))),
+        Shown::Failed(why) => div()
+            .id(id)
+            .text_color(p.muted_text)
+            .text_size(p.font_size * 0.875)
+            .child(match lone {
+                true => format!("Image not shown: {why}"),
+                false => format!("{} ({why})", alt_or_src(image)),
+            }),
+    };
+    let el = match &image.link {
+        Some(url) => {
+            let (this, url) = (t.this.clone(), url.clone());
+            el.cursor_pointer().on_click(move |_, _, cx| {
+                this.update(cx, |this, cx| this.link_clicked(&url, cx)).ok();
+            })
+        }
+        None => el,
+    };
+    if image.title.is_empty() {
+        return el.into_any_element();
+    }
+    let title = SharedString::from(image.title.to_string());
+    el.tooltip(move |window, cx| {
+        gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+    })
+    .into_any_element()
+}
+
+fn alt_or_src(image: &Image) -> String {
+    match image.alt.is_empty() {
+        true => image.src.to_string(),
+        false => image.alt.to_string(),
+    }
 }
 
 fn table_element(table: &Table, t: &mut Texts) -> AnyElement {

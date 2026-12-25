@@ -28,6 +28,9 @@ pulldown-cmark = { version = "0.13", default-features = false }
 sum_tree = { package = "gpui_sum_tree", version = "0.3" }
 # Parallel first parse of big files; already built for GPUI and sum_tree.
 rayon = "1.12"
+# Decodes the Preview's images ourselves, to keep them at the size shown
+# (GPUI's `img(path)` keeps full size); same crate and formats GPUI builds.
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # Embeds the app icon into mdi.exe (app/build.rs); already pulled in by GPUI.
 embed-resource = "3"
 

@@ -12,15 +12,19 @@
 //! of each text is drawn as one more highlight. A click on a link emits
 //! [`PreviewEvent::LinkClicked`]; opening it is the host's job.
 //!
+//! Images (a paragraph of only images): see the `images` module; the host
+//! gives the document's folder with [`MarkdownView::set_base_dir`].
+//!
 //! Knows nothing of the app (no documents, tabs, settings or theme): the
 //! host keeps the [`SharedParse`] current, passes a [`PreviewStyle`], binds keys to
 //! [`actions`] in the [`KEY_CONTEXT`] context, and handles the events.
 //! See docs/portability.md.
 
 mod doc;
+mod images;
 mod render;
 
-use std::rc::Rc;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gpui_kit::*;
 use mdi_markdown::Parsed;
@@ -93,6 +97,8 @@ pub struct MarkdownView {
     /// Where to scroll once the first parse is done (a link from another
     /// file to `this.md#anchor`, a heading picked before it was parsed).
     pending_scroll: Option<PendingScroll>,
+    /// Shared with the list's row builder.
+    images: Rc<RefCell<images::Images>>,
 }
 
 impl EventEmitter<PreviewEvent> for MarkdownView {}
@@ -106,6 +112,9 @@ impl Focusable for MarkdownView {
 impl MarkdownView {
     /// A preview of `doc`, which the host keeps current.
     pub fn new(doc: SharedParse, style: PreviewStyle, cx: &mut Context<Self>) -> Self {
+        // Frees the images on the GPU too.
+        cx.on_release(|this, cx| this.images.borrow_mut().clear(cx))
+            .detach();
         Self {
             focus: cx.focus_handle(),
             style: Rc::new(style),
@@ -115,7 +124,21 @@ impl MarkdownView {
             selection: None,
             dragging: false,
             pending_scroll: None,
+            images: Rc::default(),
         }
+    }
+
+    /// The folder images with relative paths are found from: the
+    /// document's. `None` (unsaved): only absolute paths show.
+    pub fn set_base_dir(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
+        if self.images.borrow_mut().set_base(dir, cx) {
+            self.list.remeasure();
+            cx.notify();
+        }
+    }
+
+    pub fn base_dir(&self) -> Option<PathBuf> {
+        self.images.borrow().base().map(Into::into)
     }
 
     /// Changes colors or fonts (e.g. after a theme switch).
@@ -325,7 +348,7 @@ mod tests {
             }
             let name = line.split(['.', ' ', '=']).next().unwrap();
             assert!(
-                ["gpui-kit", "mdi_markdown"].contains(&name),
+                ["gpui-kit", "mdi_markdown", "image"].contains(&name),
                 "`{name}`: mdi_markdown_view must not depend on app crates (docs/portability.md)"
             );
         }

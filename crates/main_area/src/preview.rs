@@ -4,15 +4,21 @@
 use super::*;
 
 impl MainArea {
-    /// Gives the active tab's Preview, if shown, the current theme.
+    /// Gives the active tab's Preview, if shown, the current theme and its
+    /// file's folder (images; it changes on "Save As").
     pub(crate) fn update_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.tabs.get(self.active) {
-            Some(tab) if tab.mode == ViewMode::Preview => {}
+        let dir = match self.tabs.get(self.active) {
+            Some(tab) if tab.mode == ViewMode::Preview => {
+                tab.document.path.parent().map(Into::into)
+            }
             _ => return,
-        }
+        };
         let view = self.preview(self.active, window, cx);
         let style = preview_style(cx);
-        view.update(cx, |view, cx| view.set_style(style, cx));
+        view.update(cx, |view, cx| {
+            view.set_style(style, cx);
+            view.set_base_dir(dir, cx);
+        });
     }
 
     /// The Preview of tab `ix`, made on first use.

@@ -64,8 +64,9 @@ must print nothing (`gpui_sum_tree` is allowed: a plain data structure).
 
 Split out of `main_area` after roadmap step 4, before Live mode reuses it.
 
-5. **`mdi_markdown_view` depends only on `gpui-kit` and `mdi_markdown`**
-   (test `no_app_dependencies`). It never knows `MainArea`, `TabItem`,
+5. **`mdi_markdown_view` depends only on `gpui-kit` and `mdi_markdown`**,
+   plus `image` (MIT/Apache-2.0, already built by GPUI: decodes images at
+   the size shown) (test `no_app_dependencies`). It never knows `MainArea`, `TabItem`,
    `Document` or the editor.
 6. **No theme reads:** colors, fonts and the text size come in a
    `PreviewStyle` (the app
@@ -77,7 +78,8 @@ API: a `SharedParse` per text (`note_edit(start, new_end, len)` per edit,
 then `sync(text, cx, done)` with any `mdi_markdown::TextSource` (`String`,
 or a wrapper over the host's rope): re-parses around the edits reading
 only that window, or the whole text in the background and calls `done`); other views of the text
-can read it too. `MarkdownView::new(parse, style)` shows it and catches up
+can read it too. `set_base_dir(folder)` finds relative image paths.
+`MarkdownView::new(parse, style)` shows it and catches up
 on render; `scroll_to_anchor`, `selected_text`;
 it emits `PreviewEvent::LinkClicked(url)` and the host opens the link.
 
