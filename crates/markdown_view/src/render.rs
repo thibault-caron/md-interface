@@ -258,7 +258,8 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             }
             .into_any_element()
         }
-        BlockKind::Paragraph => div()
+        // Images: drawn in a later step; for now their caption only.
+        BlockKind::Paragraph | BlockKind::Image(_) => div()
             .pb_3()
             .child(t.styled(&block.inlines))
             .into_any_element(),

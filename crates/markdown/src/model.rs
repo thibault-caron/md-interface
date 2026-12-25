@@ -45,6 +45,25 @@ pub enum BlockKind {
     Rule,
     /// Boxed: few blocks are tables, and it would make every block bigger.
     Table(Box<Table>),
+    /// A paragraph of images only (and spaces, line breaks): one image, or
+    /// a row of them (badges). One image's alt text stays in the block's
+    /// `inlines`, as its caption (like pandoc's implicit figures); a row's
+    /// `inlines` are empty. Images inside text stay alt text in a
+    /// `Paragraph`.
+    Image(Box<[Image]>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    /// As written, `<>` removed: a path relative to the file, an absolute
+    /// path or a URL. Reference images get their definition's.
+    pub src: Box<str>,
+    /// Plain alt text (styles dropped).
+    pub alt: Box<str>,
+    /// `"title"`, empty when none.
+    pub title: Box<str>,
+    /// The link around the image (`[![alt](a.png)](url)`).
+    pub link: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

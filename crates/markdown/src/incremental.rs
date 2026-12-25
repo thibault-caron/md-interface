@@ -287,7 +287,7 @@ mod tests {
     use super::*;
     use crate::parse;
 
-    const DOC: &str = "# Title\n\nSome *em* and [ref] and [link](u).\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\n1. one\n2. two\n\n> quote\n> more\n\n```rust\nfn x() {}\n\nlet y;\n```\n\n    indented\n\npara\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n[ref]: https://x\n\n---\n\nSetext\n===\n\nlast *one*\n";
+    const DOC: &str = "# Title\n\nSome *em* and [ref] and [link](u).\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\n1. one\n2. two\n\n> quote\n> more\n\n```rust\nfn x() {}\n\nlet y;\n```\n\n    indented\n\npara\n\n![i](p.png) [![j][ref]](u)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n[ref]: https://x\n\n---\n\nSetext\n===\n\nlast *one*\n";
 
     /// Replaces `range` of `text` by `insert`, re-parses incrementally, and
     /// checks the result against a full parse.
@@ -346,6 +346,8 @@ mod tests {
             "|",
             "===\n",
             "1. ",
+            "!",
+            "![a](b.png)",
         ];
         let (mut total, mut gave_up) = (0, 0);
         for pos in boundaries(DOC) {

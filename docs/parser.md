@@ -57,6 +57,12 @@ crates/markdown/src/
   inline text). Reference links (`[x][label]`) get the definition's url,
   also in a re-parsed window: the definitions outside it are passed in
   with their urls, and a changed url inside it forces a full parse.
+- **Images**: a paragraph holding only images (and spaces) becomes a
+  `BlockKind::Image` block with each image's `src`, `alt`, `title` and
+  the link around it (`[![ci](b.svg)](url)`). One image keeps its alt text
+  in `inlines`, shown as its caption (pandoc's implicit figures); a row of
+  them (badges) has none. Images inside text, headings, list items' first
+  line and table cells stay alt text.
 - **Selection** in the preview is a pair of `selection::TextPos` (block,
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse

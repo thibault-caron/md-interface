@@ -17,7 +17,8 @@ use pulldown_cmark::{
 
 use crate::blocks::{Chunk, Flat, small, tree};
 use crate::model::{
-    Align, Block, BlockKind, Inlines, InlinesBuf, Link, ListMarker, Mark, MarkKind, Style, Table,
+    Align, Block, BlockKind, Image, Inlines, InlinesBuf, Link, ListMarker, Mark, MarkKind, Style,
+    Table,
 };
 
 pub(crate) fn options() -> Options {
@@ -157,6 +158,12 @@ struct Open {
     inlines: InlinesBuf,
 }
 
+/// An image of the open block: its alt text is `alt` in the block's inlines.
+struct ImageAt {
+    alt: Range<usize>,
+    image: Image,
+}
+
 struct TableBuilder {
     table: Table,
     range: Range<usize>,
@@ -186,6 +193,10 @@ struct Builder<'a> {
     /// goes to (set by the first text, as a tight list item's block only
     /// opens then).
     link: Option<(Option<usize>, String)>,
+    /// Images of the open block, to tell an images-only paragraph.
+    images: Vec<ImageAt>,
+    /// Image tags open: an image's alt text may hold another.
+    image_depth: u8,
 }
 
 impl<'a> Builder<'a> {
@@ -235,12 +246,65 @@ impl<'a> Builder<'a> {
     }
 
     fn flush(&mut self) {
+        let images = std::mem::take(&mut self.images);
         if let Some(mut open) = self.open.take() {
             if matches!(open.kind, BlockKind::CodeBlock { .. } | BlockKind::Html) {
                 let trimmed = open.inlines.text.trim_end_matches(['\n', '\r']).len();
                 open.inlines.text.truncate(trimmed);
             }
+            if open.kind == BlockKind::Paragraph && only_images(&open.inlines.text, &images) {
+                let one = images.len() == 1;
+                let images = images.into_iter().map(|i| i.image).collect();
+                let inlines = if one {
+                    open.inlines.finish()
+                } else {
+                    Inlines::default()
+                };
+                return self.push_block(BlockKind::Image(images), open.range, inlines);
+            }
             self.push_block(open.kind, open.range, open.inlines.finish());
+        }
+    }
+
+    /// Whether text goes to a table cell rather than the open block.
+    fn in_cell(&self) -> bool {
+        self.table.as_ref().is_some_and(|t| t.cell.is_some())
+    }
+
+    fn start_image(&mut self, src: &str, title: &str, range: Range<usize>) {
+        self.image_depth += 1;
+        if self.image_depth > 1 || self.in_cell() {
+            return;
+        }
+        // Opens the block itself: an image with no alt text sends no text.
+        self.start(BlockKind::Paragraph, range.clone());
+        let open = self.open.as_mut().expect("just started");
+        open.range.start = open.range.start.min(range.start);
+        open.range.end = open.range.end.max(range.end);
+        let at = open.inlines.text.len();
+        self.images.push(ImageAt {
+            alt: at..at,
+            image: Image {
+                src: src.into(),
+                alt: Box::default(),
+                title: title.into(),
+                link: self.link.as_ref().map(|(_, url)| url.as_str().into()),
+            },
+        });
+    }
+
+    fn end_image(&mut self) {
+        self.image_depth = self.image_depth.saturating_sub(1);
+        if self.image_depth > 0 || self.in_cell() {
+            return;
+        }
+        let Some(open) = self.open.as_ref() else {
+            return;
+        };
+        let end = open.inlines.text.len();
+        if let Some(last) = self.images.last_mut() {
+            last.alt.end = end;
+            last.image.alt = open.inlines.text[last.alt.clone()].into();
         }
     }
 
@@ -609,9 +673,15 @@ impl<'a> Builder<'a> {
                 };
                 self.link = Some((None, url));
             }
-            Tag::Image { link_type, .. } => {
-                self.mark_link(range, link_type == LinkType::Inline);
-                self.styles.push(Style::LINK)
+            Tag::Image {
+                link_type,
+                dest_url,
+                title,
+                ..
+            } => {
+                self.mark_link(range.clone(), link_type == LinkType::Inline);
+                self.styles.push(Style::LINK);
+                self.start_image(&dest_url, &title, range);
             }
             Tag::Superscript | Tag::Subscript => self.styles.push(Style::PLAIN),
             Tag::FootnoteDefinition(_)
@@ -669,10 +739,13 @@ impl<'a> Builder<'a> {
                 self.styles.pop();
                 self.end_link();
             }
+            TagEnd::Image => {
+                self.styles.pop();
+                self.end_image();
+            }
             TagEnd::Emphasis
             | TagEnd::Strong
             | TagEnd::Strikethrough
-            | TagEnd::Image
             | TagEnd::Superscript
             | TagEnd::Subscript => {
                 self.styles.pop();
@@ -680,6 +753,21 @@ impl<'a> Builder<'a> {
             TagEnd::TableHead | TagEnd::TableRow | TagEnd::DefinitionList => {}
         }
     }
+}
+
+/// Whether a paragraph's `text` is only `images`' alt texts and white space.
+fn only_images(text: &str, images: &[ImageAt]) -> bool {
+    if images.is_empty() {
+        return false;
+    }
+    let mut at = 0;
+    for image in images {
+        if !text[at..image.alt.start].trim().is_empty() {
+            return false;
+        }
+        at = image.alt.end;
+    }
+    text[at..].trim().is_empty()
 }
 
 /// `<br>`, `<br/>`, `<br />` (any case): shown as a line break.
@@ -758,6 +846,88 @@ mod tests {
         );
         assert_eq!(links(1), vec![pair("t", "#y")]);
         assert_eq!(links(2), vec![pair("ref", "https://r.io")]);
+    }
+
+    /// The images of block `ix`: (src, alt, title, link).
+    fn images(text: &str, ix: usize) -> Vec<(String, String, String, Option<String>)> {
+        let doc = parse(text);
+        let block = doc.blocks().nth(ix).unwrap();
+        let BlockKind::Image(images) = &block.kind else {
+            panic!("not an image block: {:?}", block.kind);
+        };
+        images
+            .iter()
+            .map(|i| {
+                let s = |s: &str| s.to_string();
+                (s(&i.src), s(&i.alt), s(&i.title), i.link.as_deref().map(s))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn image_alone_is_an_image_block_with_its_alt_as_caption() {
+        let text = "![A *cat*](<my cat.png> \"Title\")\n";
+        let s = |s: &str| s.to_string();
+        assert_eq!(
+            images(text, 0),
+            vec![(s("my cat.png"), s("A cat"), s("Title"), None)]
+        );
+        let doc = parse(text);
+        let block = doc.blocks().next().unwrap();
+        assert_eq!(&*block.inlines.text, "A cat");
+        assert_eq!(block.inlines.spans[1].style, Style::LINK | Style::ITALIC);
+        assert_eq!(block.range, 0..text.len());
+        // No alt text: still an image (it sends no text event).
+        assert_eq!(
+            images("![](a.png)\n", 0),
+            vec![(s("a.png"), s(""), s(""), None)]
+        );
+    }
+
+    #[test]
+    fn row_of_images_has_no_caption() {
+        let text = "[![ci](https://ci.io/b.svg)](https://ci.io)\n![v][logo]\n\n[logo]: v.svg\n";
+        let s = |s: &str| s.to_string();
+        assert_eq!(
+            images(text, 0),
+            vec![
+                (
+                    s("https://ci.io/b.svg"),
+                    s("ci"),
+                    s(""),
+                    Some(s("https://ci.io"))
+                ),
+                (s("v.svg"), s("v"), s(""), None),
+            ]
+        );
+        assert_eq!(&*parse(text).blocks().next().unwrap().inlines.text, "");
+    }
+
+    #[test]
+    fn images_in_text_headings_items_and_cells_stay_text() {
+        let got = kinds(
+            "See ![x](x.png) here\n\n# ![h](h.png)\n\n- ![i](i.png)\n\n| ![c](c.png) |\n|---|\n",
+        );
+        assert_eq!(got[0], (BlockKind::Paragraph, 0, 0, "See x here".into()));
+        assert_eq!(got[1], (BlockKind::Heading(1), 0, 0, "h".into()));
+        assert_eq!(got[2].0, BlockKind::ListItem(ListMarker::Bullet));
+        assert_eq!(got[2].3, "i");
+        assert!(matches!(got[3].0, BlockKind::Table(_)));
+        // In a quote, and as an item's second paragraph: image blocks.
+        let got = kinds("> ![q](q.png)\n\n- a\n\n  ![p](p.png)\n");
+        assert!(matches!(got[0].0, BlockKind::Image(_)));
+        assert_eq!((got[0].1, got[0].2), (0, 1));
+        assert!(matches!(got[2].0, BlockKind::Image(_)));
+        assert_eq!(got[2].1, 1);
+    }
+
+    #[test]
+    fn image_in_alt_text_is_part_of_the_outer_one() {
+        let s = |s: &str| s.to_string();
+        assert_eq!(
+            images("![a ![b](b.png) c](x.png)\n", 0),
+            vec![(s("x.png"), s("a b c"), s(""), None)]
+        );
     }
 
     #[test]

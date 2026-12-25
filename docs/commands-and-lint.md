@@ -129,6 +129,10 @@ gpui-component does not re-export.
   after `Ctrl+S` still saves, without the fixes (they would not match).
   `Ctrl+S` only: the close prompt's save and "Save All" on quit don't fix.
 
+**Wanted (user):** an own rule, off by default: link and image targets
+in `<>` (`[a](b.md)` -> `[a](<b.md>)`, with a fix). Not in markdownlint
+(MD034 is about bare URLs in text).
+
 **Not yet:** rule options (`br_spaces`, `maximum`...; an options object
 only turns the rule on), headings/lists inside block quotes and list items
 for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),
