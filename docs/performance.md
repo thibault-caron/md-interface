@@ -32,8 +32,8 @@ the same CPU, RAM and frame times on big files; not adopted.
 
 ## Where we are (2026-12-19)
 
-Done: 6, 2, 1 (sum tree), parallel first parse, 4, 5. Next: 7 (in core
-redesign stage 2).
+Done: 6, 2, 1 (sum tree), parallel first parse, 4, 5, 7 (core redesign
+stage 2, 2026-12-25).
 
 P3 measured 2026-12-19 (dev build, 8.5 MB, headless window: `window.input`
 of one character, median of 30, rendering not included): **~4.1 ms per
@@ -89,14 +89,6 @@ save" step.
   `history/performance-fixes.md`.
 
 ## Open fixes
-
-### 7. Smaller blocks [ ]
-
-`Block` is 144 B; 274k of 313k blocks have no spans and no links, yet
-carry two empty `Vec`s (48 B). `BlockKind` is 48 B because of `Table`
-(15k tables out of 313k blocks). Boxing `Table` and the code language,
-and `Box<[T]>` for spans/links, would save ~15 MB on 8.5 MB. Also shrinks
-each tree item (one allocation per block since fix 1).
 
 ### 8. Big-file memory: baseline and the Source uptick [ ]
 

@@ -26,8 +26,8 @@ crates/markdown/src/
 ├── lib.rs            # Flavor, Extensions, public API
 ├── model.rs          # flat blocks & inline spans, each block with its source range
 ├── parse.rs          # pulldown-cmark -> model (`Parsed`: blocks + link ref definitions)
-├── parallel.rs       # big texts: parse chunks on all cores, join their items
-├── blocks.rs         # how `Parsed` is stored (a sum tree) and read: `block`, `blocks`, `marks_in`...
+├── parallel.rs       # big texts: parse parts on all cores, join their chunks
+├── blocks.rs         # how `Parsed` is stored (sum tree of 32-block chunks) and read: `block`, `blocks`, `marks_in`...
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
@@ -166,7 +166,8 @@ shows). Point 2 is `incremental.rs`:
   (pulldown-cmark's broken-link callback), and if the labels defined inside
   it change, it gives up and the caller parses the whole text.
 - The new blocks replace the old window's; later blocks are not touched
-  (stored in a sum tree, positions relative to their block: `blocks.rs`),
+  (stored in a sum tree of chunks, positions relative to their chunk:
+  `blocks.rs`; the one or two chunks the window touches are rebuilt),
   and `ListState::splice` keeps the measured heights of the others.
 - Tests apply thousands of inserts/deletions to a sample document and
   compare with a full parse.

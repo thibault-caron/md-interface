@@ -3,14 +3,17 @@
 //! virtualized list, so a 10 000-item list must be 10 000 rows, not one.
 //! Nesting is kept as numbers (`depth`, `quote`) on each block.
 
-use std::ops::Range;
+use std::{
+    ops::Range,
+    sync::{Arc, LazyLock},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: BlockKind,
-    /// Bytes of the source text this block comes from (outside the parser:
-    /// `BlockRef::range`).
-    pub(crate) range: Range<usize>,
+    /// Bytes of the source text this block comes from, relative to its
+    /// chunk or parse window (outside the parser: `BlockRef::range`).
+    pub(crate) range: Range<u32>,
     /// List nesting: 0 outside lists, 1 inside a top-level list item, ...
     pub depth: u8,
     /// Block quote nesting: 0 outside quotes.
@@ -29,7 +32,7 @@ pub enum BlockKind {
     /// Following paragraphs of the item are `Paragraph`s with the same `depth`.
     ListItem(ListMarker),
     CodeBlock {
-        lang: Option<String>,
+        lang: Option<Box<str>>,
     },
     /// Raw HTML, shown as text.
     Html,
@@ -37,7 +40,8 @@ pub enum BlockKind {
     /// its lines between the delimiters, shown as text.
     FrontMatter,
     Rule,
-    Table(Table),
+    /// Boxed: few blocks are tables, and it would make every block bigger.
+    Table(Box<Table>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,14 +66,36 @@ pub struct Table {
     pub rows: Vec<Vec<Inlines>>,
 }
 
-/// Text with non-overlapping style spans, sorted by position.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Text with non-overlapping style spans, sorted by position. Fixed once
+/// parsed: the text is shared (a view clones it without copying), the
+/// lists take no room when empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inlines {
-    pub text: String,
-    pub spans: Vec<Span>,
+    pub text: Arc<str>,
+    pub spans: Box<[Span]>,
     /// Link targets, sorted by position. Their text also has a
     /// `Style::LINK` span.
-    pub links: Vec<Link>,
+    pub links: Box<[Link]>,
+}
+
+impl Default for Inlines {
+    fn default() -> Self {
+        // One shared empty text: many blocks (list markers, rules) have none.
+        static EMPTY: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(""));
+        Self {
+            text: EMPTY.clone(),
+            spans: Box::default(),
+            links: Box::default(),
+        }
+    }
+}
+
+/// [`Inlines`] being filled by the parser.
+#[derive(Default)]
+pub(crate) struct InlinesBuf {
+    pub(crate) text: String,
+    pub(crate) spans: Vec<Span>,
+    pub(crate) links: Vec<Link>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,7 +104,7 @@ pub struct Link {
     pub range: Range<usize>,
     /// As written (`https://...`, `other.md#part`, `#part`), except that
     /// email autolinks get `mailto:`.
-    pub url: String,
+    pub url: Box<str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,7 +193,7 @@ impl Block {
     }
 }
 
-impl Inlines {
+impl InlinesBuf {
     /// Appends text; merges with the previous span if the style is the same.
     /// Plain text gets no span.
     pub fn push(&mut self, s: &str, style: Style) {
@@ -187,6 +213,19 @@ impl Inlines {
         }
     }
 
+    pub(crate) fn finish(self) -> Inlines {
+        if self.text.is_empty() && self.links.is_empty() {
+            return Inlines::default();
+        }
+        Inlines {
+            text: self.text.into(),
+            spans: self.spans.into(),
+            links: self.links.into(),
+        }
+    }
+}
+
+impl Inlines {
     /// The text without inline HTML tags, on one line, spaces collapsed:
     /// what a heading is called in a list (outline).
     pub fn plain(&self) -> String {

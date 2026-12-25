@@ -1,49 +1,49 @@
-//! Parsing a big text on all cores. The text is cut into chunks at lines
+//! Parsing a big text on all cores. The text is cut into parts at lines
 //! where a new top-level block starts whatever comes before
-//! ([`cut_after`]), the chunks are parsed in parallel and their items
-//! joined: positions are relative to each item, so nothing is shifted. The
+//! ([`cut_after`]), the parts are parsed in parallel and their chunks
+//! joined: positions are relative to each chunk, so nothing is shifted. The
 //! result is the same as a parse on one core (the tests compare them):
 //!
 //! - a cut inside an unclosed code fence or HTML block (a block of the
-//!   chunk before runs to its end) is dropped: both chunks are parsed again
+//!   part before runs to its end) is dropped: both parts are parsed again
 //!   as one;
 //! - link definitions apply to the whole text: a chunk that used a label
 //!   defined in another chunk is parsed again knowing it. A label defined
-//!   in two chunks gives up (the first one wins, which a chunk can't know).
+//!   in two parts gives up (the first one wins, which a part can't know).
 
 use std::{collections::HashMap, ops::Range};
 
 use rayon::prelude::*;
 
-use crate::blocks::Item;
+use crate::blocks::Chunk;
 use crate::parse::{Window, parse_window};
 
 /// Smallest chunk: below it, splitting costs more than it saves.
 const MIN_CHUNK: usize = 256 * 1024;
 
-/// The items of `text` parsed on all cores, or `None` to parse it on one
+/// The chunks of `text` parsed on all cores, or `None` to parse it on one
 /// (small text, one core, or a label defined twice).
-pub(crate) fn items(text: &str) -> Option<Vec<Item>> {
+pub(crate) fn chunks(text: &str) -> Option<Vec<Chunk>> {
     let size = (text.len() / rayon::current_num_threads()).max(MIN_CHUNK);
     if text.len() < 2 * size {
         return None;
     }
-    items_in_chunks(text, size)
+    chunks_in_parts(text, size)
 }
 
-struct Chunk {
+struct Part {
     range: Range<usize>,
     /// `None` until parsed.
     window: Option<Window>,
 }
 
-impl Chunk {
+impl Part {
     fn window(&self) -> &Window {
         self.window.as_ref().expect("parsed")
     }
 }
 
-fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
+fn chunks_in_parts(text: &str, size: usize) -> Option<Vec<Chunk>> {
     // No cut inside the front matter: it can hold blank lines.
     let front = crate::front_matter::end(text).unwrap_or(0);
     let mut cuts = vec![0];
@@ -51,18 +51,18 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
         cuts.push(cut);
     }
     cuts.push(text.len());
-    let mut chunks: Vec<Chunk> = cuts
+    let mut parts: Vec<Part> = cuts
         .windows(2)
-        .map(|w| Chunk {
+        .map(|w| Part {
             range: w[0]..w[1],
             window: None,
         })
         .collect();
 
-    // Parse; join the chunks across wrong cuts; repeat until none is left.
+    // Parse; join the parts across wrong cuts; repeat until none is left.
     let no_labels = HashMap::new();
     loop {
-        chunks
+        parts
             .par_iter_mut()
             .filter(|c| c.window.is_none())
             .for_each(|c| {
@@ -72,8 +72,8 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
                     c.range.start == 0,
                 ))
             });
-        let mut joined: Vec<Chunk> = Vec::with_capacity(chunks.len());
-        for c in chunks {
+        let mut joined: Vec<Part> = Vec::with_capacity(parts.len());
+        for c in parts {
             match joined.last_mut() {
                 Some(prev) if prev.window.as_ref().is_some_and(runs_to_end) => {
                     prev.range.end = c.range.end;
@@ -82,15 +82,15 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
                 _ => joined.push(c),
             }
         }
-        chunks = joined;
-        if chunks.iter().all(|c| c.window.is_some()) {
+        parts = joined;
+        if parts.iter().all(|c| c.window.is_some()) {
             break;
         }
     }
 
-    // Link definitions: the first url of each label, all chunks together.
+    // Link definitions: the first url of each label, all parts together.
     let mut defined: HashMap<&str, (usize, &str)> = HashMap::new();
-    for (k, c) in chunks.iter().enumerate() {
+    for (k, c) in parts.iter().enumerate() {
         for d in &c.window().defs {
             match defined.get(d.label.as_str()) {
                 Some(&(other, _)) if other != k => return None,
@@ -106,7 +106,7 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
         .map(|(label, (_, url))| (label.to_string(), url.to_string()))
         .collect();
     if !labels.is_empty() {
-        chunks
+        parts
             .par_iter_mut()
             .filter(|c| c.window().asked.iter().any(|l| labels.contains_key(l)))
             .for_each(|c| {
@@ -118,30 +118,19 @@ fn items_in_chunks(text: &str, size: usize) -> Option<Vec<Item>> {
             });
     }
 
-    let parts: Vec<Vec<Item>> = chunks
+    // A part's first chunk may start with text: it follows the last block
+    // of the part before, which is how parts are read anyway.
+    let per_part: Vec<Vec<Chunk>> = parts
         .into_par_iter()
-        .map(|c| c.window.expect("parsed").into_items())
+        .map(|c| c.window.expect("parsed").into_chunks())
         .collect();
-    let mut items: Vec<Item> = Vec::with_capacity(parts.iter().map(Vec::len).sum());
-    for part in parts {
-        let mut part = part.into_iter();
-        // A chunk's item 0 (text before its first block) follows the last
-        // block of the chunk before; empty after a cut.
-        let head = part.next().expect("item 0");
-        match items.last_mut() {
-            None => items.push(head),
-            Some(last) if head.len > 0 => last.append(head),
-            Some(_) => {}
-        }
-        items.extend(part);
-    }
-    Some(items)
+    Some(per_part.into_iter().flatten().collect())
 }
 
 /// A block runs to the chunk's end: something (a code fence, an HTML
 /// block) was still open there, so the cut after it is wrong.
 fn runs_to_end(w: &Window) -> bool {
-    w.blocks.iter().any(|b| b.range.end >= w.len)
+    w.blocks.iter().any(|b| b.range.end as usize >= w.len)
 }
 
 /// The first line start after `from` where a top-level block starts,
@@ -175,6 +164,7 @@ fn cut_after(text: &str, from: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Parsed, blocks::tree};
 
     /// Every kind of block, with blank lines and letter lines inside code
     /// fences and HTML blocks (wrong cuts), and `[ref]` used before and
@@ -188,36 +178,42 @@ mod tests {
         format!("{front}{}[ref]: https://x\n\n{}", BODY.repeat(2), BODY)
     }
 
-    fn on_one_core(text: &str) -> Vec<Item> {
-        parse_window(text, &HashMap::new(), true).into_items()
+    fn on_one_core(text: &str) -> Parsed {
+        Parsed {
+            tree: tree(parse_window(text, &HashMap::new(), true).into_chunks()),
+        }
+    }
+
+    fn joined(chunks: Vec<Chunk>) -> Parsed {
+        Parsed { tree: tree(chunks) }
     }
 
     #[test]
-    fn any_chunk_size_gives_the_same_items() {
+    fn any_part_size_gives_the_same_document() {
         let text = text();
         let want = on_one_core(&text);
         let mut cut = 0;
         for size in 1..text.len() {
-            if let Some(items) = items_in_chunks(&text, size) {
+            if let Some(chunks) = chunks_in_parts(&text, size) {
                 cut += 1;
-                assert_eq!(items, want, "chunk size {size}");
+                assert_eq!(joined(chunks), want, "part size {size}");
             }
         }
         assert!(cut > text.len() / 2, "gave up {} times", text.len() - cut);
     }
 
     #[test]
-    fn label_defined_in_two_chunks_gives_up() {
+    fn label_defined_in_two_parts_gives_up() {
         let text = "[a]: x\n\npara [a]\n\nb\n\n[a]: y\n\nc [a]\n";
-        assert!(items_in_chunks(text, 1).is_none());
+        assert!(chunks_in_parts(text, 1).is_none());
     }
 
     #[test]
     fn big_text_uses_all_cores_and_matches() {
         let text = BODY.repeat(2 * MIN_CHUNK / BODY.len() + 1);
-        let items = items(&text);
+        let got = chunks(&text);
         if rayon::current_num_threads() > 1 {
-            assert_eq!(items.expect("parsed in chunks"), on_one_core(&text));
+            assert_eq!(joined(got.expect("parsed in parts")), on_one_core(&text));
         }
     }
 }

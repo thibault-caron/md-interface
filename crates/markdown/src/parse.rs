@@ -15,9 +15,9 @@ use pulldown_cmark::{
     Alignment, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd,
 };
 
-use crate::blocks::{Content, Item, ItemMark, tree};
+use crate::blocks::{Chunk, Flat, small, tree};
 use crate::model::{
-    Align, Block, BlockKind, Inlines, Link, ListMarker, Mark, MarkKind, Style, Table,
+    Align, Block, BlockKind, Inlines, InlinesBuf, Link, ListMarker, Mark, MarkKind, Style, Table,
 };
 
 pub(crate) fn options() -> Options {
@@ -33,9 +33,9 @@ pub(crate) fn options() -> Options {
 
 /// A parsed document: its blocks and marks, plus what an incremental
 /// re-parse needs. Stored as a sum tree; read through `blocks.rs`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Parsed {
-    pub(crate) tree: SumTree<Item>,
+    pub(crate) tree: SumTree<Chunk>,
 }
 
 impl Default for Parsed {
@@ -54,13 +54,13 @@ pub(crate) struct RefDef {
 
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
-    let items = crate::parallel::items(text)
-        .unwrap_or_else(|| parse_window(text, &HashMap::new(), true).into_items());
-    Parsed { tree: tree(items) }
+    let chunks = crate::parallel::chunks(text)
+        .unwrap_or_else(|| parse_window(text, &HashMap::new(), true).into_chunks());
+    Parsed { tree: tree(chunks) }
 }
 
-/// A parsed slice of the text, before it is cut into [`Item`]s. Ranges are
-/// in the slice.
+/// A parsed slice of the text, before it is cut into [`Chunk`]s. Ranges
+/// are in the slice.
 pub(crate) struct Window {
     pub(crate) blocks: Vec<Block>,
     /// Sorted by start, outer first.
@@ -73,44 +73,18 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    /// Item 0 (the text before the first block), then one item per block
-    /// with the text after it. Marks and definitions go to the item they
-    /// start in; every range becomes relative to its item.
-    pub(crate) fn into_items(self) -> Vec<Item> {
-        let starts: Vec<usize> = std::iter::once(0)
-            .chain(self.blocks.iter().map(|b| b.range.start))
-            .collect();
-        let len = self.len;
-        let mut marks = self.marks.into_iter().peekable();
-        let mut defs = self.defs.into_iter().peekable();
-        std::iter::once(None)
-            .chain(self.blocks.into_iter().map(Some))
-            .enumerate()
-            .map(|(k, mut block)| {
-                let (start, next) = (starts[k], starts.get(k + 1).copied());
-                // Starts here, not in the next item. With an empty block
-                // (`- ` before a code block) the next item gets it.
-                let here = |pos: usize| next.is_none_or(|n| pos < n);
-                if let Some(b) = &mut block {
-                    b.range = b.range.start - start..b.range.end - start;
-                }
-                let marks = std::iter::from_fn(|| marks.next_if(|m| here(m.range.start)))
-                    .map(|m| ItemMark::new(&m, start))
-                    .collect();
-                let defs = std::iter::from_fn(|| defs.next_if(|d| here(d.range.start)))
-                    .map(|mut d| {
-                        d.range = d.range.start - start..d.range.end - start;
-                        d
-                    })
-                    .collect();
-                Item::from(Content {
-                    block,
-                    len: next.unwrap_or(len) - start,
-                    marks,
-                    defs,
-                })
-            })
-            .collect()
+    /// Cut into chunks, positions relative to each.
+    pub(crate) fn into_chunks(self) -> Vec<Chunk> {
+        self.into_flat().into_chunks()
+    }
+
+    pub(crate) fn into_flat(self) -> Flat {
+        Flat {
+            blocks: self.blocks,
+            marks: self.marks,
+            defs: self.defs,
+            len: self.len,
+        }
     }
 }
 
@@ -189,13 +163,13 @@ pub(crate) fn normalize_label(label: &str) -> String {
 struct Open {
     kind: BlockKind,
     range: Range<usize>,
-    inlines: Inlines,
+    inlines: InlinesBuf,
 }
 
 struct TableBuilder {
     table: Table,
     range: Range<usize>,
-    cell: Option<Inlines>,
+    cell: Option<InlinesBuf>,
 }
 
 #[derive(Default)]
@@ -247,7 +221,7 @@ impl<'a> Builder<'a> {
         self.open = Some(Open {
             kind,
             range,
-            inlines: Inlines::default(),
+            inlines: InlinesBuf::default(),
         });
     }
 
@@ -260,7 +234,7 @@ impl<'a> Builder<'a> {
     fn push_block(&mut self, kind: BlockKind, range: Range<usize>, inlines: Inlines) {
         self.blocks.push(Block {
             kind,
-            range,
+            range: small(range.start)..small(range.end),
             depth: self.depth(),
             quote: self.quote,
             inlines,
@@ -273,7 +247,7 @@ impl<'a> Builder<'a> {
                 let trimmed = open.inlines.text.trim_end_matches(['\n', '\r']).len();
                 open.inlines.text.truncate(trimmed);
             }
-            self.push_block(open.kind, open.range, open.inlines);
+            self.push_block(open.kind, open.range, open.inlines.finish());
         }
     }
 
@@ -296,7 +270,7 @@ impl<'a> Builder<'a> {
     }
 
     /// The inlines text currently goes to: the open table cell or block.
-    fn inlines(&mut self) -> Option<&mut Inlines> {
+    fn inlines(&mut self) -> Option<&mut InlinesBuf> {
         match self.table.as_mut().and_then(|t| t.cell.as_mut()) {
             Some(cell) => Some(cell),
             None => self.open.as_mut().map(|o| &mut o.inlines),
@@ -312,7 +286,7 @@ impl<'a> Builder<'a> {
             if start < end {
                 inlines.links.push(Link {
                     range: start..end,
-                    url,
+                    url: url.into(),
                 });
             }
         }
@@ -543,9 +517,7 @@ impl<'a> Builder<'a> {
                 }
                 self.flush();
                 let lang = match kind {
-                    CodeBlockKind::Fenced(info) => {
-                        info.split_whitespace().next().map(str::to_string)
-                    }
+                    CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(Box::from),
                     CodeBlockKind::Indented => None,
                 };
                 self.start(BlockKind::CodeBlock { lang }, range)
@@ -609,7 +581,7 @@ impl<'a> Builder<'a> {
             }
             Tag::TableCell => {
                 if let Some(t) = self.table.as_mut() {
-                    t.cell = Some(Inlines::default());
+                    t.cell = Some(InlinesBuf::default());
                 }
             }
             Tag::Emphasis => {
@@ -679,7 +651,11 @@ impl<'a> Builder<'a> {
             }
             TagEnd::Table => {
                 if let Some(t) = self.table.take() {
-                    self.push_block(BlockKind::Table(t.table), t.range, Inlines::default());
+                    self.push_block(
+                        BlockKind::Table(Box::new(t.table)),
+                        t.range,
+                        Inlines::default(),
+                    );
                 }
             }
             TagEnd::TableCell => {
@@ -687,7 +663,7 @@ impl<'a> Builder<'a> {
                     && let Some(cell) = t.cell.take()
                     && let Some(row) = t.table.rows.last_mut()
                 {
-                    row.push(cell);
+                    row.push(cell.finish());
                 }
             }
             TagEnd::Link => {
@@ -723,7 +699,7 @@ mod tests {
     fn kinds(text: &str) -> Vec<(BlockKind, u8, u8, String)> {
         parse(text)
             .blocks()
-            .map(|b| (b.kind.clone(), b.depth, b.quote, b.inlines.text.clone()))
+            .map(|b| (b.kind.clone(), b.depth, b.quote, b.inlines.text.to_string()))
             .collect()
     }
 
@@ -733,10 +709,10 @@ mod tests {
         let blocks: Vec<_> = doc.blocks().collect();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].kind, BlockKind::Heading(1));
-        assert_eq!(blocks[0].inlines.text, "Title");
+        assert_eq!(&*blocks[0].inlines.text, "Title");
         assert_eq!(blocks[0].range, 0..8);
         let p = &blocks[1];
-        assert_eq!(p.inlines.text, "Some em and bold.");
+        assert_eq!(&*p.inlines.text, "Some em and bold.");
         assert_eq!(p.inlines.spans.len(), 2);
         assert_eq!(p.inlines.spans[0].range, 5..7);
         assert_eq!(p.inlines.spans[0].style, Style::ITALIC);
@@ -752,7 +728,7 @@ mod tests {
         let doc = parse("## 001 <br/>ONE: <span class=\"x\">The</span> Boy<BR >x <br />\n");
         let heading = doc.blocks().next().unwrap();
         assert_eq!(
-            heading.inlines.text,
+            &*heading.inlines.text,
             "001 \nONE: <span class=\"x\">The</span> Boy\nx \n"
         );
         assert_eq!(heading.inlines.plain(), "001 ONE: The Boy x");
@@ -770,7 +746,7 @@ mod tests {
             inlines
                 .links
                 .iter()
-                .map(|l| (inlines.text[l.range.clone()].to_string(), l.url.clone()))
+                .map(|l| (inlines.text[l.range.clone()].to_string(), l.url.to_string()))
                 .collect()
         };
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
@@ -789,7 +765,7 @@ mod tests {
     fn nested_styles_make_separate_spans() {
         let doc = parse("***a*** `c`");
         let b = doc.block(0).unwrap();
-        assert_eq!(b.inlines.text, "a c");
+        assert_eq!(&*b.inlines.text, "a c");
         assert_eq!(b.inlines.spans[0].style, Style::BOLD | Style::ITALIC);
         assert_eq!(b.inlines.spans[1].style, Style::CODE);
     }
@@ -862,16 +838,15 @@ mod tests {
         };
         assert_eq!(t.aligns, vec![Align::Left, Align::Right]);
         assert_eq!(t.rows.len(), 2);
-        assert_eq!(t.rows[0][1].text, "b");
+        assert_eq!(&*t.rows[0][1].text, "b");
         assert_eq!(t.rows[0][1].spans[0].style, Style::BOLD);
-        assert_eq!(t.rows[1][0].text, "1");
+        assert_eq!(&*t.rows[1][0].text, "1");
     }
 
     /// The marks of `text` as `(kind, marked text)`.
     fn marks(text: &str) -> Vec<(MarkKind, &str)> {
         parse(text)
             .all_marks()
-            .into_iter()
             .map(|m| (m.kind, &text[m.range]))
             .collect()
     }
@@ -994,7 +969,6 @@ mod tests {
                 let got: Vec<_> = parsed.marks_in(start..end).collect();
                 let want: Vec<_> = parsed
                     .all_marks()
-                    .into_iter()
                     .filter(|m| m.range.start < end && m.range.end > start)
                     .collect();
                 assert_eq!(got, want, "{start}..{end}");
@@ -1017,7 +991,7 @@ mod tests {
 
     #[test]
     fn soft_break_is_space_hard_break_is_newline() {
-        assert_eq!(parse("a\nb").block(0).unwrap().inlines.text, "a b");
-        assert_eq!(parse("a  \nb").block(0).unwrap().inlines.text, "a\nb");
+        assert_eq!(&*parse("a\nb").block(0).unwrap().inlines.text, "a b");
+        assert_eq!(&*parse("a  \nb").block(0).unwrap().inlines.text, "a\nb");
     }
 }

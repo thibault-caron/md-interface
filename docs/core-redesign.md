@@ -61,6 +61,19 @@ items of ~128 blocks stored as flat arrays (ranges as `u32`, kinds as
 fewer cache misses, fast walks over the whole document (outline, lint).
 Absorbs fix 7 (smaller blocks).
 
+Done 2026-12-25 (`blocks.rs`, `model.rs`): the tree holds chunks of up to
+32 blocks; each chunk has one array of blocks (ranges `u32`, relative to
+the chunk), one of marks, one of link definitions. An edit rebuilds the
+one or two chunks it touches (their kept blocks + the window, cut again).
+Fix 7 with it: `Table` and the code language boxed, inline text an
+`Arc<str>` (the Preview shows it without copying), spans and links in
+boxed slices. 6.5 MB / 240k blocks, release, before -> after: heap
+98 -> 58 MB, walk over every block 2.9 -> 0.34 ms, full parse 75 -> 65 ms,
+a key ~20 us (unchanged; 128-block chunks cost 30 us). Not done, as
+`BlockRef` hands out `&Block`: kinds and depths in separate arrays,
+inline text in one buffer per chunk, `u32` span ranges. Tests run with
+3-block chunks, so every test crosses chunk boundaries.
+
 ## Stage 3: lint on the shared parse, in its own crate
 
 Lint moves to `crates/lint` (`mdi_lint`, depends on `mdi_markdown` and

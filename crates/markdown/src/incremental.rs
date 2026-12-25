@@ -21,12 +21,9 @@ use std::{
     ops::Range,
 };
 
-use sum_tree::{Bias, SumTree};
-
 use crate::Parsed;
-use crate::blocks::{Index, Item, Offset, Pos};
 use crate::model::{Block, BlockKind};
-use crate::parse::{Window, parse_window};
+use crate::parse::parse_window;
 
 /// Read access to the text being re-parsed. [`Parsed::reparse`] reads only
 /// its length, the window it parses and a few bytes around the window's
@@ -158,63 +155,43 @@ impl Parsed {
         // Start: the last safe block starting at or before the change. Not
         // right after a list: the edit may turn the block into an item that
         // joins that list (items can be separated by blank lines).
-        let mut c = self.cursor();
-        c.seek(&Offset(head), Bias::Right);
-        if c.item().is_none() {
-            c.prev();
-        }
-        loop {
-            let item = c.item().expect("item 0 is always there");
-            let Some(b) = &item.block else {
-                break; // item 0: from the top
-            };
-            let after_list = c
-                .prev_item()
-                .and_then(|i| i.block.as_ref())
+        let mut at = self.block_ix_before(head);
+        while let Some(ix) = at {
+            let b = self.block(ix).expect("an existing block");
+            let after_list = ix
+                .checked_sub(1)
+                .and_then(|p| self.block(p))
                 .is_some_and(|p| p.depth > 0);
-            if top_level(b) && !after_list && blank_line_before(text, c.start().bytes).is_some() {
+            if top_level(&b) && !after_list && blank_line_before(text, b.range.start).is_some() {
                 break;
             }
-            c.prev();
+            at = ix.checked_sub(1);
         }
-        let from_top = c.item().is_some_and(|i| i.block.is_none());
-        let Pos {
-            bytes: start,
-            blocks: first,
-        } = *c.start();
+        // From the top when no block is safe.
+        let (first, start) = match at {
+            Some(ix) => (ix, self.block(ix).expect("an existing block").range.start),
+            None => (0, 0),
+        };
 
         // End: the next safe block after the change, grown while needed.
-        c.seek_forward(&Offset(old_end), Bias::Right);
-        if c.item()
-            .is_some_and(|i| i.block.is_none() || c.start().bytes < old_end)
-        {
-            c.next();
-        }
+        let count = self.block_count();
+        let mut from = self.block_ix_from(old_end);
         let mut grown = 0;
         loop {
-            while let Some(item) = c.item() {
-                let pos = c.start().bytes;
-                if let Some(b) = &item.block
-                    && pos >= old_end
-                    && top_level(b)
-                    && blank_line_before(text, shift(pos)).is_some_and(|p| p >= new_end)
-                {
-                    break;
-                }
-                c.next();
-            }
-            if grown == MAX_GROW {
-                c.seek_forward(&Index(usize::MAX), Bias::Right);
-            }
-            // Past the last item, `start()` is the whole text.
-            let Pos {
-                bytes: old_window_end,
-                blocks: end_ix,
-            } = *c.start();
-            let end = if c.item().is_some() {
-                shift(old_window_end)
+            let end_ix = if grown == MAX_GROW {
+                count
             } else {
-                new_len
+                self.blocks_from(from)
+                    .find(|b| {
+                        top_level(b)
+                            && blank_line_before(text, shift(b.range.start))
+                                .is_some_and(|p| p >= new_end)
+                    })
+                    .map_or(count, |b| b.ix)
+            };
+            let (old_window_end, end) = match self.block(end_ix) {
+                Some(b) => (b.range.start, shift(b.range.start)),
+                None => (old_len, new_len),
             };
             if end - start > max_window {
                 return None;
@@ -246,9 +223,12 @@ impl Parsed {
             if start == 0 && front_matter_open && end < new_len {
                 return None;
             }
-            let open_at_end = window.blocks.iter().any(|b| b.range.end >= window.len);
+            let open_at_end = window
+                .blocks
+                .iter()
+                .any(|b| b.range.end as usize >= window.len);
             if open_at_end && end < new_len {
-                c.next();
+                from = end_ix + 1;
                 grown += 1;
                 continue;
             }
@@ -269,46 +249,14 @@ impl Parsed {
                     .blocks_from(first)
                     .take(end_ix - first)
                     .any(|b| is_heading(&b));
-            let tree = self.spliced(first, from_top, end_ix, window);
-            // They borrow the old tree.
-            drop((c, old_labels));
-            self.tree = tree;
+            drop(old_labels); // It borrows the old tree.
+            self.tree = self.spliced(first..end_ix, start..old_window_end, window.into_flat());
             return Some(Splice {
                 old: first..end_ix,
                 new_count,
                 headings,
             });
         }
-    }
-
-    /// The tree with blocks `first..end_ix` replaced by the window's. The
-    /// text before the window's first block goes to the item before (it
-    /// follows that item's block), or is item 0 if the window starts at
-    /// the top.
-    fn spliced(
-        &self,
-        first: usize,
-        from_top: bool,
-        end_ix: usize,
-        window: Window,
-    ) -> SumTree<Item> {
-        let mut c = self.cursor();
-        let mut tree = if from_top {
-            SumTree::new(())
-        } else {
-            c.slice(&Index(first), Bias::Right)
-        };
-        let mut items = window.into_items().into_iter();
-        let before = items.next().expect("item 0");
-        if from_top {
-            tree.push(before, ());
-        } else if before.len > 0 {
-            tree.update_last(|last| last.append(before), ());
-        }
-        tree.extend(items, ());
-        c.seek(&Index(end_ix), Bias::Right);
-        tree.append(c.suffix(), ());
-        tree
     }
 }
 
@@ -356,7 +304,7 @@ mod tests {
         let full = parse(&new);
         let heads = |p: &Parsed| -> Vec<(String, String)> {
             p.heading_ids()
-                .map(|(b, id)| (b.inlines.text.clone(), id))
+                .map(|(b, id)| (b.inlines.text.to_string(), id))
                 .collect()
         };
         let before = heads(&parsed);

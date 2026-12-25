@@ -179,7 +179,7 @@ impl Texts<'_> {
         if inlines.links.is_empty() {
             return text.into_any_element();
         }
-        let urls: Rc<[String]> = inlines.links.iter().map(|l| l.url.clone()).collect();
+        let urls: Rc<[Box<str>]> = inlines.links.iter().map(|l| l.url.clone()).collect();
         let ranges = inlines.links.iter().map(|l| l.range.clone()).collect();
         let this = self.this.clone();
         InteractiveText::new(self.cell - 1, text)

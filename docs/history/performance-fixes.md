@@ -323,3 +323,14 @@ Preview, 1,748 MB after the first switch to Source (all during the
 ~17 s freeze, never freed), 1,850 MB after two resizes. On gpui-kit
 `main` at the #4920 merge (same code as 1.1.0): 108 MB in Preview,
 147 MB in Source, flat through the whole wrap.
+
+## 7. Smaller blocks (done 2026-12-25)
+
+`Block` is 144 B; 274k of 313k blocks have no spans and no links, yet
+carry two empty `Vec`s (48 B). `BlockKind` is 48 B because of `Table`
+(15k tables out of 313k blocks). Boxing `Table` and the code language,
+and `Box<[T]>` for spans/links, would save ~15 MB on 8.5 MB. Also shrinks
+each tree item (one allocation per block since fix 1).
+
+Done with core redesign stage 2 (chunked storage); figures in
+`core-redesign.md`, stage 2.

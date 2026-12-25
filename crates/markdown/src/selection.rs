@@ -125,7 +125,7 @@ impl Parsed {
         let Some(text) = self
             .block(pos.block)
             .and_then(|b| b.block.texts().nth(pos.cell))
-            .map(|i| i.text.as_str())
+            .map(|i| &*i.text)
         else {
             return (pos, pos);
         };

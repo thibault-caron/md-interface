@@ -1,13 +1,19 @@
 //! How a [`Parsed`] document is stored, and the only way to read it: its
 //! blocks (by index, by offset, in order, headings only) and its marks.
 //!
-//! Storage: a sum tree (`docs/learn/sum-tree.md`) of [`Item`]s. Item 0 is
-//! the text before the first block; each other item is one block plus the
-//! text after it, up to the next block. Every position inside an item is
-//! relative to the item's start, so an edit rebuilds only the items it
-//! touches: nothing after it is shifted. Tree nodes sum up their items
-//! ([`Summary`]) to seek by offset or block index in O(log n), and to skip
-//! the parts without headings or link definitions.
+//! Storage: a sum tree (`docs/learn/sum-tree.md`) of [`Chunk`]s of up to
+//! [`CHUNK`] blocks each, in flat arrays: the blocks, then the marks and
+//! the link definitions starting in the chunk. Every position inside a
+//! chunk is relative to the chunk's start (in `u32`), so an edit rebuilds
+//! only the chunks it touches: nothing after it is shifted. One allocation
+//! per array per chunk instead of one per block: less memory, and walks
+//! over the whole document (outline, lint) stay in cache.
+//!
+//! The text after a block, up to the next one, belongs to that block (its
+//! "item"); the text before a chunk's first block follows the last block
+//! of the chunk before (or starts the document). Tree nodes sum up their
+//! chunks ([`Summary`]) to seek by offset or block index in O(log n), and
+//! to skip the parts without headings or link definitions.
 
 use std::{
     cmp::Ordering,
@@ -20,6 +26,13 @@ use sum_tree::{Bias, ContextLessSummary, Cursor, Dimension, SeekTarget, SumTree}
 use crate::Parsed;
 use crate::model::{Block, BlockKind, Mark, MarkKind};
 use crate::parse::RefDef;
+
+/// Most blocks in a chunk. An edit copies the blocks of the (one or two)
+/// chunks it touches, so this sets the cost of a key. Measured on 6.5 MB,
+/// 240k blocks (release): 32 = 20 us per key, 0.34 ms to walk every block,
+/// 58 MB; 128 = 30 us, 0.24 ms, 57 MB. Tiny in tests, so that every test
+/// crosses chunk boundaries.
+pub(crate) const CHUNK: usize = if cfg!(test) { 3 } else { 32 };
 
 /// A block, where it is in the document.
 #[derive(Clone, Debug)]
@@ -39,72 +52,27 @@ impl Deref for BlockRef<'_> {
     }
 }
 
-/// A block and the text after it (or, for item 0, the text before the
-/// first block). Behind an `Arc`: slicing the tree clones the items next to
-/// the cut, and a clone must not copy their text and marks.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Item(Arc<Content>);
+/// Up to [`CHUNK`] blocks with their text, marks and link definitions.
+/// Behind an `Arc`: slicing the tree clones the chunks next to the cut,
+/// and a clone must not copy their arrays.
+#[derive(Clone, Debug)]
+pub(crate) struct Chunk(Arc<Content>);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct Content {
-    /// `None` for item 0. Its range is relative to the item, like all
-    /// ranges here.
-    pub(crate) block: Option<Block>,
     /// Bytes covered.
-    pub(crate) len: usize,
-    /// The marks starting in this item, sorted (see [`Mark`]).
-    pub(crate) marks: Box<[ItemMark]>,
-    /// The link definitions starting in this item.
-    pub(crate) defs: Box<[RefDef]>,
+    len: u32,
+    /// Sorted; ranges relative to the chunk.
+    blocks: Box<[Block]>,
+    /// How many blocks are headings (for [`Summary`]).
+    headings: u32,
+    /// The marks starting in this chunk, sorted (see [`Mark`]).
+    marks: Box<[ItemMark]>,
+    /// The link definitions starting in this chunk, ranges relative to it.
+    defs: Box<[RefDef]>,
 }
 
-/// A [`Mark`] in an item: offsets from the item's start, in `u32` to halve
-/// its size (a single block over 4 GiB is not expected).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ItemMark {
-    start: u32,
-    end: u32,
-    kind: MarkKind,
-}
-
-impl ItemMark {
-    pub(crate) fn new(m: &Mark, item_start: usize) -> Self {
-        Self {
-            start: small(m.range.start - item_start),
-            end: small(m.range.end - item_start),
-            kind: m.kind,
-        }
-    }
-
-    fn shifted(self, by: usize) -> Self {
-        let by = small(by);
-        Self {
-            start: self.start + by,
-            end: self.end + by,
-            ..self
-        }
-    }
-
-    /// With offsets in the document, for an item starting at `item_start`.
-    fn mark(&self, item_start: usize) -> Mark {
-        Mark {
-            range: item_start + self.start as usize..item_start + self.end as usize,
-            kind: self.kind,
-        }
-    }
-}
-
-fn small(n: usize) -> u32 {
-    u32::try_from(n).expect("a block under 4 GiB")
-}
-
-impl From<Content> for Item {
-    fn from(content: Content) -> Self {
-        Item(Arc::new(content))
-    }
-}
-
-impl Deref for Item {
+impl Deref for Chunk {
     type Target = Content;
 
     fn deref(&self) -> &Content {
@@ -112,44 +80,167 @@ impl Deref for Item {
     }
 }
 
-impl Item {
-    /// Adds the text (with its marks and definitions) of `next`, a
-    /// block-less item that follows.
-    pub(crate) fn append(&mut self, next: Item) {
-        let this = Arc::make_mut(&mut self.0);
-        let at = this.len;
-        let marks = next.marks.iter().map(|m| m.shifted(at));
-        this.marks = this.marks.iter().copied().chain(marks).collect();
-        let defs = next.defs.iter().map(|d| RefDef {
-            range: d.range.start + at..d.range.end + at,
-            ..d.clone()
-        });
-        this.defs = this.defs.iter().cloned().chain(defs).collect();
-        this.len += next.len;
+/// A [`Mark`] in a chunk: offsets from the chunk's start, in `u32` to halve
+/// its size (a chunk over 4 GiB is not expected).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ItemMark {
+    start: u32,
+    end: u32,
+    kind: MarkKind,
+}
+
+impl ItemMark {
+    /// With offsets in the document, for a chunk starting at `at`.
+    fn mark(&self, at: usize) -> Mark {
+        Mark {
+            range: at + self.start as usize..at + self.end as usize,
+            kind: self.kind,
+        }
     }
 }
 
-impl sum_tree::Item for Item {
+pub(crate) fn small(n: usize) -> u32 {
+    u32::try_from(n).expect("a parse window or chunk under 4 GiB")
+}
+
+fn is_heading(b: &Block) -> bool {
+    matches!(b.kind, BlockKind::Heading(_))
+}
+
+/// Blocks, marks and definitions of a stretch of text, with positions
+/// relative to its start (blocks in `u32`), before it is cut into chunks.
+#[derive(Default)]
+pub(crate) struct Flat {
+    pub(crate) blocks: Vec<Block>,
+    /// Sorted by start, outer first.
+    pub(crate) marks: Vec<Mark>,
+    /// Sorted by start.
+    pub(crate) defs: Vec<RefDef>,
+    pub(crate) len: usize,
+}
+
+impl Flat {
+    /// Adds what `chunk` holds from byte `from` (relative to it) up to byte
+    /// `to` (at most the chunk's end; past it also takes the marks and
+    /// definitions starting at the end): its `blocks` and the marks and
+    /// definitions starting there.
+    fn take(&mut self, chunk: &Chunk, from: usize, to: usize, blocks: Range<usize>) {
+        let at = self.len;
+        let shift = |p: u32| p as usize - from + at;
+        self.blocks
+            .extend(chunk.blocks[blocks].iter().map(|b| Block {
+                range: small(shift(b.range.start))..small(shift(b.range.end)),
+                ..b.clone()
+            }));
+        let inside = |p: u32| (from..to).contains(&(p as usize));
+        self.marks.extend(
+            chunk
+                .marks
+                .iter()
+                .filter(|m| inside(m.start))
+                .map(|m| Mark {
+                    range: shift(m.start)..shift(m.end),
+                    kind: m.kind,
+                }),
+        );
+        self.defs.extend(
+            chunk
+                .defs
+                .iter()
+                .filter(|d| (from..to).contains(&d.range.start))
+                .map(|d| RefDef {
+                    range: d.range.start - from + at..d.range.end - from + at,
+                    ..d.clone()
+                }),
+        );
+        self.len += to.min(chunk.len as usize) - from;
+    }
+
+    /// Adds `other`, which follows.
+    pub(crate) fn append(&mut self, other: Flat) {
+        let at = self.len;
+        self.blocks.extend(other.blocks.into_iter().map(|b| Block {
+            range: small(b.range.start as usize + at)..small(b.range.end as usize + at),
+            ..b
+        }));
+        self.marks.extend(other.marks.into_iter().map(|m| Mark {
+            range: m.range.start + at..m.range.end + at,
+            ..m
+        }));
+        self.defs.extend(other.defs.into_iter().map(|d| RefDef {
+            range: d.range.start + at..d.range.end + at,
+            ..d
+        }));
+        self.len += other.len;
+    }
+
+    /// Cut into chunks of about the same size, at most [`CHUNK`] blocks.
+    /// Marks and definitions go to the chunk they start in. With an empty
+    /// block (`- ` before a code block) starting where the next chunk
+    /// does, the next chunk gets what starts there.
+    pub(crate) fn into_chunks(self) -> Vec<Chunk> {
+        let n = self.blocks.len();
+        if n == 0 && self.len == 0 {
+            return Vec::new();
+        }
+        let count = n.div_ceil(CHUNK).max(1);
+        let mut blocks = self.blocks.into_iter();
+        let mut marks = self.marks.into_iter().peekable();
+        let mut defs = self.defs.into_iter().peekable();
+        let mut start = 0;
+        let mut out = Vec::with_capacity(count);
+        for k in 0..count {
+            let take = n * (k + 1) / count - n * k / count;
+            let mut own: Vec<Block> = blocks.by_ref().take(take).collect();
+            // The next chunk's start: its first block's.
+            let end = blocks
+                .as_slice()
+                .first()
+                .map_or(self.len, |b| b.range.start as usize);
+            let here = |pos: usize| k + 1 == count || pos < end;
+            for b in &mut own {
+                b.range = b.range.start - small(start)..b.range.end - small(start);
+            }
+            let marks = std::iter::from_fn(|| marks.next_if(|m| here(m.range.start)))
+                .map(|m| ItemMark {
+                    start: small(m.range.start - start),
+                    end: small(m.range.end - start),
+                    kind: m.kind,
+                })
+                .collect();
+            let defs = std::iter::from_fn(|| defs.next_if(|d| here(d.range.start)))
+                .map(|d| RefDef {
+                    range: d.range.start - start..d.range.end - start,
+                    ..d
+                })
+                .collect();
+            out.push(Chunk(Arc::new(Content {
+                len: small(end - start),
+                headings: small(own.iter().filter(|b| is_heading(b)).count()),
+                blocks: own.into(),
+                marks,
+                defs,
+            })));
+            start = end;
+        }
+        out
+    }
+}
+
+impl sum_tree::Item for Chunk {
     type Summary = Summary;
 
     fn summary(&self, _: ()) -> Summary {
-        let heading = matches!(
-            self.block,
-            Some(Block {
-                kind: BlockKind::Heading(_),
-                ..
-            })
-        );
         Summary {
-            bytes: self.len,
-            blocks: usize::from(self.block.is_some()),
-            headings: usize::from(heading),
+            bytes: self.len as usize,
+            blocks: self.blocks.len(),
+            headings: self.headings as usize,
             defs: self.defs.len(),
         }
     }
 }
 
-/// What a tree node holds, for all the items under it.
+/// What a tree node holds, for all the chunks under it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Summary {
     bytes: usize,
@@ -171,7 +262,7 @@ impl ContextLessSummary for Summary {
     }
 }
 
-/// A cursor's position: bytes and blocks before its item.
+/// A cursor's position: bytes and blocks before its chunk.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Pos {
     pub(crate) bytes: usize,
@@ -189,14 +280,14 @@ impl Dimension<'_, Summary> for Pos {
     }
 }
 
-// Seek targets. With `Bias::Right`, a cursor skips the items that end at or
-// before the target: `Offset(n)` stops on the item holding byte `n`,
-// `Index(i)` on block `i`'s item.
+// Seek targets. With `Bias::Right`, a cursor skips the chunks that end at
+// or before the target: `Offset(n)` stops on the chunk holding byte `n`,
+// `Index(i)` on the one holding block `i`.
 
 /// A byte offset in the document.
-pub(crate) struct Offset(pub(crate) usize);
+struct Offset(usize);
 /// A block index.
-pub(crate) struct Index(pub(crate) usize);
+struct Index(usize);
 
 impl SeekTarget<'_, Summary, Pos> for Offset {
     fn cmp(&self, pos: &Pos, _: ()) -> Ordering {
@@ -211,7 +302,7 @@ impl SeekTarget<'_, Summary, Pos> for Index {
 }
 
 impl Parsed {
-    pub(crate) fn cursor(&self) -> Cursor<'_, 'static, Item, Pos> {
+    fn cursor(&self) -> Cursor<'_, 'static, Chunk, Pos> {
         self.tree.cursor(())
     }
 
@@ -227,7 +318,8 @@ impl Parsed {
     pub fn block(&self, ix: usize) -> Option<BlockRef<'_>> {
         let mut c = self.cursor();
         c.seek(&Index(ix), Bias::Right);
-        at(c.item()?, c.start())
+        let start = *c.start();
+        at(c.item()?, start, ix - start.blocks)
     }
 
     pub fn last_block(&self) -> Option<BlockRef<'_>> {
@@ -243,38 +335,98 @@ impl Parsed {
     pub fn blocks_from(&self, ix: usize) -> impl Iterator<Item = BlockRef<'_>> {
         let mut c = self.cursor();
         c.seek(&Index(ix), Bias::Right);
+        let mut i = ix.saturating_sub(c.start().blocks);
         std::iter::from_fn(move || {
-            let block = at(c.item()?, c.start())?;
-            c.next();
-            Some(block)
+            loop {
+                let chunk = c.item()?;
+                if let Some(block) = at(chunk, *c.start(), i) {
+                    i += 1;
+                    return Some(block);
+                }
+                c.next();
+                i = 0;
+            }
         })
+    }
+
+    /// The chunk holding byte `offset` (the last one at the end), where it
+    /// starts, and how many of its blocks start at or before `offset`.
+    fn chunk_at(&self, offset: usize) -> (Option<&Chunk>, Pos, usize) {
+        let mut c = self.cursor();
+        c.seek(&Offset(offset), Bias::Right);
+        if c.item().is_none() {
+            c.prev();
+        }
+        let start = *c.start();
+        let Some(chunk) = c.item() else {
+            return (None, Pos::default(), 0);
+        };
+        let local = offset.saturating_sub(start.bytes);
+        let k = chunk
+            .blocks
+            .partition_point(|b| b.range.start as usize <= local);
+        (Some(chunk), start, k)
+    }
+
+    /// The last block starting at or before `offset`: the one whose item
+    /// holds it. `None` before the first block.
+    pub(crate) fn block_ix_before(&self, offset: usize) -> Option<usize> {
+        let (_, start, k) = self.chunk_at(offset);
+        (start.blocks + k).checked_sub(1)
+    }
+
+    /// The first block starting at or after `offset`; `block_count()` if
+    /// none.
+    pub(crate) fn block_ix_from(&self, offset: usize) -> usize {
+        let mut c = self.cursor();
+        c.seek(&Offset(offset), Bias::Right);
+        let Some(chunk) = c.item() else {
+            return self.block_count();
+        };
+        let local = offset - c.start().bytes;
+        c.start().blocks
+            + chunk
+                .blocks
+                .partition_point(|b| (b.range.start as usize) < local)
     }
 
     /// The index of the first block that ends after byte `offset` (the
     /// block there, or the next one); `block_count()` if none.
     pub fn block_ix_at(&self, offset: usize) -> usize {
-        let mut c = self.cursor();
-        c.seek(&Offset(offset), Bias::Right);
-        let Some(item) = c.item() else {
+        if offset >= self.len() {
             return self.block_count();
+        }
+        let (chunk, start, k) = self.chunk_at(offset);
+        let Some(last) = k.checked_sub(1) else {
+            return start.blocks;
         };
-        let Pos { bytes, blocks } = *c.start();
-        match &item.block {
-            // In the text after the block: the next one.
-            Some(b) if offset - bytes >= b.range.end => blocks + 1,
-            _ => blocks,
+        let b = &chunk.expect("offset inside the text").blocks[last];
+        // In the text after the block: the next one.
+        if offset - start.bytes >= b.range.end as usize {
+            start.blocks + k
+        } else {
+            start.blocks + last
         }
     }
 
     /// The heading blocks, in order (also those in lists and quotes).
     pub fn headings(&self) -> impl Iterator<Item = BlockRef<'_>> {
-        // Only opens the items holding a heading.
+        // Only opens the chunks holding a heading.
         let mut c = self.tree.filter::<_, Pos>((), |s: &Summary| s.headings > 0);
         c.next();
+        let mut i = 0;
         std::iter::from_fn(move || {
-            let block = at(c.item()?, c.start());
-            c.next();
-            block
+            loop {
+                let chunk = c.item()?;
+                while let Some(b) = chunk.blocks.get(i) {
+                    i += 1;
+                    if is_heading(b) {
+                        return at(chunk, *c.start(), i - 1);
+                    }
+                }
+                c.next();
+                i = 0;
+            }
         })
     }
 
@@ -282,20 +434,28 @@ impl Parsed {
     /// their source ranges.
     pub fn marks_in(&self, range: Range<usize>) -> impl Iterator<Item = Mark> {
         let (from, to) = (range.start, range.end);
+        // Marks stay in their block's item, except a few that run on into
+        // the next one (`- *a*`: a tight item's block is only `a`): start
+        // from the item before the one holding `from`.
+        let begin = self
+            .block_ix_before(from)
+            .and_then(|ix| ix.checked_sub(1))
+            .and_then(|ix| self.block(ix))
+            .map_or(0, |b| b.range.start);
         let mut c = self.cursor();
-        c.seek(&Offset(from), Bias::Right);
-        // Marks stay in their item, except a few that run on into the next
-        // one (`- *a*`: a tight item's block is only `a`): start one back.
-        if c.prev_item().is_some() {
-            c.prev();
-        }
+        c.seek(&Offset(begin), Bias::Right);
+        let mut skip = c.item().map_or(0, |chunk| {
+            let local = begin - c.start().bytes;
+            chunk.marks.partition_point(|m| (m.start as usize) < local)
+        });
         std::iter::from_fn(move || {
-            let item = c.item()?;
+            let chunk = c.item()?;
             let start = c.start().bytes;
             c.next();
-            (start < to).then_some((start, item))
+            let first = std::mem::take(&mut skip);
+            (start < to).then_some((start, &chunk.marks[first..]))
         })
-        .flat_map(|(start, item)| item.marks.iter().map(move |m| m.mark(start)))
+        .flat_map(|(start, marks)| marks.iter().map(move |m| m.mark(start)))
         .take_while(move |m| m.range.start < to)
         .filter(move |m| m.range.end > from)
     }
@@ -309,31 +469,164 @@ impl Parsed {
             c.next();
             Some(found)
         })
-        .flat_map(|(start, item)| item.defs.iter().map(move |d| (start + d.range.start, d)))
+        .flat_map(|(start, chunk)| chunk.defs.iter().map(move |d| (start + d.range.start, d)))
     }
 
-    /// Every mark, for tests.
-    #[cfg(test)]
-    pub(crate) fn all_marks(&self) -> Vec<Mark> {
-        let (mut marks, mut start) = (Vec::new(), 0);
-        for item in self.tree.iter() {
-            marks.extend(item.marks.iter().map(|m| m.mark(start)));
-            start += item.len;
+    /// Every mark, in order.
+    pub(crate) fn all_marks(&self) -> impl Iterator<Item = Mark> {
+        let mut c = self.cursor();
+        c.next();
+        std::iter::from_fn(move || {
+            let found = (c.start().bytes, c.item()?);
+            c.next();
+            Some(found)
+        })
+        .flat_map(|(start, chunk)| chunk.marks.iter().map(move |m| m.mark(start)))
+    }
+
+    /// The tree with blocks `first..end` replaced by `window`, the new text
+    /// from byte `from` (block `first`'s start, or 0) to byte `to` (block
+    /// `end`'s start, or the end) of the old text. The cut chunks' kept
+    /// parts and the window are joined and cut into chunks again.
+    pub(crate) fn spliced(
+        &self,
+        blocks: Range<usize>,
+        bytes: Range<usize>,
+        window: Flat,
+    ) -> SumTree<Chunk> {
+        let mut c = self.cursor();
+        // Block 0's chunk may start with text before it: keep it too.
+        let bias = if blocks.start == 0 {
+            Bias::Left
+        } else {
+            Bias::Right
+        };
+        let mut tree = c.slice(&Index(blocks.start), bias);
+        let mut flat = Flat::default();
+        if let Some(chunk) = c.item() {
+            let Pos {
+                bytes: at,
+                blocks: ix,
+            } = *c.start();
+            flat.take(chunk, 0, bytes.start - at, 0..blocks.start - ix);
         }
-        marks
+        flat.append(window);
+        c.seek_forward(&Index(blocks.end), Bias::Right);
+        if let Some(chunk) = c.item() {
+            let Pos {
+                bytes: at,
+                blocks: ix,
+            } = *c.start();
+            let n = chunk.blocks.len();
+            flat.take(chunk, bytes.end - at, usize::MAX, blocks.end - ix..n);
+            c.next();
+        }
+        tree.extend(flat.into_chunks(), ());
+        tree.append(c.suffix(), ());
+        tree
     }
 }
 
-fn at<'a>(item: &'a Item, start: &Pos) -> Option<BlockRef<'a>> {
-    let block = item.block.as_ref()?;
+/// Block `i` of `chunk`, which starts at `start`.
+fn at(chunk: &Chunk, start: Pos, i: usize) -> Option<BlockRef<'_>> {
+    let block = chunk.blocks.get(i)?;
     Some(BlockRef {
-        ix: start.blocks,
-        range: start.bytes + block.range.start..start.bytes + block.range.end,
+        ix: start.blocks + i,
+        range: start.bytes + block.range.start as usize..start.bytes + block.range.end as usize,
         block,
     })
 }
 
-/// Builds the tree from `items` (item 0 first).
-pub(crate) fn tree(items: Vec<Item>) -> SumTree<Item> {
-    SumTree::from_par_iter(items, ())
+/// Builds the tree from `chunks`, in order.
+pub(crate) fn tree(chunks: Vec<Chunk>) -> SumTree<Chunk> {
+    SumTree::from_par_iter(chunks, ())
+}
+
+type BlockFields<'a> = (
+    Range<usize>,
+    &'a BlockKind,
+    u8,
+    u8,
+    &'a crate::model::Inlines,
+);
+
+fn block_fields(p: &Parsed) -> Vec<BlockFields<'_>> {
+    p.blocks()
+        .map(|b| {
+            let k = b.block;
+            (b.range, &k.kind, k.depth, k.quote, &k.inlines)
+        })
+        .collect()
+}
+
+fn def_fields(p: &Parsed) -> Vec<(usize, usize, &str, &str)> {
+    p.defs()
+        .map(|(at, d)| (at, d.range.len(), d.label.as_str(), d.url.as_str()))
+        .collect()
+}
+
+/// Same document: same blocks, marks and definitions, whatever the chunks.
+impl PartialEq for Parsed {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len()
+            && block_fields(self) == block_fields(other)
+            && self.all_marks().eq(other.all_marks())
+            && def_fields(self) == def_fields(other)
+    }
+}
+
+impl Eq for Parsed {}
+
+#[cfg(test)]
+mod tests {
+    use crate::parse;
+
+    /// Every reader, at every offset, against a plain scan of all blocks
+    /// and marks (chunks are 3 blocks in tests, so this crosses many).
+    #[test]
+    fn readers_match_a_plain_scan() {
+        let text = "intro\n\n# A\n\n- a *x*\n- b\n\n  more\n  - `c`\n\n> q **y**\n\n```\ncode\n```\n\n## B\n\n[l]: u\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nend [l]\n\n";
+        let p = parse(text);
+        let blocks: Vec<_> = p.blocks().collect();
+        let marks: Vec<_> = p.all_marks().collect();
+        assert!(
+            blocks.len() > 3 * 3,
+            "spans several chunks: {}",
+            blocks.len()
+        );
+        assert_eq!(p.block_count(), blocks.len());
+        for (ix, b) in blocks.iter().enumerate() {
+            assert_eq!(b.ix, ix);
+            assert_eq!(p.block(ix).unwrap().range, b.range);
+            assert_eq!(p.blocks_from(ix).count(), blocks.len() - ix);
+        }
+        let heads: Vec<_> = p.headings().map(|b| b.ix).collect();
+        let want: Vec<_> = blocks
+            .iter()
+            .filter(|b| matches!(b.kind, crate::model::BlockKind::Heading(_)))
+            .map(|b| b.ix)
+            .collect();
+        assert_eq!(heads, want);
+        for at in 0..=text.len() {
+            let ends_after = blocks.iter().position(|b| b.range.end > at);
+            assert_eq!(
+                p.block_ix_at(at),
+                ends_after.unwrap_or(blocks.len()),
+                "at {at}"
+            );
+            let before = blocks.iter().rposition(|b| b.range.start <= at);
+            assert_eq!(p.block_ix_before(at), before, "at {at}");
+            let from = blocks.iter().position(|b| b.range.start >= at);
+            assert_eq!(p.block_ix_from(at), from.unwrap_or(blocks.len()), "at {at}");
+            for to in at..=text.len().min(at + 12) {
+                let got: Vec<_> = p.marks_in(at..to).collect();
+                let want: Vec<_> = marks
+                    .iter()
+                    .filter(|m| m.range.start < to && m.range.end > at)
+                    .cloned()
+                    .collect();
+                assert_eq!(got, want, "marks in {at}..{to}");
+            }
+        }
+    }
 }
