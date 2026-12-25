@@ -81,6 +81,29 @@ overwriting a file changed on disk. Also serves reopen-closed-tab and
 autosave. UI tests: close a tab while it loads, type during a save. The
 split into plain I/O and editor parts comes first (status.md).
 
+**Sessions: one per folder, several windows** (decided 2026-12-25; after
+background load/save). A session is a folder with its open tabs (order,
+active one, view mode, cursor and scroll per tab) and its docks/panels.
+Stored in the config folder next to `settings.json` (one small JSON file
+per folder, keyed by its path; nothing written into the notes folders),
+saved on tab open/close/switch and on quit; restored when the folder
+opens, skipping files that are gone.
+
+- `mdi` with no argument reopens the last session: every window open at
+  the last quit, each with its folder's session. `mdi <folder>` or
+  `mdi <file>` opens that folder's session (adding the file's tab);
+  `mdi .` for the current directory.
+- Several windows at once, one folder each, in one process (GPUI handles
+  several windows). Opening a folder already open focuses its window.
+  "Open Folder" and "Recent Folders" (a key and the help palette) open a
+  new window, or switch the current one.
+- A second `mdi` launch while the app runs: first its own process (each
+  process writes only its windows' sessions); later, hand the folder to
+  the running app (single instance), so "last session" stays one list.
+- About 300-450 lines (app + `mdi_core`); no change to the parse, lint
+  or editor code. Today's state is moved out of the `Workspace` into a
+  per-window session first.
+
 Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
 each tab (a `•` dot while modified, `×` on hover), middle-click, a tab
 context menu (Close, Close Others, Close to the Right, Close Saved, Close
@@ -90,7 +113,7 @@ the editor/preview (cut/copy/paste, markdown commands, ...);
 drag-to-resize docks (left, right, bottom; width changes are cheap in
 the Source editor since gpui-kit 1.1: the re-wrap runs under a per-frame
 budget), file watching (size+mtime first, then an
-xxh3 hash of the content to ignore same-content changes and our own saves), saved layout and open tabs, scroll
+xxh3 hash of the content to ignore same-content changes and our own saves), scroll
 sync between modes, settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
 list commands without a shortcut (a hand-written list, the step to a
@@ -104,8 +127,8 @@ cursor moves don't redraw the whole workspace):
   off-thread pass after typing stops, not on the UI thread.
 - Line ending (`LF`/`CRLF`) and `BOM` of the file (~20 lines; already
   known, kept when saving).
-- Remember which docks and panels were open (~80 lines; part of the
-  saved layout).
+- Remember which docks and panels were open (~80 lines; part of
+  sessions, above).
 
 Windows (builds via CI, not yet run by hand):
 - Run the app on Windows and review: window, IME, dialogs, DPI scaling.
