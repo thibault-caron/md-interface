@@ -9,22 +9,28 @@ pub(super) struct Doc<'a> {
     pub text: &'a str,
     /// For what the fields below don't hold (marks: links, code, HTML).
     pub parsed: &'a Parsed,
+    /// The rules' options.
+    pub opts: &'a crate::Options,
     /// Byte where each line starts. The empty "line" after a final `\n`
     /// is not one.
     line_starts: Vec<usize>,
     /// Per line: inside a code block or an HTML block.
     pub in_code: Vec<bool>,
+    /// Code blocks and tables (quoted ones too), for MD013's limits.
+    pub code_blocks: Vec<Range<usize>>,
+    pub tables: Vec<Range<usize>>,
     /// The first line after the front matter (0 if none). Rules skip the
     /// lines before it, like markdownlint.
     pub body: usize,
     pub headings: Vec<Heading>,
     /// Top-level lists outside block quotes, trailing blank lines trimmed.
     pub lists: Vec<Range<usize>>,
-    /// Fenced code blocks: their range, and whether they name a language.
-    pub fences: Vec<(Range<usize>, bool)>,
+    /// Fenced code blocks: their range, and the language they name.
+    pub fences: Vec<(Range<usize>, Option<Box<str>>)>,
     /// Fenced code blocks and tables outside block quotes (where a blank
     /// line is a plain empty line): for MD031, MD058.
-    pub unquoted_fences: Vec<Range<usize>>,
+    /// With whether they are in a list item.
+    pub unquoted_fences: Vec<(Range<usize>, bool)>,
     pub unquoted_tables: Vec<Range<usize>>,
     /// The first content (HTML comments aside) is `headings[0]`.
     pub starts_with_heading: bool,
@@ -47,7 +53,7 @@ pub(super) struct Heading {
 
 impl<'a> Doc<'a> {
     /// `parsed` must be the parse of `text`.
-    pub fn new(text: &'a str, parsed: &'a Parsed) -> Self {
+    pub fn new(text: &'a str, parsed: &'a Parsed, opts: &'a crate::Options) -> Self {
         let mut line_starts = vec![];
         if !text.is_empty() {
             line_starts.push(0);
@@ -60,7 +66,10 @@ impl<'a> Doc<'a> {
         let mut doc = Doc {
             text,
             parsed,
+            opts,
             in_code: vec![false; line_starts.len()],
+            code_blocks: vec![],
+            tables: vec![],
             line_starts,
             body: 0,
             headings: vec![],
@@ -103,19 +112,24 @@ impl<'a> Doc<'a> {
                 BlockKind::CodeBlock { lang, fenced } => {
                     let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
+                    self.code_blocks.push(range.clone());
                     if *fenced {
                         if b.quote == 0 {
-                            self.unquoted_fences.push(range.clone());
+                            self.unquoted_fences.push((range.clone(), b.depth > 0));
                         }
-                        self.fences.push((range, lang.is_some()));
+                        self.fences.push((range, lang.clone()));
                     }
                 }
                 BlockKind::Html => {
                     let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
                 }
-                BlockKind::Table(_) if b.quote == 0 => {
-                    self.unquoted_tables.push(self.trim_end(b.range.clone()));
+                BlockKind::Table(_) => {
+                    let range = self.trim_end(b.range.clone());
+                    if b.quote == 0 {
+                        self.unquoted_tables.push(range.clone());
+                    }
+                    self.tables.push(range);
                 }
                 _ => {}
             }

@@ -277,7 +277,7 @@ fn fix_on_save_with_fresh_diagnostics(cx: &mut TestAppContext) {
 fn user_rules_without_a_project_config(cx: &mut TestAppContext) {
     let set = Set(|s| {
         s.lint.fix_on_save = true;
-        s.lint.rules = vec![("no-trailing-spaces".into(), false)];
+        s.lint.rules = vec![("no-trailing-spaces".into(), false.into())];
     });
     let text = run(cx, "# Title\nSome text^   \n", &[set, Park]);
     assert_eq!(text, "# Title\n\nSome text^   \n");

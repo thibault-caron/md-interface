@@ -10,6 +10,7 @@
 //! [`Config::set`]. See `docs/commands-and-lint.md`.
 
 mod doc;
+mod options;
 mod rules;
 
 use std::ops::Range;
@@ -18,6 +19,8 @@ use mdi_markdown::Parsed;
 use mdi_text::{Edit, Transaction};
 
 use doc::Doc;
+pub use options::OptionValue;
+pub(crate) use options::Options;
 
 /// A lint rule, as markdownlint names it.
 pub struct Rule {
@@ -66,12 +69,17 @@ pub(crate) enum Detail {
     },
     /// `Expected: 1; Actual: 3`, then `; Above` or `; Below` if `side`.
     Count {
-        expected: &'static str,
+        expected: u32,
         actual: u32,
         side: Option<&'static str>,
     },
     /// MD010: `Column: 5`.
     Column(u32),
+    /// MD009: `Expected: 0 or 2; Actual: 3` (just `0` if `br` < 2).
+    BrSpaces {
+        br: u32,
+        actual: u32,
+    },
 }
 
 /// A fix: replace `range` by `insert` (or, for `Wrap`, put `<` `>` around it).
@@ -85,7 +93,8 @@ pub(crate) struct Fix {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Insert {
     Nothing,
-    Newline,
+    /// This many line breaks.
+    Newlines(u32),
     /// This many spaces.
     Spaces(u32),
     /// `<` before the range and `>` after it (MD034: a bare URL becomes an
@@ -106,7 +115,7 @@ impl Fix {
     fn push_edits(&self, edits: &mut Vec<Edit>) {
         let text = match self.insert {
             Insert::Nothing => String::new(),
-            Insert::Newline => "\n".to_string(),
+            Insert::Newlines(n) => "\n".repeat(n as usize),
             Insert::Spaces(n) => " ".repeat(n as usize),
             Insert::Wrap => {
                 edits.push(Edit::new(self.start..self.start, "<".to_string()));
@@ -136,6 +145,13 @@ impl Diagnostic {
                 format!("{description} [Expected: {expected}; Actual: {actual}{side}]")
             }
             Detail::Column(c) => format!("{description} [Column: {c}]"),
+            Detail::BrSpaces { br, actual } => {
+                let expected = match br {
+                    0 | 1 => "0".to_string(),
+                    br => format!("0 or {br}"),
+                };
+                format!("{description} [Expected: {expected}; Actual: {actual}]")
+            }
         }
     }
 
@@ -152,16 +168,19 @@ impl Diagnostic {
     }
 }
 
-/// Which rules run. Starts with every rule on, like markdownlint.
+/// Which rules run, and their options. Starts with every rule on and
+/// markdownlint's default options.
 #[derive(Clone, Debug)]
 pub struct Config {
     enabled: Vec<bool>,
+    options: Options,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             enabled: vec![true; rules().len()],
+            options: Options::default(),
         }
     }
 }
@@ -200,6 +219,20 @@ impl Config {
         known
     }
 
+    /// Sets option `name` of rule `key` (ID or alias, any case), as in
+    /// `"MD013": { "line_length": 100 }`. `Err` says why it was not used:
+    /// an unknown rule or option, a value of the wrong kind, or an option
+    /// we don't support yet (it is then ignored, the default stays).
+    pub fn set_option(&mut self, key: &str, name: &str, value: &OptionValue) -> Result<(), String> {
+        let rule = rules()
+            .iter()
+            .find(|r| key.eq_ignore_ascii_case(r.id) || key.eq_ignore_ascii_case(r.alias))
+            .ok_or_else(|| format!("{key}: no such rule (yet)"))?;
+        self.options
+            .set(rule.id, name, value)
+            .map_err(|e| format!("{key}.{name}: {e}"))
+    }
+
     pub fn is_enabled(&self, rule: &Rule) -> bool {
         rules()
             .iter()
@@ -216,7 +249,7 @@ pub fn lint(text: &str, config: &Config) -> Vec<Diagnostic> {
 
 /// [`lint`] reading `parsed`, the current parse of `text`.
 pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnostic> {
-    let doc = Doc::new(text, parsed);
+    let doc = Doc::new(text, parsed, &config.options);
     let mut out = Vec::new();
     for (rule, &on) in rules().iter().zip(&config.enabled) {
         if on {

@@ -8,7 +8,7 @@ use mdi_markdown::model::MarkKind;
 
 use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
-pub(super) static RULES: [Rule; 16] = [
+pub(super) static RULES: [Rule; 17] = [
     Rule {
         id: "MD001",
         alias: "heading-increment",
@@ -36,6 +36,13 @@ pub(super) static RULES: [Rule; 16] = [
         tags: &["whitespace", "blank_lines"],
         description: "Multiple consecutive blank lines",
         check: md012,
+    },
+    Rule {
+        id: "MD013",
+        alias: "line-length",
+        tags: &["line_length"],
+        description: "Line length",
+        check: md013,
     },
     Rule {
         id: "MD018",
@@ -123,20 +130,6 @@ pub(super) static RULES: [Rule; 16] = [
     },
 ];
 
-/// markdownlint's MD009 `br_spaces` default: two trailing spaces are a
-/// line break, not a mistake.
-const BR_SPACES: usize = 2;
-const BR_SPACES_EXPECTED: &str = "0 or 2";
-
-/// MD022 / MD032: no blank line on `side` (`Above`, `Below`).
-fn missing_blank(side: &'static str) -> Detail {
-    Detail::Count {
-        expected: "1",
-        actual: 0,
-        side: Some(side),
-    }
-}
-
 fn md001(doc: &Doc, sink: &mut Sink) {
     let mut prev: Option<u8> = None;
     for h in &doc.headings {
@@ -153,47 +146,74 @@ fn md001(doc: &Doc, sink: &mut Sink) {
     }
 }
 
-/// Default `siblings_only: false`: a heading repeating any earlier one's
-/// text, whatever its level or section. No fix (the user picks a name).
+/// A heading repeating an earlier one's text: any earlier one, or with
+/// `siblings_only` one under the same parent heading. No fix (the user
+/// picks a name).
 fn md024(doc: &Doc, sink: &mut Sink) {
-    let mut seen = std::collections::HashSet::new();
+    use std::collections::HashSet;
+    if !doc.opts.siblings_only {
+        let mut seen = HashSet::new();
+        for h in &doc.headings {
+            if !seen.insert(&*h.text) {
+                sink.report(h.range.clone(), Detail::None, None);
+            }
+        }
+        return;
+    }
+    // The open sections, each with its children's texts; the first is the
+    // document (level 0).
+    let mut open: Vec<(u8, HashSet<&str>)> = vec![(0, HashSet::new())];
     for h in &doc.headings {
-        if !seen.insert(&*h.text) {
+        while open.last().is_some_and(|(level, _)| *level >= h.level) {
+            open.pop();
+        }
+        let (_, siblings) = open.last_mut().expect("the document stays open");
+        if !siblings.insert(&*h.text) {
             sink.report(h.range.clone(), Detail::None, None);
         }
+        open.push((h.level, HashSet::new()));
     }
 }
 
-/// Default `level: 1`. The document has a title when its first content
-/// is an h1 (HTML comments aside) or its front matter has `title:`; any
-/// other h1 is then reported. No fix.
+/// The document has a title when its first content is a heading of
+/// `level` (1; HTML comments aside) or its front matter has `title:`; any
+/// other heading of that level is then reported. No fix.
 fn md025(doc: &Doc, sink: &mut Sink) {
-    const LEVEL: u8 = 1;
-    let first_is_title = doc.starts_with_heading && doc.headings[0].level == LEVEL;
-    if !first_is_title && !doc.front_matter_title {
+    let level = doc.opts.title_level;
+    let front_title = doc.front_matter_title && doc.opts.front_matter_title;
+    let first_is_title = doc.starts_with_heading && doc.headings[0].level == level;
+    if !first_is_title && !front_title {
         return;
     }
-    let skip = usize::from(first_is_title && !doc.front_matter_title);
-    for h in doc.headings.iter().skip(skip).filter(|h| h.level == LEVEL) {
+    let skip = usize::from(first_is_title && !front_title);
+    for h in doc.headings.iter().skip(skip).filter(|h| h.level == level) {
         sink.report(h.range.clone(), Detail::None, None);
     }
 }
 
+/// `br_spaces` (2) trailing spaces are a line break, not a mistake (none
+/// under 2). With `strict`, only where they make one: a text line follows.
 fn md009(doc: &Doc, sink: &mut Sink) {
+    let br = doc.opts.br_spaces as usize;
     for line in doc.body..doc.line_count() {
         if doc.in_code[line] {
             continue;
         }
         let text = doc.line(line);
         let n = text.len() - text.trim_end_matches(' ').len();
-        if n == 0 || (n == BR_SPACES && !text.trim().is_empty()) {
+        let breaks = || {
+            !doc.opts.br_strict
+                || (line + 1 < doc.line_count()
+                    && !doc.is_blank(line + 1)
+                    && !doc.in_code[line + 1])
+        };
+        if n == 0 || (br >= 2 && n == br && !text.trim().is_empty() && breaks()) {
             continue;
         }
         let end = doc.line_range(line).end;
-        let detail = Detail::Count {
-            expected: BR_SPACES_EXPECTED,
+        let detail = Detail::BrSpaces {
+            br: br as u32,
             actual: n as u32,
-            side: None,
         };
         sink.report(
             end - n..end,
@@ -204,11 +224,15 @@ fn md009(doc: &Doc, sink: &mut Sink) {
 }
 
 fn md010(doc: &Doc, sink: &mut Sink) {
-    // Code blocks too (`code_blocks: true`); each tab becomes one space
-    // (`spaces_per_tab: 1`). In code and HTML blocks: reported, not fixed
+    // Code blocks too (`code_blocks`, default on); each tab becomes
+    // `spaces_per_tab` (1) spaces. In code and HTML blocks: reported, not fixed
     // (unlike markdownlint): a Makefile needs its tabs, and a tab-indented
     // code block would become a paragraph.
+    let spaces = doc.opts.spaces_per_tab;
     for line in doc.body..doc.line_count() {
+        if doc.in_code[line] && !doc.opts.tabs_in_code {
+            continue;
+        }
         let fixable = !doc.in_code[line];
         let start = doc.line_start(line);
         let bytes = doc.line(line).as_bytes();
@@ -221,7 +245,7 @@ fn md010(doc: &Doc, sink: &mut Sink) {
             let run = bytes[i..].iter().take_while(|&&b| b == b'\t').count();
             let range = start + i..start + i + run;
             let detail = Detail::Column(i as u32 + 1);
-            let fix = fixable.then(|| Fix::new(range.clone(), Insert::Spaces(run as u32)));
+            let fix = fixable.then(|| Fix::new(range.clone(), Insert::Spaces(run as u32 * spaces)));
             sink.report(range, detail, fix);
             i += run;
         }
@@ -229,7 +253,8 @@ fn md010(doc: &Doc, sink: &mut Sink) {
 }
 
 fn md012(doc: &Doc, sink: &mut Sink) {
-    // `maximum: 1`; blank lines inside code blocks are fine.
+    // `maximum` (1); blank lines inside code blocks are fine.
+    let max = doc.opts.max_blanks;
     let mut run = 0;
     for line in doc.body..doc.line_count() {
         if doc.in_code[line] || !doc.is_blank(line) {
@@ -237,9 +262,9 @@ fn md012(doc: &Doc, sink: &mut Sink) {
             continue;
         }
         run += 1;
-        if run > 1 {
+        if run > max {
             let detail = Detail::Count {
-                expected: "1",
+                expected: max,
                 actual: run,
                 side: None,
             };
@@ -247,6 +272,59 @@ fn md012(doc: &Doc, sink: &mut Sink) {
             sink.report(doc.line_range(line), detail, Some(fix));
         }
     }
+}
+
+/// Lines longer than `line_length` (80) characters; headings and code
+/// blocks have their own limits and can be left out (`headings`,
+/// `code_blocks`, `tables`). Unless `strict`, a line with no space past
+/// the limit is fine (a long URL can't be broken). Link and image
+/// reference definitions never count. No fix.
+fn md013(doc: &Doc, sink: &mut Sink) {
+    let o = &doc.opts.line_length;
+    // Per line: 0 text, 1 heading, 2 code block, 3 table.
+    let mut kind = vec![0u8; doc.line_count()];
+    let mut mark = |ranges: &mut dyn Iterator<Item = &Range<usize>>, k: u8| {
+        for r in ranges {
+            let (first, last) = doc.lines_of(r);
+            kind[first..=last].fill(k);
+        }
+    };
+    mark(&mut doc.headings.iter().map(|h| &h.range), 1);
+    mark(&mut doc.code_blocks.iter(), 2);
+    mark(&mut doc.tables.iter(), 3);
+    for (line, &kind) in kind.iter().enumerate().skip(doc.body) {
+        let (limit, checked) = match kind {
+            1 => (o.heading_limit, o.headings),
+            2 => (o.code_limit, o.code_blocks),
+            3 => (o.limit, o.tables),
+            _ => (o.limit, true),
+        };
+        let text = doc.line(line);
+        // Bytes >= chars: most lines stop here without counting.
+        if !checked || text.len() <= limit as usize {
+            continue;
+        }
+        let Some((cut, _)) = text.char_indices().nth(limit as usize) else {
+            continue;
+        };
+        let past = &text[cut..];
+        if (!o.strict && !past.contains([' ', '\t'])) || is_reference_definition(text) {
+            continue;
+        }
+        let start = doc.line_start(line);
+        let detail = Detail::Count {
+            expected: limit,
+            actual: text.chars().count() as u32,
+            side: None,
+        };
+        sink.report(start + cut..start + text.len(), detail, None);
+    }
+}
+
+/// `[label]: url`, up to 3 spaces in.
+fn is_reference_definition(line: &str) -> bool {
+    let t = line.trim_start_matches(' ');
+    line.len() - t.len() <= 3 && t.starts_with('[') && t.find("]:").is_some_and(|i| i > 1)
 }
 
 fn md018(doc: &Doc, sink: &mut Sink) {
@@ -287,46 +365,72 @@ fn md019(doc: &Doc, sink: &mut Sink) {
 }
 
 fn md022(doc: &Doc, sink: &mut Sink) {
-    // `lines_above: 1`, `lines_below: 1`.
+    // `lines_above`, `lines_below` (1; -1: any).
+    let (above, below) = (doc.opts.heading_lines_above, doc.opts.heading_lines_below);
     for h in doc.headings.iter().filter(|h| !h.nested) {
-        blank_around(doc, sink, &h.range);
+        blank_around(doc, sink, &h.range, above, below);
     }
 }
 
 fn md032(doc: &Doc, sink: &mut Sink) {
     for list in &doc.lists {
-        blank_around(doc, sink, list);
+        blank_around(doc, sink, list, 1, 1);
     }
 }
 
-/// MD022 / MD031 / MD032 / MD058: the lines just before and after `range` must be blank
-/// (or the start / end of the text; the front matter counts as outside). The fix inserts a blank line.
-fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>) {
+/// MD022 / MD031 / MD032 / MD058: `above` blank lines just before `range`
+/// and `below` after it (-1: any), unless it is at the start / end of the
+/// text (the front matter counts as outside). The fix inserts the missing
+/// ones.
+fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>, above: i64, below: i64) {
     let (first, last) = doc.lines_of(range);
     let underline = doc.line_range(first).start..doc.line_range(last).end;
-    if first > doc.body && !doc.is_blank(first - 1) {
-        let at = doc.line_start(first);
-        let fix = Fix::new(at..at, Insert::Newline);
-        sink.report(underline.clone(), missing_blank("Above"), Some(fix));
+    let count = |lines: &mut dyn Iterator<Item = usize>, want: i64| -> Option<u32> {
+        let blanks = lines
+            .take(want.max(0) as usize)
+            .take_while(|&l| doc.is_blank(l))
+            .count();
+        (want >= 0 && (blanks as i64) < want).then_some(blanks as u32)
+    };
+    let mut report = |at: usize, have: u32, want: i64, side: &'static str| {
+        let detail = Detail::Count {
+            expected: want as u32,
+            actual: have,
+            side: Some(side),
+        };
+        let fix = Fix::new(at..at, Insert::Newlines(want as u32 - have));
+        sink.report(underline.clone(), detail, Some(fix));
+    };
+    if first > doc.body
+        && let Some(have) = count(&mut (doc.body..first).rev(), above)
+    {
+        // Stopped at the start of the text: nothing above to separate.
+        if have as usize != first - doc.body {
+            report(doc.line_start(first), have, above, "Above");
+        }
     }
-    if last + 1 < doc.line_count() && !doc.is_blank(last + 1) {
-        let at = doc.line_start(last + 1);
-        let fix = Fix::new(at..at, Insert::Newline);
-        sink.report(underline, missing_blank("Below"), Some(fix));
+    if last + 1 < doc.line_count()
+        && let Some(have) = count(&mut (last + 1..doc.line_count()), below)
+        && have as usize != doc.line_count() - last - 1
+    {
+        report(doc.line_start(last + 1), have, below, "Below");
     }
 }
 
-/// Default `list_items: true`: fences in list items too. Not in block
-/// quotes yet (a blank line there is a `>` line), like MD022/MD032.
+/// `list_items` (on): fences in list items too. Not in block quotes yet
+/// (a blank line there is a `>` line), like MD022/MD032.
 fn md031(doc: &Doc, sink: &mut Sink) {
-    for fence in &doc.unquoted_fences {
-        blank_around(doc, sink, fence);
+    for (fence, in_list) in &doc.unquoted_fences {
+        if *in_list && !doc.opts.fence_list_items {
+            continue;
+        }
+        blank_around(doc, sink, fence, 1, 1);
     }
 }
 
 fn md058(doc: &Doc, sink: &mut Sink) {
     for table in &doc.unquoted_tables {
-        blank_around(doc, sink, table);
+        blank_around(doc, sink, table, 1, 1);
     }
 }
 
@@ -486,10 +590,18 @@ fn md051(doc: &Doc, sink: &mut Sink) {
     if links.is_empty() {
         return;
     }
-    let ids = anchors(doc, &html);
+    let fold = doc.opts.fragment_ignore_case;
+    let mut ids = anchors(doc, &html);
+    if fold {
+        ids = ids.into_iter().map(|id| id.to_lowercase()).collect();
+    }
     for range in links {
         let fragment = &doc.text[range.start + 1..range.end];
-        if !ids.contains(fragment) {
+        let found = match fold {
+            true => ids.contains(&fragment.to_lowercase()),
+            false => ids.contains(fragment),
+        };
+        if !found {
             sink.report(range, Detail::None, None);
         }
     }
@@ -562,10 +674,24 @@ fn anchors(doc: &Doc, html: &[Range<usize>]) -> std::collections::HashSet<String
     ids
 }
 
+/// A fence names a language; with `allowed_languages`, one of them; with
+/// `language_only`, nothing after it in the info string. No fix.
 fn md040(doc: &Doc, sink: &mut Sink) {
-    for (range, has_lang) in &doc.fences {
-        if !has_lang {
-            let line_end = doc.line_range(doc.line_of(range.start)).end;
+    let allowed = &doc.opts.allowed_languages;
+    for (range, lang) in &doc.fences {
+        let line_end = doc.line_range(doc.line_of(range.start)).end;
+        let ok = match lang {
+            None => false,
+            Some(lang) => {
+                let info = doc.text[range.start..line_end]
+                    .trim_start()
+                    .trim_start_matches(['`', '~'])
+                    .trim();
+                (allowed.is_empty() || allowed.iter().any(|a| **a == **lang))
+                    && (!doc.opts.language_only || info == &**lang)
+            }
+        };
+        if !ok {
             sink.report(range.start..line_end, Detail::None, None);
         }
     }
@@ -578,7 +704,7 @@ fn md047(doc: &Doc, sink: &mut Sink) {
         sink.report(
             last,
             Detail::None,
-            Some(Fix::new(len..len, Insert::Newline)),
+            Some(Fix::new(len..len, Insert::Newlines(1))),
         );
     }
 }
@@ -694,6 +820,153 @@ mod tests {
             .map(|d| &text[d.range])
             .collect();
         assert_eq!(got, ["#nope", "#Intro", "#gone"]);
+    }
+
+    #[test]
+    fn md013_line_length() {
+        let long = "word ".repeat(18).trim_end().to_string(); // 89 characters
+        let text = format!("{long}\n");
+        assert_eq!(found(&text), [("MD013", 1)]);
+        // No space past 80: a long URL is fine, unless `strict`.
+        let url = format!("See {}\n", "x".repeat(90));
+        assert_eq!(found(&url), []);
+        let mut strict = crate::Config::default();
+        strict
+            .set_option("MD013", "strict", &crate::OptionValue::Bool(true))
+            .unwrap();
+        assert_eq!(crate::lint(&url, &strict).len(), 1);
+        // Characters, not bytes.
+        assert_eq!(found(&format!("{}\n", "é ".repeat(40).trim_end())), []);
+        // Reference definitions never; code blocks with their own limit.
+        assert_eq!(
+            found(&format!("[r]: https://x.io/{} \"t t\"\n", "a".repeat(90))),
+            []
+        );
+        let code = format!("```txt\n{long}\n```\n");
+        assert_eq!(found(&code), [("MD013", 2)]);
+        let mut config = crate::Config::default();
+        config
+            .set_option(
+                "line-length",
+                "code_blocks",
+                &crate::OptionValue::Bool(false),
+            )
+            .unwrap();
+        config
+            .set_option("MD013", "line_length", &crate::OptionValue::Int(100))
+            .unwrap();
+        assert!(crate::lint(&code, &config).is_empty());
+        assert!(crate::lint(&text, &config).is_empty());
+    }
+
+    #[test]
+    fn options_change_the_rules() {
+        use crate::OptionValue::{Bool, Int, List, Str};
+        let with = |opts: &[(&str, &str, crate::OptionValue)], text: &str| -> Vec<&'static str> {
+            let mut config = crate::Config::default();
+            for (rule, name, value) in opts {
+                config.set_option(rule, name, value).unwrap();
+            }
+            crate::lint(text, &config)
+                .iter()
+                .map(|d| d.rule.id)
+                .collect()
+        };
+        // MD009 br_spaces: 3 spaces are now the break.
+        assert_eq!(
+            with(&[("MD009", "br_spaces", Int(3))], "a   \nb\n"),
+            [] as [&str; 0]
+        );
+        assert_eq!(
+            with(&[("MD009", "br_spaces", Int(3))], "a  \nb\n"),
+            ["MD009"]
+        );
+        // MD009 strict: a break before a blank line breaks nothing.
+        assert_eq!(
+            with(&[("MD009", "strict", Bool(true))], "a  \n\nb\n"),
+            ["MD009"]
+        );
+        // MD010 spaces_per_tab and code_blocks.
+        let mut c = crate::Config::default();
+        c.set_option("MD010", "spaces_per_tab", &Int(4)).unwrap();
+        assert_eq!(
+            crate::fix_all(&crate::lint("a\tb\n", &c))
+                .compose("a\tb\n")
+                .unwrap()
+                .1,
+            "    "
+        );
+        assert_eq!(
+            with(
+                &[("MD010", "code_blocks", Bool(false))],
+                "```txt\n\tx\n```\n"
+            ),
+            [] as [&str; 0]
+        );
+        // MD012 maximum.
+        assert_eq!(
+            with(&[("MD012", "maximum", Int(2))], "a\n\n\nb\n"),
+            [] as [&str; 0]
+        );
+        // MD022 lines_above: 2.
+        assert_eq!(
+            with(&[("MD022", "lines_above", Int(2))], "a\n\n# H\n"),
+            ["MD022"]
+        );
+        assert_eq!(
+            with(&[("MD022", "lines_above", Int(-1))], "a\n# H\n\nb\n"),
+            [] as [&str; 0]
+        );
+        // MD024 siblings_only: the same name under different parents is fine.
+        let text = "# A\n\n## Notes\n\n# B\n\n## Notes\n\n## Notes\n";
+        assert_eq!(
+            with(&[("MD024", "siblings_only", Bool(true))], text),
+            ["MD025", "MD024"]
+        );
+        // MD025 level 2; front_matter_title off.
+        assert_eq!(
+            with(&[("MD025", "level", Int(2))], "## A\n\n## B\n"),
+            ["MD025"]
+        );
+        let fm = "---\ntitle: T\n---\n\n# A\n";
+        assert_eq!(
+            with(&[("MD025", "front_matter_title", Str(String::new()))], fm),
+            [] as [&str; 0]
+        );
+        // MD031 list_items off.
+        assert_eq!(
+            with(
+                &[("MD031", "list_items", Bool(false))],
+                "- a\n  ```rs\n  x\n  ```\n- b\n"
+            ),
+            [] as [&str; 0]
+        );
+        // MD040 allowed_languages, language_only.
+        let langs = List(vec!["rust".into()]);
+        assert_eq!(
+            with(&[("MD040", "allowed_languages", langs)], "```py\nx\n```\n"),
+            ["MD040"]
+        );
+        assert_eq!(
+            with(
+                &[("MD040", "language_only", Bool(true))],
+                "```rs title\nx\n```\n"
+            ),
+            ["MD040"]
+        );
+        // MD051 ignore_case.
+        assert_eq!(
+            with(
+                &[("MD051", "ignore_case", Bool(true))],
+                "# Intro\n\n[a](#Intro)\n"
+            ),
+            [] as [&str; 0]
+        );
+        // Errors say why.
+        let mut c = crate::Config::default();
+        assert!(c.set_option("MD999", "x", &Int(1)).is_err());
+        assert!(c.set_option("MD013", "nope", &Int(1)).is_err());
+        assert!(c.set_option("MD013", "line_length", &Bool(true)).is_err());
     }
 
     #[test]

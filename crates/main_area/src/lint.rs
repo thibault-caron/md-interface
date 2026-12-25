@@ -67,38 +67,65 @@ struct Outcome {
 
 /// Parsed `.markdownlint.json(c)` files by path, shared by every tab and
 /// lint run. A file is read again only when its modification time changes.
+/// The user's rules (settings) too, made again when they change.
 #[derive(Clone, Default)]
-pub(crate) struct ConfigCache(Arc<Mutex<HashMap<PathBuf, CachedConfig>>>);
+pub(crate) struct ConfigCache(Arc<Mutex<Configs>>);
+
+#[derive(Default)]
+struct Configs {
+    files: HashMap<PathBuf, CachedConfig>,
+    user: Option<(Vec<(String, serde_json::Value)>, Config)>,
+}
 
 struct CachedConfig {
     modified: Option<SystemTime>,
     config: Result<Config, String>,
 }
 
+/// Option warnings as one message, or none.
+fn warning(source: &str, warnings: Vec<String>) -> Option<String> {
+    (!warnings.is_empty()).then(|| format!("{source}: {}", warnings.join("; ")))
+}
+
 impl ConfigCache {
     /// The config for files in `dir`, and an error to show if the file
-    /// could not be read. The error is returned only when the file is
-    /// (re)read, so the banner does not come back on every run. With no
-    /// project file up the folder tree: the user's `"lint": { "rules" }`
-    /// (a project file wins whole, so a repo's CI config is followed).
-    fn get(&self, dir: Option<&Path>, user_rules: &[(String, bool)]) -> (Config, Option<String>) {
+    /// could not be read or has bad options. The error is returned only
+    /// when the file is (re)read or the settings change, so the banner
+    /// does not come back on every run. With no project file up the folder
+    /// tree: the user's `"lint": { "rules" }` (a project file wins whole,
+    /// so a repo's CI config is followed).
+    fn get(
+        &self,
+        dir: Option<&Path>,
+        user_rules: &[(String, serde_json::Value)],
+    ) -> (Config, Option<String>) {
+        let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let Some(path) = dir.and_then(crate::markdownlint::find) else {
-            let keys = user_rules.iter().map(|(k, on)| (k.as_str(), *on));
-            return (Config::from_keys(keys), None);
+            if let Some((rules, config)) = &cache.user
+                && rules == user_rules
+            {
+                return (config.clone(), None);
+            }
+            let (config, warnings) = crate::markdownlint::config(user_rules);
+            cache.user = Some((user_rules.to_vec(), config.clone()));
+            return (config, warning("settings.json lint.rules", warnings));
         };
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = map.get(&path)
+        if let Some(cached) = cache.files.get(&path)
             && modified.is_some()
             && cached.modified == modified
         {
             return (cached.config.clone().unwrap_or_default(), None);
         }
-        let config = crate::markdownlint::read(&path)
-            .map(|keys| Config::from_keys(keys.iter().map(|(k, on)| (k.as_str(), *on))));
-        let error = config.as_ref().err().cloned();
+        let (config, error) = match crate::markdownlint::read(&path) {
+            Ok(keys) => {
+                let (config, warnings) = crate::markdownlint::config(&keys);
+                (Ok(config), warning(&path.display().to_string(), warnings))
+            }
+            Err(e) => (Err(e.clone()), Some(e)),
+        };
         let shown = config.clone().unwrap_or_default();
-        map.insert(path, CachedConfig { modified, config });
+        cache.files.insert(path, CachedConfig { modified, config });
         (shown, error)
     }
 }

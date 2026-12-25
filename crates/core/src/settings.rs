@@ -62,9 +62,11 @@ pub struct LintSettings {
     /// Off: no underlines, no fixes.
     pub enabled: bool,
     /// The user's rule choices, `.markdownlint.json` keys (`MD013`,
-    /// `no-trailing-spaces`, `whitespace`, `default`) in file order: used
-    /// where no project `.markdownlint.json` is found up the folder tree.
-    pub rules: Vec<(String, bool)>,
+    /// `no-trailing-spaces`, `whitespace`, `default`) in file order, with
+    /// their values as written (`false`, `true`, an options object...):
+    /// used where no project `.markdownlint.json` is found up the folder
+    /// tree. The lint reads the options (`main_area::markdownlint`).
+    pub rules: Vec<(String, Value)>,
     /// `Ctrl+S` first applies every fix of the enabled rules.
     pub fix_on_save: bool,
 }
@@ -260,9 +262,9 @@ fn read_lint(
                     // As in `.markdownlint.json`: an options object or a
                     // severity turns a rule on, `null` off.
                     match value {
-                        Value::Bool(on) => out.rules.push((rule.clone(), *on)),
-                        Value::Null => out.rules.push((rule.clone(), false)),
-                        Value::Object(_) | Value::String(_) => out.rules.push((rule.clone(), true)),
+                        Value::Bool(_) | Value::Null | Value::Object(_) | Value::String(_) => {
+                            out.rules.push((rule.clone(), value.clone()))
+                        }
                         _ => warnings.push(bad(&format!("rules.{rule}"), "true or false")),
                     }
                 }
@@ -351,7 +353,7 @@ mod tests {
             .lint
             .rules
             .iter()
-            .map(|(k, on)| (k.as_str(), *on))
+            .map(|(k, v)| (k.as_str(), !matches!(v, Value::Bool(false) | Value::Null)))
             .collect();
         assert_eq!(
             rules,

@@ -1,9 +1,12 @@
 //! Reads a project's `.markdownlint.jsonc` / `.markdownlint.json`, so lint
-//! matches CI and other editors. Returns the keys in file order, for
-//! `mdi_markdown::lint::Config::set` (`lint.rs`). File I/O, so it stays out
-//! of the portable `mdi_markdown`.
+//! matches CI and other editors, and turns its keys (or the same keys in
+//! the user's settings) into an `mdi_lint::Config` with rule options. File
+//! I/O and JSON, so it stays out of the portable `mdi_lint`.
 
 use std::path::{Path, PathBuf};
+
+use mdi_lint::{Config, OptionValue};
+use serde_json::Value;
 
 /// Names searched in each folder, in markdownlint's order.
 const NAMES: &[&str] = &[".markdownlint.jsonc", ".markdownlint.json"];
@@ -18,29 +21,65 @@ pub fn find(dir: &Path) -> Option<PathBuf> {
 
 /// Reads and parses the config file at `path`. `Err` (message naming the
 /// file) if it can't be read or parsed.
-pub fn read(path: &Path) -> Result<Vec<(String, bool)>, String> {
+pub fn read(path: &Path) -> Result<Vec<(String, Value)>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// `(key, on)` in file order. `false` / `null` turn a key off; `true`, an
-/// options object or a severity string (`"warning"`) turn it on. Keys that
-/// are not rules (`$schema`, `extends`) are passed on too: `Config::set`
-/// ignores what it doesn't know.
-pub fn parse(text: &str) -> Result<Vec<(String, bool)>, String> {
-    let value: serde_json::Value = serde_json::from_str(&shared::jsonc::strip(text))
+/// `(key, value)` in file order. Keys that are not rules (`$schema`,
+/// `extends`) are passed on too: [`config`] ignores what it doesn't know.
+pub fn parse(text: &str) -> Result<Vec<(String, Value)>, String> {
+    let value: Value = serde_json::from_str(&shared::jsonc::strip(text))
         .map_err(|e| format!("invalid JSON ({e})"))?;
     let object = value.as_object().ok_or("expected a JSON object { ... }")?;
-    Ok(object
-        .iter()
-        .map(|(key, value)| {
-            let on = !matches!(
-                value,
-                serde_json::Value::Bool(false) | serde_json::Value::Null
-            );
-            (key.clone(), on)
-        })
-        .collect())
+    Ok(object.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+}
+
+/// The config these keys make, and what was wrong in them. `false` /
+/// `null` turn a key off; `true`, an options object or a severity string
+/// (`"warning"`) turn it on, `default` first (as markdownlint). An options
+/// object also sets the rule's options. Options of rules we don't have
+/// yet are ignored without a warning.
+pub fn config(keys: &[(String, Value)]) -> (Config, Vec<String>) {
+    let on = |v: &Value| !matches!(v, Value::Bool(false) | Value::Null);
+    let mut config = Config::from_keys(keys.iter().map(|(k, v)| (k.as_str(), on(v))));
+    let mut warnings = Vec::new();
+    for (key, value) in keys {
+        let Value::Object(options) = value else {
+            continue;
+        };
+        if !mdi_lint::rules()
+            .iter()
+            .any(|r| key.eq_ignore_ascii_case(r.id) || key.eq_ignore_ascii_case(r.alias))
+        {
+            continue;
+        }
+        for (name, value) in options {
+            let result = option_value(value)
+                .map_err(|e| format!("{key}.{name}: {e}"))
+                .and_then(|v| config.set_option(key, name, &v));
+            if let Err(e) = result {
+                warnings.push(e);
+            }
+        }
+    }
+    (config, warnings)
+}
+
+fn option_value(value: &Value) -> Result<OptionValue, String> {
+    Ok(match value {
+        Value::Bool(b) => OptionValue::Bool(*b),
+        Value::Number(n) => OptionValue::Int(n.as_i64().ok_or("expected a whole number")?),
+        Value::String(s) => OptionValue::Str(s.clone()),
+        Value::Array(items) => OptionValue::List(
+            items
+                .iter()
+                .map(|i| i.as_str().map(str::to_string))
+                .collect::<Option<_>>()
+                .ok_or("expected a list of strings")?,
+        ),
+        _ => return Err("unsupported value".into()),
+    })
 }
 
 #[cfg(test)]
@@ -57,13 +96,31 @@ mod tests {
             "MD001": null,
         }"#;
         let keys = parse(text).unwrap();
-        let expected = [
-            ("default", false),
-            ("MD009", true),
-            ("no-hard-tabs", true),
-            ("MD001", false),
-        ];
-        assert_eq!(keys, expected.map(|(k, on)| (k.to_string(), on)));
+        let names: Vec<_> = keys.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, ["default", "MD009", "no-hard-tabs", "MD001"]);
+        let (config, warnings) = config(&keys);
+        assert!(warnings.is_empty());
+        let on: Vec<_> = mdi_lint::rules()
+            .iter()
+            .filter(|r| config.is_enabled(r))
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(on, ["MD009", "MD010"]);
+    }
+
+    #[test]
+    fn options_reach_the_rules_and_bad_ones_warn() {
+        let keys = parse(
+            r#"{ "MD013": { "line_length": 20, "stern": true, "tables": 3 },
+                 "MD033": { "allowed_elements": ["br"] } }"#,
+        )
+        .unwrap();
+        let (config, warnings) = config(&keys);
+        // `stern` not supported, `tables` not a bool; MD033 unknown: silent.
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        let text = "a line longer than twenty characters\n";
+        let found = mdi_lint::lint(text, &config);
+        assert!(found.iter().any(|d| d.rule.id == "MD013"));
     }
 
     #[test]
@@ -85,7 +142,10 @@ mod tests {
         .unwrap();
         let found = find(&dir).map(|p| read(&p));
         std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(found, Some(Ok(vec![("MD010".to_string(), false)])));
+        assert_eq!(
+            found,
+            Some(Ok(vec![("MD010".to_string(), Value::Bool(false))]))
+        );
     }
 
     #[test]
@@ -96,6 +156,9 @@ mod tests {
         std::fs::write(root.join(".markdownlint.json"), r#"{"MD009": false}"#).unwrap();
         let found = find(&sub).map(|p| read(&p));
         std::fs::remove_dir_all(&root).ok();
-        assert_eq!(found, Some(Ok(vec![("MD009".to_string(), false)])));
+        assert_eq!(
+            found,
+            Some(Ok(vec![("MD009".to_string(), Value::Bool(false))]))
+        );
     }
 }

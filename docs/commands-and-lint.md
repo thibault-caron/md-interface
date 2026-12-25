@@ -148,8 +148,27 @@ and image targets with spaces in `<>`, never `%20` (MD034 only flags
 bare URLs in text). Whatever the app writes as a link (paste/drop a
 file, completion, rename updates) follows it too.
 
-**Not yet:** rule options (`br_spaces`, `maximum`...; an options object
-only turns the rule on), headings/lists inside block quotes and list items
+**Rule options** (2026-12-25; `lint/src/options.rs`): set as in
+markdownlint, `"MD013": { "line_length": 100 }`, in `.markdownlint.json`
+or the user's `"lint": { "rules" }`. Read by `main_area/src/markdownlint.rs`
+(`mdi_lint` takes `OptionValue`s, no JSON). Supported: MD009 `br_spaces`,
+`strict`; MD010 `code_blocks`, `spaces_per_tab`; MD012 `maximum`; MD013
+`line_length`, `heading_line_length`, `code_block_line_length`,
+`code_blocks`, `tables`, `headings`, `strict`; MD022 `lines_above`,
+`lines_below` (numbers, not per-level lists); MD024 `siblings_only`; MD025
+`level`, `front_matter_title` (`""` only: no regex); MD031 `list_items`;
+MD040 `allowed_languages`, `language_only`; MD051 `ignore_case`. A bad or
+unsupported option is shown once in the lint banner (the default stays);
+options of rules we don't have yet are ignored silently.
+
+**MD013** (line length, on by default as in markdownlint: 80): counts
+characters; headings and code blocks have their own limits; a line with
+no space past the limit (a long URL) is fine unless `strict`; reference
+definitions never count. No fix. Not yet: `stern`. Turn it off with
+`"MD013": false` (settings or `.markdownlint.json`) for prose notes.
+
+**Not yet:** MD010 `ignore_code_languages`, MD009 `list_item_empty_lines`,
+regex options, headings/lists inside block quotes and list items
 for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),
 `.markdownlint.yaml` and `extends`. Front matter is skipped, as in
 markdownlint (B13, 2026-12-19).
