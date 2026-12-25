@@ -76,6 +76,9 @@ inline text in one buffer per chunk, `u32` span ranges. Tests run with
 
 ## Stage 3: lint on the shared parse, in its own crate
 
+**Done 2026-12-25** (steps 1-2; step 3, a per-block cache, on hold).
+More rules continue in [commands-and-lint.md](commands-and-lint.md).
+
 Lint moves to `crates/lint` (`mdi_lint`, depends on `mdi_markdown` and
 `mdi_text` only, portable). Rules read the shared parse (blocks + a line
 index) instead of their own pulldown-cmark pass. Results cached per

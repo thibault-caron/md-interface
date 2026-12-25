@@ -20,6 +20,14 @@ pub(super) struct Doc<'a> {
     pub lists: Vec<Range<usize>>,
     /// Fenced code blocks: their range, and whether they name a language.
     pub fences: Vec<(Range<usize>, bool)>,
+    /// Fenced code blocks and tables outside block quotes (where a blank
+    /// line is a plain empty line): for MD031, MD058.
+    pub unquoted_fences: Vec<Range<usize>>,
+    pub unquoted_tables: Vec<Range<usize>>,
+    /// The first content (HTML comments aside) is `headings[0]`.
+    pub starts_with_heading: bool,
+    /// The front matter has a `title:` (MD025 counts it as an h1).
+    pub front_matter_title: bool,
 }
 
 pub(super) struct Heading {
@@ -31,6 +39,8 @@ pub(super) struct Heading {
     /// Inside a list item or a block quote, where a "blank line" around it
     /// is not a plain empty line.
     pub nested: bool,
+    /// Its text, markup dropped (`# **A**` -> `A`).
+    pub text: Box<str>,
 }
 
 impl<'a> Doc<'a> {
@@ -53,6 +63,10 @@ impl<'a> Doc<'a> {
             headings: vec![],
             lists: vec![],
             fences: vec![],
+            unquoted_fences: vec![],
+            unquoted_tables: vec![],
+            starts_with_heading: false,
+            front_matter_title: false,
         };
         doc.scan(parsed);
         doc
@@ -66,24 +80,39 @@ impl<'a> Doc<'a> {
         } else {
             self.line_count()
         };
+        self.front_matter_title = self.text[..base].lines().any(is_title_key);
+        let mut first = true;
         for b in parsed.blocks() {
+            let comment =
+                b.kind == BlockKind::Html && b.inlines.text.trim_start().starts_with("<!--");
+            if first && !comment && b.kind != BlockKind::FrontMatter {
+                first = false;
+                self.starts_with_heading = matches!(b.kind, BlockKind::Heading(_));
+            }
             match &b.kind {
                 BlockKind::Heading(level) => self.headings.push(Heading {
                     level: *level,
                     atx: self.text[b.range.start..].trim_start().starts_with('#'),
                     range: self.trim_end(b.range.clone()),
                     nested: b.depth > 0 || b.quote > 0,
+                    text: b.inlines.plain().trim().into(),
                 }),
                 BlockKind::CodeBlock { lang, fenced } => {
                     let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
                     if *fenced {
+                        if b.quote == 0 {
+                            self.unquoted_fences.push(range.clone());
+                        }
                         self.fences.push((range, lang.is_some()));
                     }
                 }
                 BlockKind::Html => {
                     let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
+                }
+                BlockKind::Table(_) if b.quote == 0 => {
+                    self.unquoted_tables.push(self.trim_end(b.range.clone()));
                 }
                 _ => {}
             }
@@ -149,4 +178,16 @@ impl<'a> Doc<'a> {
             self.line_of(range.end.max(range.start + 1) - 1).max(first),
         )
     }
+}
+
+/// markdownlint's MD025 `front_matter_title` default, `^\s*"?title"?\s*[:=]`
+/// (any case).
+fn is_title_key(line: &str) -> bool {
+    let line = line.trim_start();
+    let line = line.strip_prefix('"').unwrap_or(line);
+    let Some(key) = line.get(..5) else {
+        return false;
+    };
+    let rest = line[5..].strip_prefix('"').unwrap_or(&line[5..]);
+    key.eq_ignore_ascii_case("title") && rest.trim_start().starts_with([':', '='])
 }

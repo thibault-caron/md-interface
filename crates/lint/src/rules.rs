@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
-pub(super) static RULES: [Rule; 10] = [
+pub(super) static RULES: [Rule; 14] = [
     Rule {
         id: "MD001",
         alias: "heading-increment",
@@ -57,6 +57,27 @@ pub(super) static RULES: [Rule; 10] = [
         check: md022,
     },
     Rule {
+        id: "MD024",
+        alias: "no-duplicate-heading",
+        tags: &["headings"],
+        description: "Multiple headings with the same content",
+        check: md024,
+    },
+    Rule {
+        id: "MD025",
+        alias: "single-h1",
+        tags: &["headings"],
+        description: "Multiple top-level headings in the same document",
+        check: md025,
+    },
+    Rule {
+        id: "MD031",
+        alias: "blanks-around-fences",
+        tags: &["code", "blank_lines"],
+        description: "Fenced code blocks should be surrounded by blank lines",
+        check: md031,
+    },
+    Rule {
         id: "MD032",
         alias: "blanks-around-lists",
         tags: &["bullet", "ol", "blank_lines"],
@@ -76,6 +97,13 @@ pub(super) static RULES: [Rule; 10] = [
         tags: &["blank_lines"],
         description: "Files should end with a single newline character",
         check: md047,
+    },
+    Rule {
+        id: "MD058",
+        alias: "blanks-around-tables",
+        tags: &["table"],
+        description: "Tables should be surrounded by blank lines",
+        check: md058,
     },
 ];
 
@@ -106,6 +134,32 @@ fn md001(doc: &Doc, sink: &mut Sink) {
             sink.report(h.range.clone(), detail, None);
         }
         prev = Some(h.level);
+    }
+}
+
+/// Default `siblings_only: false`: a heading repeating any earlier one's
+/// text, whatever its level or section. No fix (the user picks a name).
+fn md024(doc: &Doc, sink: &mut Sink) {
+    let mut seen = std::collections::HashSet::new();
+    for h in &doc.headings {
+        if !seen.insert(&*h.text) {
+            sink.report(h.range.clone(), Detail::None, None);
+        }
+    }
+}
+
+/// Default `level: 1`. The document has a title when its first content
+/// is an h1 (HTML comments aside) or its front matter has `title:`; any
+/// other h1 is then reported. No fix.
+fn md025(doc: &Doc, sink: &mut Sink) {
+    const LEVEL: u8 = 1;
+    let first_is_title = doc.starts_with_heading && doc.headings[0].level == LEVEL;
+    if !first_is_title && !doc.front_matter_title {
+        return;
+    }
+    let skip = usize::from(first_is_title && !doc.front_matter_title);
+    for h in doc.headings.iter().skip(skip).filter(|h| h.level == LEVEL) {
+        sink.report(h.range.clone(), Detail::None, None);
     }
 }
 
@@ -229,7 +283,7 @@ fn md032(doc: &Doc, sink: &mut Sink) {
     }
 }
 
-/// MD022 / MD032: the lines just before and after `range` must be blank
+/// MD022 / MD031 / MD032 / MD058: the lines just before and after `range` must be blank
 /// (or the start / end of the text; the front matter counts as outside). The fix inserts a blank line.
 fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>) {
     let (first, last) = doc.lines_of(range);
@@ -243,6 +297,20 @@ fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>) {
         let at = doc.line_start(last + 1);
         let fix = Fix::new(at..at, Insert::Newline);
         sink.report(underline, missing_blank("Below"), Some(fix));
+    }
+}
+
+/// Default `list_items: true`: fences in list items too. Not in block
+/// quotes yet (a blank line there is a `>` line), like MD022/MD032.
+fn md031(doc: &Doc, sink: &mut Sink) {
+    for fence in &doc.unquoted_fences {
+        blank_around(doc, sink, fence);
+    }
+}
+
+fn md058(doc: &Doc, sink: &mut Sink) {
+    for table in &doc.unquoted_tables {
+        blank_around(doc, sink, table);
     }
 }
 
@@ -298,6 +366,61 @@ mod tests {
     }
 
     #[test]
+    fn md024_duplicate_headings() {
+        // Any level, any section; markup and closing hashes don't count.
+        assert_eq!(
+            found("# A\n\n## B\n\n### A\n\n## **B** ##\n\nB\n-\n"),
+            [("MD024", 5), ("MD024", 7), ("MD024", 9)]
+        );
+        assert_eq!(found("# A\n\n## a\n"), [], "case matters");
+    }
+
+    #[test]
+    fn md025_single_h1() {
+        assert_eq!(
+            found("# A\n\n## B\n\n# C\n\nC2\n==\n"),
+            [("MD025", 5), ("MD025", 7)]
+        );
+        // A comment before the title is fine.
+        assert_eq!(found("<!-- x -->\n\n# A\n\n# C\n"), [("MD025", 5)]);
+        // Not starting with an h1: no title, so h1s are sections.
+        assert_eq!(found("Intro\n\n# A\n\n# B\n"), []);
+        assert_eq!(found("## A\n\n# B\n\n# C\n"), []);
+        // A front matter title counts as the h1.
+        assert_eq!(found("---\nTitle: T\n---\n\n# A\n"), [("MD025", 5)]);
+        assert_eq!(found("---\n\"title\" = T\n---\n\n# A\n"), [("MD025", 5)]);
+        assert_eq!(found("---\nsubtitle: T\n---\n\n# A\n"), []);
+    }
+
+    #[test]
+    fn md031_blanks_around_fences() {
+        let text = "a\n```rs\nx\n```\nb\n";
+        assert_eq!(found(text), [("MD031", 2), ("MD031", 2)]);
+        assert_eq!(fixed(text), "a\n\n```rs\nx\n```\n\nb\n");
+        // Start and end of the text need none; a list item's fence does.
+        assert_eq!(found("```rs\nx\n```\n"), []);
+        assert_eq!(
+            found("- a\n  ```rs\n  x\n  ```\n- b\n"),
+            [("MD031", 2), ("MD031", 2)]
+        );
+        // In a block quote: not checked yet.
+        assert_eq!(found("> a\n> ```rs\n> x\n> ```\n"), []);
+    }
+
+    #[test]
+    fn md058_blanks_around_tables() {
+        let text = "a\n| h |\n|---|\n| 1 |\n# B\n";
+        let got = found(text);
+        assert!(got.contains(&("MD058", 2)), "{got:?}");
+        assert_eq!(got.iter().filter(|f| f.0 == "MD058").count(), 2);
+        assert_eq!(
+            fixed("| h |\n|---|\n| 1 |\n```rs\nx\n```\n"),
+            "| h |\n|---|\n| 1 |\n\n```rs\nx\n```\n"
+        );
+        assert_eq!(found("| h |\n|---|\n"), []);
+    }
+
+    #[test]
     fn md009_trailing_spaces() {
         // Two spaces are a line break; one or three are not.
         assert_eq!(found("a  \nb\n"), []);
@@ -313,8 +436,8 @@ mod tests {
     #[test]
     fn md010_hard_tabs() {
         assert_eq!(
-            found("a\tb\n```rs\n\t\tx\n```\n"),
-            [("MD010", 1), ("MD010", 3)]
+            found("a\tb\n\n```rs\n\t\tx\n```\n"),
+            [("MD010", 1), ("MD010", 4)]
         );
         assert_eq!(fixed("a\tb\n"), "a b\n");
         // B17: reported in code blocks, but not fixed there.

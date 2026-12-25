@@ -14,18 +14,19 @@ _Last updated: 2026-12-25_
 
 ## Next step
 
-Plan from the 2026-12-18 review: done (text-damaging bugs, lint freeze,
-stage 0 release figures, L1, cleanup L5, L7-L9 + B12/B16, R5-R13, UI tests,
-load/save split and timing), and perf fix 5. Remaining:
+Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
+stage 3's per-block cache on hold, 4-5 not needed now). Images in the
+Preview done ([features.md](features.md#images-preview)).
 
-1. Core redesign stage 3, then 4-5 ([core-redesign.md](core-redesign.md)):
-   `mdi_lint` on the shared parse, fixes on demand (per-block cache on hold).
-2. Lint: more rules and rule options ([commands-and-lint.md](commands-and-lint.md));
-   user rule defaults and fix on save are done.
+1. Lint rules, in this order ([roadmap.md](roadmap.md) step 5):
+   MD024/MD025, MD031/MD058 *(done)*; MD034, MD051, then rule options +
+   MD013.
+2. Then the problem count in the status bar, a problems panel, the
+   HTML allowlist (before Live mode).
 
 In parallel: outline panel fold/unfold all and current-section
-highlight. After that: terminal, git panel, Live mode
-([roadmap.md](roadmap.md)).
+highlight. After that: terminal, git panel, Live mode (code review
+first); maybe Live mode first, not decided ([roadmap.md](roadmap.md)).
 
 On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 (#4859) ([gpui-kit-upstream.md](gpui-kit-upstream.md)).

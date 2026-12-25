@@ -96,6 +96,10 @@ same text as a wider one are left to the next run), `Config::set(key, on)`
 for `.markdownlint.json` keys (`default`, ID, alias, tag;
 case-insensitive). Rules: MD001, MD009 (2 spaces allowed: `br_spaces`),
 MD010 (code blocks too, tab -> 1 space; no fix in code and HTML blocks, unlike markdownlint: B17), MD012, MD018, MD019, MD022,
+MD024 (any two headings with the same text, `siblings_only: false`), MD025 (a
+document starting with an h1, or with a front matter `title:`, has no other h1),
+MD031 and MD058 (blank lines around fences and tables, list items included,
+not yet in block quotes),
 MD032, MD040, MD047. The rules read the shared parse (`lint/src/doc.rs`): its blocks
 (headings, code and HTML blocks, `fenced`), `Parsed::lists` (top-level
 lists outside quotes) and a line index. The app hands the lint job the

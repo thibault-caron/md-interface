@@ -302,7 +302,7 @@ mod tests {
     /// after it needs no blank line above.
     #[test]
     fn front_matter_is_skipped() {
-        let text = "---\ntitle: A   \nb:\t1\n\n\n---\n# H\n\nx\n";
+        let text = "---\nname: A   \nb:\t1\n\n\n---\n# H\n\nx\n";
         assert_eq!(found(text), []);
         assert_eq!(fixed(text), text);
         // The body is still linted.
