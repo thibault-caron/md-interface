@@ -23,10 +23,10 @@ enum Step<'a> {
     Type(&'a str),
     /// Let background work (lint) finish.
     Park,
-    /// Set `"lint": false`.
-    LintOff,
+    /// Change the settings.
+    Set(fn(&mut Settings)),
 }
-use Step::{Key, LintOff, Park, Type};
+use Step::{Key, Park, Set, Type};
 
 /// A markdown file in its own temp folder, removed on drop.
 struct TempFile(PathBuf);
@@ -101,7 +101,7 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
                 .update_window(window.into(), |_, window, cx| window.input(text, cx))
                 .unwrap(),
             Park => cx.run_until_parked(),
-            LintOff => cx.update(|cx| cx.global_mut::<Settings>().lint = false),
+            Set(change) => cx.update(|cx| change(cx.global_mut::<Settings>())),
         }
     }
     // Type `^` at the cursor so the saved file shows where it is.
@@ -249,9 +249,38 @@ fn alt_shift_l_fixes_all_lint_problems(cx: &mut TestAppContext) {
 /// `"lint": false`: no fix applies, even with problems found before.
 #[gpui_kit::test]
 fn lint_off_fixes_nothing(cx: &mut TestAppContext) {
-    let steps = [Park, LintOff, Key("ctrl-."), Key("alt-shift-l"), Park];
+    let off = Set(|s| s.lint.enabled = false);
+    let steps = [Park, off, Key("ctrl-."), Key("alt-shift-l"), Park];
     let text = run(cx, "# Title\nSome text^   \n", &steps);
     assert_eq!(text, "# Title\nSome text^   \n");
+}
+
+/// `"fix_on_save"`: `Ctrl+S` right after typing (`run` types `^` before
+/// it) lints the new text, fixes, then saves.
+#[gpui_kit::test]
+fn fix_on_save(cx: &mut TestAppContext) {
+    let on = Set(|s| s.lint.fix_on_save = true);
+    let text = run(cx, "# Title\nSome text^   \n", &[on, Park]);
+    assert_eq!(text, "# Title\n\nSome text^\n");
+}
+
+/// `"fix_on_save"` with fresh diagnostics: fixes at once, then saves.
+#[gpui_kit::test]
+fn fix_on_save_with_fresh_diagnostics(cx: &mut TestAppContext) {
+    let on = Set(|s| s.lint.fix_on_save = true);
+    let text = run(cx, "#Title^\n", &[on, Park, Key("ctrl-s"), Park]);
+    assert_eq!(text, "# Title^\n");
+}
+
+/// No `.markdownlint.json` up the folder tree: the user's `"rules"` apply.
+#[gpui_kit::test]
+fn user_rules_without_a_project_config(cx: &mut TestAppContext) {
+    let set = Set(|s| {
+        s.lint.fix_on_save = true;
+        s.lint.rules = vec![("no-trailing-spaces".into(), false)];
+    });
+    let text = run(cx, "# Title\nSome text^   \n", &[set, Park]);
+    assert_eq!(text, "# Title\n\nSome text^   \n");
 }
 
 /// Lint already ran: the fixes apply at once, from its diagnostics.

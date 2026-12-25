@@ -36,9 +36,8 @@
    UI thread *(done)*. Then: the order in [status.md](status.md) (bugs
    that damage text, review plan steps 4-6), the **core redesign**
    ([core-redesign.md](core-redesign.md): own diagnostics store, flat
-   storage, lint in `mdi_lint` on the shared parse, lazy inlines), then lint
-   user-level rule defaults and fix on save
-   ([plan](commands-and-lint.md#lint-own-rules-rumdl-when-installed)), then more rules, aiming at every case rumdl handles
+   storage, lint in `mdi_lint` on the shared parse, lazy inlines), lint user-level
+   rule defaults and fix on save *(done)*, then more rules, aiming at every case rumdl handles
    ([decision](commands-and-lint.md#lint-own-rules-rumdl-when-installed)): first MD024/MD025 (duplicate headings, one H1), MD031/MD058
    (blank lines around fences and tables), MD034 (bare URLs), MD051
    (broken `#anchor` links, reusing `anchor.rs`), MD013 (line length,

@@ -120,7 +120,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   or, **portable mode**, a `settings.json` next to the executable (for an
   AppImage, next to the `.AppImage` file), which then wins,
-  has five keys. `"theme": "dark" | "light" | "system"`; `system` follows
+  has five keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"content_font_size"` (px): the document's text in Source and Preview
@@ -131,8 +131,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   size; the zoom lasts for the session and is not saved.
   `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
-  underlines, `Ctrl+.` and `Alt+Shift+L` do nothing; which rules run is the
-  project's `.markdownlint.json`. Unknown keys and bad values show a warning
+  underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
+  { "MD013": false, "whitespace": false } }` (`.markdownlint.json` keys)
+  chooses the rules where no project `.markdownlint.json` is found up the
+  folder tree (a project file wins whole). `"lint": { "fix_on_save": true }`:
+  `Ctrl+S` first applies every fix (one undo step; lints first if the
+  results are stale; typing meanwhile saves without the fixes). Saves from
+  the close prompt and on quit don't fix. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file.
 - **Only the screen's GPU driver (Linux):** at startup the app tells the

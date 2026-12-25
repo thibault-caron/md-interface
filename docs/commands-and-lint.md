@@ -112,7 +112,8 @@ text. Config keys come from `main_area/src/markdownlint.rs` (nearest
 (`Ctrl+.`); its code-action menu needs `lsp_types::CodeAction`, which
 gpui-component does not re-export.
 
-**Planned (decided 2026-12-25):**
+**Done 2026-12-25** (`core/src/settings.rs` `LintSettings`,
+`main_area/src/lint.rs` `ConfigCache::get`, `fix_and_save`):
 
 - **User-level rule defaults**, so no `.markdownlint.json` is needed per
   notes folder: `"lint": { "rules": { "MD013": false, "whitespace": false } }`
@@ -124,6 +125,9 @@ gpui-component does not re-export.
 - **Fix on save**: `"lint": { "fix_on_save": true }` (off by default)
   applies "fix all" for the enabled rules before writing, one undo step;
   uses fresh diagnostics or lints first (like `Alt+Shift+L`), then saves.
+  The save is not tied to the lint task an edit cancels: typing right
+  after `Ctrl+S` still saves, without the fixes (they would not match).
+  `Ctrl+S` only: the close prompt's save and "Save All" on quit don't fix.
 
 **Not yet:** rule options (`br_spaces`, `maximum`...; an options object
 only turns the rule on), headings/lists inside block quotes and list items

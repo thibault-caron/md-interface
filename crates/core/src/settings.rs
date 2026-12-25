@@ -53,10 +53,30 @@ pub struct Settings {
     pub content_zoom: f32,
     /// Read once, before the window opens: a change needs a restart.
     pub gpu_drivers: GpuDrivers,
-    /// Lint markdown files (`"lint": false` or `{ "enabled": false }` turns
-    /// it off: no underlines, no fixes). Which rules run is the project's
-    /// `.markdownlint.json`, not this file.
-    pub lint: bool,
+    pub lint: LintSettings,
+}
+
+/// The `"lint"` key: `false`, or `{ "enabled", "rules", "fix_on_save" }`.
+#[derive(Debug, Clone)]
+pub struct LintSettings {
+    /// Off: no underlines, no fixes.
+    pub enabled: bool,
+    /// The user's rule choices, `.markdownlint.json` keys (`MD013`,
+    /// `no-trailing-spaces`, `whitespace`, `default`) in file order: used
+    /// where no project `.markdownlint.json` is found up the folder tree.
+    pub rules: Vec<(String, bool)>,
+    /// `Ctrl+S` first applies every fix of the enabled rules.
+    pub fix_on_save: bool,
+}
+
+impl Default for LintSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            rules: Vec::new(),
+            fix_on_save: false,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -67,7 +87,7 @@ impl Default for Settings {
             content_font_size: None,
             content_zoom: 0.0,
             gpu_drivers: GpuDrivers::default(),
-            lint: true,
+            lint: LintSettings::default(),
         }
     }
 }
@@ -189,17 +209,9 @@ impl Settings {
                     _ => warnings.push(bad("\"display\" or \"all\"")),
                 },
                 "lint" => match value {
-                    Value::Bool(on) => settings.lint = *on,
-                    Value::Object(lint) => {
-                        for (sub, value) in lint {
-                            match (sub.as_str(), value) {
-                                ("enabled", Value::Bool(on)) => settings.lint = *on,
-                                ("enabled", _) => warnings.push("invalid value for \"lint.enabled\" (expected true or false); using default".into()),
-                                _ => warnings.push(format!("unknown setting \"lint.{sub}\" (ignored)")),
-                            }
-                        }
-                    }
-                    _ => warnings.push(bad("true, false or { \"enabled\": ... }")),
+                    Value::Bool(on) => settings.lint.enabled = *on,
+                    Value::Object(lint) => read_lint(lint, &mut settings.lint, &mut warnings),
+                    _ => warnings.push(bad("true, false or { ... }")),
                 },
                 "ui_font_size" | "content_font_size" => {
                     let size = match value {
@@ -226,6 +238,38 @@ impl Settings {
             }
         }
         (settings, warnings)
+    }
+}
+
+/// The keys of a `"lint": { ... }` object.
+fn read_lint(
+    lint: &serde_json::Map<String, Value>,
+    out: &mut LintSettings,
+    warnings: &mut Vec<String>,
+) {
+    let bad = |key: &str, expected: &str| {
+        format!("invalid value for \"lint.{key}\" (expected {expected}); using default")
+    };
+    for (key, value) in lint {
+        match (key.as_str(), value) {
+            ("enabled", Value::Bool(on)) => out.enabled = *on,
+            ("fix_on_save", Value::Bool(on)) => out.fix_on_save = *on,
+            ("enabled" | "fix_on_save", _) => warnings.push(bad(key, "true or false")),
+            ("rules", Value::Object(rules)) => {
+                for (rule, value) in rules {
+                    // As in `.markdownlint.json`: an options object or a
+                    // severity turns a rule on, `null` off.
+                    match value {
+                        Value::Bool(on) => out.rules.push((rule.clone(), *on)),
+                        Value::Null => out.rules.push((rule.clone(), false)),
+                        Value::Object(_) | Value::String(_) => out.rules.push((rule.clone(), true)),
+                        _ => warnings.push(bad(&format!("rules.{rule}"), "true or false")),
+                    }
+                }
+            }
+            ("rules", _) => warnings.push(bad(key, "{ \"MD013\": false, ... }")),
+            _ => warnings.push(format!("unknown setting \"lint.{key}\" (ignored)")),
+        }
     }
 }
 
@@ -281,18 +325,45 @@ mod tests {
 
     #[test]
     fn reads_lint_on_off() {
-        assert!(Settings::parse("{}").0.lint);
-        assert!(!Settings::parse(r#"{ "lint": false }"#).0.lint);
+        assert!(Settings::parse("{}").0.lint.enabled);
+        assert!(!Settings::parse(r#"{ "lint": false }"#).0.lint.enabled);
         let (settings, warnings) = Settings::parse(r#"{ "lint": { "enabled": false } }"#);
-        assert!(!settings.lint);
+        assert!(!settings.lint.enabled);
         assert!(warnings.is_empty());
         let (settings, warnings) =
             Settings::parse(r#"{ "lint": { "enabled": "no", "rumdl": "auto" } }"#);
-        assert!(settings.lint);
+        assert!(settings.lint.enabled);
         assert_eq!(warnings.len(), 2);
         let (settings, warnings) = Settings::parse(r#"{ "lint": 0 }"#);
-        assert!(settings.lint);
+        assert!(settings.lint.enabled);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn reads_lint_rules_and_fix_on_save() {
+        let (settings, warnings) = Settings::parse(
+            r#"{ "lint": { "fix_on_save": true, "rules": {
+                "default": false, "MD009": true, "MD013": { "line_length": 100 },
+                "whitespace": null, "MD040": "warning", "MD022": 3 } } }"#,
+        );
+        assert!(settings.lint.fix_on_save);
+        let rules: Vec<(&str, bool)> = settings
+            .lint
+            .rules
+            .iter()
+            .map(|(k, on)| (k.as_str(), *on))
+            .collect();
+        assert_eq!(
+            rules,
+            [
+                ("default", false),
+                ("MD009", true),
+                ("MD013", true),
+                ("whitespace", false),
+                ("MD040", true),
+            ]
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:?}"); // MD022: 3
     }
 
     #[test]

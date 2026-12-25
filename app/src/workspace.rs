@@ -256,11 +256,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 this.with_main(window, cx, |m, window, cx| m.close_active(window, cx))
             }))
-            .on_action(
-                cx.listener(|this, _: &Save, _, cx| {
-                    this.main.update(cx, |m, cx| m.save_active(cx))
-                }),
-            )
+            .on_action(cx.listener(|this, _: &Save, window, cx| {
+                this.main.update(cx, |m, cx| m.save_active(window, cx))
+            }))
             .on_action(|_: &IncreaseContentFontSize, _, cx| {
                 crate::theme::zoom_content(Some(1.0), cx)
             })

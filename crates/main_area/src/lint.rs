@@ -78,10 +78,13 @@ struct CachedConfig {
 impl ConfigCache {
     /// The config for files in `dir`, and an error to show if the file
     /// could not be read. The error is returned only when the file is
-    /// (re)read, so the banner does not come back on every run.
-    fn get(&self, dir: Option<&Path>) -> (Config, Option<String>) {
+    /// (re)read, so the banner does not come back on every run. With no
+    /// project file up the folder tree: the user's `"lint": { "rules" }`
+    /// (a project file wins whole, so a repo's CI config is followed).
+    fn get(&self, dir: Option<&Path>, user_rules: &[(String, bool)]) -> (Config, Option<String>) {
         let Some(path) = dir.and_then(crate::markdownlint::find) else {
-            return (Config::default(), None);
+            let keys = user_rules.iter().map(|(k, on)| (k.as_str(), *on));
+            return (Config::from_keys(keys), None);
         };
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -108,13 +111,17 @@ fn job(
     configs: &ConfigCache,
     rope: Rope,
     parsed: Option<Parsed>,
+    cx: &App,
 ) -> impl Future<Output = Outcome> + use<> {
     let dir = path.parent().map(Path::to_path_buf);
     let configs = configs.clone();
+    let user_rules = lint_settings(cx)
+        .map(|s| s.rules.clone())
+        .unwrap_or_default();
     async move {
         let text = rope.to_string();
         let parsed = parsed.unwrap_or_else(|| mdi_markdown::parse(&text));
-        let (config, config_error) = configs.get(dir.as_deref());
+        let (config, config_error) = configs.get(dir.as_deref(), &user_rules);
         Outcome {
             diagnostics: lint::lint_parsed(&text, &parsed, &config),
             config_error,
@@ -163,7 +170,9 @@ impl MainArea {
                 })
                 .ok()
                 .flatten();
-            let job = job(&path, &configs, rope, parsed);
+            let Ok(job) = this.update(cx, |_, cx| job(&path, &configs, rope, parsed, cx)) else {
+                return;
+            };
             let outcome = cx.background_spawn(job).await;
             this.update(cx, |this, cx| this.show_lint(editor, outcome, cx))
                 .ok();
@@ -296,6 +305,7 @@ impl MainArea {
             &self.lint_configs,
             editor.read(cx).text().clone(),
             tab.parse.current(),
+            cx,
         );
         tab.lint.task = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = cx.background_spawn(job).await;
@@ -307,6 +317,65 @@ impl MainArea {
             })
             .ok();
         }));
+    }
+}
+
+impl MainArea {
+    /// `Ctrl+S` with `"fix_on_save"`: every fix of the active tab, then the
+    /// save. With fresh diagnostics at once; else lints first, in the
+    /// background. Not tied to the lint task an edit cancels: typing right
+    /// after `Ctrl+S` still saves (without fixes, which no longer match).
+    pub(crate) fn fix_and_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let editor = tab.document.editor.clone();
+        if tab.lint.fresh {
+            apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
+            self.save_after_edits(editor, window, cx);
+            return;
+        }
+        let rope = editor.read(cx).text().clone();
+        let job = job(
+            &tab.document.path,
+            &self.lint_configs,
+            rope.clone(),
+            tab.parse.current(),
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = cx.background_spawn(job).await;
+            this.update_in(cx, |this, window, cx| {
+                if *editor.read(cx).text() == rope {
+                    this.show_lint(editor.clone(), outcome, cx);
+                    if let Some(ix) = this.tab_of(&editor) {
+                        apply_fix_all(&this.tabs[ix].lint.diagnostics, &editor, window, cx);
+                    }
+                }
+                this.save_after_edits(editor, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Saves `editor`'s tab once the edits just made have reached its
+    /// document (edit events are handled after this update).
+    fn save_after_edits(
+        &mut self,
+        editor: Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            this.update(cx, |this, cx| {
+                if let Some(ix) = this.tab_of(&editor) {
+                    this.save_and_flash(ix, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 
@@ -340,9 +409,19 @@ impl Lint {
     }
 }
 
+fn lint_settings(cx: &App) -> Option<&mdi_core::LintSettings> {
+    cx.try_global::<mdi_core::Settings>().map(|s| &s.lint)
+}
+
 /// The `"lint"` setting (on without settings, as in tests).
 fn lint_enabled(cx: &App) -> bool {
-    cx.try_global::<mdi_core::Settings>().is_none_or(|s| s.lint)
+    lint_settings(cx).is_none_or(|s| s.enabled)
+}
+
+/// `Ctrl+S` on tab `ix` should fix first: `"fix_on_save"`, lint on, markdown.
+pub(crate) fn fixes_on_save(tab: &crate::TabItem, cx: &App) -> bool {
+    tab.document.kind == FileKind::Markdown
+        && lint_settings(cx).is_some_and(|s| s.enabled && s.fix_on_save)
 }
 
 /// The rows on screen with `MARGIN` around them, clamped to the text.

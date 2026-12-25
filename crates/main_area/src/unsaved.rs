@@ -129,8 +129,22 @@ impl MainArea {
         }))
     }
 
-    pub fn save_active(&mut self, cx: &mut Context<Self>) {
-        if !self.save_tab(self.active, cx) {
+    /// `Ctrl+S`: saves the active tab, first fixing its lint problems with
+    /// `"lint": { "fix_on_save": true }`.
+    pub fn save_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if crate::lint::fixes_on_save(tab, cx) {
+            self.fix_and_save(window, cx);
+        } else {
+            self.save_and_flash(self.active, cx);
+        }
+    }
+
+    /// Saves tab `ix` and shows "Saved" for a moment.
+    pub(crate) fn save_and_flash(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.save_tab(ix, cx) {
             self.saved_flash = None;
             return;
         }
