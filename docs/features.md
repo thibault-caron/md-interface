@@ -98,15 +98,16 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
   left dock.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
-  (`mdi_lint`, 10 rules so far) run off the UI thread when a file
+  (`mdi_lint`, 17 rules so far, with their options) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they stay while typing,
   moved with the text (those the edit touched are hidden until the next
   run). The editor only holds those near the rows on screen, updated when
   it scrolls, so any number of problems costs ~4 ms to show (123k on
   8.5 MB, dev build). The nearest `.markdownlint.jsonc` /
-  `.markdownlint.json` in the file's folder or above turns rules on/off
-  (unreadable file: a banner, default rules used). `Ctrl+.` (the editor's own
+  `.markdownlint.json` in the file's folder or above turns rules on/off and
+  sets their options (unreadable file or bad option: a banner once,
+  defaults used). `Ctrl+.` (the editor's own
   key, so the help palette doesn't list it) fixes the problem under the cursor (else the first fixable one on its line);
   `Alt+Shift+L` fixes all, as one undo step, from the current results
   (right after typing: once a background run ends; typing meanwhile
@@ -132,9 +133,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
   underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
-  { "MD013": false, "whitespace": false } }` (`.markdownlint.json` keys)
-  chooses the rules where no project `.markdownlint.json` is found up the
-  folder tree (a project file wins whole). `"lint": { "fix_on_save": true }`:
+  { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`
+  keys and options) chooses the rules where no project `.markdownlint.json`
+  is found up the folder tree (a project file wins whole). Our default
+  there: MD013 (line length) off (`DEFAULT_RULES` in `core/src/settings.rs`);
+  `"MD013": true` or an options object turns it on. `"lint": { "fix_on_save": true }`:
   `Ctrl+S` first applies every fix (one undo step; lints first if the
   results are stale; typing meanwhile saves without the fixes). Saves from
   the close prompt and on quit don't fix. Unknown keys and bad values show a warning

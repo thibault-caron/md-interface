@@ -123,6 +123,22 @@ mod tests {
         assert!(found.iter().any(|d| d.rule.id == "MD013"));
     }
 
+    /// Our default (settings): MD013 off; the user's key after it wins.
+    #[test]
+    fn md013_off_by_default_unless_the_user_says() {
+        let md013 = |config: &Config| {
+            let rule = mdi_lint::rules().iter().find(|r| r.id == "MD013").unwrap();
+            config.is_enabled(rule)
+        };
+        let mut rules = mdi_core::settings::LintSettings::default().rules;
+        assert!(!md013(&config(&rules).0));
+        rules.push((
+            "line-length".into(),
+            serde_json::json!({ "line_length": 120 }),
+        ));
+        assert!(md013(&config(&rules).0));
+    }
+
     #[test]
     fn bad_files_are_errors() {
         assert!(parse("{ nope").is_err());

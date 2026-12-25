@@ -66,16 +66,25 @@ pub struct LintSettings {
     /// their values as written (`false`, `true`, an options object...):
     /// used where no project `.markdownlint.json` is found up the folder
     /// tree. The lint reads the options (`main_area::markdownlint`).
+    /// Starts with [`DEFAULT_RULES`]; the user's keys come after, so they win.
     pub rules: Vec<(String, Value)>,
     /// `Ctrl+S` first applies every fix of the enabled rules.
     pub fix_on_save: bool,
 }
 
+/// Our defaults where markdownlint's don't suit notes: MD013 (line
+/// length) off, as prose is often written one paragraph per line. A
+/// project's `.markdownlint.json` replaces these too (it wins whole).
+pub const DEFAULT_RULES: &[(&str, bool)] = &[("MD013", false)];
+
 impl Default for LintSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            rules: Vec::new(),
+            rules: DEFAULT_RULES
+                .iter()
+                .map(|(k, on)| (k.to_string(), Value::Bool(*on)))
+                .collect(),
             fix_on_save: false,
         }
     }
@@ -358,6 +367,7 @@ mod tests {
         assert_eq!(
             rules,
             [
+                ("MD013", false),
                 ("default", false),
                 ("MD009", true),
                 ("MD013", true),

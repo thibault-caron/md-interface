@@ -161,11 +161,12 @@ MD040 `allowed_languages`, `language_only`; MD051 `ignore_case`. A bad or
 unsupported option is shown once in the lint banner (the default stays);
 options of rules we don't have yet are ignored silently.
 
-**MD013** (line length, on by default as in markdownlint: 80): counts
+**MD013** (line length, 80; off by default in the user's rules, our only
+change to markdownlint's defaults; a project `.markdownlint.json` gets
+markdownlint's, on): counts
 characters; headings and code blocks have their own limits; a line with
 no space past the limit (a long URL) is fine unless `strict`; reference
-definitions never count. No fix. Not yet: `stern`. Turn it off with
-`"MD013": false` (settings or `.markdownlint.json`) for prose notes.
+definitions never count. No fix. Not yet: `stern`.
 
 **Not yet:** MD010 `ignore_code_languages`, MD009 `list_item_empty_lines`,
 regex options, headings/lists inside block quotes and list items
