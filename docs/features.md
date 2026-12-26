@@ -91,7 +91,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   it where those markers already are (`<!-- omit from toc -->` on a heading
   leaves it out). **Footnote:** `Ctrl+Alt+F` inserts `[^n]` after the
   cursor or selection (next free number) and `[^n]: ` at the end of the
-  file, with the cursor there to write the note. Outside lists and tables, `Tab` / `Shift+Tab` work as
+  file, with the cursor there to write the note (in the blank lines after a
+  code block, a table..., `[^n]` starts a new paragraph). Outside lists and tables, `Tab` / `Shift+Tab` work as
   before. They live in
   `crates/markdown` (crate `mdi_markdown`) as pure functions, and only see
   the lines they touch (plus 200 lines around for list commands, so a

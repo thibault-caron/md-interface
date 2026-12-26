@@ -11,7 +11,7 @@ code after the agent's report; the others are as reported.
 ## Plan
 
 1. [x] Crashes: C1, C2, C7, C10.
-2. [ ] Fixes that damage text: C3, C4, C5, C6, with S2 (same code as C3-C4).
+2. [x] Fixes that damage text: C3, C4, C5, C6, with S2 (same code as C3-C4).
 3. [ ] Parser: C8 with S1 (both in the re-parse window), C9.
 4. [ ] Docs, names, less code: D1-D6, L1-L4.
 5. [ ] Image memory: S3.
@@ -26,16 +26,16 @@ code after the agent's report; the others are as reported.
   order; `into_chunks` (`blocks.rs`) then panics when a chunk is cut there
   (31 paragraphs + `- [^1]:` + 29 paragraphs). Fix: push the pending label
   or marker before the nested block.
-- **C3** [ ] (v) MD034 wraps an email again at each run when it is not a valid
+- **C3** [x] (v) MD034 wraps an email again at each run when it is not a valid
   autolink: `a@b_c.org` -> `<a@b_c.org>` -> `<<a@b_c.org>>`.
-- **C4** [ ] (v) MD034's URL runs past `|`: `| 1 | http://a.com|` ->
+- **C4** [x] (v) MD034's URL runs past `|`: `| 1 | http://a.com|` ->
   `| 1 | <http://a.com|>`, the cell is broken. Also past CJK
   punctuation, and it keeps the backslash of `\_`.
-- **C5** [ ] (v) MD010's fix flattens lists indented with tabs
+- **C5** [x] (v) MD010's fix flattens lists indented with tabs
   (`- a\n\t- b` -> `- a\n - b`): depth 2 becomes 1. Same as markdownlint,
   but silent with fix on save. Fix: no fix for leading tabs, or expand
   them to the tab stop.
-- **C6** [ ] (v) `Ctrl+Alt+F` in the blank lines after a code block, front
+- **C6** [x] (v) `Ctrl+Alt+F` in the blank lines after a code block, front
   matter, table, rule or HTML writes the reference on the closing line
   (`` ```[^1] ``: the fence no longer closes). Fix: a new paragraph unless the
   last block is text.
@@ -54,6 +54,10 @@ code after the agent's report; the others are as reported.
   Preview skips a problem at byte 0; MD012 takes a line with only a
   no-break space as blank; `image_loaded` remeasures a stale row after an
   edit (suspected).
+- Left after the fixes (30,000 fuzzed texts, all settle in 4 runs at most),
+  rare: MD031 splits an item starting with a fence on its next line
+  (`-\n  ~~~`); MD009 drops the space in `\ ` at a line end, making a hard
+  break; MD034 in odd emphasis (`_http://_-`).
 - Still open from 2026-12-25: C3 (mode 0600), C4 (missing tests).
 
 Tests to add: the cases above, a chained re-parse fuzz built from
@@ -80,7 +84,7 @@ No regression on ordinary text.
   at depth 1. Dev: 100 notes 0.3 ms, 1,000 2.2-2.7 ms, 3,000 7-9 ms (was
   ~0.05 ms). Fix: accept a note at column 0 after a blank line, and start
   one note earlier.
-- **S2** [ ] MD034 is quadratic on one long line: a URL followed by 16 KB
+- **S2** [x] MD034 is quadratic on one long line: a URL followed by 16 KB
   of `)` takes 418 ms / 2.4 s (background). `url_end` recounts the
   parentheses at each step (v).
 - **S3** [ ] Preview images are only freed all at once (v): ~8 MB per photo

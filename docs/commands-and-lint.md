@@ -95,12 +95,15 @@ data; `message()` and `fix()` (a `Transaction`) are built when asked;
 same text as a wider one are left to the next run), `Config::set(key, on)`
 for `.markdownlint.json` keys (`default`, ID, alias, tag;
 case-insensitive). Rules: MD001, MD009 (2 spaces allowed: `br_spaces`),
-MD010 (code blocks too, tab -> 1 space; no fix in code and HTML blocks, unlike markdownlint: B17), MD012, MD018, MD019, MD022,
+MD010 (code blocks too, tab -> 1 space, but in indentation and after list
+markers to the next multiple of 4 columns, unlike markdownlint, so that lists
+keep their nesting; no fix in code and HTML blocks, unlike markdownlint: B17), MD012, MD018, MD019, MD022,
 MD024 (any two headings with the same text, `siblings_only: false`), MD025 (a
 document starting with an h1, or with a front matter `title:`, has no other h1),
 MD031 and MD058 (blank lines around fences and tables, list items included,
 not yet in block quotes), MD034 (bare `http(s)://`, `www.` URLs and emails
-in text, as GFM autolinks them; the fix wraps them in `<>`, not `www.` ones),
+in text, as GFM autolinks them; the fix wraps them in `<>`, not `www.` ones nor
+what would not be the same link there: `a@b_c.org`, a URL with `\` or `>`),
 MD051 (`#fragment` links and definitions must name a heading anchor, an
 HTML `id`/`name`, `#top` or a `#L12` line; case counts),
 MD032, MD040, MD047. The rules read the shared parse (`lint/src/doc.rs`): its blocks

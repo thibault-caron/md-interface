@@ -228,6 +228,9 @@ fn md010(doc: &Doc, sink: &mut Sink) {
     // `spaces_per_tab` (1) spaces. In code and HTML blocks: reported, not fixed
     // (unlike markdownlint): a Makefile needs its tabs, and a tab-indented
     // code block would become a paragraph.
+    // Tabs in a line's indentation, quote or list markers go to the next
+    // multiple of 4 columns instead (what a tab means there): fewer spaces
+    // would move an item or a paragraph out of its list.
     let spaces = doc.opts.spaces_per_tab;
     for line in doc.body..doc.line_count() {
         if doc.in_code[line] && !doc.opts.tabs_in_code {
@@ -245,11 +248,27 @@ fn md010(doc: &Doc, sink: &mut Sink) {
             let run = bytes[i..].iter().take_while(|&&b| b == b'\t').count();
             let range = start + i..start + i + run;
             let detail = Detail::Column(i as u32 + 1);
-            let fix = fixable.then(|| Fix::new(range.clone(), Insert::Spaces(run as u32 * spaces)));
+            let fix = fixable.then(|| {
+                let width = match block_column(&bytes[..i]) {
+                    Some(column) => run as u32 * 4 - column % 4,
+                    None => run as u32 * spaces,
+                };
+                Fix::new(range.clone(), Insert::Spaces(width))
+            });
             sink.report(range, detail, fix);
             i += run;
         }
     }
+}
+
+/// The column after `prefix`, the start of a line, if it holds only what
+/// can place a block: indentation, `>`, list markers.
+fn block_column(prefix: &[u8]) -> Option<u32> {
+    prefix.iter().try_fold(0, |column, b| match b {
+        b'\t' => Some(column + 4 - column % 4),
+        b' ' | b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9' => Some(column + 1),
+        _ => None,
+    })
 }
 
 fn md012(doc: &Doc, sink: &mut Sink) {
@@ -442,6 +461,7 @@ fn md034(doc: &Doc, sink: &mut Sink) {
     // marks, both in text order: asking the parse for each line's marks
     // cost ~10 us a line.
     let mut urls = Vec::new();
+    let mut tables = doc.tables.iter().peekable();
     for line in doc.body..doc.line_count() {
         let text = doc.line(line);
         let maybe = text.contains("://") || text.contains("www.") || text.contains('@');
@@ -449,8 +469,13 @@ fn md034(doc: &Doc, sink: &mut Sink) {
             continue;
         }
         let start = doc.line_start(line);
+        while tables.peek().is_some_and(|t| t.end <= start) {
+            tables.next();
+        }
+        // (A quoted or nested table's range starts after its line does.)
+        let in_table = tables.peek().is_some_and(|t| t.start < start + text.len());
         urls.extend(
-            bare_urls(text)
+            bare_urls(text, in_table)
                 .into_iter()
                 .map(|u| start + u.start..start + u.end),
         );
@@ -479,17 +504,20 @@ fn md034(doc: &Doc, sink: &mut Sink) {
         if c.peek().is_some_and(|r| r.start <= url.start) {
             continue;
         }
-        let fixable = !doc.text[url.clone()].starts_with("www.");
+        // (After a `\`, the `<` would be plain text.)
+        let escaped = doc.text[..url.start].ends_with('\\');
+        let fixable = !escaped && is_autolink(&doc.text[url.clone()]);
         let fix = fixable.then(|| Fix::new(url.clone(), Insert::Wrap));
         sink.report(url, Detail::None, fix);
     }
 }
 
 /// Byte ranges of GFM "autolink literals" in `line`: `http://`, `https://`,
-/// `www.` URLs and emails, trailing punctuation left out.
-fn bare_urls(line: &str) -> Vec<Range<usize>> {
+/// `www.` URLs and emails, trailing punctuation left out. In a table, a `|`
+/// ends them (the cell).
+fn bare_urls(line: &str, in_table: bool) -> Vec<Range<usize>> {
     let bytes = line.as_bytes();
-    let mut out = Vec::new();
+    let mut out: Vec<Range<usize>> = Vec::new();
     let mut i = 0;
     // Jumps to the bytes a URL or an email can start at; all ASCII, so
     // every slice below is at a character boundary.
@@ -501,7 +529,9 @@ fn bare_urls(line: &str) -> Vec<Range<usize>> {
         if bytes[i] == b'@' {
             if let Some(email) = email_at(line, i) {
                 // Not again from inside it.
-                out.retain(|u: &Range<usize>| u.end <= email.start);
+                while out.last().is_some_and(|u| u.end > email.start) {
+                    out.pop();
+                }
                 i = email.end;
                 out.push(email);
             } else {
@@ -517,7 +547,7 @@ fn bare_urls(line: &str) -> Vec<Range<usize>> {
             .find(|p| bytes.len() > i + p.len() && bytes[i..i + p.len()].eq_ignore_ascii_case(p));
         if let (true, Some(scheme)) = (starts_word, scheme) {
             let after = i + scheme.len();
-            let end = after + url_end(&line[after..]);
+            let end = after + url_end(&line[after..], in_table);
             if end > after {
                 out.push(i..end);
                 i = end;
@@ -529,17 +559,44 @@ fn bare_urls(line: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// Whether `<url>` is an autolink that goes to `url`: a scheme and no `>`
+/// or `\` (kept as is between `<>`, an escape outside), or an email whose
+/// domain is made of letters, digits and inner `-`.
+fn is_autolink(url: &str) -> bool {
+    if url.contains("://") {
+        return !url.contains(['>', '\\']);
+    }
+    url.split_once('@').is_some_and(|(_, host)| {
+        host.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.contains('_')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        })
+    })
+}
+
 /// Length of a URL's part after its scheme: up to a space or `<`, minus
 /// trailing punctuation and unbalanced `)` (GFM's rules).
-fn url_end(s: &str) -> usize {
+fn url_end(s: &str, in_table: bool) -> usize {
     let mut end = s.find([' ', '\t', '<']).unwrap_or(s.len());
+    if in_table {
+        let cell = s[..end]
+            .match_indices('|')
+            .find(|&(i, _)| !s[..i].ends_with('\\'));
+        end = cell.map_or(end, |(i, _)| i);
+    }
+    // `)` without a `(`, counted once: a line can hold thousands.
+    let count = |c| s[..end].matches(c).count();
+    let mut extra = count(')').saturating_sub(count('('));
     loop {
         let t = &s[..end];
         let punct = t.ends_with(['?', '!', '.', ',', ':', '*', '_', '~', '\'', '"']);
-        let unbalanced = t.ends_with(')') && t.matches(')').count() > t.matches('(').count();
+        let unbalanced = extra > 0 && t.ends_with(')');
         if !(punct || unbalanced) {
             return end;
         }
+        extra -= usize::from(unbalanced);
         end -= 1;
     }
 }
@@ -809,6 +866,42 @@ mod tests {
         assert_eq!(found("xhttps://x.io and a/b@c.io\n"), []);
         // Non-ASCII text around: no slicing inside a character.
         assert_eq!(found("Été é https://x.io/é ü ünï@x.org\n"), [("MD034", 1)]);
+        // Reported, not fixed: `<...>` would not be the same link.
+        for t in [
+            "a@b_c.org\n",
+            "a@.d.org\n",
+            "http://x.io/\\_a\n",
+            "http://x.io>a\n",
+            "\\a@b.org\n",
+        ] {
+            assert_eq!(found(t), [("MD034", 1)], "{t}");
+            assert_eq!(fixed(t), t);
+        }
+    }
+
+    #[test]
+    fn md034_stops_at_the_table_cell() {
+        assert_eq!(
+            fixed("| x | y |\n|---|---|\n| http://a.com|2|\n"),
+            "| x | y |\n|---|---|\n| <http://a.com>|2|\n"
+        );
+        assert_eq!(
+            fixed("> | x | http://a.com|\n> |---|---|\n"),
+            "> | x | <http://a.com>|\n> |---|---|\n"
+        );
+        // An escaped `|` is part of the URL; elsewhere any `|` is.
+        let escaped = "| x |\n|---|\n| http://a.com/\\|b |\n";
+        assert_eq!(fixed(escaped), escaped);
+        assert_eq!(fixed("http://a.com/a|b\n"), "<http://a.com/a|b>\n");
+    }
+
+    #[test]
+    fn md034_unbalanced_parentheses() {
+        let end = |s| super::url_end(s, false);
+        assert_eq!(end("x.io/a_(b)"), 10);
+        assert_eq!(end("x.io/a_(b))."), 10);
+        assert_eq!(end("x.io/a)b)"), 8);
+        assert_eq!(end(&format!("x.io{}", ")".repeat(200_000))), 4);
     }
 
     #[test]
@@ -1000,6 +1093,13 @@ mod tests {
             [("MD010", 1), ("MD010", 4)]
         );
         assert_eq!(fixed("a\tb\n"), "a b\n");
+        // Indentation and markers: same columns, so the same lists.
+        assert_eq!(
+            fixed("- a\n\t- b\n\t\t- c\td\n"),
+            "- a\n    - b\n        - c d\n"
+        );
+        assert_eq!(fixed("1. a\n\n\tpara\n"), "1. a\n\n    para\n");
+        assert_eq!(fixed("-\ta\n\n  \tb\n"), "-   a\n\n    b\n");
         // B17: reported in code blocks, but not fixed there.
         let make = "```make\nall:\n\tcc x.c\n```\n";
         assert_eq!(found(make), [("MD010", 3)]);
