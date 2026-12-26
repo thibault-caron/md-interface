@@ -47,6 +47,8 @@ pub(super) struct Doc<'a> {
     pub starts_with_heading: bool,
     /// The front matter has a `title:` (MD025 counts it as an h1).
     pub front_matter_title: bool,
+    /// The most blank lines in a row MD012 lets, if it is on.
+    pub max_blanks: Option<u32>,
 }
 
 pub(super) struct Heading {
@@ -112,6 +114,7 @@ impl<'a> Doc<'a> {
             unquoted_tables: vec![],
             starts_with_heading: false,
             front_matter_title: false,
+            max_blanks: None,
         };
         doc.scan(parsed);
         doc

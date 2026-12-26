@@ -176,7 +176,10 @@ pub(super) fn md029(doc: &Doc, sink: &mut Sink) {
 pub(super) fn md030(doc: &Doc, sink: &mut Sink) {
     let o = &doc.opts.marker_spaces;
     for list in by_list(doc) {
-        let single = list.iter().all(|i| is_one_line(doc, i));
+        // One line each, and none between them.
+        let line = |i: &Item| doc.line_of(i.marker.start);
+        let lines = line(list[list.len() - 1]) - line(list[0]) + 1;
+        let single = lines == list.len() && list.iter().all(|i| is_one_line(doc, i));
         let expected = match (list[0].ordered, single) {
             (false, true) => o.ul_single,
             (false, false) => o.ul_multi,

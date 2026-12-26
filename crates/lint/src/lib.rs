@@ -321,7 +321,9 @@ pub fn lint(text: &str, config: &Config) -> Vec<Diagnostic> {
 /// [`lint`] reading `parsed`, the current parse of `text`. Comments in the
 /// text (`<!-- markdownlint-disable -->`) turn rules on and off too.
 pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnostic> {
-    let doc = Doc::new(text, parsed, &config.options);
+    let mut doc = Doc::new(text, parsed, &config.options);
+    let blanks = rule("MD012").is_some_and(|r| config.is_enabled(r));
+    doc.max_blanks = blanks.then_some(config.options.max_blanks);
     let on = config.enabled.iter().enumerate();
     let on = on.fold(0, |set, (i, &on)| set | comments::Set::from(on) << i);
     let lines = comments::Lines::new(&doc, on);

@@ -397,7 +397,9 @@ pub(super) static RULES: [Rule; 53] = [
 ];
 
 fn md001(doc: &Doc, sink: &mut Sink) {
-    let mut prev: Option<u8> = None;
+    // A front matter `title:` is the h1.
+    let title = doc.front_matter_title && doc.opts.increment_front_matter_title;
+    let mut prev: Option<u8> = title.then_some(1);
     for h in &doc.headings {
         if let Some(p) = prev
             && h.level > p + 1
@@ -599,14 +601,14 @@ fn md013(doc: &Doc, sink: &mut Sink) {
     let links = link_lines(doc, &kind);
     for (line, &kind) in kind.iter().enumerate().skip(doc.body) {
         let (limit, checked) = match kind {
-            1 => (o.heading_limit, o.headings),
-            2 => (o.code_limit, o.code_blocks),
+            1 => (o.heading_limit.unwrap_or(o.limit), o.headings),
+            2 => (o.code_limit.unwrap_or(o.limit), o.code_blocks),
             3 => (o.limit, o.tables),
             _ => (o.limit, true),
         };
         let text = doc.line(line);
         // Bytes >= chars: most lines stop here without counting.
-        if !checked || text.len() <= limit as usize {
+        if !checked || limit == 0 || text.len() <= limit as usize {
             continue;
         }
         let Some((cut, _)) = text.char_indices().nth(limit as usize) else {
@@ -618,6 +620,8 @@ fn md013(doc: &Doc, sink: &mut Sink) {
         if (!o.strict && !cuttable)
             || is_reference_definition(text)
             || links.binary_search(&line).is_ok()
+            // (A bare URL is a link too.)
+            || (matches!(kind, 1 | 3) && !bare_urls(text, kind == 3).is_empty())
         {
             continue;
         }
@@ -749,10 +753,12 @@ fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>, above: i64, be
             actual: have,
             side: Some(side),
         };
-        let fix = Fix::new(at..at, Insert::Newlines(want as u32 - have));
+        // (No more than MD012 lets: their fixes would undo each other.)
+        let most = doc.max_blanks.map_or(want as u32, |m| m.min(want as u32));
+        let fix = (most > have).then(|| Fix::new(at..at, Insert::Newlines(most - have)));
         let below = side == "Below" && !heading;
         let line = if below { last } else { first };
-        sink.report(doc.line_range(line), detail, Some(fix));
+        sink.report(doc.line_range(line), detail, fix);
     };
     if first > doc.body
         && let Some(have) = count(&mut (doc.body..first).rev(), above)
@@ -875,13 +881,20 @@ fn bare_urls(line: &str, in_table: bool) -> Vec<Range<usize>> {
             }
             continue;
         }
-        // A URL starts a word, or follows `*`, `_`, `~` or `(`.
-        let starts_word =
-            i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b'*' | b'_' | b'~' | b'(');
+        // `http` follows anything but a letter (`"`, `|`, `见`...); `www.`
+        // starts a word or a quote's text, or follows one of these.
+        let before = i.checked_sub(1).map(|p| bytes[p]);
+        let starts = match bytes[i] {
+            b'h' | b'H' => before.is_none_or(|b| !b.is_ascii_alphabetic()),
+            _ => {
+                before.is_none_or(|b| b" \t*_~([]".contains(&b))
+                    || line[..i].trim_matches([' ', '>']).is_empty()
+            }
+        };
         let scheme = [&b"https://"[..], b"http://", b"www."]
             .into_iter()
             .find(|p| bytes.len() > i + p.len() && bytes[i..i + p.len()].eq_ignore_ascii_case(p));
-        if let (true, Some(scheme)) = (starts_word, scheme) {
+        if let (true, Some(scheme)) = (starts, scheme) {
             let after = i + scheme.len();
             let end = after + url_end(&line[after..], in_table);
             if end > after {
@@ -1092,6 +1105,14 @@ mod tests {
         );
         // The first heading may be any level.
         assert_eq!(found("## A\n\n### B\n"), []);
+        // Not after a front matter title.
+        let titled = "---\ntitle: T\n---\n\n### A\n";
+        assert_eq!(found(titled), [("MD001", 5)]);
+        let mut off = crate::Config::from_keys([("default", false), ("MD001", true)]);
+        let none = crate::OptionValue::Str(String::new());
+        off.set_option("MD001", "front_matter_title", &none)
+            .unwrap();
+        assert!(crate::lint(titled, &off).is_empty());
     }
 
     #[test]
@@ -1168,6 +1189,13 @@ mod tests {
         assert_eq!(found(ok), []);
         let html = "<a href=\"https://h.io\">h</a>\n";
         assert_eq!(found(html), [("MD033", 1)]);
+        // After anything but a letter.
+        assert_eq!(
+            fixed("\"http://a.io\" 见http://b.io [x]:http://c.io\n"),
+            "\"<http://a.io>\" 见<http://b.io> [x]:<http://c.io>\n"
+        );
+        assert_eq!(found("\"www.a.io\"\n"), []);
+        assert_eq!(found(">www.a.io\n"), [("MD034", 1)]);
         // Inside a word or a path: not a URL start.
         assert_eq!(found("xhttps://x.io and a/b@c.io\n"), []);
         // Non-ASCII text around: no slicing inside a character.
@@ -1194,6 +1222,10 @@ mod tests {
         assert_eq!(
             fixed("> | x | http://a.com|\n> |---|---|\n"),
             "> | x | <http://a.com>|\n> |---|---|\n"
+        );
+        assert_eq!(
+            fixed("|x|y|\n|-|-|\n|http://a.com|2|\n"),
+            "|x|y|\n|-|-|\n|<http://a.com>|2|\n"
         );
         // An escaped `|` is part of the URL; elsewhere any `|` is.
         let escaped = "| x |\n|---|\n| http://a.com/\\|b |\n";
@@ -1274,6 +1306,24 @@ mod tests {
             .unwrap();
         assert!(crate::lint(&code, &config).is_empty());
         assert!(crate::lint(&text, &config).is_empty());
+        // Headings and code too, unless they have their own; 0: off.
+        let limits = |options: &[(&str, i64)], text: &str| {
+            let mut config = crate::Config::from_keys([("default", false), ("MD013", true)]);
+            for (name, n) in options {
+                let n = crate::OptionValue::Int(*n);
+                config.set_option("MD013", name, &n).unwrap();
+            }
+            crate::lint(text, &config).len()
+        };
+        let all = format!("# {long}\n\n{long}\n\n```txt\n{long}\n```\n");
+        assert_eq!(limits(&[], &all), 3);
+        assert_eq!(limits(&[], &format!("# http://a.io {long}\n")), 0);
+        assert_eq!(limits(&[("line_length", 100)], &all), 0);
+        assert_eq!(limits(&[("line_length", 0)], &all), 0);
+        assert_eq!(
+            limits(&[("line_length", 0), ("heading_line_length", 80)], &all),
+            1
+        );
     }
 
     /// Footnotes (references, one- and multi-paragraph definitions, one

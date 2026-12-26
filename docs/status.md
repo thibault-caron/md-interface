@@ -39,8 +39,8 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Known problems
 
-- Last review: steps 1-3 of its plan (below) done; next, step 4: MD013's
-  `line_length` misses headings and code, `"enabled": false` is ignored.
+- Last review: steps 1-4 of its plan (below) done; next, step 5: less code,
+  docs that no longer match.
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).

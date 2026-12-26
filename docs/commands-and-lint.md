@@ -157,13 +157,16 @@ markdownlint, `"MD013": { "line_length": 100 }`, in `.markdownlint.json`
 or the user's `"lint": { "rules" }`. Read by `main_area/src/markdownlint.rs`
 (`mdi_lint` takes `OptionValue`s, no JSON). Supported: MD009 `br_spaces`,
 `strict`; MD010 `code_blocks`, `spaces_per_tab`; MD012 `maximum`; MD013
-`line_length`, `heading_line_length`, `code_block_line_length`,
+`line_length` (0: off), `heading_line_length`, `code_block_line_length`
+(both like `line_length` unless set),
 `code_blocks`, `tables`, `headings`, `strict`; MD022 `lines_above`,
-`lines_below` (numbers, not per-level lists); MD024 `siblings_only`; MD025
+`lines_below` (numbers, not per-level lists; the fix adds no more blank lines
+than MD012 lets); MD001 `front_matter_title`; MD024 `siblings_only`; MD025
 `level`, `front_matter_title` (`""` only: no regex); MD031 `list_items`;
 MD040 `allowed_languages`, `language_only`; MD051 `ignore_case`. A bad or
 unsupported option is shown once in the lint banner (the default stays);
-options of rules we don't have yet are ignored silently.
+options of rules we don't have yet are ignored silently. `"enabled": false`
+among a rule's options turns it off; `"severity"` does nothing.
 
 **Rules added 2026-12-26** (`lint/src/rules/`), compared with markdownlint
 0.42 on 600 real files and thousands of generated ones: MD003, MD004,
@@ -207,7 +210,8 @@ rows with a link never count. No fix. Not yet: `stern`.
 All 53 of markdownlint's rules are there. Compared line by line with
 markdownlint 0.42 on 1100 real files, 1800 generated tables and 3500 other
 generated files, with three sets of options. Their options are all read,
-but for those said below.
+but for those under "Not yet". One more difference: MD034 also reports a URL
+after a `[` not closed yet (`[see http://a.io]`).
 
 | Rules | File in `lint/src/rules/` | Fix |
 |---|---|---|
@@ -237,7 +241,8 @@ but for those said below.
   text is not read as markdown (MD033, MD044); tables are those of our
   parser (a table right under a line of text is not one).
 
-**Not yet:** MD010 `ignore_code_languages`, MD009 `list_item_empty_lines`,
+**Not yet:** MD009 `code_blocks`, MD022 `include_front_matter`, MD051
+`ignored_pattern`, MD010 `ignore_code_languages`, MD009 `list_item_empty_lines`,
 regex options (`front_matter_title`, MD043's `%` patterns and `^` loops),
 MD054's fix, headings/lists inside block quotes and list items
 for MD022/MD023/MD031/MD032,

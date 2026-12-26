@@ -99,6 +99,26 @@ fn md033_html() {
     assert_eq!(run("MD033", &options, text).0, [1, 1, 3, 4]);
 }
 
+/// MD022 asks for more blank lines than MD012 lets: the fixes settle.
+#[test]
+fn md022_and_md012_settle() {
+    let mut config = crate::Config::default();
+    let two = OptionValue::Int(2);
+    config.set_option("MD022", "lines_above", &two).unwrap();
+    let fix = |text: &str, config: &crate::Config| {
+        let tx = crate::fix_all(&crate::lint(text, config));
+        match tx.compose(text) {
+            Some((at, new)) => format!("{}{new}{}", &text[..at.start], &text[at.end..]),
+            None => text.to_string(),
+        }
+    };
+    let text = "# T\n\na\n\n## B\n";
+    assert_eq!(fix(text, &config), text);
+    assert_eq!(fix("# T\n\na\n## B\n", &config), text);
+    config.set("MD012", false);
+    assert_eq!(fix(text, &config), "# T\n\na\n\n\n## B\n");
+}
+
 /// Rules that look at the line of each mark: one pass, also on the last
 /// line (nothing after it says where it ends).
 #[test]

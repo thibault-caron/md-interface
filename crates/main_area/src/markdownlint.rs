@@ -38,10 +38,12 @@ pub fn parse(text: &str) -> Result<Vec<(String, Value)>, String> {
 /// The config these keys make, and what was wrong in them. `false` /
 /// `null` turn a key off; `true`, an options object or a severity string
 /// (`"warning"`) turn it on, `default` first (as markdownlint). An options
-/// object also sets the rule's options. Options of rules we don't have
+/// object also sets the rule's options; `"enabled": false` in it turns the
+/// rule off, `"severity"` does nothing. Options of rules we don't have
 /// yet are ignored without a warning.
 pub fn config(keys: &[(String, Value)]) -> (Config, Vec<String>) {
-    let on = |v: &Value| !matches!(v, Value::Bool(false) | Value::Null);
+    let off = |v: &Value| matches!(v, Value::Bool(false) | Value::Null);
+    let on = |v: &Value| !off(v) && !v.get("enabled").is_some_and(off);
     let mut config = Config::from_keys(keys.iter().map(|(k, v)| (k.as_str(), on(v))));
     let mut warnings = Vec::new();
     for (key, value) in keys {
@@ -52,6 +54,9 @@ pub fn config(keys: &[(String, Value)]) -> (Config, Vec<String>) {
             continue;
         }
         for (name, value) in options {
+            if name == "enabled" || name == "severity" {
+                continue;
+            }
             let result = option_value(value)
                 .map_err(|e| format!("{key}.{name}: {e}"))
                 .and_then(|v| config.set_option(key, name, &v));
@@ -122,6 +127,16 @@ mod tests {
         let html = mdi_lint::lint("# a<br>b <i>c</i>\n", &config);
         let html = html.iter().filter(|d| d.rule.id == "MD033");
         assert_eq!(html.count(), 1);
+    }
+
+    #[test]
+    fn enabled_and_severity_in_an_object() {
+        let keys = r#"{ "MD009": { "enabled": false, "br_spaces": 3 },
+            "MD010": { "enabled": true, "severity": "warning" } }"#;
+        let (config, warnings) = config(&parse(keys).unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!config.is_enabled(mdi_lint::rule("MD009").unwrap()));
+        assert!(config.is_enabled(mdi_lint::rule("MD010").unwrap()));
     }
 
     /// Our default (settings): MD013 off; the user's key after it wins.

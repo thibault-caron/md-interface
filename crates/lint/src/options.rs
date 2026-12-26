@@ -33,6 +33,8 @@ pub(crate) struct Options {
     pub siblings_only: bool,
     /// MD025 `level`: the title's level.
     pub title_level: u8,
+    /// MD001 `front_matter_title` (as MD025's).
+    pub increment_front_matter_title: bool,
     /// MD025 `front_matter_title`: a front matter `title:` counts as the
     /// title. Only the default pattern or `""` (off): we have no regex.
     pub front_matter_title: bool,
@@ -115,9 +117,11 @@ pub(crate) struct LinkStyles {
 
 #[derive(Clone, Debug)]
 pub(crate) struct LineLength {
+    /// 0: off, here and below.
     pub limit: u32,
-    pub heading_limit: u32,
-    pub code_limit: u32,
+    /// `None`: like `limit`.
+    pub heading_limit: Option<u32>,
+    pub code_limit: Option<u32>,
     pub code_blocks: bool,
     pub tables: bool,
     pub headings: bool,
@@ -147,6 +151,7 @@ impl Default for Options {
             heading_lines_below: 1,
             siblings_only: false,
             title_level: 1,
+            increment_front_matter_title: true,
             front_matter_title: true,
             fence_list_items: true,
             allowed_languages: Vec::new(),
@@ -171,8 +176,8 @@ impl Default for Options {
             strong_style: "",
             line_length: LineLength {
                 limit: 80,
-                heading_limit: 80,
-                code_limit: 80,
+                heading_limit: None,
+                code_limit: None,
                 code_blocks: true,
                 tables: true,
                 headings: true,
@@ -310,6 +315,7 @@ impl Options {
             ("MD022", "lines_below") => self.heading_lines_below = lines()?,
             ("MD024", "siblings_only") => self.siblings_only = flag()?,
             ("MD025", "level") => self.title_level = count(6)?.max(1) as u8,
+            ("MD001", "front_matter_title") => self.increment_front_matter_title = title_pattern()?,
             ("MD025", "front_matter_title") => self.front_matter_title = title_pattern()?,
             ("MD031", "list_items") => self.fence_list_items = flag()?,
             ("MD040", "allowed_languages") => match value {
@@ -319,8 +325,8 @@ impl Options {
             ("MD040", "language_only") => self.language_only = flag()?,
             ("MD051", "ignore_case") => self.fragment_ignore_case = flag()?,
             ("MD013", "line_length") => ll.limit = count(100_000)?,
-            ("MD013", "heading_line_length") => ll.heading_limit = count(100_000)?,
-            ("MD013", "code_block_line_length") => ll.code_limit = count(100_000)?,
+            ("MD013", "heading_line_length") => ll.heading_limit = Some(count(100_000)?),
+            ("MD013", "code_block_line_length") => ll.code_limit = Some(count(100_000)?),
             ("MD013", "code_blocks") => ll.code_blocks = flag()?,
             ("MD013", "tables") => ll.tables = flag()?,
             ("MD013", "headings") => ll.headings = flag()?,
