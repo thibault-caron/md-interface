@@ -179,6 +179,10 @@ shows). Point 2 is `incremental.rs`:
   paragraphs can't run past such a point, so its parse doesn't depend on
   what comes before. Unclosed code fences / HTML blocks can: if a block of
   the window reaches its end, the window grows to the next safe point.
+- A footnote definition at column 0 after a blank line is a safe point too
+  (as a start, only when another block starts between it and the edit), so
+  a long list of notes is not one window. Its block's range starts at
+  `[^label]:`.
 - Link reference definitions (`[x]: url`) aren't blocks but affect links
   anywhere: the window is parsed knowing the labels defined outside it
   (pulldown-cmark's broken-link callback), and if the labels defined inside

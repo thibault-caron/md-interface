@@ -51,13 +51,24 @@ pub(crate) struct RefDef {
     pub(crate) range: Range<usize>,
     /// Normalized (see [`normalize_label`]).
     pub(crate) label: String,
-    pub(crate) url: String,
+    pub(crate) dest: Dest,
 }
+
+/// Where a reference definition leads.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Dest {
+    pub(crate) url: Box<str>,
+    /// Shown for images (`![alt][label]`).
+    pub(crate) title: Box<str>,
+}
+
+/// Reference definitions by normalized label.
+pub(crate) type Labels = HashMap<String, Dest>;
 
 /// Parses the whole `text`.
 pub fn parse(text: &str) -> Parsed {
     let chunks = crate::parallel::chunks(text)
-        .unwrap_or_else(|| parse_window(text, &HashMap::new(), true).flat.into_chunks());
+        .unwrap_or_else(|| parse_window(text, &Labels::new(), true).flat.into_chunks());
     Parsed { tree: tree(chunks) }
 }
 
@@ -70,7 +81,8 @@ pub(crate) struct Window {
     pub(crate) asked: HashSet<String>,
     /// A footnote reference touches a link's brackets: whether its
     /// definition is in the slice changes how they pair, so only a parse
-    /// of the whole text is right (see `footnotes.rs`).
+    /// of the whole text is right (see `footnotes.rs`). Same for a label
+    /// with spaces.
     pub(crate) footnote_unsure: bool,
 }
 
@@ -83,14 +95,10 @@ impl std::ops::Deref for Window {
 }
 
 /// Parses `window`, a slice of the text. `known_labels` are the reference
-/// definitions found outside it (normalized label -> url), so `[label]`
+/// definitions found outside it (their url and title), so `[label]`
 /// inside it is still a link, to the right url. `at_start`: the slice
 /// starts the text, so it may begin with front matter.
-pub(crate) fn parse_window(
-    window: &str,
-    known_labels: &HashMap<String, String>,
-    at_start: bool,
-) -> Window {
+pub(crate) fn parse_window(window: &str, known_labels: &Labels, at_start: bool) -> Window {
     // pulldown-cmark reads the markdown after the front matter; its ranges
     // are shifted back by `base`.
     let base = if at_start {
@@ -102,9 +110,9 @@ pub(crate) fn parse_window(
     let mut asked = HashSet::new();
     let callback = |link: BrokenLink| {
         let label = normalize_label(&link.reference);
-        let url = known_labels.get(&label);
+        let dest = known_labels.get(&label);
         asked.insert(label);
-        url.map(|url| (CowStr::Borrowed(url.as_str()), CowStr::Borrowed("")))
+        dest.map(|d| (CowStr::Borrowed(&d.url), CowStr::Borrowed(&d.title)))
     };
     let parser = Parser::new_with_broken_link_callback(&window[base..], options(), Some(callback));
     let mut defs: Vec<RefDef> = parser
@@ -113,7 +121,10 @@ pub(crate) fn parse_window(
         .map(|(label, def)| RefDef {
             range: shifted(def.span.clone()),
             label: normalize_label(label),
-            url: def.dest.to_string(),
+            dest: Dest {
+                url: (&*def.dest).into(),
+                title: def.title.as_deref().unwrap_or_default().into(),
+            },
         })
         .collect();
     defs.sort_by_key(|d| d.range.start);
@@ -129,21 +140,29 @@ pub(crate) fn parse_window(
     // Up to two events read ahead (an undefined footnote reference).
     let mut ahead: VecDeque<(Event, Range<usize>)> = VecDeque::new();
     while let Some((event, range)) = ahead.pop_front().or_else(|| events.next()) {
-        if cfg!(feature = "gfm") && matches!(&event, Event::Text(t) if &**t == "[") {
+        if cfg!(feature = "gfm") && matches!(&event, Event::Text(t) if matches!(&**t, "[" | "![")) {
             while ahead.len() < 2 {
                 match events.next() {
                     Some(e) => ahead.push_back(e),
                     None => break,
                 }
             }
+            b.footnote_unsure |= matches!(ahead.front(), Some((Event::Text(t), _))
+                if t.starts_with('^') && t.contains(char::is_whitespace));
             if let [(Event::Text(label), _), (Event::Text(close), end)] = ahead.make_contiguous()
                 && &**close == "]"
                 && let Some(label) = crate::footnotes::label_of(label)
             {
                 b.footnote_unsure |= b.link.is_some() || b.image_depth > 0;
                 let reference = Event::FootnoteReference(CowStr::from(label.to_string()));
-                let range = range.start..end.end;
+                let mut range = range.start..end.end;
                 ahead.clear();
+                // `![^1]`: a `!`, then the reference.
+                if matches!(&event, Event::Text(t) if t.starts_with('!')) {
+                    let bang = range.start..range.start + 1;
+                    b.event(Event::Text("!".into()), shifted(bang));
+                    range.start += 1;
+                }
                 b.event(reference, shifted(range));
                 continue;
             }
@@ -245,17 +264,20 @@ impl<'a> Builder<'a> {
 
     /// Starts a block, unless one is open already. The first block of a list
     /// item becomes a `ListItem` with the item's marker.
-    fn start(&mut self, kind: BlockKind, range: Range<usize>) {
+    fn start(&mut self, kind: BlockKind, mut range: Range<usize>) {
         if self.open.is_some() {
             return;
         }
         let kind = match kind {
             BlockKind::Paragraph => match self.footnote.take() {
-                Some((label, _)) => BlockKind::Footnote(label),
+                Some((label, at)) => {
+                    range.start = at;
+                    BlockKind::Footnote(label)
+                }
                 None => kind,
             },
             _ => {
-                self.push_footnote_label(range.start);
+                self.push_footnote_label();
                 kind
             }
         };
@@ -281,9 +303,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Same for a footnote whose first content is not a paragraph: its label
-    /// becomes an empty block at `at`.
-    fn push_footnote_label(&mut self, at: usize) {
-        if let Some((label, _)) = self.footnote.take() {
+    /// becomes an empty block where the definition starts.
+    fn push_footnote_label(&mut self) {
+        if let Some((label, at)) = self.footnote.take() {
             self.push_block(BlockKind::Footnote(label), at..at, Inlines::default());
         }
     }
@@ -603,6 +625,7 @@ impl<'a> Builder<'a> {
                 let rule = self.trim_end(range.clone());
                 self.mark(rule, MarkKind::Rule);
                 self.flush();
+                self.push_footnote_label();
                 if let Some(marker) = self.marker.take() {
                     self.push_marker(marker, range.start);
                 }
@@ -656,6 +679,7 @@ impl<'a> Builder<'a> {
             }
             Tag::BlockQuote(_) => {
                 self.flush();
+                self.push_footnote_label();
                 self.quote = self.quote.saturating_add(1);
                 self.mark_quote(&range, self.quote);
             }
@@ -666,7 +690,7 @@ impl<'a> Builder<'a> {
                     self.list_ranges.push(range.start..range.start + len);
                 }
                 // Before the items, and at the footnote's own depth.
-                self.push_footnote_label(range.start);
+                self.push_footnote_label();
                 self.lists.push(first);
             }
             Tag::Item => {
@@ -685,7 +709,7 @@ impl<'a> Builder<'a> {
             Tag::Table(aligns) => {
                 self.mark_table(range.clone());
                 self.flush();
-                self.push_footnote_label(range.start);
+                self.push_footnote_label();
                 if let Some(marker) = self.marker.take() {
                     self.push_marker(marker, range.start);
                 }
@@ -788,10 +812,8 @@ impl<'a> Builder<'a> {
             | TagEnd::MetadataBlock(_) => self.flush(),
             TagEnd::FootnoteDefinition => {
                 self.flush();
-                if let Some((_, at)) = self.footnote {
-                    // Empty definition: still show its label.
-                    self.push_footnote_label(at);
-                }
+                // Empty definition: still show its label.
+                self.push_footnote_label();
                 self.footnotes = self.footnotes.saturating_sub(1);
             }
             TagEnd::BlockQuote(_) => {
@@ -1169,8 +1191,17 @@ mod tests {
         let table = got("[^1]: | a |\n    |---|\n");
         assert_eq!(table[0], note(1, ""));
         assert!(matches!(table[1].0, BlockKind::Table(_)));
+        let rule = got("[^1]: ---\n");
+        assert_eq!(rule, [note(1, ""), (BlockKind::Rule, 1, "".into())]);
+        let quote = got("[^1]: > a\n");
+        assert_eq!(quote, [note(1, ""), (BlockKind::Paragraph, 1, "a".into())]);
         // Wherever a chunk is cut (every 32 blocks), its blocks are in order.
-        for nested in ["- [^1]:", "|\n[^1]:-", "[^1]: | a |\n    |---|"] {
+        for nested in [
+            "- [^1]:",
+            "|\n[^1]:-",
+            "[^1]: | a |\n    |---|",
+            "[^1]: ---",
+        ] {
             for before in 28..36 {
                 for after in 26..34 {
                     let text = "p\n\n".repeat(before) + nested + "\n\n" + &"q\n\n".repeat(after);

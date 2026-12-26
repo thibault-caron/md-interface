@@ -25,7 +25,7 @@ use sum_tree::{Bias, ContextLessSummary, Cursor, Dimension, SeekTarget, SumTree}
 
 use crate::Parsed;
 use crate::model::{Block, BlockKind, Mark, MarkKind};
-use crate::parse::RefDef;
+use crate::parse::{Dest, RefDef};
 
 /// Most blocks in a chunk. An edit copies the blocks of the (one or two)
 /// chunks it touches, so this sets the cost of a key. Measured on 6.5 MB,
@@ -614,9 +614,9 @@ fn block_fields(p: &Parsed) -> Vec<BlockFields<'_>> {
         .collect()
 }
 
-fn def_fields(p: &Parsed) -> Vec<(usize, usize, &str, &str)> {
+fn def_fields(p: &Parsed) -> Vec<(usize, usize, &str, &Dest)> {
     p.defs()
-        .map(|(at, d)| (at, d.range.len(), d.label.as_str(), d.url.as_str()))
+        .map(|(at, d)| (at, d.range.len(), d.label.as_str(), &d.dest))
         .collect()
 }
 

@@ -15,16 +15,12 @@
 //! labels (and urls) defined outside it, and if the ones inside it changed,
 //! the caller has to parse the whole text again.
 
-use std::{
-    borrow::Cow,
-    collections::{HashMap, HashSet},
-    ops::Range,
-};
+use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use crate::Parsed;
 use crate::blocks::is_heading;
 use crate::model::{Block, BlockKind};
-use crate::parse::parse_window;
+use crate::parse::{Dest, Labels, parse_window};
 
 /// Read access to the text being re-parsed. [`Parsed::reparse`] reads only
 /// its length, the window it parses and a few bytes around the window's
@@ -156,14 +152,26 @@ impl Parsed {
         // Start: the last safe block starting at or before the change. Not
         // right after a list: the edit may turn the block into an item that
         // joins that list (items can be separated by blank lines).
+        // A footnote definition is safe, whatever comes before, once its
+        // first line is before the change: another block starts on a line
+        // of its own between them (`below`).
+        let mut below = false;
         let mut at = self.block_ix_before(head);
         while let Some(ix) = at {
             let b = self.block(ix).expect("an existing block");
+            if head - b.range.start.min(head) > max_window {
+                return None;
+            }
+            let own_line = blank_line_before(text, b.range.start).is_some();
+            if below && own_line && top_level_note(&b) {
+                break;
+            }
+            below |= own_line;
             let after_list = ix
                 .checked_sub(1)
                 .and_then(|p| self.block(p))
                 .is_some_and(|p| p.depth > 0);
-            if top_level(&b) && !after_list && blank_line_before(text, b.range.start).is_some() {
+            if own_line && top_level(&b) && !after_list {
                 break;
             }
             at = ix.checked_sub(1);
@@ -187,7 +195,7 @@ impl Parsed {
                         // The blank line's first `\n` must be old text:
                         // a blank line the edit made does not make the
                         // block after it safe in the old parse.
-                        top_level(b)
+                        (top_level(b) || top_level_note(b))
                             && blank_line_before(text, shift(b.range.start))
                                 .is_some_and(|p| p > new_end)
                     })
@@ -203,16 +211,16 @@ impl Parsed {
 
             // Definitions in the old window's text, and outside it.
             let old_window = start..old_window_end;
-            let mut old_labels: HashSet<(&str, &str)> = HashSet::new();
+            let mut old_labels: HashSet<(&str, &Dest)> = HashSet::new();
             // The first definition of a label wins.
-            let mut known: HashMap<String, String> = HashMap::new();
+            let mut known = Labels::new();
             for (pos, d) in self.defs() {
                 if old_window.contains(&pos) {
-                    old_labels.insert((&d.label, &d.url));
+                    old_labels.insert((&d.label, &d.dest));
                 } else {
                     known
                         .entry(d.label.clone())
-                        .or_insert_with(|| d.url.clone());
+                        .or_insert_with(|| d.dest.clone());
                 }
             }
 
@@ -233,10 +241,10 @@ impl Parsed {
                 continue;
             }
 
-            let new_labels: HashSet<(&str, &str)> = window
+            let new_labels: HashSet<(&str, &Dest)> = window
                 .defs
                 .iter()
-                .map(|d| (d.label.as_str(), d.url.as_str()))
+                .map(|d| (d.label.as_str(), &d.dest))
                 .collect();
             if old_labels != new_labels || window.footnote_unsure {
                 return None;
@@ -283,6 +291,12 @@ impl Parsed {
 /// Not inside a list or a quote.
 fn top_level(b: &Block) -> bool {
     b.depth == 0 && b.quote == 0
+}
+
+/// A footnote definition not inside anything. At column 0 after a blank
+/// line, it ends what comes before, notes and lists included.
+fn top_level_note(b: &Block) -> bool {
+    b.depth == 1 && b.quote == 0 && matches!(b.kind, BlockKind::Footnote(_))
 }
 
 /// If `pos` is at column 0 of a non-indented line, right after a blank line
@@ -394,7 +408,10 @@ mod tests {
         for pos in boundaries(&doc) {
             for s in ["x", "\n\n", "```\n", "<!--", "- ", "[a]: b\n"] {
                 let done = check(&doc, pos..pos, s);
-                assert!(done || s.contains("]:"), "gave up: {pos} {s:?}");
+                // (`[^- 1]`, `[^1- ]`: a label with a space.)
+                let label = doc[..pos].rfind("[^").map(|i| &doc[i..pos]);
+                let spaced = s == "- " && label.is_some_and(|l| !l.contains(']'));
+                assert!(done || s.contains("]:") || spaced, "gave up: {pos} {s:?}");
             }
         }
     }
@@ -507,6 +524,123 @@ mod tests {
                 assert_eq!(parsed, parse(&text), "insert {insert:?} at {at}\n{text}");
             }
         }
+    }
+
+    /// Random edits of random texts, one after the other (xorshift, fixed
+    /// seeds), built from what may depend on text far away.
+    #[test]
+    fn random_chained_edits_match_full_parse() {
+        const PARTS: &[&str] = &[
+            "para\n\n",
+            "x",
+            " ",
+            "\n",
+            "\n\n",
+            "    ",
+            "é日",
+            "*",
+            "`",
+            "\\",
+            "!",
+            "[",
+            "]",
+            "^",
+            "# H\n\n",
+            "===\n",
+            "---\n",
+            "- a\n",
+            "- \n",
+            "* b\n\n",
+            "1. one\n",
+            "> q\n",
+            "```\n",
+            "| a |\n|---|\n| 1 |\n\n",
+            "<div>\n",
+            "</div>\n\n",
+            "<!--",
+            "-->",
+            "a\r\n\r\nb\r\n",
+            "[^1]",
+            "[^n]",
+            "![^1]",
+            "[^a b]",
+            "[^1](u)",
+            "[^1]: ",
+            "\n\n[^1]: note\n\n",
+            "\n\n[^n]: long\n\n    more\n\n",
+            "[^2]:\n",
+            "[^1]: - li\n",
+            "    - deep\n",
+            "\n\n[^a b]: sp\n\n",
+            "\n\n- [^1]: in list\n\n",
+            "\n\n> [^n]: quoted\n\n",
+            "[ref]",
+            "![i][ref]",
+            "\n\n![i][ref]\n\n",
+            "\n\n[ref]: u\n\n",
+            "\n\n[ref]: v 'T'\n\n",
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut below = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as usize % n
+        };
+        let mut reparsed = 0;
+        for _ in 0..400 {
+            let mut text: String = (0..12).map(|_| PARTS[below(PARTS.len())]).collect();
+            let mut parsed = parse(&text);
+            for _ in 0..12 {
+                let b = boundaries(&text);
+                let from = below(b.len());
+                let to = (from + [0, 0, 1, 6][below(4)]).min(b.len() - 1);
+                let insert = PARTS[below(PARTS.len())];
+                let before = text.clone();
+                text.replace_range(b[from]..b[to], insert);
+                let mut change = Change::NONE;
+                change.note(b[from], b[from] + insert.len(), text.len());
+                if parsed.reparse(text.as_str(), change, usize::MAX).is_some() {
+                    reparsed += 1;
+                } else {
+                    parsed = parse(&text);
+                }
+                assert_eq!(parsed, parse(&text), "{before:?}\n-> {text:?}");
+            }
+        }
+        assert!(reparsed > 2000, "{reparsed}");
+    }
+
+    #[test]
+    fn definitions_far_away() {
+        let doc =
+            "a![^1] b\n\n![i][r]\n\nc[^a b] d\n\nend\n\n[^1]: n\n\n[^a b]: s\n\n[r]: u \"T\"\n";
+        assert!(check(doc, 1..1, "x"));
+        assert!(check(doc, 11..11, "x"));
+        // A label with spaces: only the full parse knows.
+        assert!(!check(
+            doc,
+            doc.find(" d").unwrap()..doc.find(" d").unwrap(),
+            "x"
+        ));
+        // The title changes the image, far away.
+        let title = doc.find("T\"").unwrap();
+        assert!(!check(doc, title..title, "x"));
+    }
+
+    #[test]
+    fn edit_among_footnotes_reparses_few_blocks() {
+        let notes: String = (0..1000).map(|i| format!("[^{i}]: note {i}\n\n")).collect();
+        let text = format!("Text[^1]\n\n{notes}");
+        let mut parsed = parse(&text);
+        let at = text.find("note 500").unwrap();
+        let mut new = text.clone();
+        new.insert_str(at, "zz");
+        let mut change = Change::NONE;
+        change.note(at, at + 2, new.len());
+        let splice = parsed.reparse(&new, change, 1 << 20).unwrap();
+        assert!(splice.old.len() <= 3, "{splice:?}");
+        assert_eq!(parsed, parse(&new));
     }
 
     #[test]

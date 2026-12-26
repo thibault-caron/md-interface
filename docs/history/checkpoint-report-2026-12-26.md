@@ -12,7 +12,7 @@ code after the agent's report; the others are as reported.
 
 1. [x] Crashes: C1, C2, C7, C10.
 2. [x] Fixes that damage text: C3, C4, C5, C6, with S2 (same code as C3-C4).
-3. [ ] Parser: C8 with S1 (both in the re-parse window), C9.
+3. [x] Parser: C8 with S1 (both in the re-parse window), C9.
 4. [ ] Docs, names, less code: D1-D6, L1-L4.
 5. [ ] Image memory: S3.
 
@@ -41,10 +41,10 @@ code after the agent's report; the others are as reported.
   last block is text.
 - **C7** [x] (v) `[^18446744073709551615]` overflows `next_number` (panics
   in dev builds).
-- **C8** [ ] (v) Re-parse and parallel parse differ from a full parse when
+- **C8** [x] (v) Re-parse and parallel parse differ from a full parse when
   the definition is outside the window: `Wow![^1]`, `[^a b]`, and the title
   of `![a][r]` (`RefDef` has none).
-- **C9** [ ] (v) The hover pop-up shows a list that follows the note: an
+- **C9** [x] (v) The hover pop-up shows a list that follows the note: an
   item and a note both have depth 1 (`footnote_blocks`).
 - **C10** [x] (v) MD022 `lines_above` / `lines_below` have no upper limit:
   4294967296 panics (dev), 100000000 inserts 100 MB of newlines.
@@ -79,11 +79,14 @@ Same generated files on both versions; not comparable with older reports.
 
 No regression on ordinary text.
 
-- **S1** [ ] Typing among footnote definitions re-parses the whole run of
+- **S1** [x] Typing among footnote definitions re-parses the whole run of
   notes on the UI thread: `top_level` (`incremental.rs`) (v) refuses blocks
   at depth 1. Dev: 100 notes 0.3 ms, 1,000 2.2-2.7 ms, 3,000 7-9 ms (was
   ~0.05 ms). Fix: accept a note at column 0 after a blank line, and start
   one note earlier.
+  Done: ~0.05 ms at any number of notes (dev; 3,000 notes were 6.7 ms,
+  20,000 gave up); other texts unchanged. 645,000 fuzzed edits match a
+  full parse. A label with spaces (`[^a b]`) makes the window give up.
 - **S2** [x] MD034 is quadratic on one long line: a URL followed by 16 KB
   of `)` takes 418 ms / 2.4 s (background). `url_end` recounts the
   parentheses at each step (v).

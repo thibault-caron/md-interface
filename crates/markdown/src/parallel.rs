@@ -16,7 +16,7 @@ use std::{collections::HashMap, ops::Range};
 use rayon::prelude::*;
 
 use crate::blocks::Chunk;
-use crate::parse::{Window, parse_window};
+use crate::parse::{Dest, Labels, Window, parse_window};
 
 /// Smallest chunk: below it, splitting costs more than it saves.
 const MIN_CHUNK: usize = 256 * 1024;
@@ -60,7 +60,7 @@ fn chunks_in_parts(text: &str, size: usize) -> Option<Vec<Chunk>> {
         .collect();
 
     // Parse; join the parts across wrong cuts; repeat until none is left.
-    let no_labels = HashMap::new();
+    let no_labels = Labels::new();
     loop {
         parts
             .par_iter_mut()
@@ -91,22 +91,22 @@ fn chunks_in_parts(text: &str, size: usize) -> Option<Vec<Chunk>> {
         return None;
     }
 
-    // Link definitions: the first url of each label, all parts together.
-    let mut defined: HashMap<&str, (usize, &str)> = HashMap::new();
+    // Link definitions: the first one of each label, all parts together.
+    let mut defined: HashMap<&str, (usize, &Dest)> = HashMap::new();
     for (k, c) in parts.iter().enumerate() {
         for d in &c.window().defs {
             match defined.get(d.label.as_str()) {
                 Some(&(other, _)) if other != k => return None,
                 Some(_) => {}
                 None => {
-                    defined.insert(&d.label, (k, &d.url));
+                    defined.insert(&d.label, (k, &d.dest));
                 }
             }
         }
     }
-    let labels: HashMap<String, String> = defined
+    let labels: Labels = defined
         .into_iter()
-        .map(|(label, (_, url))| (label.to_string(), url.to_string()))
+        .map(|(label, (_, dest))| (label.to_string(), dest.clone()))
         .collect();
     if !labels.is_empty() {
         parts
@@ -166,13 +166,17 @@ mod tests {
     /// Every kind of block, with blank lines and letter lines inside code
     /// fences and HTML blocks (wrong cuts), and `[ref]` used before and
     /// after its definition.
-    const BODY: &str = "# Title\n\nSome *em* and [ref] and [link](u) and [nodef].\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\nafter list\n\n1. one\n2. two\n\nthree\n\n> quote\n> more\n\nq\n\n```rust\nfn x() {}\n\nlet y;\n\n# not a heading\n```\n\n    indented\n\npara\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n<!--\n\nhidden\n\n-->\n\n<pre>\n\nraw\n\n</pre>\n\n---\n\nSetext\n===\n\n1. ---\n\nnote[^1] and[^w]\n\n[^1]: one\n\n    more\n\n[^w]: w\n\nlast *one* [ref]\n\n";
+    const BODY: &str = "# Title\n\nSome *em* and [ref] and [link](u) and [nodef].\nnext line\n\n- a\n- b\n\n  more b\n  - nested\n\nafter list\n\n1. one\n2. two\n\nthree\n\n> quote\n> more\n\nq\n\n```rust\nfn x() {}\n\nlet y;\n\n# not a heading\n```\n\n    indented\n\npara\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<div>\nhtml\n</div>\n\n<!--\n\nhidden\n\n-->\n\n<pre>\n\nraw\n\n</pre>\n\n---\n\nSetext\n===\n\n1. ---\n\nnote[^1] and[^w] so![^1]\n\n![alt][ref]\n\n[^1]: one\n\n    more\n\n[^w]: w\n\nlast *one* [ref]\n\n";
 
     fn text() -> String {
         // Front matter with a blank line and a column-0 line in it, where
         // a chunk must not be cut.
         let front = "---\ntitle: A\n\ntags: [b]\n---\n";
-        format!("{front}{}[ref]: https://x\n\n{}", BODY.repeat(2), BODY)
+        format!(
+            "{front}{}[ref]: https://x \"T\"\n\n{}",
+            BODY.repeat(2),
+            BODY
+        )
     }
 
     fn on_one_core(text: &str) -> Parsed {

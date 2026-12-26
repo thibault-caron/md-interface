@@ -8,7 +8,9 @@
 //! definition. The incremental re-parse reads a window of the text, so the
 //! parser also takes the plain-text `[`, `^x`, `]` it emits otherwise
 //! ([`label_of`]): a reference is one whether its definition is in the
-//! window, elsewhere, or not written yet.
+//! window, elsewhere, or not written yet. A label with spaces is one only
+//! with its definition: a window holding such text gives up
+//! (`Window::footnote_unsure`).
 
 use crate::{
     BlockRef, Parsed,
@@ -60,8 +62,11 @@ impl Parsed {
             return Vec::new();
         };
         let depth = definition.depth;
+        // At the note's own depth: its next paragraphs, but also the items of
+        // a list after it (an item of the note is one deeper).
         let rest = self.blocks_from(definition.ix + 1).take_while(|b| {
-            b.depth >= depth && !(b.depth == depth && matches!(b.kind, BlockKind::Footnote(_)))
+            let starts = matches!(b.kind, BlockKind::Footnote(_) | BlockKind::ListItem(_));
+            b.depth > depth || b.depth == depth && !starts
         });
         std::iter::once(definition).chain(rest).take(max).collect()
     }
@@ -213,5 +218,10 @@ mod tests {
         assert_eq!(doc.footnote_blocks("1", 2).len(), 2);
         assert_eq!(doc.footnote_blocks("2", 10).len(), 1);
         assert!(doc.footnote_blocks("3", 10).is_empty());
+        // A list after the note is not part of it.
+        let note = |text: &str| parse(text).footnote_blocks("1", 10).len();
+        assert_eq!(note("[^1]: note\n\n- item\n\n  more\n"), 1);
+        assert_eq!(note("[^1]: note\n\n    - item\n\n- after\n"), 2);
+        assert_eq!(note("- [^1]: note\n- after\n"), 1);
     }
 }
