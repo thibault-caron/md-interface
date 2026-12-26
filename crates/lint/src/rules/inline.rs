@@ -7,6 +7,7 @@ use mdi_markdown::model::{BlockKind, MarkKind};
 use crate::{
     Detail, Fix, Insert, Sink,
     doc::{Doc, touches},
+    rules::links,
 };
 
 /// Spaces at the ends of a code span. One on each side is fine (both are
@@ -67,10 +68,12 @@ pub(super) fn md039(doc: &Doc, sink: &mut Sink) {
         }
         let from = mark.range.start + 1;
         let to = from + text.len();
-        for range in [from..from + left, to - right..to] {
+        // `[a\ ]`: without the space, the `]` would be escaped.
+        let escapes = links::is_escaped(text, text.len() - right);
+        for (range, safe) in [(from..from + left, true), (to - right..to, !escapes)] {
             if !range.is_empty() {
-                let fix = Fix::new(range.clone(), Insert::Nothing);
-                sink.report(range, Detail::None, Some(fix));
+                let fix = safe.then(|| Fix::new(range.clone(), Insert::Nothing));
+                sink.report(range, Detail::None, fix);
             }
         }
     }
@@ -162,7 +165,15 @@ fn emphasis(doc: &Doc, sink: &mut Sink, kind: MarkKind, n: u8, mut wanted: &'sta
             .filter(|m| m.kind == MarkKind::Delimiter)
             .map(|m| doc.text[m.range.clone()].matches(char::from(new)).count())
             .sum();
-        let safe = inner.matches(char::from(new)).count() == marked
+        // `***a***b`: the outer `*` works after a letter, not after a `_`.
+        let joined = |c: Option<char>| new == b'_' && word(c);
+        let safe = !joined(
+            doc.text[..range.start]
+                .trim_end_matches('*')
+                .chars()
+                .next_back(),
+        ) && !joined(doc.text[range.end..].trim_start_matches('*').chars().next())
+            && inner.matches(char::from(new)).count() == marked
             && !doc.text[..range.start].ends_with(char::from(new))
             && !doc.text[range.end..].starts_with(char::from(new));
         let fix = safe.then(|| Fix::new(range.clone(), Insert::Delimiters(new, n)));
@@ -204,7 +215,7 @@ pub(super) fn md033(doc: &Doc, sink: &mut Sink) {
 
 /// `** bold **`: with a space inside, the markers are shown as written.
 /// Markers left over in a text are taken two by two, as in markdownlint, so
-/// `2 * 3 * 4` is reported too, but without a fix.
+/// `2 * 3 * 4` is reported too, but without a fix; so is `x ** 2 + y ** 2`.
 pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
     let text = doc.text;
     let bytes = text.as_bytes();
@@ -311,12 +322,14 @@ fn spaces_inside(doc: &Doc, sink: &mut Sink, open: Range<usize>, close: Range<us
         (left, right)
     };
     let ((open_left, after), (before, close_right)) = (around(&open), around(&close));
-    // `2 * 3 * 4`, not `* it *` alone.
-    let sign = doc.text[open.clone()] == *"*"
-        && open_left > 0
-        && after > 0
-        && before > 0
-        && close_right > 0;
+    // `2 * 3 * 4`, not `* it *` alone. For `**`, only next to a number or a
+    // name of one letter: `some ** bold ** text` is a mistake.
+    let sign = match &doc.text[open.clone()] {
+        "*" => true,
+        "**" => by_operand(doc, &open) && by_operand(doc, &close),
+        _ => false,
+    };
+    let sign = sign && open_left > 0 && after > 0 && before > 0 && close_right > 0;
     for range in [
         open.end..open.end + after,
         close.start - before..close.start,
@@ -326,6 +339,19 @@ fn spaces_inside(doc: &Doc, sink: &mut Sink, open: Range<usize>, close: Range<us
             sink.report(range, Detail::None, fix);
         }
     }
+}
+
+/// The word before or after `marker` is a number or one letter.
+fn by_operand(doc: &Doc, marker: &Range<usize>) -> bool {
+    let word = |c: &char| c.is_alphanumeric() || *c == '_';
+    // (Two characters are enough to tell.)
+    let before = doc.text[..marker.start].trim_end_matches(' ').chars().rev();
+    let after = doc.text[marker.end..].trim_start_matches(' ').chars();
+    let before: Vec<char> = before.take_while(word).take(2).collect();
+    let after: Vec<char> = after.take_while(word).take(2).collect();
+    [before, after]
+        .iter()
+        .any(|w| w.len() == 1 || w.first().is_some_and(char::is_ascii_digit))
 }
 
 /// Between two `$` of its line: math, where `*` and `_` are signs.

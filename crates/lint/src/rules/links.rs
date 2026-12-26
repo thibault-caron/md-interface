@@ -102,7 +102,7 @@ fn split_label(inner: &str) -> Option<(&str, &str)> {
 }
 
 /// The byte at `at` follows a `\` that is not itself escaped.
-fn is_escaped(text: &str, at: usize) -> bool {
+pub(super) fn is_escaped(text: &str, at: usize) -> bool {
     let before = &text[..at];
     (before.len() - before.trim_end_matches('\\').len()) % 2 == 1
 }

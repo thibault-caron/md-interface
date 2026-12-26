@@ -481,11 +481,10 @@ fn md009(doc: &Doc, sink: &mut Sink) {
             br: br as u32,
             actual: n as u32,
         };
-        sink.report(
-            end - n..end,
-            detail,
-            Some(Fix::new(end - n..end, Insert::Nothing)),
-        );
+        // `a\ `: a `\` at the end of the line would be a line break.
+        let fix = (!links::is_escaped(text, text.len() - n))
+            .then(|| Fix::new(end - n..end, Insert::Nothing));
+        sink.report(end - n..end, detail, fix);
     }
 }
 
@@ -497,6 +496,8 @@ fn md010(doc: &Doc, sink: &mut Sink) {
     // Tabs in a line's indentation, quote or list markers go to the next
     // multiple of 4 columns instead (what a tab means there): fewer spaces
     // would move an item or a paragraph out of its list.
+    // At the end of a line, all the spaces there go: two would be a line
+    // break (so would a `\` left at the end: no fix).
     let spaces = doc.opts.spaces_per_tab;
     for line in doc.body..doc.line_count() {
         if doc.in_code[line] && !doc.opts.tabs_in_code {
@@ -504,7 +505,9 @@ fn md010(doc: &Doc, sink: &mut Sink) {
         }
         let fixable = !doc.in_code[line];
         let start = doc.line_start(line);
-        let bytes = doc.line(line).as_bytes();
+        let text = doc.line(line);
+        let bytes = text.as_bytes();
+        let content = text.trim_end_matches([' ', '\t']).len();
         let mut i = 0;
         while i < bytes.len() {
             if bytes[i] != b'\t' {
@@ -514,13 +517,16 @@ fn md010(doc: &Doc, sink: &mut Sink) {
             let run = bytes[i..].iter().take_while(|&&b| b == b'\t').count();
             let range = start + i..start + i + run;
             let detail = Detail::Column(i as u32 + 1);
-            let fix = fixable.then(|| {
-                let width = match block_column(&bytes[..i]) {
-                    Some(column) => run as u32 * 4 - column % 4,
-                    None => run as u32 * spaces,
-                };
-                Fix::new(range.clone(), Insert::Spaces(width))
-            });
+            let fix = match block_column(&bytes[..i]) {
+                _ if !fixable => None,
+                Some(column) => {
+                    let width = run as u32 * 4 - column % 4;
+                    Some(Fix::new(range.clone(), Insert::Spaces(width)))
+                }
+                None if i >= content => (!links::is_escaped(text, content))
+                    .then(|| Fix::new(start + content..start + text.len(), Insert::Nothing)),
+                None => Some(Fix::new(range.clone(), Insert::Spaces(run as u32 * spaces))),
+            };
             sink.report(range, detail, fix);
             i += run;
         }
@@ -672,7 +678,9 @@ fn md018(doc: &Doc, sink: &mut Sink) {
         let next = text[hashes..].chars().next();
         // (`##B##`: MD020.)
         let closed = text.trim_end().ends_with('#');
-        if hashes == 0 || closed || next.is_none_or(|c| c == ' ' || c == '\t') {
+        // (A `#` in a keycap emoji: these two characters follow it.)
+        let other = |c| matches!(c, ' ' | '\t' | '\u{fe0f}' | '\u{20e3}');
+        if hashes == 0 || closed || next.is_none_or(other) {
             continue;
         }
         let at = doc.line_start(line) + hashes;
@@ -1398,6 +1406,10 @@ mod tests {
             [("MD009", 1), ("MD009", 2), ("MD009", 3)]
         );
         assert_eq!(fixed("a \nb   \n"), "a\nb\n");
+        // A `\\` at the end would be a line break.
+        assert_eq!(found("a\\ \nb\n"), [("MD009", 1)]);
+        assert_eq!(fixed("a\\ \nb\n"), "a\\ \nb\n");
+        assert_eq!(fixed("a\\\\ \nb\n"), "a\\\\\nb\n");
         // Not in code blocks.
         assert_eq!(found("```rs\nx   \n```\n"), []);
     }
@@ -1409,6 +1421,9 @@ mod tests {
             [("MD010", 1), ("MD010", 4)]
         );
         assert_eq!(fixed("a\tb\n"), "a b\n");
+        // At the end of a line, spaces could make a line break.
+        assert_eq!(fixed("a\t\t\nb \t \t\nc\n"), "a\nb\nc\n");
+        assert_eq!(fixed("a\\\t\nb\n"), "a\\\t\nb\n");
         // Indentation and markers: same columns, so the same lists.
         assert_eq!(
             fixed("- a\n\t- b\n\t\t- c\td\n"),
@@ -1439,6 +1454,8 @@ mod tests {
     fn md018_md019_space_after_hash() {
         assert_eq!(found("#Title\n"), [("MD018", 1)]);
         assert_eq!(fixed("##Title\n"), "## Title\n");
+        // A keycap emoji.
+        assert_eq!(found("#\u{fe0f}\u{20e3} text\n"), []);
         assert_eq!(found("#\n\n```sh\n#comment\n```\n"), []);
         assert_eq!(found("#  Title\n"), [("MD019", 1)]);
         assert_eq!(fixed("##   Title\n"), "## Title\n");

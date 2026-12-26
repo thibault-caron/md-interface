@@ -109,6 +109,8 @@ fn md037_spaces_in_emphasis() {
     );
     // Reported by markdownlint too, but it may be a product.
     only_reported("MD037", "2 * 3 * 4\n", &[1, 1]);
+    only_reported("MD037", "x ** 2 + y ** 2\n", &[1, 1]);
+    check("MD037", "I ** mean ** it\n", &[1, 1], "I **mean** it\n");
     only_reported(
         "MD037",
         "* a\n* b\n\n`* a *` \\* a * $x * y * z$ a_b_ c\n",

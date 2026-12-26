@@ -64,6 +64,7 @@ fn md020_md021_closed_headings() {
     );
     // The `#` is part of the text: a space would hide it.
     only_reported("MD020", "# About C#\n", &[1]);
+    only_reported("MD020", "##Learn C#\n", &[1]);
     only_reported("MD020", "# A #\n\n# a #b\n\n# E\\#\n\n###\n", &[]);
     check("MD021", "##  D  ##\n\n#  x\n", &[1, 1], "## D ##\n\n#  x\n");
 }
@@ -89,6 +90,15 @@ fn md026_punctuation() {
         "# A\n\n## B ##\n\n## C?\n\nD\n---\n",
     );
     only_reported("MD026", "# &copy;\n\n# :+1:\n\n# **D.**\n", &[]);
+    check(
+        "MD026",
+        "# Wait...\n\n# &copy;.\n",
+        &[1, 3],
+        "# Wait\n\n# &copy;\n",
+    );
+    // Left: a `\\`, an empty line, a closing `#`.
+    only_reported("MD026", "# x\\.\n\n# a #.\n", &[1, 3]);
+    only_reported("MD026", "a\n.\n===\n", &[2]);
     let options = [("punctuation", OptionValue::Str("?".into()))];
     assert_eq!(run("MD026", &options, text).0, [5]);
 }
@@ -192,6 +202,7 @@ fn md038_md039_spaces_inside() {
     let text = "[ a](b) [a ](b) [ a ][r] ![ a](b) [ a] [a](b)\n\n[r]: b\n[a]: c\n";
     let fixed = "[a](b) [a](b) [a][r] ![ a](b) [a] [a](b)\n\n[r]: b\n[a]: c\n";
     check("MD039", text, &[1; 5], fixed);
+    only_reported("MD039", "[a\\ ](b)\n", &[1]);
 }
 
 #[test]
@@ -209,6 +220,8 @@ fn md049_md050_emphasis() {
     check("MD050", "**a** __b__\n", &[1], "**a** **b**\n");
     // At the end of a heading, before a tab.
     check("MD049", "## _b_ and *t*\t\n", &[1], "## _b_ and _t_\t\n");
+    // The outer `*` would no longer close.
+    only_reported("MD050", "__b__ and ***q***s\n", &[1]);
     // The `*` inside would close it.
     only_reported("MD049", "*a* _b*c_\n", &[1]);
     assert_eq!(run("MD049", &style("asterisk"), "_a_ *b*\n").1, "*a* *b*\n");

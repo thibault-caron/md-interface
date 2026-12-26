@@ -175,9 +175,11 @@ MD045, MD046, MD048-MD050. Options: `style` (MD003, MD004 without
 
 **A fix never changes what the reader sees** beyond the problem itself.
 Where markdownlint's would, we report without a fix: `# About C#`
-(MD020: the `#` would vanish), a list starting at 1988 (MD029), an item
+(MD020: the `#` would vanish; `##Learn C#` too), a list starting at 1988 (MD029), an item
 of several lines or one the next paragraph would join (MD029, MD030), list
-items and fences in quotes (MD027), `_a*b_` (MD049).
+items and fences in quotes (MD027), `_a*b_` (MD049), or where a `\` would
+end the line or escape a `]` (MD009, MD010, MD026, MD039). Tabs at the end
+of a line are deleted, not turned into spaces (MD010: two make a line break).
 
 #### Comments that turn rules off
 
@@ -213,7 +215,7 @@ but for those said below.
 | MD011 (`(text)[url]`) | `links.rs` | Yes, but not right after a link |
 | MD014 (`$` before commands) | `style.rs` | Yes |
 | MD033 (HTML) | `inline.rs` | No |
-| MD037 (`** a **`) | `inline.rs` | Yes, but not `2 * 3 * 4` |
+| MD037 (`** a **`) | `inline.rs` | Yes, but not `2 * 3 * 4`, nor `x ** 2 + y ** 2` (next to numbers or one-letter names) |
 | MD041 (title first), MD043 (`headings`) | `headings.rs` | No |
 | MD044 (`names`) | `names.rs` | In text only, not in code or HTML |
 | MD052 (undefined labels), MD054, MD059 (`here`) | `links.rs` | No |

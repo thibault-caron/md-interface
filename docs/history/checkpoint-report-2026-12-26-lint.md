@@ -12,7 +12,7 @@ without panels: clean.
 1. Crashes and damaged text: F1-F6, H1. *(done)*
 2. Sections and place: H2, H3, V1-V3.
 3. Slow long lines: P1, P2.
-4. Config and wrong reports: O1-O4, F7-F14.
+4. Config and wrong reports: O1-O4, F12. *(F7-F11, F13, F14 done)*
 5. Less code and docs: C1-C6, S1, S2, D1-D5.
 
 ## Measured
@@ -54,15 +54,15 @@ run each: not a proven slowdown. Memory not measured.
 - **F5** [x] (v) MD060 `tight`: `| \ | b |` becomes `|\|b|`, one cell less.
 - **F6** [x] (v) Ref. MD053's fix joins what the definition kept apart: two
   lists, or a list and a code block. Our docs promise it does not.
-- **F7** [ ] (v) MD018 makes a heading of `#️⃣ text` (keycap emoji).
-- **F8** [ ] (v) Ref. MD020: `##Learn C#` becomes `## Learn C #`: `#` lost.
-- **F9** [ ] (v) Ref. A line break or a lone `\` appears: MD010 on tabs at a
+- **F7** [x] (v) MD018 makes a heading of `#️⃣ text` (keycap emoji).
+- **F8** [x] (v) Ref. MD020: `##Learn C#` becomes `## Learn C #`: `#` lost.
+- **F9** [x] (v) Ref. A line break or a lone `\` appears: MD010 on tabs at a
   line's end, MD009 on `a\ `, MD039 on `[a\ ](u)`, MD026 on `## x\.`.
-- **F10** [ ] (v) Ref. MD037 "fixes" `x ** 2 + y ** 2`, which then shows bold.
-- **F11** [ ] (v) MD026 removes one `.` of `...` per run.
+- **F10** [x] (v) Ref. MD037 "fixes" `x ** 2 + y ** 2`, which then shows bold.
+- **F11** [x] (v) MD026 removes one `.` of `...` per run.
 - **F12** [ ] (v) MD022 `lines_above: 2` and MD012 undo each other for ever.
-- **F13** [ ] MD050: `***q***s` after `__b__` loses its italics.
-- **F14** [ ] MD026 on a setext heading whose last line is `.` splits it.
+- **F13** [x] MD050: `***q***s` after `__b__` loses its italics.
+- **F14** [x] MD026 on a setext heading whose last line is `.` splits it.
 
 ## Lint: options and reports
 

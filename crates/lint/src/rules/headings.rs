@@ -5,6 +5,7 @@ use mdi_markdown::model::{BlockKind, Style};
 use crate::{
     Detail, Fix, Insert, Sink,
     doc::{Doc, Heading, without_comments},
+    rules::links,
 };
 
 /// `atx` (`# A`), `atx_closed` (`# A #`) or `setext` (underlined).
@@ -49,7 +50,7 @@ pub(super) fn md003(doc: &Doc, sink: &mut Sink) {
 
 /// `##B##`, `## B##`: a space is missing inside the hashes. A real heading
 /// that ends with `#` (`# About C#`) gets no fix, unlike in markdownlint:
-/// its `#` would no longer show.
+/// its `#` would no longer show. Nor does `##Learn C#`, for the same reason.
 pub(super) fn md020(doc: &Doc, sink: &mut Sink) {
     for line in doc.body..doc.line_count() {
         let text = doc.line(line).trim_end();
@@ -69,7 +70,9 @@ pub(super) fn md020(doc: &Doc, sink: &mut Sink) {
         }
         let start = doc.line_start(line);
         let at = start + text.len() - text.trim_start_matches('#').len();
+        let one = text.len() - text.trim_end_matches('#').len() == 1;
         let fix = match (left, right) {
+            (false, false) if one => None,
             (true, _) => None,
             (false, true) => Some(Fix::new(at..at, Insert::Spaces(1))),
             (false, false) => Some(Fix::new(at..at + inner.len(), Insert::Around(b' ', b' '))),
@@ -118,7 +121,9 @@ pub(super) fn md023(doc: &Doc, sink: &mut Sink) {
 }
 
 /// A heading ending with one of `punctuation`; not a character reference
-/// (`&copy;`) or an emoji's name (`:smile:`).
+/// (`&copy;`) or an emoji's name (`:smile:`). The fix deletes all of those
+/// at the end (`...`); none where that would leave a `\`, a closing `#` or
+/// an empty line.
 pub(super) fn md026(doc: &Doc, sink: &mut Sink) {
     for h in &doc.headings {
         let text = &doc.text[h.range.clone()];
@@ -133,10 +138,20 @@ pub(super) fn md026(doc: &Doc, sink: &mut Sink) {
         if !doc.opts.heading_punctuation.contains(last) || ends_with_name(content) {
             continue;
         }
-        let end = h.range.start + content.len();
-        let range = end - last.len_utf8()..end;
-        let fix = Fix::new(range.clone(), Insert::Nothing);
-        sink.report(range, Detail::Char(last), Some(fix));
+        let mut kept = content;
+        while let Some(c) = kept.chars().next_back()
+            && doc.opts.heading_punctuation.contains(c)
+            && !ends_with_name(kept)
+        {
+            kept = &kept[..kept.len() - c.len_utf8()];
+        }
+        let line = kept.rsplit_once('\n').map_or(kept, |(_, line)| line);
+        let safe = !links::is_escaped(kept, kept.len())
+            && !line.trim_matches([' ', '\t', '>', '#']).is_empty()
+            && (!h.atx || closing(kept.trim_start()) == 0);
+        let range = h.range.start + kept.len()..h.range.start + content.len();
+        let fix = safe.then(|| Fix::new(range.clone(), Insert::Nothing));
+        sink.report(range, Detail::Char(last), fix);
     }
 }
 
