@@ -21,7 +21,20 @@ use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::Settings;
 
+/// Makes glibc give big freed blocks (decoded images, file texts) back to
+/// the system at once. By default it raises this limit up to 32 MB as such
+/// blocks are freed, and then keeps them in each thread's heap: +200 MB
+/// after scrolling through 250 images.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn return_freed_memory() {
+    // SAFETY: only sets a number, before any other thread starts.
+    unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024) };
+}
+
 fn main() -> anyhow::Result<()> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    return_freed_memory();
+
     // Before anything else: the GPU choice sets environment variables,
     // which is only sound while the process has one thread.
     let (settings, warnings) = Settings::load();

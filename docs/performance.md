@@ -94,6 +94,12 @@ save" step.
 
 ## Open fixes
 
+Many images (2026-12-26, dev, 1.4 MB file, 256 images, scrolled through):
+156 MB private, was 370 MB before `M_MMAP_THRESHOLD` was fixed at startup
+(`app/src/main.rs`: glibc kept freed decode buffers). On an integrated GPU
+its buffers come on top, in system memory: ~105 MB idle, 140-240 MB while
+scrolling images.
+
 ### 8. Big-file memory: baseline and the Source uptick [ ]
 
 Small files idle at 58 MB private (README, dev build); the 9 MB book

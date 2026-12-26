@@ -4317,6 +4317,7 @@ dependencies = [
  "anyhow",
  "embed-resource",
  "gpui-kit",
+ "libc",
  "main_area",
  "mdi_core",
  "panel_git",
