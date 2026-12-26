@@ -3,7 +3,8 @@
 //! [`Diagnostic`]s, each with an optional fix as a [`Transaction`].
 //!
 //! Rules read the shared parse ([`Parsed`]): blocks, list ranges and a
-//! line index, no parse of their own.
+//! line index, no parse of their own (but for MD005 and MD007's fix, which
+//! parses its list again to check it).
 //!
 //! Pure and synchronous: the app runs [`lint_parsed`] off the UI thread. Reading
 //! `.markdownlint.json` is the caller's job; it feeds the keys to

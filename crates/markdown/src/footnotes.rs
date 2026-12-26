@@ -82,7 +82,7 @@ impl Parsed {
 
 /// The next free number for a new footnote in `text`: one more than the
 /// highest `[^n]` written (references and definitions), 1 if none.
-pub fn next_number(text: &str) -> u64 {
+pub(crate) fn next_number(text: &str) -> u64 {
     // `u32`: a longer number is no footnote count, and `+ 1` can't overflow.
     let mut highest = 0;
     let mut rest = text;

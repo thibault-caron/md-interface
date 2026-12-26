@@ -89,9 +89,8 @@ drawn over the same document, so unsaved edits, undo history and the tab itself
 stay put. Only markdown files get Preview and Live; other text files open in
 Source.
 
-To keep your place when switching, each view will convert its scroll position
-to a **source line** and back (not built yet: switching keeps each view's own
-position).
+Switching keeps your place, by block (`main_area/src/place.rs`): the Preview
+gives and takes byte offsets in the source (`place`, `follow`).
 
 ## Crate layout
 
@@ -174,6 +173,7 @@ alone use, or a second version of one, adds build time and size.
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
+| `libc` | `app` (Linux, glibc) | one malloc setting, for the images' memory | yes |
 | `embed-resource` | `app` (build) | Windows icon | yes |
 
 Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists

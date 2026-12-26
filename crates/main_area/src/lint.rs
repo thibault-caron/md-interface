@@ -108,7 +108,8 @@ impl ConfigCache {
             {
                 return (config.clone(), None);
             }
-            let (config, warnings) = crate::markdownlint::config(user_rules);
+            let (config, mut warnings) = crate::markdownlint::config(user_rules);
+            warnings.extend(crate::markdownlint::unknown_rules(user_rules));
             cache.user = Some((user_rules.to_vec(), config.clone()));
             return (config, warning("settings.json lint.rules", warnings));
         };

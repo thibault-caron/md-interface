@@ -395,7 +395,7 @@ impl Parsed {
         at(c.item()?, start, ix - start.blocks)
     }
 
-    pub fn last_block(&self) -> Option<BlockRef<'_>> {
+    pub(crate) fn last_block(&self) -> Option<BlockRef<'_>> {
         self.block(self.block_count().checked_sub(1)?)
     }
 
@@ -405,7 +405,7 @@ impl Parsed {
     }
 
     /// The blocks from index `ix` on.
-    pub fn blocks_from(&self, ix: usize) -> impl Iterator<Item = BlockRef<'_>> {
+    pub(crate) fn blocks_from(&self, ix: usize) -> impl Iterator<Item = BlockRef<'_>> {
         let mut c = self.cursor();
         c.seek(&Index(ix), Bias::Right);
         let mut i = ix.saturating_sub(c.start().blocks);

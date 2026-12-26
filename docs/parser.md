@@ -35,6 +35,7 @@ crates/markdown/src/
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
+├── tables.rs         # pipes and widths (CJK: 2) of table lines, for the format command and lint
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── footnotes.rs      # find notes and references, next number
 └── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction

@@ -4,7 +4,7 @@ use mdi_markdown::model::{BlockKind, MarkKind};
 
 use crate::{
     Detail, Fix, Insert, Sink,
-    doc::{Doc, Item},
+    doc::{CodeBlock, Doc, Item},
 };
 
 /// Every bullet the same: the first one's, or `style`.
@@ -225,34 +225,37 @@ pub(super) fn md035(doc: &Doc, sink: &mut Sink) {
 /// Code blocks all fenced or all indented: the first one's way, or `style`.
 /// No fix.
 pub(super) fn md046(doc: &Doc, sink: &mut Sink) {
-    let mut wanted = doc.opts.code_style;
-    let mut fences = doc.fences.iter().peekable();
-    for block in &doc.code_blocks {
-        let fenced = fences.next_if(|(range, _)| range == block).is_some();
-        let actual = if fenced { "fenced" } else { "indented" };
-        if wanted.is_empty() {
-            wanted = actual;
-        }
-        if actual != wanted {
-            let detail = Detail::Style {
-                expected: wanted,
-                actual,
-            };
-            let line_end = doc.line_range(doc.line_of(block.start)).end;
-            sink.report(block.start..line_end, detail, None);
-        }
-    }
+    let style = |b: &CodeBlock| if b.fenced { "fenced" } else { "indented" };
+    alike(
+        doc,
+        sink,
+        doc.opts.code_style,
+        &mut doc.code_blocks.iter(),
+        style,
+    );
 }
 
 /// Fences all of backticks or all of tildes: the first one's, or `style`.
 /// No fix.
 pub(super) fn md048(doc: &Doc, sink: &mut Sink) {
-    let mut wanted = doc.opts.fence_style;
-    for (range, _) in &doc.fences {
-        let actual = match doc.text[range.clone()].trim_start().starts_with('~') {
-            true => "tilde",
-            false => "backtick",
-        };
+    let style = |b: &CodeBlock| match doc.text[b.range.clone()].trim_start().starts_with('~') {
+        true => "tilde",
+        false => "backtick",
+    };
+    alike(doc, sink, doc.opts.fence_style, &mut doc.fences(), style);
+}
+
+/// Reports the first line of the `blocks` whose `style` is not `wanted`
+/// (empty: the first one's).
+fn alike(
+    doc: &Doc,
+    sink: &mut Sink,
+    mut wanted: &'static str,
+    blocks: &mut dyn Iterator<Item = &CodeBlock>,
+    style: impl Fn(&CodeBlock) -> &'static str,
+) {
+    for block in blocks {
+        let actual = style(block);
         if wanted.is_empty() {
             wanted = actual;
         }
@@ -261,8 +264,9 @@ pub(super) fn md048(doc: &Doc, sink: &mut Sink) {
                 expected: wanted,
                 actual,
             };
-            let line_end = doc.line_range(doc.line_of(range.start)).end;
-            sink.report(range.start..line_end, detail, None);
+            let start = block.range.start;
+            let line_end = doc.line_range(doc.line_of(start)).end;
+            sink.report(start..line_end, detail, None);
         }
     }
 }
@@ -270,14 +274,8 @@ pub(super) fn md048(doc: &Doc, sink: &mut Sink) {
 /// Every line of a code block is a command (`$ ls`), none an output: the
 /// `$`s are in the way of a copy.
 pub(super) fn md014(doc: &Doc, sink: &mut Sink) {
-    let mut fences = doc.fences.iter().peekable();
     for block in &doc.code_blocks {
-        let fenced = fences.next_if(|(range, _)| range == block).is_some();
-        let (first, last) = doc.lines_of(block);
-        let quoted = || {
-            let block = doc.parsed.block(doc.parsed.block_ix_at(block.start));
-            block.is_some_and(|b| b.quote > 0)
-        };
+        let (first, last) = doc.lines_of(&block.range);
         let closes = |line: usize| {
             let line = doc
                 .line(line)
@@ -286,7 +284,7 @@ pub(super) fn md014(doc: &Doc, sink: &mut Sink) {
             line.len() >= 3
                 && (line.trim_matches('`').is_empty() || line.trim_matches('~').is_empty())
         };
-        let lines = match fenced {
+        let lines = match block.fenced {
             true => first + 1..last + usize::from(last > first && !closes(last)),
             false => first..last + 1,
         };
@@ -295,7 +293,7 @@ pub(super) fn md014(doc: &Doc, sink: &mut Sink) {
         let commands = lines.filter(|&l| !doc.line(l).is_empty()).all(|line| {
             let text = doc.line(line);
             let mut rest = text.trim_start_matches([' ', '\t']);
-            if rest.starts_with('>') && quoted() {
+            if rest.starts_with('>') && block.quoted {
                 rest = rest.trim_start_matches([' ', '\t', '>']);
                 if rest.is_empty() {
                     return true;

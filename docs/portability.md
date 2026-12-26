@@ -96,8 +96,7 @@ Its image viewer covers the window by itself; the host only binds its keys
 
 Left to do: the scrollbar is gpui-component's (`Scrollbar` reads
 gpui-component's theme), and the column width, indents and text sizes are
-constants, not in `PreviewStyle`. Scroll position is a block index, not a
-source offset yet.
+constants, not in `PreviewStyle`.
 
 ### What Zed would have to do
 

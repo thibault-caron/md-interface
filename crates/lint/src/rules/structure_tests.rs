@@ -273,6 +273,11 @@ fn md055_md056_rows() {
 
 #[test]
 fn md060_table_style() {
+    // What "format table" writes is aligned.
+    let text = "漢字|b\n-|-\nabcde|👍 é\n";
+    let format = mdi_markdown::commands::format_table(text, 0..0).unwrap();
+    let formatted = format.compose(text).unwrap().1 + "\n";
+    assert_eq!(run("MD060", &style("aligned"), &formatted).0, []);
     // Any style, if it is the same all along; wide characters are 2 columns.
     only_reported("MD060", "| a  | b |\n|----|---|\n| 日 | b |\n", &[]);
     only_reported("MD060", "| a | b |\n| --- | --- |\n| long | b |\n", &[]);

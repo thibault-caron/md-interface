@@ -38,9 +38,9 @@ pub(super) fn md044(doc: &Doc, sink: &mut Sink) {
     let code = doc.covered(|m| matches!(m.kind, MarkKind::Code | MarkKind::CodeBlock));
     let html = doc.covered(|m| m.kind == MarkKind::Html);
     // The line that opens a code block: its language is no name.
-    let fences = doc.fences.iter();
-    let fences: Vec<_> = fences
-        .map(|(f, _)| f.start..doc.line_range(doc.line_of(f.start)).end)
+    let starts = doc.fences().map(|f| f.range.start);
+    let fences: Vec<_> = starts
+        .map(|at| at..doc.line_range(doc.line_of(at)).end)
         .collect();
     // The matches so far, start to end.
     let mut taken: BTreeMap<usize, usize> = BTreeMap::new();

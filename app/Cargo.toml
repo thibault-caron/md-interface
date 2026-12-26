@@ -23,7 +23,7 @@ panel_terminal = { workspace = true, optional = true }
 
 # Already built by gpui-kit. For one malloc setting (`main.rs`).
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 # Each panel can be left out of the build:
 #   cargo build --no-default-features                  # core + main area only

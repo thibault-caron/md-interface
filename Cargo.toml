@@ -24,6 +24,8 @@ dirs = "6"
 dunce = "1"
 # Windows API (ReplaceFileW when saving).
 windows-sys = "0.61"
+# One glibc malloc setting (Linux); already built by gpui-kit.
+libc = "0.2"
 # Markdown parser (gives source ranges); no default features = no HTML writer/CLI.
 pulldown-cmark = { version = "0.13", default-features = false }
 # Zed's sum tree (Apache-2.0), already built for GPUI: the parsed blocks.

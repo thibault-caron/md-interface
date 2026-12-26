@@ -19,6 +19,7 @@ pub mod model;
 mod parallel;
 mod parse;
 pub mod selection;
+pub mod tables;
 
 pub use blocks::{BlockRef, Definition};
 pub use html::{Section, Tag, tags};

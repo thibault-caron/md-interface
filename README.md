@@ -64,7 +64,8 @@ are allowed; every key is optional. Read at startup.
 }
 ```
 
-Unknown keys and invalid values are reported in the terminal and ignored.
+Unknown keys and invalid values are reported in the window and the terminal,
+and ignored.
 More: [docs/features.md](docs/features.md).
 
 ## Keybindings

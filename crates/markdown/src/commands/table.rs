@@ -3,12 +3,12 @@
 //!
 //! A table is the run of non-blank lines containing `|` around the cursor
 //! whose second line is a delimiter row (`| --- | :-: |`). Cells are split
-//! on unescaped `|` (as GFM does, even inside code spans). Widths count
-//! chars, so wide (CJK) chars and emoji don't line up exactly. Rows get
+//! on unescaped `|` (as GFM does, even inside code spans). CJK characters
+//! and emoji count as two columns, as in the lint (MD060). Rows get
 //! empty cells up to the header's count; extra cells are kept.
 //! Tables inside block quotes or list items are not handled yet.
 
-use crate::lines;
+use crate::{lines, tables};
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
@@ -126,7 +126,7 @@ impl Table {
         let rel = pos - start;
         let line = &text[*start..];
         let leading_pipe = line.trim_start().starts_with('|');
-        let col = unescaped_pipes(&line[..rel])
+        let col = tables::pipes(&line[..rel])
             .count()
             .saturating_sub(leading_pipe as usize)
             .min(cells.len().saturating_sub(1));
@@ -144,7 +144,7 @@ impl Table {
                 continue;
             }
             for (c, cell) in row.iter().enumerate() {
-                widths[c] = widths[c].max(cell.chars().count());
+                widths[c] = widths[c].max(tables::width(cell));
             }
         }
         let header_cols = self.aligns.len();
@@ -193,7 +193,7 @@ impl Table {
                     out.push_str(&delimiter(self.aligns.get(c), width));
                 } else {
                     let cell = row.get(c).map_or("", String::as_str);
-                    let pad = width - cell.chars().count();
+                    let pad = width - tables::width(cell);
                     let align = self.aligns.get(c).copied().unwrap_or(Align::None);
                     let left = match align {
                         Align::Right => pad,
@@ -219,20 +219,10 @@ impl Table {
     }
 }
 
-/// Byte positions of the `|` not escaped with `\\`.
-fn unescaped_pipes(line: &str) -> impl Iterator<Item = usize> + '_ {
-    let mut escaped = false;
-    line.bytes().enumerate().filter_map(move |(i, c)| {
-        let pipe = c == b'|' && !escaped;
-        escaped = c == b'\\' && !escaped;
-        pipe.then_some(i)
-    })
-}
-
 /// Trimmed cell ranges of a table line, split on unescaped `|`; the outer
 /// pipes are optional.
 fn split_cells(line: &str) -> Vec<Range<usize>> {
-    let mut pipes: Vec<usize> = unescaped_pipes(line).collect();
+    let mut pipes: Vec<usize> = tables::pipes(line).collect();
     let first = line.len() - line.trim_start().len();
     let mut last = line.trim_end().len();
     let mut from = first;
@@ -325,6 +315,15 @@ mod tests {
         assert_eq!(
             format("|x^|y|z|\n|:-|:-:|-:|\n|1|2|3|\n\ntext| after"),
             "| x^   |  y  |   z |\n| :-- | :-: | --: |\n| 1   |  2  |   3 |\n\ntext| after"
+        );
+    }
+
+    /// Aligned as shown: 2 columns for CJK and emoji.
+    #[test]
+    fn formats_wide_characters() {
+        assert_eq!(
+            format("漢字漢^|b\n-|-\nabc|👍"),
+            "| 漢字漢^ | b   |\n| ------ | --- |\n| abc    | 👍  |"
         );
     }
 

@@ -166,7 +166,9 @@ than MD012 lets); MD001 `front_matter_title`; MD024 `siblings_only`; MD025
 MD040 `allowed_languages`, `language_only`; MD051 `ignore_case`. A bad or
 unsupported option is shown once in the lint banner (the default stays);
 options of rules we don't have yet are ignored silently. `"enabled": false`
-among a rule's options turns it off; `"severity"` does nothing.
+among a rule's options turns it off; `"severity"` does nothing. A
+mistyped rule name warns in the user's settings only: a repo's file may name
+rules of markdownlint plug-ins.
 
 **Rules added 2026-12-26** (`lint/src/rules/`), compared with markdownlint
 0.42 on 600 real files and thousands of generated ones: MD003, MD004,

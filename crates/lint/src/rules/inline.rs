@@ -6,8 +6,8 @@ use mdi_markdown::model::{BlockKind, MarkKind};
 
 use crate::{
     Detail, Fix, Insert, Sink,
-    doc::{Doc, touches},
-    rules::links,
+    doc::{Doc, holds_text, touches},
+    rules::links::{self, Kind},
 };
 
 /// Spaces at the ends of a code span. One on each side is fine (both are
@@ -54,20 +54,20 @@ pub(super) fn md038(doc: &Doc, sink: &mut Sink) {
 
 /// `[ text ](url)`. Not images.
 pub(super) fn md039(doc: &Doc, sink: &mut Sink) {
-    for mark in doc.marks.iter().filter(|m| m.kind == MarkKind::Link) {
-        let source = &doc.text[mark.range.clone()];
-        let Some(text) = source.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+    for link in links::links(doc) {
+        if link.image || link.kind == Kind::Auto {
             continue;
-        };
-        // `[text][label]`
-        let text = text.rfind("][").map_or(text, |i| &text[..i]);
+        }
+        let text = &doc.text[link.text.clone()];
         let left = text.len() - text.trim_start_matches(' ').len();
         let right = text.len() - text.trim_end_matches(' ').len();
         if left == text.len() {
             continue;
         }
-        let from = mark.range.start + 1;
-        let to = from + text.len();
+        let Range {
+            start: from,
+            end: to,
+        } = link.text;
         // `[a\ ]`: without the space, the `]` would be escaped.
         let escapes = links::is_escaped(text, text.len() - right);
         for (range, safe) in [(from..from + left, true), (to - right..to, !escapes)] {
@@ -81,24 +81,10 @@ pub(super) fn md039(doc: &Doc, sink: &mut Sink) {
 
 /// `[text]()`, `[text](#)`, `[text](<>)`. No fix.
 pub(super) fn md042(doc: &Doc, sink: &mut Sink) {
-    // (An image in the link has its own marks.)
-    let mut open: Vec<Range<usize>> = Vec::new();
-    for mark in &doc.marks {
-        match mark.kind {
-            MarkKind::Link => open.push(mark.range.clone()),
-            MarkKind::LinkUrl => {
-                let mut before = std::iter::from_fn(|| open.pop());
-                let Some(link) = before.find(|l| l.end == mark.range.start) else {
-                    continue;
-                };
-                let url = &doc.text[mark.range.clone()];
-                let url = url.trim_start_matches('(').trim_end_matches(')').trim();
-                let image = doc.text[link.clone()].starts_with('!');
-                if !image && matches!(url, "" | "#" | "<>" | "<#>") {
-                    sink.report(link.start..mark.range.end, Detail::None, None);
-                }
-            }
-            _ => {}
+    for link in links::links(doc) {
+        let url = link.to.trim_start_matches('(').trim_end_matches(')').trim();
+        if link.kind == Kind::Inline && !link.image && matches!(url, "" | "#" | "<>" | "<#>") {
+            sink.report(link.range, Detail::None, None);
         }
     }
 }
@@ -190,6 +176,7 @@ fn emphasis(doc: &Doc, sink: &mut Sink, kind: MarkKind, n: u8, mut wanted: &'sta
 pub(super) fn md033(doc: &Doc, sink: &mut Sink) {
     let allowed = &doc.opts.allowed_html;
     let in_tables = doc.opts.allowed_table_html.as_ref().unwrap_or(allowed);
+    let tables: Vec<_> = doc.tables.iter().map(|t| t.range.clone()).collect();
     let mut done = 0;
     for mark in doc.marks.iter().filter(|m| m.kind == MarkKind::Html) {
         // (A block's mark and those inside.)
@@ -200,7 +187,7 @@ pub(super) fn md033(doc: &Doc, sink: &mut Sink) {
         let source = &doc.text[mark.range.clone()];
         for (range, tag) in mdi_markdown::tags(source) {
             let range = mark.range.start + range.start..mark.range.start + range.end;
-            let allowed = match touches(&doc.tables, &range) {
+            let allowed = match touches(&tables, &range) {
                 true => in_tables,
                 false => allowed,
             };
@@ -231,14 +218,7 @@ pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
     let mut open: HashMap<(usize, usize, u8, usize), Range<usize>> = HashMap::new();
     for b in doc.parsed.blocks() {
         let table = matches!(b.kind, BlockKind::Table(_));
-        let is_text = matches!(
-            b.kind,
-            BlockKind::Heading(_)
-                | BlockKind::Paragraph
-                | BlockKind::ListItem(_)
-                | BlockKind::Footnote(_)
-        );
-        if !table && !is_text {
+        if !holds_text(&b.kind) {
             continue;
         }
         open.clear();

@@ -68,6 +68,17 @@ pub fn config(keys: &[(String, Value)]) -> (Config, Vec<String>) {
     (config, warnings)
 }
 
+/// A warning for each key that names no rule nor tag (a typo?). For our own
+/// settings: a repo's file may name rules of markdownlint plug-ins.
+pub fn unknown_rules(keys: &[(String, Value)]) -> Vec<String> {
+    let known =
+        |key: &str| matches!(key, "$schema" | "extends") || Config::default().set(key, true);
+    let unknown = keys.iter().filter(|(key, _)| !known(key));
+    unknown
+        .map(|(key, _)| format!("{key}: no such rule"))
+        .collect()
+}
+
 fn option_value(value: &Value) -> Result<OptionValue, String> {
     Ok(match value {
         Value::Bool(b) => OptionValue::Bool(*b),
@@ -137,6 +148,14 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(!config.is_enabled(mdi_lint::rule("MD009").unwrap()));
         assert!(config.is_enabled(mdi_lint::rule("MD010").unwrap()));
+    }
+
+    #[test]
+    fn mistyped_rules_warn() {
+        let keys = r#"{ "MD0013": false, "line-length": true, "headings": false,
+            "Default": true, "$schema": "x" }"#;
+        let unknown = unknown_rules(&parse(keys).unwrap());
+        assert_eq!(unknown, ["MD0013: no such rule"]);
     }
 
     /// Our default (settings): MD013 off; the user's key after it wins.

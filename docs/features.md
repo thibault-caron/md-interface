@@ -272,8 +272,7 @@ book split by chapter) aren't found: footnotes belong to their file. Try it: `sa
   active one is used (`Enter` with several cursors is a plain line break).
   Not done yet: skipping list commands inside fenced code blocks,
   re-aligning children when a number gets wider (`9.` -> `10.`), tables
-  inside quotes or list items, column widths for wide (CJK) chars and
-  emoji, updating the TOC on save, and an "insert table" command (type a
+  inside quotes or list items, updating the TOC on save, and an "insert table" command (type a
   header row and `-|-`, then `Alt+Shift+F`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
 - **Lint limits:** no gutter marks, no problem list (on purpose: the

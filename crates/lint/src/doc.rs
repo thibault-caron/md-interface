@@ -23,9 +23,8 @@ pub(super) struct Doc<'a> {
     last_end: usize,
     /// Per line: inside a code block or an HTML block.
     pub in_code: Vec<bool>,
-    /// Code blocks and tables (quoted ones too), for MD013's limits.
-    pub code_blocks: Vec<Range<usize>>,
-    pub tables: Vec<Range<usize>>,
+    pub code_blocks: Vec<CodeBlock>,
+    pub tables: Vec<Table>,
     /// The first line after the front matter (0 if none). Rules skip the
     /// lines before it, like markdownlint.
     pub body: usize,
@@ -34,13 +33,6 @@ pub(super) struct Doc<'a> {
     pub lists: Vec<Range<usize>>,
     /// Every list item, nested and quoted ones too.
     pub items: Vec<Item>,
-    /// Fenced code blocks: their range, and the language they name.
-    pub fences: Vec<(Range<usize>, Option<Box<str>>)>,
-    /// Fenced code blocks and tables outside block quotes (where a blank
-    /// line is a plain empty line): for MD031, MD058.
-    /// With whether they are in a list item.
-    pub unquoted_fences: Vec<(Range<usize>, bool)>,
-    pub unquoted_tables: Vec<Range<usize>>,
     /// Blank lines between two block quotes (MD028).
     pub quote_gaps: Vec<usize>,
     /// The first content (HTML comments aside) is `headings[0]`.
@@ -62,6 +54,22 @@ pub(super) struct Heading {
     pub nested: bool,
     /// Its text, markup dropped (`# **A**` -> `A`).
     pub text: Box<str>,
+}
+
+pub(super) struct CodeBlock {
+    pub range: Range<usize>,
+    pub fenced: bool,
+    /// The language its fence names.
+    pub lang: Option<Box<str>>,
+    /// In a block quote, where a blank line is not a plain empty line.
+    pub quoted: bool,
+    pub in_list: bool,
+}
+
+pub(super) struct Table {
+    pub range: Range<usize>,
+    /// As a [`CodeBlock`]'s.
+    pub quoted: bool,
 }
 
 pub(super) struct Item {
@@ -109,9 +117,6 @@ impl<'a> Doc<'a> {
             lists: vec![],
             items: vec![],
             quote_gaps: vec![],
-            fences: vec![],
-            unquoted_fences: vec![],
-            unquoted_tables: vec![],
             starts_with_heading: false,
             front_matter_title: false,
             max_blanks: None,
@@ -173,13 +178,13 @@ impl<'a> Doc<'a> {
                 BlockKind::CodeBlock { lang, fenced } => {
                     let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
-                    self.code_blocks.push(range.clone());
-                    if *fenced {
-                        if b.quote == 0 {
-                            self.unquoted_fences.push((range.clone(), b.depth > 0));
-                        }
-                        self.fences.push((range, lang.clone()));
-                    }
+                    self.code_blocks.push(CodeBlock {
+                        range,
+                        fenced: *fenced,
+                        lang: lang.clone(),
+                        quoted: b.quote > 0,
+                        in_list: b.depth > 0,
+                    });
                 }
                 BlockKind::Html
                 | BlockKind::Details { .. }
@@ -190,11 +195,10 @@ impl<'a> Doc<'a> {
                     self.mark_code(&range);
                 }
                 BlockKind::Table(_) => {
-                    let range = self.trim_end(b.range.clone());
-                    if b.quote == 0 {
-                        self.unquoted_tables.push(range.clone());
-                    }
-                    self.tables.push(range);
+                    self.tables.push(Table {
+                        range: self.trim_end(b.range.clone()),
+                        quoted: b.quote > 0,
+                    });
                 }
                 _ => {}
             }
@@ -220,16 +224,13 @@ impl<'a> Doc<'a> {
 
     /// The marks `picks` wants, merged into disjoint ranges, by start.
     pub fn covered(&self, picks: impl Fn(&Mark) -> bool) -> Vec<Range<usize>> {
-        let mut out: Vec<Range<usize>> = Vec::new();
-        for mark in self.marks.iter().filter(|m| picks(m)) {
-            match out.last_mut() {
-                Some(last) if mark.range.start <= last.end => {
-                    last.end = last.end.max(mark.range.end)
-                }
-                _ => out.push(mark.range.clone()),
-            }
-        }
-        out
+        let marks = self.marks.iter().filter(|m| picks(m));
+        merged(marks.map(|m| m.range.clone()))
+    }
+
+    /// The fenced code blocks.
+    pub fn fences(&self) -> impl Iterator<Item = &CodeBlock> {
+        self.code_blocks.iter().filter(|c| c.fenced)
     }
 
     fn trim_end(&self, range: Range<usize>) -> Range<usize> {
@@ -298,6 +299,30 @@ impl<'a> Doc<'a> {
             self.line_of(range.end.max(range.start + 1) - 1).max(first),
         )
     }
+}
+
+/// `ranges` (by start) as disjoint ones.
+pub(super) fn merged(ranges: impl IntoIterator<Item = Range<usize>>) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for range in ranges {
+        match out.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => out.push(range),
+        }
+    }
+    out
+}
+
+/// A block whose text can hold links, emphasis...
+pub(super) fn holds_text(kind: &BlockKind) -> bool {
+    matches!(
+        kind,
+        BlockKind::Heading(_)
+            | BlockKind::Paragraph
+            | BlockKind::ListItem(_)
+            | BlockKind::Table(_)
+            | BlockKind::Footnote(_)
+    )
 }
 
 /// Whether `range` touches one of `ranges` (disjoint, by start).

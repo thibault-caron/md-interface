@@ -12,15 +12,16 @@ mod links;
 mod lists;
 mod names;
 #[cfg(test)]
-#[path = "rules/structure_tests.rs"]
 mod structure_tests;
 mod style;
 #[cfg(test)]
-#[path = "rules/tests.rs"]
 mod style_tests;
 mod tables;
 
-use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
+use super::{
+    Detail, Fix, Insert, Rule, Sink,
+    doc::{CodeBlock, Doc},
+};
 
 pub(super) static RULES: [Rule; 53] = [
     Rule {
@@ -596,8 +597,8 @@ fn md013(doc: &Doc, sink: &mut Sink) {
         }
     };
     mark(&mut doc.headings.iter().map(|h| &h.range), 1);
-    mark(&mut doc.code_blocks.iter(), 2);
-    mark(&mut doc.tables.iter(), 3);
+    mark(&mut doc.code_blocks.iter().map(|c| &c.range), 2);
+    mark(&mut doc.tables.iter().map(|t| &t.range), 3);
     let links = link_lines(doc, &kind);
     for (line, &kind) in kind.iter().enumerate().skip(doc.body) {
         let (limit, checked) = match kind {
@@ -779,17 +780,17 @@ fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>, above: i64, be
 /// `list_items` (on): fences in list items too. Not in block quotes yet
 /// (a blank line there is a `>` line), like MD022/MD032.
 fn md031(doc: &Doc, sink: &mut Sink) {
-    for (fence, in_list) in &doc.unquoted_fences {
-        if *in_list && !doc.opts.fence_list_items {
+    for fence in doc.fences().filter(|f| !f.quoted) {
+        if fence.in_list && !doc.opts.fence_list_items {
             continue;
         }
-        blank_around(doc, sink, fence, 1, 1);
+        blank_around(doc, sink, &fence.range, 1, 1);
     }
 }
 
 fn md058(doc: &Doc, sink: &mut Sink) {
-    for table in &doc.unquoted_tables {
-        blank_around(doc, sink, table, 1, 1);
+    for table in doc.tables.iter().filter(|t| !t.quoted) {
+        blank_around(doc, sink, &table.range, 1, 1);
     }
 }
 
@@ -801,7 +802,7 @@ fn md034(doc: &Doc, sink: &mut Sink) {
     // marks, both in text order: asking the parse for each line's marks
     // cost ~10 us a line.
     let mut urls = Vec::new();
-    let mut tables = doc.tables.iter().peekable();
+    let mut tables = doc.tables.iter().map(|t| &t.range).peekable();
     for line in doc.body..doc.line_count() {
         let text = doc.line(line);
         let maybe = text.contains("://") || text.contains("www.") || text.contains('@');
@@ -1046,7 +1047,7 @@ fn is_line_fragment(f: &str) -> bool {
 /// `language_only`, nothing after it in the info string. No fix.
 fn md040(doc: &Doc, sink: &mut Sink) {
     let allowed = &doc.opts.allowed_languages;
-    for (range, lang) in &doc.fences {
+    for CodeBlock { range, lang, .. } in doc.fences() {
         let line_end = doc.line_range(doc.line_of(range.start)).end;
         let ok = match lang {
             None => false,

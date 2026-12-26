@@ -47,8 +47,7 @@
    ([decision](commands-and-lint.md#lint-own-rules-rumdl-when-installed)). First
    rules and fix-all, `.markdownlint.json` reading, lint off the UI thread
    with diagnostics in Source view, fix one / fix all, fix all off the
-   UI thread *(done)*. Then: the order in [status.md](status.md) (bugs
-   that damage text, review plan steps 4-6), the **core redesign**
+   UI thread *(done)*. Then: the **core redesign**
    ([core-redesign.md](core-redesign.md): own diagnostics store, flat
    storage, lint in `mdi_lint` on the shared parse, lazy inlines), lint user-level
    rule defaults and fix on save *(done)*, then more rules, aiming at every case rumdl handles
@@ -105,7 +104,7 @@ pending-save state (saves in order, quit waits), and the saved snapshot
 that the file watcher needs to ignore our own saves and to warn before
 overwriting a file changed on disk. Also serves reopen-closed-tab and
 autosave. UI tests: close a tab while it loads, type during a save. The
-split into plain I/O and editor parts comes first (status.md).
+split into plain I/O and editor parts comes first.
 
 **Sessions: one per folder, several windows** (decided 2026-12-25; after
 background load/save). A session is a folder with its open tabs (order,

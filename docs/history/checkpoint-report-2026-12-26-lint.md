@@ -13,7 +13,7 @@ without panels: clean.
 2. Sections and place: H2, H3, V1-V3. *(done)*
 3. Slow long lines: P1, P2. *(done: under 15 ms each)*
 4. Config and wrong reports: O1-O4, F7-F14. *(done)*
-5. Less code and docs: C1-C6, S1, S2, D1-D5.
+5. Less code and docs: C1-C6, S1, S2, D1-D5. *(done)*
 
 ## Measured
 
@@ -101,16 +101,16 @@ run each: not a proven slowdown. Memory not measured.
 
 Dependency, portability, licence and `cfg(feature)` rules hold.
 
-- **C1** [ ] (v) Two table readers that disagree: "format table" counts CJK and
+- **C1** [x] (v) Two table readers that disagree: "format table" counts CJK and
   emoji as 1 column, MD060 as 2, so it can report a table just formatted;
   they also differ on `\\|`. One width and one pipe scanner, in `mdi_markdown`.
-- **C2** [ ] `Doc` keeps code blocks and tables in up to three lists (~25).
-- **C3** [ ] MD039 and MD042 pair links themselves; use `links()` (~15).
-- **C4** [ ] MD046 and MD048 share a loop (~12).
-- **C5** [ ] "Block holds text" and `not_undefined` are repeated (~12).
-- **C6** [ ] Two `#[path]` in `rules.rs` can go.
-- **S1** [ ] `libc` belongs in `[workspace.dependencies]`.
-- **S2** [ ] `last_block`, `blocks_from`, `next_number` need not be public.
+- **C2** [x] `Doc` keeps code blocks and tables in up to three lists (~25).
+- **C3** [x] MD039 and MD042 pair links themselves; use `links()` (~15).
+- **C4** [x] MD046 and MD048 share a loop (~12).
+- **C5** [x] "Block holds text" and `not_undefined` are repeated (~12).
+- **C6** [x] Two `#[path]` in `rules.rs` can go.
+- **S1** [x] `libc` belongs in `[workspace.dependencies]`.
+- **S2** [x] `last_block`, `blocks_from`, `next_number` need not be public.
 
 Splitting `rules.rs`: no. It is mostly the rule table and tests.
 
@@ -119,12 +119,12 @@ Splitting `rules.rs`: no. It is mostly the rule table and tests.
 - **D1** [x] (v) `commands-and-lint.md`: "options are all read" is wrong for
   MD001 `front_matter_title`, MD009 `code_blocks`, MD022
   `include_front_matter`, MD051 `ignored_pattern`.
-- **D2** [ ] (v) `architecture.md` and `portability.md`: keeping the place
+- **D2** [x] (v) `architecture.md` and `portability.md`: keeping the place
   between modes is done.
-- **D3** [ ] (v) `features.md`: unknown keys warn, but a mistyped rule name does
+- **D3** [x] (v) `features.md`: unknown keys warn, but a mistyped rule name does
   not. Better: make it warn (not `$schema`, `extends`).
-- **D4** [ ] (v) `roadmap.md` points to lists `status.md` no longer has.
-- **D5** [ ] `lint/src/lib.rs`: "no parse of their own" (MD005/MD007 fixes
+- **D4** [x] (v) `roadmap.md` points to lists `status.md` no longer has.
+- **D5** [x] `lint/src/lib.rs`: "no parse of their own" (MD005/MD007 fixes
   do); README: settings warnings also show in the window.
 
 ## Fine

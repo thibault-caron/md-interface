@@ -10,7 +10,7 @@ use mdi_markdown::{
 use super::whole_line;
 use crate::{
     Detail, Fix, Insert, Sink,
-    doc::{Doc, touches},
+    doc::{Doc, holds_text, merged, touches},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,9 +32,9 @@ pub(super) struct Link<'a> {
     pub kind: Kind,
     /// All of it.
     pub range: Range<usize>,
-    image: bool,
+    pub image: bool,
     /// Bytes of the text between the first `[` and its `]` (or `<>`).
-    text: Range<usize>,
+    pub text: Range<usize>,
     /// Inline: `(url "title")`. Reference links: the label.
     pub to: &'a str,
 }
@@ -162,15 +162,7 @@ pub(super) fn md052(doc: &Doc, sink: &mut Sink) {
     let mut covered: Option<Vec<Range<usize>>> = None;
     for b in doc.parsed.blocks() {
         let source = &doc.text[b.range.clone()];
-        let is_text = matches!(
-            b.kind,
-            BlockKind::Heading(_)
-                | BlockKind::Paragraph
-                | BlockKind::ListItem(_)
-                | BlockKind::Table(_)
-                | BlockKind::Footnote(_)
-        );
-        if !is_text || !(source.contains("][") || (shortcuts && source.contains('['))) {
+        if !holds_text(&b.kind) || !(source.contains("][") || (shortcuts && source.contains('['))) {
             continue;
         }
         let covered = covered.get_or_insert_with(|| not_undefined(doc));
@@ -237,14 +229,7 @@ fn not_undefined(doc: &Doc) -> Vec<Range<usize>> {
         out.push(link.text.end..link.range.end);
     }
     out.sort_by_key(|r| r.start);
-    out.dedup_by(|next, last| {
-        let joined = next.start <= last.end;
-        if joined {
-            last.end = last.end.max(next.end);
-        }
-        joined
-    });
-    out
+    merged(out)
 }
 
 /// The label in `[label]`, at the start of `rest`.
