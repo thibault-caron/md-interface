@@ -711,3 +711,96 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
     press("ctrl-2", cx);
     assert_eq!(source(cx), (0, end.1));
 }
+
+/// Dragging a dock's edge resizes it, within limits; a double click on the
+/// edge gives the default size back.
+/// (The strip's middle: 2 px and the border inside the edge.)
+#[cfg(feature = "file-tree")]
+#[gpui_kit::test]
+fn dock_edges_resize(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, VisualTestContext, point, px, size};
+    let file = TempFile::new("# A\n");
+    let window = open(cx, &file);
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(1000.), px(600.)));
+    let edge = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.debug_bounds("resize-Left").unwrap().center()
+    };
+    let none = Modifiers::none();
+    let mut drag = |to: f32| {
+        let from = edge(&mut cx);
+        cx.simulate_mouse_down(from, MouseButton::Left, none);
+        for x in [from.x + px(10.), px(to)] {
+            cx.simulate_mouse_move(point(x, from.y), MouseButton::Left, none);
+        }
+        cx.simulate_mouse_up(point(px(to), from.y), MouseButton::Left, none);
+        edge(&mut cx).x
+    };
+    assert_eq!(drag(330.), px(327.));
+    assert_eq!(drag(900.), px(397.), "at most 40% of the window");
+    assert_eq!(drag(5.), px(137.), "at least 140 px");
+    let at = edge(&mut cx);
+    cx.simulate_event(gpui_kit::MouseDownEvent {
+        position: at,
+        click_count: 2,
+        button: MouseButton::Left,
+        ..Default::default()
+    });
+    cx.simulate_event(gpui_kit::MouseUpEvent {
+        position: at,
+        click_count: 2,
+        button: MouseButton::Left,
+        ..Default::default()
+    });
+    assert_eq!(edge(&mut cx).x, px(257.));
+}
+
+/// The outline is told the section of the cursor (Source) or of the scroll
+/// position (Preview), also when the heading can't get to the top.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn outline_follows_the_section(cx: &mut TestAppContext) {
+    let para = "text\n\n".repeat(80);
+    let text = format!("intro\n\n# A\n\n{para}# B\n\n{para}# C\n\nend\n");
+    let file = TempFile::new(&text);
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+    let sink = seen.clone();
+    cx.update(|cx| {
+        cx.subscribe(&main, move |_, event: &mdi_core::SectionChanged, _| {
+            sink.set(event.0)
+        })
+        .detach()
+    });
+    let reveal = |heading: &str, cx: &mut TestAppContext| {
+        let at = text.find(heading).unwrap();
+        cx.update_window(window.into(), |_, window, cx| {
+            main.update(cx, |m, cx| m.reveal(at, window, cx));
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        seen.get()
+    };
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.press(key, cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        seen.get()
+    };
+    cx.run_until_parked();
+    // Preview.
+    assert_eq!(reveal("# B", cx), Some(1));
+    assert_eq!(reveal("# C", cx), Some(2), "too near the end for the top");
+    assert_eq!(press("home", cx), None, "before the first heading");
+    // Source.
+    press("ctrl-2", cx);
+    assert_eq!(press("ctrl-end", cx), Some(2));
+    assert_eq!(reveal("# A", cx), Some(0));
+    assert_eq!(press("up", cx), None);
+}

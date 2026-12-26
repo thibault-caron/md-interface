@@ -335,11 +335,12 @@ impl ContextLessSummary for Summary {
     }
 }
 
-/// A cursor's position: bytes and blocks before its chunk.
+/// A cursor's position: bytes, blocks and headings before its chunk.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Pos {
     pub(crate) bytes: usize,
     pub(crate) blocks: usize,
+    headings: usize,
 }
 
 impl Dimension<'_, Summary> for Pos {
@@ -350,6 +351,7 @@ impl Dimension<'_, Summary> for Pos {
     fn add_summary(&mut self, s: &Summary, _: ()) {
         self.bytes += s.bytes;
         self.blocks += s.blocks;
+        self.headings += s.headings;
     }
 }
 
@@ -485,6 +487,14 @@ impl Parsed {
     /// The heading blocks, in order (also those in lists and quotes).
     pub fn headings(&self) -> impl Iterator<Item = BlockRef<'_>> {
         self.find_all(|s| s.headings, is_heading)
+    }
+
+    /// The heading whose section holds byte `offset`: the last one starting
+    /// at or before it, by index in [`Self::headings`].
+    pub fn heading_ix_at(&self, offset: usize) -> Option<usize> {
+        let (chunk, start, k) = self.chunk_at(offset);
+        let inside = chunk?.blocks[..k].iter().filter(|b| is_heading(b)).count();
+        (start.headings + inside).checked_sub(1)
     }
 
     /// The `<details>` and `</details>` blocks, in order.
@@ -627,6 +637,7 @@ impl Parsed {
             let Pos {
                 bytes: at,
                 blocks: ix,
+                ..
             } = *c.start();
             flat.take(chunk, 0, bytes.start - at, 0..blocks.start - ix);
         }
@@ -636,6 +647,7 @@ impl Parsed {
             let Pos {
                 bytes: at,
                 blocks: ix,
+                ..
             } = *c.start();
             let n = chunk.blocks.len();
             flat.take(chunk, bytes.end - at, usize::MAX, blocks.end - ix..n);

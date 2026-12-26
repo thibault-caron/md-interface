@@ -9,12 +9,40 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
+use crate::UiState;
+
+/// Quiet time after a resize before its size is saved.
+const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockPosition {
     Left,
     Right,
     Bottom,
 }
+
+impl DockPosition {
+    /// The width (sides) or height (bottom) of a dock never resized, in px.
+    fn default_size(self) -> f32 {
+        match self {
+            Self::Left | Self::Right => 260.,
+            Self::Bottom => 240.,
+        }
+    }
+
+    /// `size` within limits: the panel stays usable, and so does the main
+    /// area in a `window` of this size.
+    fn fit(self, size: f32, window: Size<Pixels>) -> f32 {
+        let (min, max) = match self {
+            Self::Left | Self::Right => (140., window.width.as_f32() * 0.4),
+            Self::Bottom => (80., window.height.as_f32() * 0.7),
+        };
+        size.min(max).max(min)
+    }
+}
+
+/// The edge of this dock is being dragged.
+struct EdgeDrag(DockPosition);
 
 /// Implement this in a panel crate to make a view dockable.
 pub trait Panel: Render {
@@ -59,16 +87,87 @@ pub struct Dock {
     panels: Vec<Box<dyn PanelHandle>>,
     active: usize,
     open: bool,
+    /// The user's size, in px. `None`: the default.
+    size: Option<f32>,
+    /// Saves `size` soon; replacing it cancels it.
+    save: Option<Task<()>>,
 }
 
 impl Dock {
-    pub fn new(position: DockPosition) -> Self {
+    pub fn new(position: DockPosition, cx: &App) -> Self {
         Self {
             position,
             panels: Vec::new(),
             active: 0,
             open: true,
+            size: UiState::dock_size(position, cx),
+            save: None,
         }
+    }
+
+    /// Resizes it (`None`: to the default) and remembers it.
+    fn set_size(&mut self, size: Option<f32>, cx: &mut Context<Self>) {
+        if self.size == size {
+            return;
+        }
+        self.size = size;
+        self.save = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_AFTER).await;
+            this.update(cx, |this, cx| {
+                UiState::set_dock_size(this.position, this.size, cx)
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// The strip along the edge next to the main area: a drag resizes the
+    /// dock, a double click gives it its default size back.
+    fn resize_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let handle = div()
+            .id("dock-resize")
+            .debug_selector(|| format!("resize-{:?}", self.position))
+            .absolute()
+            .occlude()
+            .hover(|s| s.bg(cx.theme().drag_border))
+            .on_drag(EdgeDrag(self.position), |_, _, _, cx| cx.new(|_| Empty))
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                if event.click_count() == 2 {
+                    this.set_size(None, cx);
+                }
+            }));
+        let side = |d: Stateful<Div>| d.top_0().bottom_0().w(px(4.)).cursor_col_resize();
+        match self.position {
+            DockPosition::Left => side(handle).right_0(),
+            DockPosition::Right => side(handle).left_0(),
+            DockPosition::Bottom => handle
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(4.))
+                .cursor_row_resize(),
+        }
+    }
+
+    /// Follows the mouse while an edge is dragged.
+    fn edge_dragged(
+        &mut self,
+        event: &DragMoveEvent<EdgeDrag>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Every dock hears of every drag.
+        if event.drag(cx).0 != self.position {
+            return;
+        }
+        let (mouse, dock) = (event.event.position, event.bounds);
+        let size = match self.position {
+            DockPosition::Left => mouse.x - dock.left(),
+            DockPosition::Right => dock.right() - mouse.x,
+            DockPosition::Bottom => dock.bottom() - mouse.y,
+        };
+        let size = self.position.fit(size.as_f32(), window.viewport_size());
+        self.set_size(Some(size), cx);
     }
 
     pub fn add_panel(&mut self, panel: Box<dyn PanelHandle>, cx: &mut Context<Self>) {
@@ -154,7 +253,7 @@ impl Dock {
 }
 
 impl Render for Dock {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.is_open() {
             return div().id("dock-closed");
         }
@@ -189,16 +288,21 @@ impl Render for Dock {
 
         let dock = v_flex()
             .id("dock")
+            .relative()
             .bg(bg)
             .border_color(border_color)
             .child(header)
-            .child(body);
+            .child(body)
+            .child(self.resize_handle(cx))
+            .on_drag_move(cx.listener(Self::edge_dragged));
 
-        // Fixed sizes for now; drag-to-resize comes later.
+        let size = self.size.unwrap_or(self.position.default_size());
+        // A smaller window shrinks it, but its own size stays.
+        let size = px(self.position.fit(size, window.viewport_size()));
         match self.position {
-            DockPosition::Left => dock.w(px(260.)).h_full().flex_shrink_0().border_r_1(),
-            DockPosition::Right => dock.w(px(260.)).h_full().flex_shrink_0().border_l_1(),
-            DockPosition::Bottom => dock.h(px(240.)).w_full().flex_shrink_0().border_t_1(),
+            DockPosition::Left => dock.w(size).h_full().flex_shrink_0().border_r_1(),
+            DockPosition::Right => dock.w(size).h_full().flex_shrink_0().border_l_1(),
+            DockPosition::Bottom => dock.h(size).w_full().flex_shrink_0().border_t_1(),
         }
     }
 }

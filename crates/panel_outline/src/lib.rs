@@ -1,6 +1,7 @@
 //! Outline: the headings of the active markdown file, indented by level.
 //! A heading with subheadings has a chevron that folds them, like folders
-//! in the file tree. Clicking a heading emits `RevealOffset`; the app sends
+//! in the file tree; two buttons fold and unfold all. The heading of the
+//! section being read or edited (`set_section`) is highlighted. Clicking a heading emits `RevealOffset`; the app sends
 //! it to the main area, which also feeds this panel (`set_headings`) on
 //! `OutlineChanged`.
 
@@ -12,7 +13,10 @@ use std::{
 };
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _,
+    button::{Button, ButtonVariants as _},
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_core::{Heading, Panel, RevealOffset};
@@ -32,6 +36,9 @@ pub struct OutlinePanel {
     rows: Vec<usize>,
     /// The smallest level in `headings`: drawn without indent.
     top_level: u8,
+    /// The current section's heading, by index.
+    section: Option<usize>,
+    scroll: UniformListScrollHandle,
 }
 
 impl EventEmitter<RevealOffset> for OutlinePanel {}
@@ -51,6 +58,40 @@ impl OutlinePanel {
         self.path = path;
         self.headings = headings;
         self.rebuild_rows();
+        cx.notify();
+    }
+
+    /// Highlights heading `section` and keeps it in view.
+    pub fn set_section(&mut self, section: Option<usize>, cx: &mut Context<Self>) {
+        if self.section != section {
+            self.section = section;
+            self.show_section();
+            cx.notify();
+        }
+    }
+
+    fn show_section(&self) {
+        if let Some(row) = section_row(&self.rows, self.section) {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+    }
+
+    /// Folds (or unfolds) every heading that has subheadings, but not a lone
+    /// top one (the document's title): only its row would stay.
+    fn fold_all(&mut self, fold: bool, cx: &mut Context<Self>) {
+        let Some(path) = &self.path else {
+            return;
+        };
+        let top = |h: &&Heading| h.level == self.top_level;
+        let title = self.headings.iter().filter(top).count() == 1;
+        let folded = (0..self.headings.len())
+            .filter(|&ix| fold && self.has_children(ix))
+            .filter(|&ix| !(title && top(&&self.headings[ix])))
+            .map(|ix| self.headings[ix].id.clone())
+            .collect();
+        self.folded.0.insert(path.clone(), folded);
+        self.rebuild_rows();
+        self.show_section();
         cx.notify();
     }
 
@@ -87,6 +128,7 @@ impl OutlinePanel {
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let theme = cx.theme();
         let (hover, muted) = (theme.accent, theme.muted_foreground);
+        let current = section_row(&self.rows, self.section);
         range
             .filter_map(|row| {
                 let ix = *self.rows.get(row)?;
@@ -110,6 +152,7 @@ impl OutlinePanel {
                         .text_sm()
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
+                        .when(current == Some(row), |d| d.bg(hover))
                         .child(
                             div()
                                 .id(("outline-fold", ix))
@@ -158,6 +201,12 @@ impl Folds {
     }
 }
 
+/// The row of heading `section`, or of the folded one that hides it.
+fn section_row(rows: &[usize], section: Option<usize>) -> Option<usize> {
+    let section = section?;
+    rows.partition_point(|&ix| ix <= section).checked_sub(1)
+}
+
 /// The headings not hidden by a folded heading above them: a folded
 /// heading hides the ones after it that are deeper than it.
 fn visible(levels: &[u8], folded: &[bool]) -> Vec<usize> {
@@ -198,20 +247,52 @@ impl Render for OutlinePanel {
                 .size_full()
                 .child(shared::ui::placeholder("No headings", cx));
         }
-        div().size_full().py_1().child(
-            uniform_list(
-                "outline-rows",
-                self.rows.len(),
-                cx.processor(|this, range: Range<usize>, _window, cx| this.render_rows(range, cx)),
-            )
-            .size_full(),
+        let button = |id, icon, tooltip, fold| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(icon))
+                .tooltip(tooltip)
+                .on_click(cx.listener(move |this, _, _, cx| this.fold_all(fold, cx)))
+        };
+        let buttons = div()
+            .flex()
+            .flex_shrink_0()
+            .justify_end()
+            .px_1()
+            .child(button(
+                "outline-fold-all",
+                IconName::ListChevronsDownUp,
+                "Fold all",
+                true,
+            ))
+            .child(button(
+                "outline-unfold-all",
+                IconName::ListChevronsUpDown,
+                "Unfold all",
+                false,
+            ));
+        let rows = uniform_list(
+            "outline-rows",
+            self.rows.len(),
+            cx.processor(|this, range: Range<usize>, _window, cx| this.render_rows(range, cx)),
         )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .min_h_0();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .py_1()
+            .child(buttons)
+            .child(rows)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Folds, visible};
+    use super::{Folds, section_row, visible};
     use std::path::PathBuf;
 
     #[test]
@@ -225,6 +306,16 @@ mod tests {
         assert!(!folds.contains(None, &notes));
         folds.toggle(&a, &notes);
         assert!(!folds.contains(Some(&a), &notes));
+    }
+
+    #[test]
+    fn a_folded_heading_stands_for_its_subheadings() {
+        let rows = [0, 1, 4]; // 2 and 3 are folded in 1.
+        assert_eq!(section_row(&rows, None), None);
+        assert_eq!(section_row(&rows, Some(1)), Some(1));
+        assert_eq!(section_row(&rows, Some(3)), Some(1));
+        assert_eq!(section_row(&rows, Some(4)), Some(2));
+        assert_eq!(section_row(&[], Some(4)), None);
     }
 
     #[test]

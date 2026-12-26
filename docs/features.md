@@ -25,6 +25,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
     Files on the left; Terminal, then Outline / Git on the right. Click shows or
     hides the panel; the button is highlighted while its panel is shown,
     and its tooltip gives the shortcut.
+  - **Resize:** drag the edge of a dock that touches the main area; a
+    double click on it gives the default size back (sides 260 px, bottom
+    240 px). Sides take 140 px to 40% of the window, the bottom 80 px to
+    70%. Sizes are kept between launches, in `state.json` next to
+    `settings.json` (written by the app; safe to delete).
 - **Folder tree:** expands folders when clicked, reading each folder from disk
   only when opened. Clicking a file opens it in a tab, or switches to its tab if
   it's already open. Hides `.git`, `target` and `node_modules`.
@@ -38,7 +43,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   above it, don't change (folds follow the `#anchor` id). It follows the active tab and is rebuilt from the
   tab's parse (no parse of its own) 300 ms after typing stops, only if
   the edits touched a heading (typing in prose costs nothing); a click
-  right after typing still lands on the heading.
+  right after typing still lands on the heading. The heading of the section
+  the cursor (Source) or the top of the view (Preview) is in is highlighted
+  and kept in view; inside a folded heading, that one is. Two buttons at
+  the top fold and unfold all (a lone top heading, the title, stays open).
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
   `Ctrl+W` closes one.
@@ -61,6 +69,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   HTML, list markers and task boxes, quote markers, rules, table header
   and pipes; syntax characters (`#`, `**`, fences...) are dimmed. Same
   parser as the Preview, so both agree; colors follow the theme.
+- **The same colors in the Preview:** headings, bold, italic,
+  strikethrough, inline code, links, list markers and table headers.
+  `"preview_colors": "all" | "headings" | "none"` (default `"all"`; `true` /
+  `false` mean `"all"` / `"none"`). Source always has its colors. Code
+  blocks stay plain in the Preview.
 - **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
@@ -137,7 +150,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   or, **portable mode**, a `settings.json` next to the executable (for an
   AppImage, next to the `.AppImage` file), which then wins,
-  has five keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has six keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"content_font_size"` (px): the document's text in Source and Preview
@@ -285,13 +298,12 @@ book split by chapter) aren't found: footnotes belong to their file. Try it: `sa
   (no per-language colors), headings keep the editor's font size, other
   file types (JSON, TOML...) have no colors, and no folding yet
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
-- **Outline limits:** no "fold all", no highlight of
-  the current section, no filter or keyboard navigation, does nothing in
+- **Outline limits:** no filter or keyboard navigation, does nothing in
   Live mode. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
 - **Settings are read at startup only**: restart after editing the file.
-- **Dock sizes are fixed** (left and right 260 px, bottom 240 px). Drag-to-resize comes
-  later.
+- **Docks:** resizing needs the mouse; which panels are open is not kept
+  between launches.
 - **The project folder** is the folder given on the command line, the parent
   folder of a file given on the command line, or else the current folder.
 

@@ -2,6 +2,7 @@
 //! view for the active tab. A tab owns one `Document` and its current
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
+mod colors;
 mod links;
 mod lint;
 mod markdown_commands;
@@ -15,7 +16,7 @@ mod rope_text;
 mod unsaved;
 mod views;
 
-use std::{ops::Range, path::PathBuf, time::Duration};
+use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
 use gpui_kit::component::input::{EditorState, RopeExt as _};
 use gpui_kit::component::{
@@ -27,7 +28,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
 use mdi_markdown::commands;
-use mdi_markdown_view::{MarkdownView, PreviewEvent, PreviewStyle, SharedParse};
+use mdi_markdown_view::{MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
@@ -54,13 +55,14 @@ pub struct TabItem {
     lint: lint::Lint,
     outline: outline::Outline,
     _changes: Subscription,
-    /// Markdown: closes the lint pop-up when the cursor moves.
+    /// Markdown: when the cursor moves, closes the lint pop-up and tells
+    /// the outline.
     _cursor: Option<Subscription>,
 }
 
 struct Preview {
     view: Entity<MarkdownView>,
-    _events: Subscription,
+    _events: [Subscription; 2],
 }
 
 pub struct MainArea {
@@ -80,12 +82,18 @@ pub struct MainArea {
     problem_count: Entity<ProblemCount>,
     /// The outline panel is built in: list each tab's headings.
     outline_enabled: bool,
+    /// The section last sent to it (`outline.rs`).
+    section: Option<usize>,
+    /// The markup's colors, for the Source highlighters; kept current on
+    /// each render, so they follow the theme.
+    colors: Rc<Cell<MarkupColors>>,
     /// Redraws when the settings change (content zoom): the Preview reads
     /// its text size from them while rendering.
     _settings: Subscription,
 }
 
 impl EventEmitter<mdi_core::OutlineChanged> for MainArea {}
+impl EventEmitter<mdi_core::SectionChanged> for MainArea {}
 
 impl MainArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -100,6 +108,8 @@ impl MainArea {
             saved_flash: None,
             lint_configs: Default::default(),
             outline_enabled: false,
+            section: None,
+            colors: Rc::new(Cell::new(colors::markup_colors(cx))),
             _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
         }
     }
@@ -117,12 +127,21 @@ impl MainArea {
                 Ok(document) => {
                     let parse = SharedParse::default();
                     if document.kind == FileKind::Markdown {
-                        views::highlight::install(&document.editor, parse.clone(), cx);
+                        views::highlight::install(
+                            &document.editor,
+                            parse.clone(),
+                            self.colors.clone(),
+                            cx,
+                        );
                         views::footnote_hover::install(&document.editor, parse.clone(), cx);
                     }
                     let changes = cx.subscribe(&document.editor, Self::on_editor_event);
-                    let cursor = (document.kind == FileKind::Markdown)
-                        .then(|| cx.observe(&document.editor, Self::lint_popup_follow_cursor));
+                    let cursor = (document.kind == FileKind::Markdown).then(|| {
+                        cx.observe(&document.editor, |this, editor, cx| {
+                            this.lint_popup_follow_cursor(editor, cx);
+                            this.update_section(cx);
+                        })
+                    });
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
                         document,
@@ -213,6 +232,7 @@ impl MainArea {
             .editor
             .update(cx, |_, cx| cx.notify());
         self.schedule_outline(ix, edited, cx);
+        self.update_section(cx);
         cx.notify();
     }
 
@@ -251,6 +271,7 @@ impl MainArea {
             }
             self.tabs[self.active].mode = mode;
             self.focus_active(window, cx);
+            self.update_section(cx);
             cx.notify();
         }
     }
@@ -311,6 +332,7 @@ impl MainArea {
 
 impl Render for MainArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.colors.set(colors::markup_colors(cx));
         self.update_preview(window, cx);
         // Tab switches, closes, mode changes all redraw this.
         self.sync_problem_count(cx);

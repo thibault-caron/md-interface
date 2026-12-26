@@ -52,7 +52,8 @@ contexts are skipped so the editor's internal keys stay out of the list.
   use `rems` when a size should follow the font size.
 - **The theme holds colors, fonts and radius only** (gpui-component's JSON
   themes, "Default Dark"/"Default Light"). Our Source colors look up the
-  theme's highlight names (`title`, `emphasis`, ...).
+  theme's highlight names (`title`, `link_uri`, ...); those the Preview
+  shares are in `main_area/src/colors.rs` (change a markup color there).
 - **Why gpui-kit's `tree-sitter` feature is on** (root `Cargo.toml`):
   without it gpui-component uses a stub whose editor status colors are all
   transparent (invisible warning underlines, see-through diagnostic popup,

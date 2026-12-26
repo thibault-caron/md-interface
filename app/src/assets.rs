@@ -8,7 +8,14 @@ use gpui_kit::*;
 
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
-    [FolderTree, ListTree, GitBranch, SquareTerminal]
+    [
+        FolderTree,
+        ListTree,
+        GitBranch,
+        SquareTerminal,
+        ListChevronsDownUp,
+        ListChevronsUpDown
+    ]
 );
 
 pub struct AppAssets;
@@ -42,6 +49,8 @@ mod tests {
             IconName::ListTree,
             IconName::GitBranch,
             IconName::SquareTerminal,
+            IconName::ListChevronsDownUp,
+            IconName::ListChevronsUpDown,
             IconName::Check,
         ] {
             let path = icon.path();

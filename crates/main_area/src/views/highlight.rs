@@ -7,7 +7,7 @@
 //! parse runs off the UI thread, the old colors stay. Colors come from the
 //! theme's syntax styles, by name, so they follow the app's light/dark theme.
 
-use std::{ops::Range, rc::Rc};
+use std::{cell::Cell, ops::Range, rc::Rc};
 
 use gpui_kit::component::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
@@ -15,13 +15,19 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::*;
 use mdi_markdown::model::{Mark, MarkKind};
-use mdi_markdown_view::SharedParse;
+use mdi_markdown_view::{MarkupColors, SharedParse};
 
 /// Installs the markdown highlighter on a Source editor, reading `parse`.
-pub(crate) fn install(editor: &Entity<EditorState>, parse: SharedParse, cx: &mut App) {
+pub(crate) fn install(
+    editor: &Entity<EditorState>,
+    parse: SharedParse,
+    colors: Rc<Cell<MarkupColors>>,
+    cx: &mut App,
+) {
     let factory: InputHighlighterFactory = Rc::new(move |_language| {
         Some(Box::new(MarkdownHighlighter {
             parse: parse.clone(),
+            colors: colors.clone(),
         }) as Box<dyn InputHighlighter>)
     });
     editor.update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
@@ -29,6 +35,7 @@ pub(crate) fn install(editor: &Entity<EditorState>, parse: SharedParse, cx: &mut
 
 struct MarkdownHighlighter {
     parse: SharedParse,
+    colors: Rc<Cell<MarkupColors>>,
 }
 
 impl InputHighlighter for MarkdownHighlighter {
@@ -62,9 +69,10 @@ impl InputHighlighter for MarkdownHighlighter {
         range: &Range<usize>,
         resolver: &dyn HighlightStyleResolver,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
+        let colors = self.colors.get();
         self.parse.read(|parsed| {
             let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
-            flatten(range, &marks, |kind| style(kind, resolver))
+            flatten(range, &marks, |kind| style(kind, &colors, resolver))
         })
     }
 
@@ -125,9 +133,17 @@ fn flatten(
 }
 
 /// The theme's style for a mark, by syntax name (with a fallback name: the
-/// default themes leave `punctuation.*` empty), plus the font weight or
+/// default themes leave `punctuation.*` empty) or from `colors`, plus the font weight or
 /// style the mark always has.
-fn style(kind: MarkKind, resolver: &dyn HighlightStyleResolver) -> HighlightStyle {
+fn style(
+    kind: MarkKind,
+    colors: &MarkupColors,
+    resolver: &dyn HighlightStyleResolver,
+) -> HighlightStyle {
+    let colored = |color| HighlightStyle {
+        color,
+        ..Default::default()
+    };
     let named = |names: &[&str]| {
         names
             .iter()
@@ -144,14 +160,14 @@ fn style(kind: MarkKind, resolver: &dyn HighlightStyleResolver) -> HighlightStyl
     };
     match kind {
         MarkKind::Heading(_) => named(&["title"]).highlight(bold),
-        MarkKind::Strong => named(&["emphasis.strong"]).highlight(bold),
-        MarkKind::Emphasis => named(&["emphasis"]).highlight(italic),
+        MarkKind::Strong => colored(colors.bold).highlight(bold),
+        MarkKind::Emphasis => colored(colors.italic).highlight(italic),
         MarkKind::Strike => HighlightStyle {
             strikethrough: Some(StrikethroughStyle {
                 thickness: px(1.),
                 ..Default::default()
             }),
-            ..Default::default()
+            ..colored(colors.strike)
         },
         MarkKind::Code => named(&["text.code.span", "string"]),
         MarkKind::CodeBlock => named(&["text.literal", "string"]),
@@ -162,7 +178,7 @@ fn style(kind: MarkKind, resolver: &dyn HighlightStyleResolver) -> HighlightStyl
             named(&["punctuation.list_marker", "keyword"])
         }
         MarkKind::QuoteMarker | MarkKind::Rule => named(&["punctuation.special", "comment"]),
-        MarkKind::TableHeader => bold,
+        MarkKind::TableHeader => colored(colors.table_header).highlight(bold),
         MarkKind::Delimiter => named(&["punctuation.delimiter", "comment"]),
     }
 }

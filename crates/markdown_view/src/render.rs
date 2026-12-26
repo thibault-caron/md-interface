@@ -389,6 +389,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .pt_4()
                 .pb_2()
                 .font_weight(FontWeight::BOLD)
+                .when_some(p.colors.heading, |d, color| d.text_color(color))
                 .child(t.styled(&block.inlines));
             // Tailwind's text-3xl ... text-base ratios, from the body size.
             let size = |ratio: f32| p.font_size * ratio;
@@ -433,7 +434,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                     div()
                         .flex_none()
                         .w(px(INDENT))
-                        .text_color(p.muted_text)
+                        .text_color(p.colors.list_marker.unwrap_or(p.muted_text))
                         .child(marker),
                 )
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
@@ -452,7 +453,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                         .debug_selector(|| format!("footnote-{}", back))
                         .flex_none()
                         .w(px(INDENT))
-                        .text_color(p.link)
+                        .text_color(p.colors.link.unwrap_or(p.link))
                         .cursor_pointer()
                         .child(mdi_markdown::footnotes::display(label))
                         .on_click(move |_, _, cx| {
@@ -713,7 +714,10 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
             div()
                 .flex()
                 .when(row_ix > 0, |d| d.border_t_1().border_color(p.border))
-                .when(row_ix == 0, |d| d.font_weight(FontWeight::BOLD))
+                .when(row_ix == 0, |d| {
+                    d.font_weight(FontWeight::BOLD)
+                        .when_some(p.colors.table_header, |d, color| d.text_color(color))
+                })
                 .children(cells),
         );
     }
@@ -729,6 +733,17 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
 
 fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
     let mut h = HighlightStyle::default();
+    // The last one wins.
+    for (flag, color) in [
+        (Style::STRIKE, p.colors.strike),
+        (Style::ITALIC, p.colors.italic),
+        (Style::BOLD, p.colors.bold),
+        (Style::CODE, p.colors.code),
+    ] {
+        if style.has(flag) {
+            h.color = color.or(h.color);
+        }
+    }
     if style.has(Style::BOLD) {
         h.font_weight = Some(FontWeight::BOLD);
     }
@@ -752,10 +767,11 @@ fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
         h.color = Some(p.muted_text);
     }
     if style.has(Style::LINK) {
-        h.color = Some(p.link);
+        let color = p.colors.link.unwrap_or(p.link);
+        h.color = Some(color);
         h.underline = Some(UnderlineStyle {
             thickness: px(1.),
-            color: Some(p.link),
+            color: Some(color),
             wavy: false,
         });
     }

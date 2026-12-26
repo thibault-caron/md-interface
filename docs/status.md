@@ -30,9 +30,9 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-With it: outline panel fold/unfold all and current-section
-highlight, resizable docks. After that: terminal, git panel, Live mode (code review
-first); maybe Live mode first, not decided ([roadmap.md](roadmap.md)).
+Then Live mode, after a short code review; terminal and git panel later
+([roadmap.md](roadmap.md)). Outline fold all and current section,
+resizable docks, Preview colors: done ([features.md](features.md)).
 
 On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 (#4859) ([gpui-kit-upstream.md](gpui-kit-upstream.md)).

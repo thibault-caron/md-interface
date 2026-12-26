@@ -71,7 +71,7 @@
       stops; switching tabs shows that tab's list. *(done)*
    2. Collapse/expand a heading's children (chevron) *(done)*,
       collapse/expand all, and highlight the section the cursor (Source) or the scroll position
-      (Preview) is in, keeping it in view.
+      (Preview) is in, keeping it in view *(done)*.
    3. A filter field (search icon), keyboard navigation (`Up`/`Down`,
       `Enter`, `Left`/`Right` to fold).
    4. Later: drag a heading to move its section, promote/demote a section
@@ -80,12 +80,12 @@
    by block, only at the switch. No split view: switching (and later Live
    mode, which should keep the place too) serves that need with the whole
    width.
-   **Resizable docks** (with the outline work; proposed 2026-12-26): drag
-   the edge of the left, right or bottom dock (`core/src/dock.rs`, fixed
-   at 260 / 240 px today). Smallest and largest size, double-click on the
-   edge resets it, sizes kept between launches (per folder once sessions
-   exist). Look at gpui-component's `resizable` first. Cheap in Source
-   since gpui-kit 1.1: the re-wrap runs under a per-frame budget.
+   **Resizable docks:** drag an edge, sizes kept between launches
+   (`core/src/dock.rs`, `ui_state.rs`) *(done)*; per folder once sessions
+   exist. Our own handle, not gpui-component's `resizable`: that one owns
+   the whole row's layout and rescales every panel with the window.
+   **Markup colors in the Preview** (`"preview_colors"`) *(done)*: Live
+   mode must use them too (`PreviewStyle::colors`).
 6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
    palette) and the dock keys through instead of sending them to the shell.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.

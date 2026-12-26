@@ -9,10 +9,12 @@ pub mod edit;
 pub mod events;
 pub mod file_format;
 pub mod settings;
+mod ui_state;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
 pub use document::{Document, LoadedFile, SaveJob, ViewMode};
 pub use edit::{Edit, Transaction, TransactionExt};
-pub use events::{Heading, OpenFile, OutlineChanged, RevealOffset};
+pub use events::{Heading, OpenFile, OutlineChanged, RevealOffset, SectionChanged};
 pub use file_format::FileFormat;
-pub use settings::{GpuDrivers, LintSettings, Settings, ThemeSetting};
+pub use settings::{GpuDrivers, LintSettings, PreviewColors, Settings, ThemeSetting};
+pub use ui_state::UiState;

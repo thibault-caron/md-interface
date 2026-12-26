@@ -53,6 +53,9 @@ are allowed; every key is optional. Read at startup.
 {
   // "dark" (default), "light", or "system" (follows the desktop)
   "theme": "dark",
+  // Colors for bold, links, lists... in the Preview, as in Source:
+  // "all" (default), "headings" (only them) or "none"
+  "preview_colors": "all",
   // Linux: "display" (default) loads only the screen GPU's driver;
   // "all" loads every driver (GPUI's default)
   "gpu_drivers": "display",

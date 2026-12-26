@@ -7,7 +7,7 @@ use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::*;
-use mdi_core::{Heading, OutlineChanged, ViewMode};
+use mdi_core::{Heading, OutlineChanged, SectionChanged, ViewMode};
 use mdi_markdown::Parsed;
 use mdi_markdown::model::BlockKind;
 
@@ -109,11 +109,37 @@ impl MainArea {
 
     /// Sends the active tab's headings (none without a tab).
     pub(crate) fn emit_outline(&mut self, cx: &mut Context<Self>) {
+        self.section = self.current_section(cx);
         let tab = self.tabs.get(self.active);
         cx.emit(OutlineChanged {
+            section: self.section,
             path: tab.map(|t| t.document.path.clone()),
             headings: tab.map(|t| t.outline.headings.clone()).unwrap_or_default(),
         });
+    }
+
+    /// Tells the outline if the active tab is now in another section.
+    pub(crate) fn update_section(&mut self, cx: &mut Context<Self>) {
+        if !self.outline_enabled {
+            return;
+        }
+        let section = self.current_section(cx);
+        if section != self.section {
+            self.section = section;
+            cx.emit(SectionChanged(section));
+        }
+    }
+
+    /// The heading the cursor (Source) or the scroll position (Preview) of
+    /// the active tab is under, by index.
+    fn current_section(&self, cx: &App) -> Option<usize> {
+        let tab = self.tabs.get(self.active)?;
+        let offset = match tab.mode {
+            ViewMode::Source => tab.document.editor.read(cx).cursor(),
+            ViewMode::Preview => tab.preview.as_ref()?.view.read(cx).current_offset()?,
+            ViewMode::LivePreview => return None,
+        };
+        tab.parse.read(|p| p.heading_ix_at(offset))
     }
 
     /// Shows byte `offset` of the active document: Source puts the cursor

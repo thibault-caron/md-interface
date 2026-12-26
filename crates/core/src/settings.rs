@@ -38,9 +38,20 @@ pub enum GpuDrivers {
     All,
 }
 
+/// Which markup the Preview (and Live) colors, as Source does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PreviewColors {
+    #[default]
+    All,
+    /// Only the headings.
+    Headings,
+    None,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
     pub theme: ThemeSetting,
+    pub preview_colors: PreviewColors,
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
     /// size is based on. `None`: the theme's default (16).
     pub ui_font_size: Option<f32>,
@@ -96,6 +107,7 @@ impl Global for Settings {}
 /// Keys `Settings` understands; anything else gets an "unknown key" warning.
 const KNOWN_KEYS: &[&str] = &[
     "theme",
+    "preview_colors",
     "ui_font_size",
     "content_font_size",
     "gpu_drivers",
@@ -202,6 +214,16 @@ impl Settings {
                     Some("system") => settings.theme = ThemeSetting::System,
                     _ => warnings.push(bad("\"dark\", \"light\" or \"system\"")),
                 },
+                "preview_colors" => match value {
+                    Value::Bool(true) => settings.preview_colors = PreviewColors::All,
+                    Value::Bool(false) => settings.preview_colors = PreviewColors::None,
+                    _ => match value.as_str() {
+                        Some("all") => settings.preview_colors = PreviewColors::All,
+                        Some("headings") => settings.preview_colors = PreviewColors::Headings,
+                        Some("none") => settings.preview_colors = PreviewColors::None,
+                        _ => warnings.push(bad("\"all\", \"headings\" or \"none\"")),
+                    },
+                },
                 "gpu_drivers" => match value.as_str() {
                     Some("display") => settings.gpu_drivers = GpuDrivers::Display,
                     Some("all") => settings.gpu_drivers = GpuDrivers::All,
@@ -306,6 +328,22 @@ mod tests {
         let (settings, warnings) = Settings::parse(r#"{ "gpu_drivers": "all" }"#);
         assert_eq!(settings.gpu_drivers, GpuDrivers::All);
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn reads_preview_colors() {
+        for (value, expected, warned) in [
+            ("\"all\"", PreviewColors::All, 0),
+            ("\"headings\"", PreviewColors::Headings, 0),
+            ("\"none\"", PreviewColors::None, 0),
+            ("false", PreviewColors::None, 0),
+            ("\"some\"", PreviewColors::All, 1),
+        ] {
+            let text = format!("{{ \"preview_colors\": {value} }}");
+            let (settings, warnings) = Settings::parse(&text);
+            assert_eq!(settings.preview_colors, expected, "{value}");
+            assert_eq!(warnings.len(), warned, "{value}");
+        }
     }
 
     #[test]

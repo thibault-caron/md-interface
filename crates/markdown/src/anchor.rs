@@ -109,6 +109,23 @@ mod tests {
     use super::*;
     use crate::parse;
 
+    /// Against the obvious count, in a text of several chunks.
+    #[test]
+    fn heading_ix_at_finds_the_section() {
+        let mut text = "intro\n\n".to_string();
+        for i in 0..300 {
+            text += &format!("# H{i}\n\npara\n\n> ## Q\n\n- a\n- b\n\n");
+        }
+        let doc = crate::parse(&text);
+        let starts: Vec<usize> = doc.headings().map(|b| b.range.start).collect();
+        assert_eq!(starts.len(), 600);
+        for at in 0..=text.len() {
+            let before = starts.iter().filter(|&&s| s <= at).count();
+            assert_eq!(doc.heading_ix_at(at), before.checked_sub(1), "byte {at}");
+        }
+        assert_eq!(crate::parse("").heading_ix_at(0), None);
+    }
+
     #[test]
     fn slugs() {
         assert_eq!(slug("Hello, World!"), "hello-world");

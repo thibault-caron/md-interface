@@ -77,7 +77,9 @@ table pipe... in *source* bytes, sorted, nested) next to the blocks, and
 `Parsed::marks_in(range)` returns those over the visible lines. The
 highlighter merges nested marks into runs and takes each style from the
 theme's syntax styles by name (`title`, `emphasis.strong`, `link_uri`...),
-so it follows the light/dark theme. It does not parse: it reads the tab's
+so it follows the light/dark theme. Bold, italic, strikethrough and table
+headers, which the default themes leave uncolored, take theirs from
+`main_area/src/colors.rs`, as the Preview does. It does not parse: it reads the tab's
 `SharedParse`, which `MainArea` re-parses around each edit (in its
 `InputEditsEvent` handler, before the next frame asks for styles) or
 whole off the UI thread when the window (or the file, on open) is over

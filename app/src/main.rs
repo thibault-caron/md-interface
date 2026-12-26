@@ -70,6 +70,9 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("settings: {warning}");
             }
             cx.set_global(settings);
+            if let Some(state) = mdi_core::UiState::load() {
+                cx.set_global(state);
+            }
 
             keymap::bind(cx);
 

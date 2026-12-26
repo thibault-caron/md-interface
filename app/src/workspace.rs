@@ -30,9 +30,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let main = cx.new(MainArea::new);
-        let left = cx.new(|_| Dock::new(DockPosition::Left));
-        let right = cx.new(|_| Dock::new(DockPosition::Right));
-        let bottom = cx.new(|_| Dock::new(DockPosition::Bottom));
+        let left = cx.new(|cx| Dock::new(DockPosition::Left, cx));
+        let right = cx.new(|cx| Dock::new(DockPosition::Right, cx));
+        let bottom = cx.new(|cx| Dock::new(DockPosition::Bottom, cx));
         // The status bar shows which panels are open.
         let mut subscriptions = vec![
             cx.observe(&left, |_, _, cx| cx.notify()),
@@ -57,8 +57,16 @@ impl Workspace {
                 &main,
                 move |_, _, event: &mdi_core::OutlineChanged, cx| {
                     panel.update(cx, |o, cx| {
-                        o.set_headings(event.path.clone(), event.headings.clone(), cx)
+                        o.set_headings(event.path.clone(), event.headings.clone(), cx);
+                        o.set_section(event.section, cx);
                     })
+                },
+            ));
+            let panel = outline.clone();
+            subscriptions.push(cx.subscribe(
+                &main,
+                move |_, _, event: &mdi_core::SectionChanged, cx| {
+                    panel.update(cx, |o, cx| o.set_section(event.0, cx))
                 },
             ));
             right.update(cx, |dock, cx| dock.add_panel(Box::new(outline), cx));

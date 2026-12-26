@@ -71,6 +71,7 @@ pub mod actions {
 #[derive(Clone, PartialEq)]
 pub struct PreviewStyle {
     pub text: Hsla,
+    pub colors: MarkupColors,
     /// List markers, quotes.
     pub muted_text: Hsla,
     /// Rules, table and heading borders, quote bars.
@@ -86,6 +87,21 @@ pub struct PreviewStyle {
     /// Body text size; headings and code are sized from it, so the host can
     /// size the document apart from its UI.
     pub font_size: Pixels,
+}
+
+/// A color per kind of markup, to tell them apart at a glance. `None`:
+/// drawn without one (`text`, or the `PreviewStyle` color for it).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MarkupColors {
+    pub heading: Option<Hsla>,
+    pub bold: Option<Hsla>,
+    pub italic: Option<Hsla>,
+    pub strike: Option<Hsla>,
+    /// Inline code.
+    pub code: Option<Hsla>,
+    pub link: Option<Hsla>,
+    pub list_marker: Option<Hsla>,
+    pub table_header: Option<Hsla>,
 }
 
 pub enum PreviewEvent {
@@ -112,6 +128,8 @@ pub struct MarkdownView {
     /// Where to scroll once the first parse is done (a link from another
     /// file to `this.md#anchor`, a heading picked before it was parsed).
     pending_scroll: Option<PendingScroll>,
+    /// The block last scrolled to ([`Self::current_offset`]).
+    went_to: Option<usize>,
     /// Shared with the list's row builder.
     images: Rc<RefCell<images::Images>>,
     /// An image opened over the window.
@@ -146,6 +164,7 @@ impl MarkdownView {
             selection: None,
             dragging: false,
             pending_scroll: None,
+            went_to: None,
             images: images::Images::new(cx.weak_entity(), cx),
             viewer: None,
         }
@@ -186,6 +205,7 @@ impl MarkdownView {
         }
         // Positions are in the old blocks.
         self.selection = None;
+        self.went_to = None;
         self.dragging = false;
         let splices = self.doc.splices_from(self.shown);
         let folds = self.doc.read(|p| {
@@ -278,6 +298,27 @@ impl MarkdownView {
         }
     }
 
+    /// Scrolled down to the end.
+    fn at_end(&self) -> bool {
+        let last = self.list.item_count().saturating_sub(1);
+        let bottom = self.list.viewport_bounds().bottom() + px(1.);
+        let bounds = self.list.bounds_for_item(last);
+        bounds.is_some_and(|b| b.bottom() <= bottom)
+    }
+
+    /// The byte offset of the block being read: the one at the top, or the
+    /// one last scrolled to if it is too near the end to get there. `None`
+    /// before the first parse is shown.
+    pub fn current_offset(&self) -> Option<usize> {
+        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let block = match self.went_to {
+            Some(block) if block > top && self.at_end() => block,
+            _ => top,
+        };
+        self.doc
+            .read(|p| (self.shown > 0).then(|| p.block(block).map(|b| b.range.start))?)
+    }
+
     /// Where another view of the text, with byte `current` at its top, should
     /// go to show the same place as this one: a block's start. `None`: it
     /// shows it already.
@@ -287,12 +328,7 @@ impl MarkdownView {
         }
         let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
         // At its end, this view cannot go down to where the other one is.
-        let last = self.list.item_count().saturating_sub(1);
-        let bottom = self.list.viewport_bounds().bottom() + px(1.);
-        let at_end = self
-            .list
-            .bounds_for_item(last)
-            .is_some_and(|b| b.bottom() <= bottom);
+        let at_end = self.at_end();
         self.doc.read(|p| {
             // (After the last block, link definitions: that block.)
             let ix = p
@@ -330,6 +366,7 @@ impl MarkdownView {
         while let Some(section) = self.folds.hiding(ix) {
             self.toggle_section(section);
         }
+        self.went_to = Some(ix);
         self.list.scroll_to(ListOffset {
             item_ix: self.folds.row_of(ix),
             offset_in_item: px(0.),
@@ -530,6 +567,7 @@ pub(crate) fn test_style() -> PreviewStyle {
     let gray = gpui_kit::hsla(0., 0., 0.5, 1.);
     PreviewStyle {
         text: gray,
+        colors: MarkupColors::default(),
         muted_text: gray,
         border: gray,
         code_background: gray,
