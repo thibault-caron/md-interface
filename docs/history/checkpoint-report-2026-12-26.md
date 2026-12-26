@@ -14,7 +14,7 @@ code after the agent's report; the others are as reported.
 2. [x] Fixes that damage text: C3, C4, C5, C6, with S2 (same code as C3-C4).
 3. [x] Parser: C8 with S1 (both in the re-parse window), C9.
 4. [x] Docs, names, less code: D1-D6, L1-L4.
-5. [ ] Image memory: S3.
+5. [x] Image memory: S3.
 
 ## Correctness
 
@@ -52,7 +52,7 @@ code after the agent's report; the others are as reported.
   MD022), and MD022 `lines_above: 2` fights MD012's default forever.
 - Lower: MD051 reports percent-encoded fragments (v, fixed); `F8` from the
   Preview skips a problem at byte 0; MD012 takes a line with only a
-  no-break space as blank; `image_loaded` remeasures a stale row after an
+  no-break space as blank; `image_loaded` remeasured a stale row (fixed with S3) after an
   edit (suspected).
 - Left after the fixes (30,000 fuzzed texts, all settle in 4 runs at most),
   rare: MD031 splits an item starting with a fence on its next line
@@ -90,7 +90,7 @@ No regression on ordinary text.
 - **S2** [x] MD034 is quadratic on one long line: a URL followed by 16 KB
   of `)` takes 418 ms / 2.4 s (background). `url_end` recounts the
   parentheses at each step (v).
-- **S3** [ ] Preview images are only freed all at once (v): ~8 MB per photo
+- **S3** [x] Preview images are only freed all at once (v): ~8 MB per photo
   at 2x (100 photos ~810 MB, estimate). Animations are decoded in full
   before shrinking (v); no limit on decodes at once. Fix: a byte budget,
   2-3 decodes at once, a cap on animations.

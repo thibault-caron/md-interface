@@ -1,6 +1,7 @@
 //! Images of the Preview (`BlockKind::Image`): sources resolved against the
-//! document's folder, read and decoded off the UI thread, and kept until
-//! the view goes or its folder changes.
+//! document's folder, read and decoded off the UI thread, a few at a time.
+//! Sizes are kept until the view goes or its folder changes; pixels too,
+//! within a budget shared by all previews ([`Pool`]).
 //!
 //! Pixels are decoded **at no more than the widest size the image can be
 //! shown**: the text column (or the image's own width if smaller), in device
@@ -11,17 +12,20 @@
 //! gets its final height early and does not jump when the pixels arrive.
 
 use std::{
+    cell::RefCell,
+    cmp::Reverse,
     collections::HashMap,
-    io::Cursor,
+    fs::File,
+    io::{BufReader, Seek as _},
     path::{Path, PathBuf},
+    rc::{Rc, Weak},
     sync::Arc,
 };
 
 use gpui_kit::*;
 use image::{
-    AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader,
+    AnimationDecoder, DynamicImage, Frame, Frames, ImageDecoder, ImageFormat, ImageReader,
     codecs::{gif::GifDecoder, webp::WebPDecoder},
-    imageops,
 };
 
 use mdi_markdown::anchor::percent_decode;
@@ -31,12 +35,22 @@ use crate::MarkdownView;
 /// Bigger files are not read: more likely a mistake than a picture.
 const MAX_FILE_BYTES: u64 = 256 << 20;
 
+/// Decoded pixels kept, all previews together. Images on screen stay even
+/// past it; the ones drawn longest ago go first.
+const BUDGET: usize = 128 << 20;
+
+/// Images decoded at the same time: a big photo takes ~50-100 MB meanwhile.
+const MAX_DECODING: usize = 3;
+
+/// Decoded images are at most this long or wide: what any GPU draws.
+const MAX_SIDE: u32 = 8192;
+
 /// What a row shows for one image.
 pub(crate) enum Shown {
     /// The size is not known yet.
     Loading,
     /// Width and height in image pixels (shown 1:1 in logical pixels, like
-    /// a browser), and the pixels once decoded.
+    /// a browser), and the pixels once decoded (again, after an eviction).
     Sized {
         width: u32,
         height: u32,
@@ -46,28 +60,219 @@ pub(crate) enum Shown {
 }
 
 /// The images of one view, by resolved path.
-#[derive(Default)]
 pub(crate) struct Images {
     base: Option<PathBuf>,
     entries: HashMap<PathBuf, Entry>,
+    view: WeakEntity<MarkdownView>,
+    /// [`Pool::clock`] when the view last rendered.
+    rendered: u64,
 }
 
+#[derive(Default)]
 struct Entry {
     size: Option<Result<(u32, u32), SharedString>>,
-    pixels: Option<Arc<RenderImage>>,
-    /// The screen scale factor the pixels are (being) decoded for.
+    pixels: Option<Pixels>,
+    job: Job,
+    /// The screen scale factor and the width wanted, in logical pixels.
     scale: f32,
-    /// Reads and decodes; dropped (cancelled) with the entry.
-    _task: Task<()>,
+    max_width: f32,
+    /// [`Images::rendered`] when last drawn, and in which rows.
+    drawn: u64,
+    rows: Vec<usize>,
 }
 
-/// A result of the loading task.
-enum Loaded {
-    Size(Result<(u32, u32), SharedString>),
-    Pixels(Arc<RenderImage>),
+struct Pixels {
+    image: Arc<RenderImage>,
+    /// Decoded for this screen scale factor.
+    scale: f32,
+    bytes: usize,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Job {
+    #[default]
+    None,
+    /// Reading the size.
+    Probing,
+    /// Waits for its turn to be decoded.
+    Waiting,
+    Decoding,
+}
+
+/// What the previews share: the memory budget and the decode queue.
+struct Pool {
+    views: Vec<Weak<RefCell<Images>>>,
+    /// The view rendered last: its images are on screen, those of the
+    /// others (hidden tabs) may not be.
+    front: Weak<RefCell<Images>>,
+    /// One more at each render of a view.
+    clock: u64,
+    decoding: usize,
+    budget: usize,
+}
+
+impl Default for Pool {
+    fn default() -> Self {
+        Self {
+            views: Vec::new(),
+            front: Weak::new(),
+            clock: 0,
+            decoding: 0,
+            budget: BUDGET,
+        }
+    }
+}
+
+impl Global for Pool {}
+
+impl Pool {
+    fn live_views(&mut self) -> Vec<Rc<RefCell<Images>>> {
+        self.views.retain(|v| v.strong_count() > 0);
+        self.views.iter().filter_map(Weak::upgrade).collect()
+    }
+}
+
+/// `images`' view renders: the images it draws from here on are on screen.
+pub(crate) fn begin_render(images: &Rc<RefCell<Images>>, cx: &mut App) {
+    let pool = cx.default_global::<Pool>();
+    pool.clock += 1;
+    pool.front = Rc::downgrade(images);
+    images.borrow_mut().rendered = pool.clock;
+}
+
+/// Starts decoding waiting images, those on screen first (drawn last), up
+/// to [`MAX_DECODING`]. Those scrolled past meanwhile are dropped from the
+/// queue: they wait again when drawn again.
+fn decode_waiting(cx: &mut App) {
+    while cx.default_global::<Pool>().decoding < MAX_DECODING {
+        let views = cx.default_global::<Pool>().live_views();
+        type Order = (Reverse<u64>, Option<usize>);
+        let mut next: Option<(Order, Rc<RefCell<Images>>, PathBuf)> = None;
+        for images in &views {
+            let mut images_mut = images.borrow_mut();
+            let rendered = images_mut.rendered;
+            for (path, entry) in &mut images_mut.entries {
+                if entry.job != Job::Waiting {
+                    continue;
+                }
+                if entry.drawn != rendered {
+                    entry.job = Job::None;
+                    continue;
+                }
+                let order = (Reverse(entry.drawn), entry.rows.first().copied());
+                if next.as_ref().is_none_or(|(o, ..)| order < *o) {
+                    next = Some((order, images.clone(), path.clone()));
+                }
+            }
+        }
+        let Some((_, images, path)) = next else {
+            return;
+        };
+        start_decoding(&images, path, cx);
+    }
+}
+
+fn start_decoding(images: &Rc<RefCell<Images>>, path: PathBuf, cx: &mut App) {
+    let mut images_mut = images.borrow_mut();
+    let view = images_mut.view.clone();
+    let entry = images_mut.entries.get_mut(&path).expect("a waiting image");
+    let Some(Ok((width, _))) = entry.size else {
+        entry.job = Job::None;
+        return;
+    };
+    entry.job = Job::Decoding;
+    let scale = entry.scale;
+    let target = ((width as f32).min(entry.max_width) * scale).ceil().max(1.) as u32;
+    drop(images_mut);
+
+    cx.default_global::<Pool>().decoding += 1;
+    let svg = cx.svg_renderer();
+    let images = Rc::downgrade(images);
+    // Detached: it must give its place back, even if the view is gone.
+    cx.spawn(async move |cx| {
+        let file = path.clone();
+        let decoded = cx
+            .background_executor()
+            .spawn(async move { decode(&file, target, &svg) })
+            .await;
+        cx.update(|cx| {
+            cx.default_global::<Pool>().decoding -= 1;
+            let decoded = decoded.map(|image| Pixels {
+                bytes: byte_size(&image),
+                image,
+                scale,
+            });
+            if let Some(images) = images.upgrade() {
+                let rows = images.borrow_mut().decoded(&path, decoded, cx);
+                view.update(cx, |view, cx| view.images_changed(rows, cx))
+                    .ok();
+            }
+            evict(cx);
+            decode_waiting(cx);
+        });
+    })
+    .detach();
+}
+
+/// Frees the images drawn longest ago until the rest fits the budget. Their
+/// size is kept, so rows keep their height; drawn again, they are decoded
+/// again. Those on screen stay.
+fn evict(cx: &mut App) {
+    let pool = cx.default_global::<Pool>();
+    let (budget, front) = (pool.budget, pool.front.upgrade());
+    let views = pool.live_views();
+    let mut total = 0;
+    let mut hidden = Vec::new();
+    for images in &views {
+        let is_front = front.as_ref().is_some_and(|f| Rc::ptr_eq(f, images));
+        let images_ref = images.borrow();
+        for (path, entry) in &images_ref.entries {
+            let Some(pixels) = &entry.pixels else {
+                continue;
+            };
+            total += pixels.bytes;
+            if !(is_front && entry.drawn == images_ref.rendered) {
+                hidden.push((entry.drawn, images.clone(), path.clone()));
+            }
+        }
+    }
+    if total <= budget {
+        return;
+    }
+    hidden.sort_by_key(|(drawn, ..)| *drawn);
+    for (_, images, path) in hidden {
+        if total <= budget {
+            return;
+        }
+        let mut images = images.borrow_mut();
+        let pixels = images.entries.get_mut(&path).and_then(|e| e.pixels.take());
+        if let Some(pixels) = pixels {
+            total -= pixels.bytes;
+            cx.drop_image(pixels.image, None);
+        }
+    }
+}
+
+fn byte_size(image: &RenderImage) -> usize {
+    (0..image.frame_count())
+        .filter_map(|i| image.as_bytes(i))
+        .map(<[u8]>::len)
+        .sum()
 }
 
 impl Images {
+    pub(crate) fn new(view: WeakEntity<MarkdownView>, cx: &mut App) -> Rc<RefCell<Self>> {
+        let images = Rc::new(RefCell::new(Self {
+            base: None,
+            entries: HashMap::new(),
+            view,
+            rendered: 0,
+        }));
+        let pool = cx.default_global::<Pool>();
+        pool.views.push(Rc::downgrade(&images));
+        images
+    }
+
     pub(crate) fn base(&self) -> Option<&Path> {
         self.base.as_deref()
     }
@@ -87,140 +292,123 @@ impl Images {
     pub(crate) fn clear(&mut self, cx: &mut App) {
         for (_, entry) in self.entries.drain() {
             if let Some(pixels) = entry.pixels {
-                cx.drop_image(pixels, None);
+                cx.drop_image(pixels.image, None);
             }
         }
     }
 
-    /// What to show for `src` in row `row`. Starts loading it (again, if the
-    /// scale factor changed) at no more than `max_width` logical pixels.
+    /// What to show for `src` in row `row`, on screen. Starts loading it
+    /// (again, if evicted or if the scale factor changed) at no more than
+    /// `max_width` logical pixels.
     pub(crate) fn get(
         &mut self,
         src: &str,
         row: usize,
         max_width: f32,
         scale: f32,
-        view: &WeakEntity<MarkdownView>,
         cx: &mut App,
     ) -> Shown {
         let path = match resolve(src, self.base.as_deref()) {
             Ok(path) => path,
             Err(why) => return Shown::Failed(why.into()),
         };
-        if let Some(entry) = self.entries.get(&path)
-            && (entry.scale == scale || entry.size.as_ref().is_some_and(|s| s.is_err()))
-        {
-            return match &entry.size {
-                None => Shown::Loading,
-                Some(Err(why)) => Shown::Failed(why.clone()),
-                Some(Ok((width, height))) => Shown::Sized {
-                    width: *width,
-                    height: *height,
-                    pixels: entry.pixels.clone(),
-                },
-            };
+        let entry = self.entries.entry(path.clone()).or_default();
+        if entry.drawn != self.rendered {
+            entry.drawn = self.rendered;
+            entry.rows.clear();
         }
-        let task = load(path.clone(), row, max_width, scale, view.clone(), cx);
-        let old = self.entries.insert(
-            path,
-            Entry {
-                size: None,
-                pixels: None,
-                scale,
-                _task: task,
-            },
-        );
-        match old.and_then(|old| old.pixels.map(|p| (old.size, p))) {
-            // Scale changed: keep showing the old pixels meanwhile.
-            Some((Some(Ok((width, height))), pixels)) => Shown::Sized {
-                width,
-                height,
-                pixels: Some(pixels),
-            },
-            _ => Shown::Loading,
+        entry.rows.push(row);
+        (entry.scale, entry.max_width) = (scale, max_width);
+        let (width, height) = match &entry.size {
+            None => {
+                if entry.job == Job::None {
+                    entry.job = Job::Probing;
+                    read_size(path, self.view.clone(), cx);
+                }
+                return Shown::Loading;
+            }
+            Some(Err(why)) => return Shown::Failed(why.clone()),
+            Some(Ok(size)) => *size,
+        };
+        let ready = entry.pixels.as_ref().is_some_and(|p| p.scale == scale);
+        if !ready && entry.job == Job::None {
+            entry.job = Job::Waiting;
+            // After this frame: every image it draws is then in the queue.
+            cx.defer(decode_waiting);
+        }
+        Shown::Sized {
+            width,
+            height,
+            // Of another scale: still shown meanwhile.
+            pixels: entry.pixels.as_ref().map(|p| p.image.clone()),
         }
     }
 
-    /// Stores a result; tells whether the row's height may have changed.
-    fn loaded(&mut self, path: &Path, loaded: Loaded, cx: &mut App) -> bool {
+    /// Stores a size; returns the rows whose height may have changed.
+    fn sized(&mut self, path: &Path, size: Result<(u32, u32), String>) -> Vec<usize> {
         let Some(entry) = self.entries.get_mut(path) else {
-            return false;
+            return Vec::new();
         };
-        match loaded {
-            Loaded::Size(size) => {
-                let changed = entry.size.as_ref() != Some(&size);
-                entry.size = Some(size);
-                changed
-            }
-            Loaded::Pixels(pixels) => {
-                if let Some(old) = entry.pixels.replace(pixels) {
-                    cx.drop_image(old, None);
+        entry.job = Job::None;
+        entry.size = Some(size.map_err(Into::into));
+        entry.rows.clone()
+    }
+
+    /// Stores decoded pixels, or why there are none; same result.
+    fn decoded(
+        &mut self,
+        path: &Path,
+        decoded: Result<Pixels, String>,
+        cx: &mut App,
+    ) -> Vec<usize> {
+        match decoded {
+            Err(why) => self.sized(path, Err(why)),
+            Ok(pixels) => {
+                if let Some(entry) = self.entries.get_mut(path) {
+                    entry.job = Job::None;
+                    if let Some(old) = entry.pixels.replace(pixels) {
+                        cx.drop_image(old.image, None);
+                    }
                 }
-                false
+                Vec::new()
             }
         }
     }
 }
 
 impl MarkdownView {
-    fn image_loaded(&mut self, path: &Path, row: usize, loaded: Loaded, cx: &mut Context<Self>) {
-        if self.images.borrow_mut().loaded(path, loaded, cx) {
-            self.list.remeasure_items(row..row + 1);
+    /// Images got their size or pixels: redraws, measuring `rows` again.
+    fn images_changed(&mut self, rows: Vec<usize>, cx: &mut Context<Self>) {
+        for row in rows {
+            // An edit may have removed rows since.
+            if row < self.list.item_count() {
+                self.list.remeasure_items(row..row + 1);
+            }
         }
         cx.notify();
     }
 }
 
-/// Reads `path`, sends its size, decodes it, sends the pixels.
-fn load(
-    path: PathBuf,
-    row: usize,
-    max_width: f32,
-    scale: f32,
-    view: WeakEntity<MarkdownView>,
-    cx: &mut App,
-) -> Task<()> {
+/// Reads the size of `path` in the background.
+fn read_size(path: PathBuf, view: WeakEntity<MarkdownView>, cx: &mut App) {
     let svg = cx.svg_renderer();
     cx.spawn(async move |cx| {
-        let send = |loaded: Loaded, cx: &mut AsyncApp| {
-            view.update(cx, |view, cx| view.image_loaded(&path, row, loaded, cx))
-                .ok();
-        };
         let file = path.clone();
-        let svg2 = svg.clone();
-        let probed = cx
+        let size = cx
             .background_executor()
-            .spawn(async move { probe(&file, &svg2) })
+            .spawn(async move { probe(&file, &svg) })
             .await;
-        let probed = match probed {
-            Ok(probed) => probed,
-            Err(why) => return send(Loaded::Size(Err(why.into())), cx),
-        };
-        send(Loaded::Size(Ok((probed.width, probed.height))), cx);
-        let width = (probed.width as f32).min(max_width);
-        let target = (width * scale).ceil().max(1.) as u32;
-        let pixels = cx
-            .background_executor()
-            .spawn(async move { decode(&probed, target, &svg) })
-            .await;
-        match pixels {
-            Ok(pixels) => send(Loaded::Pixels(pixels), cx),
-            Err(why) => send(Loaded::Size(Err(why.into())), cx),
-        }
+        view.update(cx, |view, cx| {
+            let rows = view.images.borrow_mut().sized(&path, size);
+            view.images_changed(rows, cx);
+        })
+        .ok();
     })
+    .detach();
 }
 
-/// A read image file and its size, oriented (a phone photo taken upright
-/// is taller than wide even if stored sideways).
-struct Probed {
-    bytes: Vec<u8>,
-    /// `None`: SVG.
-    format: Option<ImageFormat>,
-    width: u32,
-    height: u32,
-}
-
-fn probe(path: &Path, svg: &SvgRenderer) -> Result<Probed, String> {
+/// A readable image file, not too big.
+fn open(path: &Path) -> Result<File, String> {
     // A named pipe would block forever: check the file type first.
     let meta = std::fs::metadata(path).map_err(|e| io_error(path, e))?;
     if !meta.is_file() {
@@ -233,48 +421,39 @@ fn probe(path: &Path, svg: &SvgRenderer) -> Result<Probed, String> {
             MAX_FILE_BYTES >> 20
         ));
     }
-    let bytes = std::fs::read(path).map_err(|e| io_error(path, e))?;
-    let (format, width, height) = match image::guess_format(&bytes) {
-        Ok(format) => {
-            let mut decoder = ImageReader::with_format(Cursor::new(&bytes), format)
-                .into_decoder()
-                .map_err(|e| e.to_string())?;
-            let (w, h) = decoder.dimensions();
-            let turned = matches!(
-                decoder.orientation(),
-                Ok(o) if matches!(
-                    o,
-                    image::metadata::Orientation::Rotate90
-                        | image::metadata::Orientation::Rotate270
-                        | image::metadata::Orientation::Rotate90FlipH
-                        | image::metadata::Orientation::Rotate270FlipH
-                )
-            );
-            if turned {
-                (Some(format), h, w)
-            } else {
-                (Some(format), w, h)
-            }
+    File::open(path).map_err(|e| io_error(path, e))
+}
+
+/// The image's size, oriented (a phone photo taken upright is taller than
+/// wide even if stored sideways). Decodes nothing.
+fn probe(path: &Path, svg: &SvgRenderer) -> Result<(u32, u32), String> {
+    let reader = ImageReader::new(BufReader::new(open(path)?))
+        .with_guessed_format()
+        .map_err(|e| io_error(path, e))?;
+    let (width, height) = if reader.format().is_some() {
+        let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+        let (w, h) = decoder.dimensions();
+        use image::metadata::Orientation::*;
+        match decoder.orientation() {
+            Ok(Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH) => (h, w),
+            _ => (w, h),
         }
-        Err(_) => {
-            // Not a raster format: SVG, or not an image. SVGs are small:
-            // drawing one at its own size gives that size.
-            let image = svg
-                .render_single_frame(&bytes, 1.)
-                .map_err(|_| "not an image (or an unsupported format)".to_string())?;
-            let size = image.size(0);
-            (None, size.width.0 as u32, size.height.0 as u32)
-        }
+    } else {
+        // Not a raster format: SVG, or not an image. SVGs are small:
+        // drawing one at its own size gives that size.
+        let size = render_svg(path, 1., svg)?.size(0);
+        (size.width.0 as u32, size.height.0 as u32)
     };
-    if width == 0 || height == 0 {
-        return Err("empty image".into());
+    match width == 0 || height == 0 {
+        true => Err("empty image".into()),
+        false => Ok((width, height)),
     }
-    Ok(Probed {
-        bytes,
-        format,
-        width,
-        height,
-    })
+}
+
+fn render_svg(path: &Path, scale: f32, svg: &SvgRenderer) -> Result<Arc<RenderImage>, String> {
+    let bytes = std::fs::read(path).map_err(|e| io_error(path, e))?;
+    svg.render_single_frame(&bytes, scale)
+        .map_err(|_| "not an image (or an unsupported format)".to_string())
 }
 
 fn io_error(path: &Path, e: std::io::Error) -> String {
@@ -285,60 +464,75 @@ fn io_error(path: &Path, e: std::io::Error) -> String {
 }
 
 /// Decodes at `target` device pixels wide at most (never wider than the
-/// image), in GPUI's BGRA order; every frame of an animated GIF or WebP.
-fn decode(p: &Probed, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage>, String> {
+/// image), in GPUI's BGRA order; every frame of an animated GIF or WebP
+/// (only the first if they would not fit the budget).
+fn decode(path: &Path, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage>, String> {
     let err = |e: image::ImageError| e.to_string();
-    let Some(format) = p.format else {
-        let scale = (target as f32 / p.width as f32).min(1.);
-        return svg
-            .render_single_frame(&p.bytes, scale)
-            .map_err(|e| e.to_string());
+    let mut file = BufReader::new(open(path)?);
+    let format = ImageReader::new(&mut file)
+        .with_guessed_format()
+        .map_err(|e| io_error(path, e))?
+        .format();
+    let Some(format) = format else {
+        let width = probe(path, svg)?.0;
+        return render_svg(path, (target as f32 / width as f32).min(1.), svg);
     };
-    let reader = || Cursor::new(&p.bytes);
-    let animation = match format {
-        ImageFormat::Gif => Some(GifDecoder::new(reader()).map_err(err)?.into_frames()),
+    file.rewind().map_err(|e| io_error(path, e))?;
+    let frames = match format {
+        ImageFormat::Gif => animation(GifDecoder::new(file).map_err(err)?.into_frames(), target)?,
         ImageFormat::WebP => {
-            let decoder = WebPDecoder::new(reader()).map_err(err)?;
-            decoder.has_animation().then(|| decoder.into_frames())
-        }
-        _ => None,
-    };
-    let frames = match animation {
-        Some(frames) => {
-            let frames = frames.collect_frames().map_err(err)?;
-            frames
-                .into_iter()
-                .map(|f| {
-                    let (left, top, delay) = (f.left(), f.top(), f.delay());
-                    let mut buffer = f.into_buffer();
-                    if buffer.width() > target {
-                        buffer = imageops::thumbnail(&buffer, target, height_for(&buffer, target));
-                    }
-                    Frame::from_parts(bgra(buffer), left, top, delay)
-                })
-                .collect()
-        }
-        None => {
-            let mut decoder = ImageReader::with_format(reader(), format)
-                .into_decoder()
-                .map_err(err)?;
-            let orientation = decoder.orientation().ok();
-            let mut image = DynamicImage::from_decoder(decoder).map_err(err)?;
-            if let Some(o) = orientation {
-                image.apply_orientation(o);
+            let decoder = WebPDecoder::new(file).map_err(err)?;
+            match decoder.has_animation() {
+                true => animation(decoder.into_frames(), target)?,
+                false => vec![still(decoder, target)?],
             }
-            if image.width() > target {
-                // Fast box-filter downscale; good for shrinking.
-                image = image.thumbnail(target, u32::MAX);
-            }
-            vec![Frame::new(bgra(image.into_rgba8()))]
+        }
+        _ => {
+            let reader = ImageReader::with_format(file, format);
+            vec![still(reader.into_decoder().map_err(err)?, target)?]
         }
     };
     Ok(Arc::new(RenderImage::new(frames)))
 }
 
-fn height_for(buffer: &image::RgbaImage, width: u32) -> u32 {
-    ((buffer.height() as u64 * width as u64) / buffer.width().max(1) as u64).max(1) as u32
+fn still(mut decoder: impl ImageDecoder, target: u32) -> Result<Frame, String> {
+    let orientation = decoder.orientation().ok();
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    if let Some(o) = orientation {
+        image.apply_orientation(o);
+    }
+    Ok(Frame::new(shrunk(image, target)))
+}
+
+/// The frames, each shrunk before the next one is decoded.
+fn animation(frames: Frames, target: u32) -> Result<Vec<Frame>, String> {
+    let mut out: Vec<Frame> = Vec::new();
+    let mut bytes = 0;
+    for frame in frames {
+        let frame = frame.map_err(|e| e.to_string())?;
+        let (left, top, delay) = (frame.left(), frame.top(), frame.delay());
+        let buffer = shrunk(frame.into_buffer().into(), target);
+        bytes += buffer.len();
+        out.push(Frame::from_parts(buffer, left, top, delay));
+        if bytes > BUDGET {
+            out.truncate(1);
+            break;
+        }
+    }
+    match out.is_empty() {
+        true => Err("no frame in the animation".into()),
+        false => Ok(out),
+    }
+}
+
+/// At most `target` wide, as BGRA.
+fn shrunk(mut image: DynamicImage, target: u32) -> image::RgbaImage {
+    let target = target.min(MAX_SIDE);
+    if image.width() > target || image.height() > MAX_SIDE {
+        // Fast box-filter downscale; good for shrinking.
+        image = image.thumbnail(target, MAX_SIDE);
+    }
+    bgra(image.into_rgba8())
 }
 
 /// RGBA -> BGRA, which GPUI draws.
@@ -455,7 +649,7 @@ mod tests {
             let images = view.images.borrow();
             let pixels = |name: &str| {
                 let entry = &images.entries[&dir.join(name)];
-                entry.pixels.as_ref().expect("decoded").size(0)
+                entry.pixels.as_ref().expect("decoded").image.size(0)
             };
             assert_eq!(pixels("big pic.png").width.0, (820. * scale).ceil() as i32);
             assert_eq!(pixels("small.png").width.0, 100);
@@ -465,5 +659,94 @@ mod tests {
             ));
         });
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A document of `count` images, 820 px wide, 100 high (328 KB each at
+    /// scale 1), in a window showing a few.
+    fn many_images(name: &str, count: usize) -> (PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("mdi-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = String::new();
+        for i in 0..count {
+            image::RgbaImage::new(820, 100)
+                .save(dir.join(format!("{i}.png")))
+                .unwrap();
+            text += &format!("![]({i}.png)\n\n");
+        }
+        (dir, text)
+    }
+
+    /// Past the budget, the images drawn longest ago are freed, never those
+    /// on screen; rows keep their height, and scrolling back decodes again.
+    #[gpui_kit::test]
+    fn images_past_the_budget_are_freed_and_come_back(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{px, size};
+
+        use super::Pool;
+        use crate::{MarkdownView, SharedParse, test_style};
+
+        let (dir, text) = many_images("budget", 60);
+        let offset = |i: usize| text.find(&format!("({i}.png)")).unwrap();
+        cx.update(|cx| cx.default_global::<Pool>().budget = 1 << 20);
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.clone(), cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut view = MarkdownView::new(parse.clone(), test_style(), cx);
+            view.set_base_dir(Some(dir.clone()), cx);
+            view
+        });
+        cx.simulate_resize(size(px(1000.), px(400.)));
+        let settle = |cx: &mut gpui_kit::VisualTestContext| {
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+        let has_pixels = |i: usize, cx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(cx, |view, _| {
+                let images = view.images.borrow();
+                let entry = images.entries.get(&dir.join(format!("{i}.png")));
+                entry.is_some_and(|e| e.pixels.is_some())
+            })
+        };
+        settle(cx);
+        let height = cx.debug_bounds("image-1-0").expect("drawn").size.height;
+        assert_eq!(height, px(100.));
+        assert!(has_pixels(0, cx) && has_pixels(1, cx), "on screen: kept");
+
+        view.update(cx, |view, cx| {
+            view.scroll_to_offset(offset(40));
+            cx.notify();
+        });
+        settle(cx);
+        assert!(has_pixels(40, cx) && has_pixels(41, cx));
+        assert!(!has_pixels(0, cx), "off screen: freed");
+        assert!(!has_pixels(20, cx), "jumped over: never decoded");
+
+        view.update(cx, |view, cx| {
+            view.scroll_to_offset(offset(0));
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // Before it is decoded again: the row has its height already.
+        let height = cx.debug_bounds("image-0-0").expect("drawn").size.height;
+        assert_eq!(height, px(100.));
+        settle(cx);
+        assert!(has_pixels(0, cx), "decoded again");
+        assert_eq!(cx.update(|_, cx| cx.default_global::<Pool>().decoding), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn animations_too_big_show_their_first_frame() {
+        let frames = |n: usize| {
+            let frame = || image::Frame::new(image::RgbaImage::new(2048, 2048)); // 16 MB
+            image::Frames::new(Box::new((0..n).map(move |_| Ok(frame()))))
+        };
+        assert_eq!(super::animation(frames(3), 4096).unwrap().len(), 3);
+        assert_eq!(super::animation(frames(12), 4096).unwrap().len(), 1);
+        // Shrunk first: they fit.
+        assert_eq!(super::animation(frames(12), 512).unwrap().len(), 12);
+        assert!(super::animation(frames(0), 512).is_err());
     }
 }

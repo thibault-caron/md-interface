@@ -126,7 +126,7 @@ impl MarkdownView {
             selection: None,
             dragging: false,
             pending_scroll: None,
-            images: Rc::default(),
+            images: images::Images::new(cx.weak_entity(), cx),
         }
     }
 

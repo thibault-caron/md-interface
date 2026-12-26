@@ -13,7 +13,7 @@ use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
     SelectAll,
 };
-use crate::images::Shown;
+use crate::images::{self, Shown};
 use crate::{KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
 
 /// Max width of the text column, like a book page.
@@ -24,6 +24,7 @@ const INDENT: f32 = 24.;
 impl Render for MarkdownView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.catch_up();
+        images::begin_render(&self.images, cx);
         let style = self.style.clone();
         let parsed = self.parsed();
         let list_state = self.list.clone();
@@ -39,7 +40,7 @@ impl Render for MarkdownView {
                     let mut images = images.borrow_mut();
                     let scale = window.scale_factor();
                     list.iter()
-                        .map(|i| images.get(&i.src, ix, COLUMN_WIDTH, scale, &this, cx))
+                        .map(|i| images.get(&i.src, ix, COLUMN_WIDTH, scale, cx))
                         .collect()
                 }
                 _ => Vec::new(),
@@ -529,6 +530,8 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
                 .max_w(px(*width as f32))
                 .aspect_ratio(ratio)
                 .when(!lone, |d| d.w(px(*width as f32)).max_w_full())
+                // Not decoded (yet, or any more): an empty frame.
+                .when(pixels.is_none(), |d| d.bg(p.code_background))
                 .children(pixels.clone().map(|pixels| img(pixels).size_full()))
         }
         // A lone image's alt text is already its caption.

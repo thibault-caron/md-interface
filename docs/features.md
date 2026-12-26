@@ -208,7 +208,11 @@ folder, absolute, or `file://`; `<my pic.png>` and `my%20pic.png` both
 work. Never wider than the text column (like CSS `max-width: 100%`),
 never enlarged; decoded off the UI thread at no more than the column
 width in device pixels (a 4000 px photo is not kept at full size); phone
-photos turned upright (EXIF). A lone image has its alt text as a caption
+photos turned upright (EXIF). At most 128 MB of decoded images are kept,
+all tabs together (~60 big photos, ~16 on a 2x screen): those off screen the
+longest are freed, keep their place on the page, and are decoded again
+(0.1-0.3 s) when scrolled back to. Three are decoded at a time, those on
+screen first. An animation over 128 MB shows its first frame. A lone image has its alt text as a caption
 below and its title as a tooltip; a row of images (badges) wraps, no
 caption. A linked image opens its link. Missing or unreadable: a short
 message instead. Try it: `samples/images/test.md`.
