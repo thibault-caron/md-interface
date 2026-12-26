@@ -54,8 +54,11 @@ pub(crate) struct ImageViewer {
     offset: Point<Pixels>,
     /// While dragging: where the mouse was last, and whether it moved.
     drag: Option<(Point<Pixels>, bool)>,
-    /// Dropped with the image: its result is then ignored.
-    _load: Task<()>,
+    /// The first press of the clicks going on was here, not the one that
+    /// opened the viewer.
+    pressed: bool,
+    /// An original is being decoded: one at a time, each may take ~100 MB.
+    loading: Option<Task<()>>,
 }
 
 impl EventEmitter<Closed> for ImageViewer {}
@@ -88,7 +91,8 @@ impl ImageViewer {
             zoom: None,
             offset: Point::default(),
             drag: None,
-            _load: Task::ready(()),
+            pressed: false,
+            loading: None,
         };
         this.show(ix, known, window, cx);
         this
@@ -107,25 +111,40 @@ impl ImageViewer {
         self.small = known.pixels;
         self.zoom = None;
         self.offset = Point::default();
+        self.load(window, cx);
+        cx.notify();
+    }
+
+    /// Decodes the image shown, after the one being decoded if any.
+    fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let ix = self.ix;
         let path = match images::resolve(&self.items[ix].src, self.base.as_deref()) {
             Ok(path) => path,
             Err(why) => {
                 self.size = Some(Err(why.into()));
-                self._load = Task::ready(());
-                return cx.notify();
+                return;
             }
         };
+        if self.loading.is_some() {
+            return;
+        }
         let svg = cx.svg_renderer();
         // An SVG has no resolution: drawn to fill the window.
         let window_size = window
             .viewport_size()
             .map(|v| v.as_f32() * window.scale_factor());
-        self._load = cx.spawn(async move |this, cx| {
+        self.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let decoded = cx
                 .background_executor()
                 .spawn(async move { images::decode_original(&path, window_size, &svg) })
                 .await;
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
+                this.loading = None;
+                if this.ix != ix {
+                    // Left meanwhile: now the one shown.
+                    this.load(window, cx);
+                    return cx.notify();
+                }
                 match decoded {
                     Ok((size, image)) => {
                         this.size = Some(Ok(size));
@@ -136,8 +155,7 @@ impl ImageViewer {
                 cx.notify();
             })
             .ok();
-        });
-        cx.notify();
+        }));
     }
 
     /// The next (`1`) or previous (`-1`) image, around the ends.
@@ -348,10 +366,14 @@ impl Render for ImageViewer {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     // Not to the Preview's text below.
                     cx.stop_propagation();
-                    this.drag = Some((event.position, false));
+                    window.focus(&this.focus, cx);
+                    // The second press of a double click on the Preview's
+                    // image is not for the viewer it opened.
+                    this.pressed |= event.click_count == 1;
+                    this.drag = this.pressed.then_some((event.position, false));
                 }),
             )
             .on_mouse_move(cx.listener(|this, event, window, cx| {
@@ -413,7 +435,10 @@ impl Render for ImageViewer {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point, px, size};
+    use gpui_kit::{
+        Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+        TestAppContext, VisualTestContext, point, px, size,
+    };
 
     use super::{clamp_offset, fit, zoomed_offset};
     use crate::{MarkdownView, PreviewEvent, SharedParse, actions, test_style};
@@ -500,6 +525,83 @@ mod tests {
         cx.simulate_click(point(px(5.), px(5.)), Modifiers::default());
         settle(cx);
         assert_eq!(open(cx), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A double click on an image opens it, no more. With the viewer open,
+    /// the view's focus is the viewer's; quick steps decode the last image.
+    #[gpui_kit::test]
+    fn double_click_focus_and_quick_steps(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("mdi-viewer2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = String::new();
+        for (i, w) in [300, 310, 320, 330].into_iter().enumerate() {
+            let image = image::RgbaImage::new(w, 200);
+            image.save(dir.join(format!("{i}.png"))).unwrap();
+            text += &format!("![]({i}.png)\n\n");
+        }
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text, cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut view = MarkdownView::new(parse.clone(), test_style(), cx);
+            view.set_base_dir(Some(dir.clone()), cx);
+            view
+        });
+        cx.simulate_resize(size(px(1080.), px(1200.)));
+        let settle = |cx: &mut VisualTestContext| {
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+        let press = |at: Point<Pixels>, click_count: usize, cx: &mut VisualTestContext| {
+            let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+            cx.simulate_event(MouseDownEvent {
+                position: at,
+                modifiers,
+                button,
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(MouseUpEvent {
+                position: at,
+                modifiers,
+                button,
+                click_count,
+            });
+            settle(cx);
+        };
+        settle(cx);
+        // The first image is far from the window's center: outside of it
+        // once in the viewer.
+        let at = cx.debug_bounds("image-0-0").expect("drawn").center();
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        press(at, 1, cx);
+        press(at, 2, cx);
+        let viewer = view.read_with(cx, |view, _| view.viewer.clone());
+        let viewer = viewer.expect("still open");
+        cx.update(|window, cx| {
+            window.blur(cx);
+            let focus = view.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+            assert!(viewer.read(cx).focus.is_focused(window));
+        });
+
+        viewer.update_in(cx, |viewer, window, cx| {
+            for _ in 0..3 {
+                viewer.step(1, window, cx);
+            }
+        });
+        settle(cx);
+        viewer.read_with(cx, |viewer, _| {
+            assert_eq!(viewer.ix, 3);
+            assert!(viewer.loading.is_none());
+            let original = viewer.original.as_ref().expect("decoded");
+            assert_eq!(original.size(0).width.0, 330);
+        });
+        // A click of its own beside the image closes.
+        press(point(px(5.), px(5.)), 1, cx);
+        assert!(view.read_with(cx, |view, _| view.viewer.is_none()));
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -3,13 +3,16 @@
 //! app colors its Source editor and builds its outline from the same
 //! parse), so the text is parsed once, not once per view.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 use gpui_kit::*;
 use mdi_markdown::{Change, Parsed, Splice, TextSource};
 
 /// Above this many bytes, a parse runs off the UI thread.
 const MAX_SYNC_PARSE: usize = 256 * 1024;
+
+/// Splices kept: a view further behind starts over.
+const MAX_SPLICES: usize = 1024;
 
 /// The parse of one text. Clones share it. The host notes each edit
 /// ([`Self::note_edit`]) and then calls [`Self::sync`].
@@ -28,14 +31,23 @@ struct State {
     /// from the version before: a whole parse, or a re-parse that touched
     /// a heading.
     headings_version: u64,
-    /// How the blocks of `version - 1` became those of `version`, when it
-    /// was a re-parse around an edit.
-    last_splice: Option<Splice>,
+    /// The re-parses around edits since the last whole parse: how the
+    /// blocks of each version became the next one's.
+    splices: VecDeque<Step>,
+    /// The version the first of them starts from.
+    oldest: u64,
     /// Edits since the text `parsed` came from (or since the text handed to
     /// the running parse).
     change: Change,
     /// A whole-text parse is running; its result replaces `parsed`.
     parsing: Option<Task<()>>,
+}
+
+/// The versions up to `to` (from the step before) came by this same splice:
+/// typing in a paragraph replaces it by itself at each key.
+struct Step {
+    to: u64,
+    splice: Splice,
 }
 
 impl Default for State {
@@ -44,7 +56,8 @@ impl Default for State {
             parsed: Rc::default(),
             version: 0,
             headings_version: 0,
-            last_splice: None,
+            splices: VecDeque::new(),
+            oldest: 0,
             change: Change::NONE,
             parsing: None,
         }
@@ -57,7 +70,32 @@ impl State {
         self.parsed = Rc::new(parsed);
         self.version += 1;
         self.headings_version = self.version;
-        self.last_splice = None;
+        self.splices.clear();
+        self.oldest = self.version;
+    }
+
+    /// `splice` made the current version.
+    fn push_splice(&mut self, splice: Splice) {
+        let in_place = splice.old.len() == splice.new_count;
+        match self.splices.back_mut() {
+            // Moves no other block: once or many times is the same.
+            Some(last)
+                if in_place
+                    && last.splice.old == splice.old
+                    && last.splice.new_count == splice.new_count =>
+            {
+                last.to = self.version;
+            }
+            _ => self.splices.push_back(Step {
+                to: self.version,
+                splice,
+            }),
+        }
+        if self.splices.len() > MAX_SPLICES
+            && let Some(step) = self.splices.pop_front()
+        {
+            self.oldest = step.to;
+        }
     }
 }
 
@@ -93,13 +131,16 @@ impl SharedParse {
         f(&self.0.borrow().parsed)
     }
 
-    /// The splice that turned version `from` into the current one, if it is
-    /// exactly one version behind and was a re-parse around an edit.
-    pub(crate) fn splice_from(&self, from: u64) -> Option<Splice> {
+    /// The splices that turn the blocks of version `from` into the current
+    /// ones, in order. `None` after a whole parse, or too many edits.
+    pub(crate) fn splices_from(&self, from: u64) -> Option<Vec<Splice>> {
         let s = self.0.borrow();
-        (from + 1 == s.version)
-            .then(|| s.last_splice.clone())
-            .flatten()
+        if !(s.oldest..s.version).contains(&from) {
+            return None;
+        }
+        let first = s.splices.partition_point(|step| step.to <= from);
+        let steps = s.splices.range(first..);
+        Some(steps.map(|step| step.splice.clone()).collect())
     }
 
     /// The text changed: bytes `start..old end` became `start..new_end`,
@@ -137,7 +178,7 @@ impl SharedParse {
                 if splice.headings {
                     s.headings_version = s.version;
                 }
-                s.last_splice = Some(splice);
+                s.push_splice(splice);
                 return true;
             }
         } else if len <= MAX_SYNC_PARSE {
@@ -187,8 +228,8 @@ mod tests {
             parse.note_edit(5, 9, 9);
             assert!(parse.sync("# A\n\n# B\n".to_string(), cx, |_| panic!()));
             assert_eq!((parse.version(), headings(&parse)), (2, 2));
-            assert!(parse.splice_from(1).is_some());
-            assert!(parse.splice_from(0).is_none());
+            assert_eq!(parse.splices_from(1).unwrap().len(), 1);
+            assert!(parse.splices_from(0).is_none());
             assert_eq!(parse.headings_version(), 2, "a heading was added");
             // A paragraph after it (the window starts at the heading).
             parse.note_edit(9, 15, 15);
@@ -198,6 +239,13 @@ mod tests {
             parse.note_edit(12, 13, 16);
             assert!(parse.sync("# A\n\n# B\n\npaxra\n".to_string(), cx, |_| panic!()));
             assert_eq!((parse.version(), parse.headings_version()), (4, 3));
+            // Once more: the same splice, kept once.
+            parse.note_edit(12, 13, 17);
+            assert!(parse.sync("# A\n\n# B\n\npayxra\n".to_string(), cx, |_| panic!()));
+            assert_eq!(parse.splices_from(1).unwrap().len(), 3);
+            assert_eq!(parse.splices_from(3).unwrap().len(), 1);
+            assert_eq!(parse.splices_from(4).unwrap().len(), 1);
+            assert!(parse.splices_from(5).is_none(), "current");
         });
     }
 

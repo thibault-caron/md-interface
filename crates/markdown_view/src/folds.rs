@@ -28,6 +28,39 @@ struct Hidden {
     before: usize,
 }
 
+/// Where a block is after some splices.
+#[derive(Clone)]
+enum Place {
+    Kept(usize),
+    /// Replaced by these blocks.
+    Replaced(Range<usize>),
+}
+
+impl Place {
+    fn after(self, s: &Splice) -> Self {
+        let new = s.old.start..s.old.start + s.new_count;
+        let moved = |ix: usize| ix - s.old.len() + s.new_count;
+        match self {
+            Self::Kept(ix) if ix < s.old.start => Self::Kept(ix),
+            Self::Kept(ix) if ix >= s.old.end => Self::Kept(moved(ix)),
+            Self::Kept(_) => Self::Replaced(new),
+            Self::Replaced(r) => {
+                let start = match r.start {
+                    ix if ix <= s.old.start => ix,
+                    ix if ix >= s.old.end => moved(ix),
+                    _ => new.start,
+                };
+                let end = match r.end {
+                    ix if ix <= s.old.start => ix,
+                    ix if ix >= s.old.end => moved(ix),
+                    _ => new.end,
+                };
+                Self::Replaced(start..end)
+            }
+        }
+    }
+}
+
 impl Fold {
     fn is_open(&self) -> bool {
         self.choice.unwrap_or(self.section.open)
@@ -36,13 +69,14 @@ impl Fold {
 
 impl Folds {
     /// The folds of a new parse of `blocks` blocks. The user's choices
-    /// follow their sections: by their place around `splice`, else (or in
-    /// it) by order, if there are as many as before.
+    /// follow their sections through `splices`. Those in a replaced part
+    /// (all, without splices) go by order, if that part has as many as
+    /// before.
     pub(crate) fn updated(
         &self,
         sections: Vec<Section>,
         blocks: usize,
-        splice: Option<&Splice>,
+        splices: Option<&[Splice]>,
     ) -> Self {
         let mut new = Self {
             sections: sections
@@ -55,31 +89,54 @@ impl Folds {
             hidden: Vec::new(),
             blocks,
         };
-        let (old_range, new_range) = match splice {
-            Some(s) => (s.old.clone(), s.old.start..s.old.start + s.new_count),
-            None => (0..self.blocks, 0..blocks),
-        };
-        let part = |all: &[Fold], blocks: &Range<usize>| -> Range<usize> {
-            all.partition_point(|f| f.section.ix < blocks.start)
-                ..all.partition_point(|f| f.section.ix < blocks.end)
-        };
-        let (old_in, new_in) = (
-            part(&self.sections, &old_range),
-            part(&new.sections, &new_range),
-        );
-        let mut keep = |old: Range<usize>, new_part: Range<usize>| {
-            if old.len() == new_part.len() {
-                for (o, n) in old.zip(new_part) {
-                    new.sections[n].choice = self.sections[o].choice;
+        if self.sections.iter().any(|f| f.choice.is_some()) {
+            let all = Place::Replaced(0..blocks);
+            let place = |ix: usize| match splices {
+                Some(splices) => splices.iter().fold(Place::Kept(ix), Place::after),
+                None => all.clone(),
+            };
+            // Of the replaced ones since the last one kept: the first in
+            // `self`, and where they were.
+            let (mut old_from, mut part) = (0, 0..0);
+            let mut new_from = 0;
+            for (o, f) in self.sections.iter().enumerate() {
+                match place(f.section.start) {
+                    Place::Kept(start) => {
+                        new.keep_by_order(new_from, &part, start, &self.sections[old_from..o]);
+                        new_from = new.sections.partition_point(|f| f.section.start < start);
+                        if new
+                            .sections
+                            .get(new_from)
+                            .is_some_and(|f| f.section.start == start)
+                        {
+                            new.sections[new_from].choice = f.choice;
+                            new_from += 1;
+                        }
+                        (old_from, part) = (o + 1, 0..0);
+                    }
+                    Place::Replaced(range) if part.is_empty() => part = range,
+                    Place::Replaced(range) => {
+                        part = part.start.min(range.start)..part.end.max(range.end);
+                    }
                 }
             }
-        };
-        let new_len = new_in.end + (self.sections.len() - old_in.end);
-        keep(0..old_in.start, 0..new_in.start);
-        keep(old_in.clone(), new_in.clone());
-        keep(old_in.end..self.sections.len(), new_in.end..new_len);
+            new.keep_by_order(new_from, &part, blocks, &self.sections[old_from..]);
+        }
         new.hide();
         new
+    }
+
+    /// Gives the choices of `old` to the sections in the blocks `part`
+    /// (from the section `from` on, before block `end`), if as many.
+    fn keep_by_order(&mut self, from: usize, part: &Range<usize>, end: usize, old: &[Fold]) {
+        let count = |to: usize| self.sections.partition_point(|f| f.section.start < to);
+        let start = count(part.start).max(from);
+        let range = start..count(part.end.min(end)).max(start);
+        if range.len() == old.len() {
+            for (new, old) in self.sections[range].iter_mut().zip(old) {
+                new.choice = old.choice;
+            }
+        }
     }
 
     /// Fills `hidden` from the closed sections.
@@ -249,7 +306,11 @@ mod tests {
             let mut change = Change::NONE;
             change.note(at, at + insert.len(), new.len());
             let splice = parsed.reparse(new.as_str(), change, usize::MAX).unwrap();
-            let f = f.updated(parsed.sections(), parsed.block_count(), Some(&splice));
+            let f = f.updated(
+                parsed.sections(),
+                parsed.block_count(),
+                Some(std::slice::from_ref(&splice)),
+            );
             (new, f)
         };
         // Two paragraphs before everything.
@@ -270,5 +331,37 @@ mod tests {
         let at = text.find("b\n").unwrap() - 2;
         let (_, f) = edit(at, "<summary>T</summary>", &text, &f);
         assert!(f.is_open(5) == Some(true) && f.is_open(12) == Some(false));
+    }
+
+    /// Several edits before the next look at the text.
+    #[test]
+    fn choices_follow_several_edits() {
+        let mut parsed = parse(DOC);
+        let mut f = folds(&parsed);
+        f.toggle(1);
+        f.toggle(8);
+        let mut text = DOC.to_string();
+        let mut splices = Vec::new();
+        // A new section first, then one between the two, then the first
+        // of the old ones removed.
+        let section = "<details>\n\nnew\n\n</details>\n\n";
+        for (at, del, insert) in [
+            ("a\n", 0, section),
+            ("d\n", 0, section),
+            ("<details>\n\nb", 11, ""),
+        ] {
+            let at = text.find(at).unwrap();
+            let old_len = text.len();
+            text.replace_range(at..at + del, insert);
+            let mut change = Change::NONE;
+            change.note(at, at + insert.len(), text.len());
+            assert_eq!(text.len(), old_len - del + insert.len());
+            splices.push(parsed.reparse(text.as_str(), change, usize::MAX).unwrap());
+        }
+        let f = f.updated(parsed.sections(), parsed.block_count(), Some(&splices));
+        let last = f.sections.last().unwrap();
+        assert!(last.section.open && last.choice == Some(false));
+        assert!(f.sections[0].choice.is_none(), "the new one");
+        assert_eq!(f.sections.iter().filter(|f| f.choice.is_some()).count(), 1);
     }
 }

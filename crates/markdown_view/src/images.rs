@@ -80,9 +80,9 @@ struct Entry {
     /// The screen scale factor and the width wanted, in logical pixels.
     scale: f32,
     max_width: f32,
-    /// [`Images::rendered`] when last drawn, and in which rows.
+    /// [`Images::rendered`] when last drawn, and in which blocks.
     drawn: u64,
-    rows: Vec<usize>,
+    blocks: Vec<usize>,
 }
 
 struct Pixels {
@@ -163,7 +163,7 @@ fn decode_waiting(cx: &mut App) {
                     entry.job = Job::None;
                     continue;
                 }
-                let order = (Reverse(entry.drawn), entry.rows.first().copied());
+                let order = (Reverse(entry.drawn), entry.blocks.first().copied());
                 if next.as_ref().is_none_or(|(o, ..)| order < *o) {
                     next = Some((order, images.clone(), path.clone()));
                 }
@@ -207,8 +207,8 @@ fn start_decoding(images: &Rc<RefCell<Images>>, path: PathBuf, cx: &mut App) {
                 scale,
             });
             if let Some(images) = images.upgrade() {
-                let rows = images.borrow_mut().decoded(&path, decoded, cx);
-                view.update(cx, |view, cx| view.images_changed(rows, cx))
+                let blocks = images.borrow_mut().decoded(&path, decoded, cx);
+                view.update(cx, |view, cx| view.images_changed(blocks, cx))
                     .ok();
             }
             evict(cx);
@@ -301,13 +301,13 @@ impl Images {
         }
     }
 
-    /// What to show for `src` in row `row`, on screen. Starts loading it
+    /// What to show for `src` in block `block`, on screen. Starts loading it
     /// (again, if evicted or if the scale factor changed) at no more than
     /// `max_width` logical pixels.
     pub(crate) fn get(
         &mut self,
         src: &str,
-        row: usize,
+        block: usize,
         max_width: f32,
         scale: f32,
         cx: &mut App,
@@ -319,9 +319,9 @@ impl Images {
         let entry = self.entries.entry(path.clone()).or_default();
         if entry.drawn != self.rendered {
             entry.drawn = self.rendered;
-            entry.rows.clear();
+            entry.blocks.clear();
         }
-        entry.rows.push(row);
+        entry.blocks.push(block);
         (entry.scale, entry.max_width) = (scale, max_width);
         let (width, height) = match &entry.size {
             None => {
@@ -358,14 +358,14 @@ impl Images {
         })
     }
 
-    /// Stores a size; returns the rows whose height may have changed.
+    /// Stores a size; returns the blocks whose height may have changed.
     fn sized(&mut self, path: &Path, size: Result<(u32, u32), String>) -> Vec<usize> {
         let Some(entry) = self.entries.get_mut(path) else {
             return Vec::new();
         };
         entry.job = Job::None;
         entry.size = Some(size.map_err(Into::into));
-        entry.rows.clone()
+        entry.blocks.clone()
     }
 
     /// Stores decoded pixels, or why there are none; same result.
@@ -398,11 +398,13 @@ pub(crate) struct Known {
 }
 
 impl MarkdownView {
-    /// Images got their size or pixels: redraws, measuring `rows` again.
-    fn images_changed(&mut self, rows: Vec<usize>, cx: &mut Context<Self>) {
-        for row in rows {
-            // An edit may have removed rows since.
-            if row < self.list.item_count() {
+    /// Images got their size or pixels: redraws, measuring the rows of
+    /// `blocks` again.
+    fn images_changed(&mut self, blocks: Vec<usize>, cx: &mut Context<Self>) {
+        for block in blocks {
+            let row = self.folds.row_of(block);
+            // Folded, or removed by an edit, since.
+            if self.folds.is_shown(block) && row < self.list.item_count() {
                 self.list.remeasure_items(row..row + 1);
             }
         }
@@ -420,8 +422,8 @@ fn read_size(path: PathBuf, view: WeakEntity<MarkdownView>, cx: &mut App) {
             .spawn(async move { probe(&file, &svg) })
             .await;
         view.update(cx, |view, cx| {
-            let rows = view.images.borrow_mut().sized(&path, size);
-            view.images_changed(rows, cx);
+            let blocks = view.images.borrow_mut().sized(&path, size);
+            view.images_changed(blocks, cx);
         })
         .ok();
     })
@@ -471,9 +473,11 @@ fn probe(path: &Path, svg: &SvgRenderer) -> Result<(u32, u32), String> {
     }
 }
 
+/// Drawn at `scale` times its own size.
 fn render_svg(path: &Path, scale: f32, svg: &SvgRenderer) -> Result<Arc<RenderImage>, String> {
     let bytes = std::fs::read(path).map_err(|e| io_error(path, e))?;
-    svg.render_single_frame(&bytes, scale)
+    // GPUI draws twice as big as asked (to shrink it, smoother).
+    svg.render_single_frame(&bytes, scale / SMOOTH_SVG_SCALE_FACTOR)
         .map_err(|_| "not an image (or an unsupported format)".to_string())
 }
 
@@ -496,7 +500,8 @@ fn decode(path: &Path, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage
         .format();
     let Some(format) = format else {
         let width = probe(path, svg)?.0;
-        return render_svg(path, (target as f32 / width as f32).min(1.), svg);
+        // Sharp at any scale factor: may be drawn past its own size.
+        return render_svg(path, target as f32 / width as f32, svg);
     };
     file.rewind().map_err(|e| io_error(path, e))?;
     let frames = match format {
@@ -799,6 +804,22 @@ mod tests {
         assert!(has_pixels(0, cx), "decoded again");
         assert_eq!(cx.update(|_, cx| cx.default_global::<Pool>().decoding), 0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An SVG is as big as it says, and sharp on a dense screen.
+    #[gpui_kit::test]
+    fn svgs_have_their_own_size(cx: &mut gpui_kit::TestAppContext) {
+        let path = std::env::temp_dir().join(format!("mdi-{}.svg", std::process::id()));
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="88" height="20"><rect width="88" height="20" fill="red"/></svg>"#;
+        std::fs::write(&path, svg).unwrap();
+        let renderer = cx.update(|cx| cx.svg_renderer());
+        assert_eq!(super::probe(&path, &renderer), Ok((88, 20)));
+        let width = |target| {
+            let image = super::decode(&path, target, &renderer).ok().unwrap();
+            image.size(0).width.0
+        };
+        assert_eq!((width(88), width(176)), (88, 176));
+        std::fs::remove_file(&path).ok();
     }
 
     /// A few KB that would take 2.7 GB.

@@ -121,8 +121,12 @@ pub struct MarkdownView {
 impl EventEmitter<PreviewEvent> for MarkdownView {}
 
 impl Focusable for MarkdownView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    /// The open image's, which covers the document.
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match &self.viewer {
+            Some(viewer) => viewer.focus_handle(cx),
+            None => self.focus.clone(),
+        }
     }
 }
 
@@ -183,13 +187,15 @@ impl MarkdownView {
         // Positions are in the old blocks.
         self.selection = None;
         self.dragging = false;
-        let splice = self.doc.splice_from(self.shown);
+        let splices = self.doc.splices_from(self.shown);
         let folds = self.doc.read(|p| {
             self.folds
-                .updated(p.sections(), p.block_count(), splice.as_ref())
+                .updated(p.sections(), p.block_count(), splices.as_deref())
         });
         let old = std::mem::replace(&mut self.folds, Rc::new(folds));
-        self.update_rows(&old, splice);
+        // One place edited: only its rows change.
+        let one = splices.and_then(|s| <[Splice; 1]>::try_from(s).ok());
+        self.update_rows(&old, one.map(|[splice]| splice));
         let first = self.shown == 0;
         self.shown = version;
         if first {
@@ -615,6 +621,26 @@ mod section_tests {
             draw(cx);
             assert_eq!(rows(cx), if open { 7 } else { 4 });
             assert_eq!(copied(cx).contains("inside"), open);
+        }
+        // Two quick clicks: open, closed.
+        let at = cx.debug_bounds("details-2").expect("title").center();
+        for click_count in [1, 2] {
+            let (button, modifiers) = (gpui_kit::MouseButton::Left, Modifiers::default());
+            cx.simulate_event(gpui_kit::MouseDownEvent {
+                position: at,
+                modifiers,
+                button,
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(gpui_kit::MouseUpEvent {
+                position: at,
+                modifiers,
+                button,
+                click_count,
+            });
+            draw(cx);
+            assert_eq!(rows(cx), if click_count == 1 { 7 } else { 4 });
         }
         assert!(view.update(cx, |view, _| view.scroll_to_anchor("deep")));
         draw(cx);

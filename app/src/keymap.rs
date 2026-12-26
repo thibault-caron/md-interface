@@ -92,6 +92,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("+", preview::ZoomIn, Some(VIEWER)),
         KeyBinding::new("=", preview::ZoomIn, Some(VIEWER)),
         KeyBinding::new("ctrl-=", preview::ZoomIn, Some(VIEWER)),
+        KeyBinding::new("ctrl-+", preview::ZoomIn, Some(VIEWER)),
         KeyBinding::new("-", preview::ZoomOut, Some(VIEWER)),
         KeyBinding::new("ctrl--", preview::ZoomOut, Some(VIEWER)),
         KeyBinding::new("0", preview::ZoomFit, Some(VIEWER)),

@@ -315,7 +315,8 @@ impl Render for Workspace {
             )
             .child(status_bar)
             .when_some(self.help.as_ref(), |root, (help, _)| {
-                root.child(deferred(help.clone()))
+                // Over an image opened from the Preview (priority 1).
+                root.child(deferred(help.clone()).with_priority(2))
             })
     }
 }

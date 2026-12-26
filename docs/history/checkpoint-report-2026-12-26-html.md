@@ -61,21 +61,22 @@ Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
   several GB. Check `total_bytes()` first.
 - **A1** [x] (v) `<a id="x"></a>` alone on a line still takes room: the blank
   case comes after `Paragraph` in `block_element`.
-- **V1** [ ] (v) Overlay open, another tab and back: keys go to the Preview
+- **V1** [x] (v) Overlay open, another tab and back: keys go to the Preview
   behind, `Esc` does nothing. `focus_handle()` should be the viewer's.
-- **V2** [ ] (v) `F1` opens the help palette under the overlay (priority 0,
+- **V2** [x] (v) `F1` opens the help palette under the overlay (priority 0,
   overlay 1).
-- **V3** [ ] (v) Double-click on an image: the second click zooms or closes
+- **V3** [x] (v) Double-click on an image: the second click zooms or closes
   the overlay just opened.
-- **V4** [ ] (v) Old. SVGs are drawn at twice their size: GPUI renders them at
+- **V4** [x] (v) Old. SVGs are drawn at twice their size: GPUI renders them at
   2x and `probe` takes the pixels as the size.
-- **V5** [ ] (v) Several edits in Source between two draws of the Preview: opened
-  sections are matched by order only, and forgotten if their number changed.
-- **V6** [ ] (v) A second click soon after the first on a section title selects a
+- **V5** [x] (v) Several edits in Source between two draws of the Preview: opened
+  sections are matched by order only, and forgotten if their number changed. Left: a whole
+  parse in between (files over 256 KB, link definitions edited).
+- **V6** [x] (v) A second click soon after the first on a section title selects a
   word instead of closing it.
-- **V7** [ ] (v) Overlay, arrow key held: each image starts a full decode,
+- **V7** [x] (v) Overlay, arrow key held: each image starts a full decode,
   outside the queue of 3; a decode that runs is not stopped.
-- **V8** [ ] Sizes arriving just after a toggle re-measure the wrong row
+- **V8** [x] Sizes arriving just after a toggle re-measure the wrong row
   (row numbers of the last draw). A few ms; corrected when drawn.
 
 - **M2** [x] (v) Not in the review, reported in use: ~500 MB after scrolling

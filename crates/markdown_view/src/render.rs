@@ -42,7 +42,7 @@ impl Render for MarkdownView {
                     let mut images = images.borrow_mut();
                     let scale = window.scale_factor();
                     list.iter()
-                        .map(|i| images.get(&i.src, row, COLUMN_WIDTH, scale, cx))
+                        .map(|i| images.get(&i.src, ix, COLUMN_WIDTH, scale, cx))
                         .collect()
                 }
                 _ => Vec::new(),
@@ -70,9 +70,15 @@ impl Render for MarkdownView {
                 .cursor(CursorStyle::IBeam)
                 .on_mouse_down(MouseButton::Left, {
                     let (this, layouts) = (this.clone(), layouts.clone());
-                    move |event, window, cx| {
+                    let is_title = folds.is_open(ix).is_some();
+                    move |event: &MouseDownEvent, window, cx| {
                         let pos = hit(ix, &layouts, event.position);
-                        this.update(cx, |this, cx| this.mouse_down(pos, event, window, cx))
+                        let mut event = event.clone();
+                        if is_title {
+                            // Each click folds: a second one selects no word.
+                            event.click_count = 1;
+                        }
+                        this.update(cx, |this, cx| this.mouse_down(pos, &event, window, cx))
                             .ok();
                     }
                 })
