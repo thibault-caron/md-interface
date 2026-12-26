@@ -24,8 +24,10 @@ Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. The HTML allowlist (before Live mode).
-2. More rules toward rumdl's coverage, in-file `markdownlint-disable`
+1. Fixes from the 2026-12-26 review, crashes first (its plan:
+   `history/checkpoint-report-2026-12-26.md`).
+2. The HTML allowlist (before Live mode).
+3. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.
 
 In parallel: outline panel fold/unfold all and current-section
@@ -37,6 +39,8 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Known problems
 
+- Any edit crashes the app if byte 64 of the file is inside an accented
+  letter (C1 in the 2026-12-26 report).
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).
@@ -48,6 +52,5 @@ shows the branch; only Source mode edits.
 
 ## Next review
 
-At ~15,600 lines of Rust or before Live mode, whichever comes first
-([code-review.md](code-review.md)). Last: 2026-12-25, open items in
-`history/checkpoint-report-2026-12-25.md`.
+At ~19,200 lines of Rust or before Live mode, whichever comes first
+([code-review.md](code-review.md)). Last: 2026-12-26.
