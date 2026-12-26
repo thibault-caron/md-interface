@@ -26,7 +26,8 @@ pub const VIEWER_KEY_CONTEXT: &str = "MarkdownImageViewer";
 const MARGIN: f32 = 40.;
 /// One step of the zoom keys.
 const STEP: f32 = 1.25;
-const MAX_ZOOM: f32 = 16.;
+/// The image's own resolution: past it there is nothing more to see.
+const MAX_ZOOM: f32 = 1.;
 
 pub(crate) struct Closed;
 
@@ -472,6 +473,11 @@ mod tests {
             assert_eq!(viewer.original.as_ref().unwrap().size(0).width.0, 2000);
         });
         cx.dispatch_action(actions::ZoomActualSize);
+        settle(cx);
+        let bounds = cx.debug_bounds("viewer-image").expect("drawn");
+        assert_eq!(bounds.size, size(px(2000.), px(1000.)));
+        // No further than 100 %.
+        cx.dispatch_action(actions::ZoomIn);
         settle(cx);
         let bounds = cx.debug_bounds("viewer-image").expect("drawn");
         assert_eq!(bounds.size, size(px(2000.), px(1000.)));

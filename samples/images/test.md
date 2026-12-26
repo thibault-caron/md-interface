@@ -8,6 +8,10 @@ A small one keeps its size:
 
 ![Small](pics/small.png)
 
+An animated GIF, the dot goes round:
+
+![Moving dot](pics/moving.gif)
+
 Escaped path, same file: ![inline](pics/wide%20photo.png) stays alt text inside a sentence.
 
 SVG (the app logo), linked to the roadmap:

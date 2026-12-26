@@ -220,7 +220,7 @@ caption. A linked image opens its link.
 (`crates/markdown_view/src/viewer.rs`), or use the `⤢` button in its corner
 (shown on hover; the only way in for a linked image, whose click follows the
 link). Images under 120x80 have neither. Wheel, pinch, `+` / `-` zoom, `0`
-fits, `1` is 100 % (one image pixel per logical pixel), double click switches
+fits, `1` is 100 % (one image pixel per logical pixel), the most it zooms, double click switches
 between the two, drag moves, `Left` / `Right` go through the document's images,
 `Esc` or a click beside the image closes. The original is decoded on opening
 and freed on closing; sides over 8192 px are shrunk. Missing or unreadable: a short
