@@ -39,8 +39,8 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Known problems
 
-- Last review: crashes and fixes that damage text done; some `</details>`
-  are missed, which hides the text after (H2, H3), in its plan (below).
+- Last review: crashes, damaged text, sections and place done; slow lint on
+  very long last lines is next (steps 3-5 of its plan, below).
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).

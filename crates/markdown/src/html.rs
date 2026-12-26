@@ -19,15 +19,12 @@ use crate::{
 pub(crate) type Piece = (Range<usize>, BlockKind, Inlines);
 
 /// Cuts an HTML block's `text` at its `<details>` and `<summary>` tags. `None` if it has
-/// none, or holds text to show as is (`<pre>`, `<script>`, `<?`...).
+/// none (those in text to show as is do not count: [`tags_from`]).
 pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
-    if !has_tags(text) {
-        return None;
-    }
+    let mut at = tags_from(text)?;
     let mut pieces: Vec<Piece> = Vec::new();
     let mut from = 0; // After the last tag.
     let mut found = false;
-    let mut at = 0;
     while let Some((start, tag)) = next_tag(text, at) {
         at = start;
         let is_summary = tag.is("summary");
@@ -67,9 +64,9 @@ pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
     found.then_some(pieces)
 }
 
-/// Whether the tags in an HTML block's `text` are to be read: not when it
-/// is text to show as is.
-fn has_tags(text: &str) -> bool {
+/// From where the tags in an HTML block's `text` are to be read: not in
+/// text to show as is (`<pre>`, `<script>`, `<?`...). `None`: it all is.
+fn tags_from(text: &str) -> Option<usize> {
     let start = text.trim_start();
     // `<?...?>`, `<!X...>`, `<![CDATA[...]]>`: no tags inside.
     let other = start.starts_with("<?") || (start.starts_with("<!") && !start.starts_with("<!--"));
@@ -79,7 +76,26 @@ fn has_tags(text: &str) -> bool {
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
         .next()
         .unwrap_or_default();
-    cfg!(feature = "html") && !other && !is_any(first, &["pre", "script", "style", "textarea"])
+    if !cfg!(feature = "html") || other {
+        return None;
+    }
+    match is_any(first, &["pre", "script", "style", "textarea"]) {
+        // The block goes on to the end of the line of its end tag, if it is
+        // written so (pulldown-cmark). Any other, `</pre >`, is inside it.
+        true => text.find(&format!("</{}>", first.to_ascii_lowercase())),
+        false => Some(0),
+    }
+}
+
+/// Where the first `</name>` of `text` starts.
+fn end_tag(text: &str, name: &str) -> Option<usize> {
+    let is_end = |i: &usize| {
+        let rest = &text.as_bytes()[i + 2..];
+        rest.get(..name.len())
+            .is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes()))
+            && tag_at(&text[*i..]).is_some_and(|t| t.is(name))
+    };
+    text.match_indices("</").map(|(i, _)| i).find(is_end)
 }
 
 /// The tags in `text`, with their ranges: not those in comments.
@@ -111,12 +127,7 @@ fn next_tag(text: &str, mut at: usize) -> Option<(usize, Tag<'_>)> {
             }
             // To its end tag.
             at += tag.len;
-            let ends = |i: &usize| {
-                let end = tag_at(&text[at + i..]);
-                end.is_some_and(|t| t.closing && t.name.eq_ignore_ascii_case(tag.name))
-            };
-            let end = text[at..].match_indices("</").map(|(i, _)| i).find(ends);
-            at += end.unwrap_or(text.len() - at);
+            at += end_tag(&text[at..], tag.name).unwrap_or(text.len() - at);
         } else {
             at += 1;
         }
@@ -126,10 +137,9 @@ fn next_tag(text: &str, mut at: usize) -> Option<(usize, Tag<'_>)> {
 /// The ids in an HTML block's `text`, with where their tags start.
 pub(crate) fn targets(text: &str) -> Vec<(usize, Box<str>)> {
     let mut out = Vec::new();
-    if !has_tags(text) {
+    let Some(mut at) = tags_from(text) else {
         return out;
-    }
-    let mut at = 0;
+    };
     while let Some((start, tag)) = next_tag(text, at) {
         out.extend(tag.id().map(|id| (start, id)));
         at = start + tag.len;
@@ -147,6 +157,9 @@ pub(crate) struct InlineHtml {
 pub(crate) enum Inline {
     /// `</details>`, `</summary>` at the end of a text.
     End(BlockKind),
+    /// `<details>`, `<summary>` in a text: shown as written, and so is the
+    /// end tag (this kind) that goes with it.
+    Start(BlockKind),
     /// Shown as written.
     Raw,
     Comment,
@@ -174,6 +187,8 @@ pub(crate) fn inline(s: &str) -> InlineHtml {
     out.kind = match (tag.closing, rendered(tag.name)) {
         (true, _) if tag.is("details") => Inline::End(BlockKind::DetailsEnd),
         (true, _) if tag.is("summary") => Inline::End(BlockKind::SummaryEnd),
+        (false, _) if tag.is("details") => Inline::Start(BlockKind::DetailsEnd),
+        (false, _) if tag.is("summary") => Inline::Start(BlockKind::SummaryEnd),
         (true, Some(rendered)) => Inline::Close(rendered),
         (false, _) if tag.is_target() => Inline::Open(Inlined::Target),
         (false, Some(rendered)) => Inline::Open(rendered),
@@ -767,8 +782,35 @@ mod tests {
             kinds(text),
             ["details Details", "text a", "end", "text b", "text c"]
         );
-        // Not inside a style or a link, where a block cannot end.
-        assert_eq!(kinds("*a</details> b*\n"), ["text a</details> b"]);
+        // Inside a style too, but not in a link.
+        assert_eq!(kinds("*a</details> b*\n"), ["text a", "end", "text  b"]);
+        assert_eq!(kinds("[a</details> b](u)\n"), ["text a</details> b"]);
+        // Of a section shown as text, in the middle of a line: text too.
+        let text =
+            "a <details><summary>b</summary>c</details> d</details>\n\n<details>\n\ne</details>\n";
+        assert_eq!(
+            kinds(text),
+            [
+                "text a <details><summary>b</summary>c</details> d",
+                "end",
+                "details Details",
+                "text e",
+                "end"
+            ]
+        );
+        // One in a table cell is not of the text after the table.
+        assert_eq!(
+            kinds("a <details>|b\n-|-\n\nc</details>\n"),
+            ["text", "text c", "end"]
+        );
+        // After text shown as is, once its block ends.
+        let open = "<pre>\n</pre/>\n\n<details>\n\na";
+        assert_eq!(kinds(open), [format!("html {open}")]);
+        for tag in ["pre", "script", "style"] {
+            let text = format!("<{tag}>\n<details>\n</{tag}></details>\n\nb\n");
+            let raw = format!("html <{tag}>\n<details>\n</{tag}>");
+            assert_eq!(kinds(&text), [&raw, "end", "text b"]);
+        }
     }
 
     /// `<summary>` not right after `<details>`.

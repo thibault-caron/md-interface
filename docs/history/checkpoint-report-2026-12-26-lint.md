@@ -10,7 +10,7 @@ without panels: clean.
 ## Plan
 
 1. Crashes and damaged text: F1-F6, H1. *(done)*
-2. Sections and place: H2, H3, V1-V3.
+2. Sections and place: H2, H3, V1-V3. *(done)*
 3. Slow long lines: P1, P2.
 4. Config and wrong reports: O1-O4, F12. *(F7-F11, F13, F14 done)*
 5. Less code and docs: C1-C6, S1, S2, D1-D5.
@@ -82,18 +82,19 @@ run each: not a proven slowdown. Memory not measured.
 - **H1** [x] (v) Old. `<details><summary><sup>ab<sub>c</sup>d</sub></summary>`
   panics (`inline_tags.rs:99`, from `html.rs:244`), on the UI thread up to
   256 KB. Fix: closing a tag drops the styles opened after it.
-- **H2** [ ] (v) New. `<details>` in the middle of a line stays text, but its
+- **H2** [x] (v) New. `<details>` in the middle of a line stays text, but its
   `</details>` closes the section around it. Fix: count the openings shown
   as text.
-- **H3** [ ] (v) `</details>` still missed, which hides the rest of the file:
+- **H3** [x] (v) `</details>` still missed, which hides the rest of the file:
   after `</pre>` or `</script>` on its line, after a table's last row; also
-  inside `**bold**`.
-- **V1** [ ] (v) Source scrolled past the last block (a screen of link
+  inside `**bold**`. Left: the table (GitHub drops that cell with its tag
+  too, so the section stays open there as well) and inside a link.
+- **V1** [x] (v) Source scrolled past the last block (a screen of link
   definitions), then Preview: the place is lost, both ways. Fix: clamp to the
   last block in `follow` and `place`.
-- **V2** [ ] (v) Switching before the first parse is done opens closed
+- **V2** [x] (v) Switching before the first parse is done opens closed
   sections: `follow` waits as `PendingScroll::Offset`. Fix: its own variant.
-- **V3** [ ] A click on a link or image in a section's title also toggles
+- **V3** [x] A click on a link or image in a section's title also toggles
   the section (read only).
 
 ## Structure and less code (~65 lines, estimate)

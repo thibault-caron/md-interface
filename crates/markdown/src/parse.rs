@@ -247,6 +247,9 @@ struct Builder<'a> {
     /// goes to (set by the first text, as a tight list item's block only
     /// opens then).
     link: Option<(Option<usize>, String)>,
+    /// `<details>` and `<summary>` tags shown in the open block and not
+    /// closed in it, by the kind of their end tags.
+    raw_open: Vec<BlockKind>,
     /// Images of the open block, to tell an images-only paragraph.
     images: Vec<ImageAt>,
     /// Of the open HTML block: where each piece of its text comes from
@@ -321,6 +324,7 @@ impl<'a> Builder<'a> {
     }
 
     fn push_block(&mut self, kind: BlockKind, range: Range<usize>, inlines: Inlines) {
+        self.raw_open.clear();
         self.blocks.push(Block {
             kind,
             range: small(range.start)..small(range.end),
@@ -397,6 +401,11 @@ impl<'a> Builder<'a> {
         match html.kind {
             Inline::Comment => {}
             Inline::Raw => self.text(s, raw, range),
+            Inline::Start(end) => {
+                // After its text, which may start the block.
+                self.text(s, raw, range);
+                self.raw_open.push(end);
+            }
             Inline::Open(tag) => {
                 let at = self.inlines().map_or(0, |i| i.text.len());
                 let shown = if tag == InlineTag::Target { "" } else { s };
@@ -407,8 +416,13 @@ impl<'a> Builder<'a> {
             }
             Inline::End(kind) => {
                 // Ends the block here; the text after it starts another.
-                let ends = self.styles.is_empty() && !self.in_cell() && self.image_depth == 0;
-                if !ends {
+                let of_raw = self.raw_open.iter().rposition(|k| *k == kind);
+                if let Some(i) = of_raw {
+                    self.raw_open.truncate(i);
+                }
+                // Not in a link, a cell or an image's text: it can't be cut.
+                let held = self.link.is_some() || self.in_cell() || self.image_depth > 0;
+                if of_raw.is_some() || held {
                     return self.text(s, raw, range);
                 }
                 if let Some(open) = &mut self.open {

@@ -202,6 +202,7 @@ impl MarkdownView {
             match self.pending_scroll.take() {
                 Some(PendingScroll::Anchor(anchor)) => _ = self.scroll_to_anchor(&anchor),
                 Some(PendingScroll::Offset(offset)) => self.scroll_to_offset(offset),
+                Some(PendingScroll::Follow(offset, at_end)) => self.follow(offset, at_end),
                 None => {}
             }
         }
@@ -293,7 +294,10 @@ impl MarkdownView {
             .bounds_for_item(last)
             .is_some_and(|b| b.bottom() <= bottom);
         self.doc.read(|p| {
-            let ix = p.block_ix_at(current);
+            // (After the last block, link definitions: that block.)
+            let ix = p
+                .block_ix_at(current)
+                .min(p.block_count().saturating_sub(1));
             let same = top >= p.block_count() || ix == top || (at_end && ix > top);
             (!same).then(|| p.block(top).map(|b| b.range.start))?
         })
@@ -306,11 +310,12 @@ impl MarkdownView {
     pub fn follow(&mut self, offset: usize, at_end: bool) {
         self.catch_up();
         if self.shown == 0 {
-            self.pending_scroll = Some(PendingScroll::Offset(offset));
+            self.pending_scroll = Some(PendingScroll::Follow(offset, at_end));
             return;
         }
         let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
         let (ix, count) = self.doc.read(|p| (p.block_ix_at(offset), p.block_count()));
+        let ix = ix.min(count.saturating_sub(1));
         let ix = self.folds.hiding(ix).unwrap_or(ix);
         if ix < count && ix != top && !(at_end && top > ix) {
             self.list.scroll_to(ListOffset {
@@ -396,8 +401,16 @@ impl MarkdownView {
         }
     }
 
+    /// A link or an image takes the click: the section whose title it is in
+    /// does not get it (nor does the view, whose drag ends here).
+    fn take_click(&mut self, cx: &mut Context<Self>) {
+        self.dragging = false;
+        cx.stop_propagation();
+    }
+
     fn link_clicked(&mut self, url: &str, cx: &mut Context<Self>) {
         if !self.has_selection() {
+            self.take_click(cx);
             cx.emit(PreviewEvent::LinkClicked(url.to_string()));
         }
     }
@@ -405,7 +418,7 @@ impl MarkdownView {
     /// Opens image `k` of block `block` over the window; the arrows go
     /// through all the document's images.
     fn open_image(&mut self, block: usize, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.dragging = false;
+        self.take_click(cx);
         let (mut items, mut ix) = (Vec::new(), None);
         self.doc.read(|p| {
             for b in p.blocks() {
@@ -456,6 +469,7 @@ impl MarkdownView {
         if self.has_selection() {
             return;
         }
+        self.take_click(cx);
         let ix = self.doc.read(|p| {
             let block = match to_definition {
                 true => p.footnote_definition(label),
@@ -498,6 +512,8 @@ impl MarkdownView {
 enum PendingScroll {
     Anchor(String),
     Offset(usize),
+    /// [`MarkdownView::follow`]'s arguments.
+    Follow(usize, bool),
 }
 
 #[derive(Clone, Copy)]
@@ -629,8 +645,6 @@ mod section_tests {
 
     use crate::{MarkdownView, SharedParse, test_style};
 
-    /// A click on a `<details>` title shows its blocks and hides them
-    /// again; copy leaves out what is hidden; a link into it opens it.
     /// Following Source: a closed section stays closed, its title at the top;
     /// a view at its end stays there.
     #[gpui_kit::test]
@@ -662,6 +676,95 @@ mod section_tests {
         assert!(follow(0, true).1.is_some_and(|top| top > inside));
     }
 
+    /// Link definitions fill the end of the file: they show no block, the
+    /// view goes to its end.
+    #[gpui_kit::test]
+    fn follows_past_the_last_block(cx: &mut TestAppContext) {
+        let text = "line\n\n".repeat(100) + &"[a]: b\n".repeat(100);
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.clone(), cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| MarkdownView::new(parse, test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let draw = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        draw(cx);
+        let at = text.len() - 100;
+        view.update(cx, |view, cx| {
+            view.follow(at, false);
+            cx.notify();
+        });
+        draw(cx);
+        view.read_with(cx, |view, _| {
+            assert!(view.list.logical_scroll_top().item_ix > 50);
+            assert_eq!(view.place(at), None, "Source stays where it is");
+        });
+    }
+
+    /// Before the first parse is done: a closed section stays closed.
+    #[gpui_kit::test]
+    fn follows_before_the_first_parse(cx: &mut TestAppContext) {
+        let text = "a\n\n<details>\n<summary>More</summary>\n\ninside\n\n</details>\n\nb\n";
+        let parse = SharedParse::default();
+        let (view, cx) =
+            cx.add_window_view(|_, cx| MarkdownView::new(parse.clone(), test_style(), cx));
+        view.update(cx, |view, _| {
+            view.follow(text.find("inside").unwrap(), false)
+        });
+        cx.update(|_, cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
+        view.update(cx, |view, _| {
+            view.catch_up();
+            assert_eq!(view.list.item_count(), 3);
+        });
+    }
+
+    /// A link in a title is followed; the section stays as it is.
+    #[gpui_kit::test]
+    fn links_in_a_title(cx: &mut TestAppContext) {
+        let text = "<details>\n<summary>\n\n[wwwwwwwwwwwwwwwwwwww](u)\n\n</summary>\n\ninside\n\n</details>\n";
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| MarkdownView::new(parse, test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let clicked = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = clicked.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, _: &crate::PreviewEvent, _| {
+                seen.set(seen.get() + 1)
+            })
+            .detach();
+        });
+        let draw = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        draw(cx);
+        let rows = view.read_with(cx, |v, _| v.list.item_count());
+        let title = (0..4).find_map(|ix| {
+            cx.debug_bounds(["details-0", "details-1", "details-2", "details-3"][ix])
+        });
+        let title = title.expect("title");
+        let link = gpui_kit::point(
+            title.left() + px(crate::render::INDENT + 20.),
+            title.top() + px(12.),
+        );
+        cx.simulate_click(link, Modifiers::default());
+        draw(cx);
+        assert_eq!(clicked.get(), 1, "followed");
+        assert_eq!(view.read_with(cx, |v, _| v.list.item_count()), rows);
+        assert!(!view.read_with(cx, |v, _| v.dragging));
+        // Next to the link: the section opens.
+        cx.simulate_click(
+            title.origin + gpui_kit::point(px(4.), px(12.)),
+            Modifiers::default(),
+        );
+        draw(cx);
+        assert!(view.read_with(cx, |v, _| v.list.item_count()) > rows);
+    }
+
+    /// A click on a `<details>` title shows its blocks and hides them
+    /// again; copy leaves out what is hidden; a link into it opens it.
     #[gpui_kit::test]
     fn sections_fold(cx: &mut TestAppContext) {
         let text = "<!-- note -->\n\nbefore\n\n<details>\n<summary>More</summary>\n\n- in<a id=\"spot\"></a>side\n\n## Deep\n\n</details>\n\nafter\n";

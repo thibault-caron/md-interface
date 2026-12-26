@@ -128,7 +128,9 @@ HTML block `</details>`. The markdown inside is already parsed; the parser
 only cuts HTML blocks at these tags, into `BlockKind::Details { open }`
 (title in its `inlines`), `DetailsEnd`, and `Html` for the text between; a
 `<summary>` apart from its `<details>` is `Summary` / `SummaryEnd`. An end
-tag after text on its line ends that block.
+tag after text on its line ends that block (not in a link or a table cell).
+A `<details>` in the middle of a line stays text, and so does the end tag
+that goes with it. In `<pre>`, `<script>`... tags count only after the end tag.
 
 They are **brackets, with no nesting count on the blocks**: a block does not
 know its section, so a parse depends on nothing far above and the

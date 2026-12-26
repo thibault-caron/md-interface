@@ -19,7 +19,7 @@ use crate::{KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
 /// Max width of the text column, like a book page.
 const COLUMN_WIDTH: f32 = 820.;
 /// Indent per list or quote level.
-const INDENT: f32 = 24.;
+pub(crate) const INDENT: f32 = 24.;
 
 impl Render for MarkdownView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
