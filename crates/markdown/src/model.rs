@@ -38,8 +38,16 @@ pub enum BlockKind {
         /// Between ``` or ~~~ fences, not indented.
         fenced: bool,
     },
-    /// Raw HTML, shown as text.
+    /// Raw HTML, shown as text (see [`Block::is_comment`]).
     Html,
+    /// `<details>` and its `<summary>`, whose text is in the `inlines`: the
+    /// title of a section to fold ([`crate::Parsed::sections`]).
+    Details {
+        /// `<details open>`: unfolded at first.
+        open: bool,
+    },
+    /// `</details>`: nothing to show.
+    DetailsEnd,
     /// YAML or TOML at the start of the text ([`crate::front_matter`]):
     /// its lines between the delimiters, shown as text.
     FrontMatter,
@@ -212,6 +220,11 @@ impl std::ops::BitOr for Style {
 }
 
 impl Block {
+    /// An HTML block of only comments: nothing to show.
+    pub fn is_comment(&self) -> bool {
+        self.kind == BlockKind::Html && crate::html::is_comment(&self.inlines.text)
+    }
+
     /// The texts shown for this block, in reading order: a table's cells row
     /// by row, or else the block's own inlines (empty for a rule).
     pub fn texts(&self) -> impl Iterator<Item = &Inlines> {

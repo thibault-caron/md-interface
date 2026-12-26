@@ -29,6 +29,7 @@ crates/markdown/src/
 ├── parse.rs          # pulldown-cmark -> model (`Parsed`: blocks + link ref definitions)
 ├── parallel.rs       # big texts: parse parts on all cores, join their chunks
 ├── blocks.rs         # how `Parsed` is stored (sum tree of 32-block chunks) and read: `block`, `blocks`, `marks_in`...
+├── html.rs           # `<details>` tags, comments
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
@@ -106,13 +107,15 @@ blocks.
 ### HTML: a short allowlist, the rest shown as text
 
 Rendering arbitrary HTML needs a browser engine: out of scope. GitHub also
-keeps only an allowlist, so READMEs use few tags. Without the `html` group
-(today), HTML blocks are drawn like code blocks and inline HTML like inline
+keeps only an allowlist, so READMEs use few tags. Without the `html` group,
+HTML blocks are drawn like code blocks and inline HTML like inline
 code (but `<br>` breaks the line): nothing is lost, nothing is rendered.
 
 With the `html` group, a small tag scanner of our own (no HTML parser
 crate: disk) recognizes these tags inside pulldown-cmark's `Html` /
 `InlineHtml` events:
+
+Done: `<details>`, comments, `<br>`. The rest of the table is next.
 
 | Tag | Rendering |
 |---|---|
@@ -126,27 +129,26 @@ crate: disk) recognizes these tags inside pulldown-cmark's `Html` /
 Later, only when needed: `<img>` (with images), `<p align="center">`.
 Nothing is ever executed: `<script>`, `<iframe>`, `<style>` stay text.
 
-**`<details>` in the flat model.** CommonMark ends an HTML block at a blank
-line, so a typical section arrives as an HTML block (`<details>` +
-`<summary>...</summary>`), normal markdown blocks, then an HTML block
-`</details>`. The markdown inside is already parsed; the parser only adds:
+**`<details>` in the flat model** (done, `html.rs`). CommonMark ends an HTML
+block at a blank line, so a typical section arrives as an HTML block
+(`<details>` + `<summary>...</summary>`), normal markdown blocks, then an
+HTML block `</details>`. The markdown inside is already parsed; the parser
+only cuts HTML blocks at these tags, into `BlockKind::Details { open }`
+(title in its `inlines`), `DetailsEnd`, and `Html` for the text between.
 
-- a `details` nesting count on each block (like `quote`), and a
-  `Summary` block kind carrying the title and the `open` default;
-- unmatched tags (no `</details>`) end the section at the end of the
-  document, as GitHub does.
+They are **brackets, with no nesting count on the blocks**: a block does not
+know its section, so a parse depends on nothing far above and the
+incremental re-parse needs no special case. `Parsed::sections` pairs them
+(reads only the chunks that hold some). Not closed: to the end of the list
+item, quote or document.
 
-The Preview keeps open/closed state per section (by the summary's source
-offset, so it survives edits above it) and skips the blocks of closed
-sections in its list. Selection and copy skip hidden blocks.
+The Preview (`markdown_view/src/folds.rs`) has one list row per *shown*
+block and maps rows to blocks; what the user opened follows its section
+through edits. Copy skips hidden blocks; links and the outline open the
+sections around their target.
 
-**Incremental re-parse:** a section crosses blank lines, so a "safe point"
-(top-level block after a blank line) inside an open `<details>` is not
-safe: its blocks' `details` count depends on what came before. Either
-grow the window past the matching `</details>` (like unclosed code fences
-today), or store the nesting count at each safe point and start the window
-with it. Decide when building it; tests: an edit inside a section, adding
-or removing `<details>` / `</details>`, nested sections.
+**Comments** stay `Html` blocks (`Block::is_comment`: lint and the TOC read
+them), drawn with no height; in a text they are dropped.
 
 **Live mode** shows the raw tags near the cursor, like other markup, and
 renders the section elsewhere.

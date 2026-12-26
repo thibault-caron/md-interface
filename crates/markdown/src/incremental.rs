@@ -151,7 +151,8 @@ impl Parsed {
 
         // Start: the last safe block starting at or before the change. Not
         // right after a list: the edit may turn the block into an item that
-        // joins that list (items can be separated by blank lines).
+        // joins that list (items can be separated by blank lines). Nor after
+        // indented code, which goes on after blank lines too.
         // A footnote definition is safe, whatever comes before, once its
         // first line is before the change: another block starts on a line
         // of its own between them (`below`).
@@ -167,11 +168,13 @@ impl Parsed {
                 break;
             }
             below |= own_line;
-            let after_list = ix
+            let after_open = ix
                 .checked_sub(1)
                 .and_then(|p| self.block(p))
-                .is_some_and(|p| p.depth > 0);
-            if own_line && top_level(&b) && !after_list {
+                .is_some_and(|p| {
+                    p.depth > 0 || matches!(p.kind, BlockKind::CodeBlock { fenced: false, .. })
+                });
+            if own_line && top_level(&b) && !after_open {
                 break;
             }
             at = ix.checked_sub(1);
@@ -526,6 +529,18 @@ mod tests {
         }
     }
 
+    /// A paragraph after indented code that becomes more of it.
+    #[test]
+    fn indented_code_goes_on_after_blank_lines() {
+        let old = "    e\n\nf\t)\n";
+        let new = "    e\n\n\n\t)\n";
+        let mut change = Change::NONE;
+        change.note(7, 8, new.len());
+        let mut parsed = parse(old);
+        parsed.reparse(new, change, usize::MAX).expect("a re-parse");
+        assert_eq!(parsed, parse(new));
+    }
+
     /// Random edits of random texts, one after the other (xorshift, fixed
     /// seeds), built from what may depend on text far away.
     #[test]
@@ -557,6 +572,9 @@ mod tests {
             "| a |\n|---|\n| 1 |\n\n",
             "<div>\n",
             "</div>\n\n",
+            "<details>\n<summary>S</summary>\n\n",
+            "\n\n</details>\n\n",
+            "<details open>\n",
             "<!--",
             "-->",
             "a\r\n\r\nb\r\n",

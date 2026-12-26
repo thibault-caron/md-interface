@@ -61,8 +61,8 @@
    lint (every file's problems listed), if wanted later.
    Then **HTML allowlist** (`html` extension group,
    [parser.md](parser.md#html-a-short-allowlist-the-rest-shown-as-text)):
-   foldable `<details>`/`<summary>` and hidden comments first, then
-   `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>`. Before Live mode, which
+   foldable `<details>`/`<summary>` and hidden comments *(done)*, `<br>`
+   *(done)*, then `<kbd>`, `<sub>`/`<sup>`, `<a id>`. Before Live mode, which
    must handle folded sections too.
    **Outline panel** (alongside step 5; like Obsidian's), crate
    `panel_outline`, feature `outline`:

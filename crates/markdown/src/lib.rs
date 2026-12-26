@@ -11,6 +11,7 @@ mod blocks;
 pub mod commands;
 pub mod footnotes;
 pub mod front_matter;
+mod html;
 mod incremental;
 pub mod lines;
 pub mod model;
@@ -19,6 +20,7 @@ mod parse;
 pub mod selection;
 
 pub use blocks::BlockRef;
+pub use html::Section;
 pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, parse};
 

@@ -24,7 +24,8 @@ Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. The HTML allowlist (before Live mode).
+1. The HTML allowlist (before Live mode): `<details>` and comments done;
+   `<kbd>`, `<sub>`/`<sup>`, `<a id>` left.
 2. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.
 

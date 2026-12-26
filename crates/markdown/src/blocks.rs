@@ -66,6 +66,8 @@ pub(crate) struct Content {
     blocks: Box<[Block]>,
     /// How many blocks are headings (for [`Summary`]).
     headings: u32,
+    /// How many are `<details>` or `</details>`.
+    details: u32,
     /// The marks starting in this chunk, sorted (see [`Mark`]).
     marks: Box<[ChunkMark]>,
     /// The link definitions starting in this chunk, ranges relative to it.
@@ -108,6 +110,10 @@ pub(crate) fn small(n: usize) -> u32 {
 
 pub(crate) fn is_heading(b: &Block) -> bool {
     matches!(b.kind, BlockKind::Heading(_))
+}
+
+fn is_details(b: &Block) -> bool {
+    matches!(b.kind, BlockKind::Details { .. } | BlockKind::DetailsEnd)
 }
 
 /// Blocks, marks and definitions of a stretch of text, with positions
@@ -252,6 +258,7 @@ impl Flat {
             out.push(Chunk(Arc::new(Content {
                 len: small(end - start),
                 headings: small(own.iter().filter(|b| is_heading(b)).count()),
+                details: small(own.iter().filter(|b| is_details(b)).count()),
                 blocks: own.into(),
                 marks,
                 defs,
@@ -271,6 +278,7 @@ impl sum_tree::Item for Chunk {
             bytes: self.len as usize,
             blocks: self.blocks.len(),
             headings: self.headings as usize,
+            details: self.details as usize,
             defs: self.defs.len(),
         }
     }
@@ -282,6 +290,7 @@ pub(crate) struct Summary {
     bytes: usize,
     blocks: usize,
     headings: usize,
+    details: usize,
     defs: usize,
 }
 
@@ -294,6 +303,7 @@ impl ContextLessSummary for Summary {
         self.bytes += other.bytes;
         self.blocks += other.blocks;
         self.headings += other.headings;
+        self.details += other.details;
         self.defs += other.defs;
     }
 }
@@ -447,8 +457,24 @@ impl Parsed {
 
     /// The heading blocks, in order (also those in lists and quotes).
     pub fn headings(&self) -> impl Iterator<Item = BlockRef<'_>> {
-        // Only opens the chunks holding a heading.
-        let mut c = self.tree.filter::<_, Pos>((), |s: &Summary| s.headings > 0);
+        self.find_all(|s| s.headings, is_heading)
+    }
+
+    /// The `<details>` and `</details>` blocks, in order.
+    pub(crate) fn details(&self) -> impl Iterator<Item = BlockRef<'_>> {
+        self.find_all(|s| s.details, is_details)
+    }
+
+    /// The blocks that `is` tells, opening only the chunks that `count`
+    /// some.
+    fn find_all(
+        &self,
+        count: fn(&Summary) -> usize,
+        is: fn(&Block) -> bool,
+    ) -> impl Iterator<Item = BlockRef<'_>> {
+        let mut c = self
+            .tree
+            .filter::<_, Pos>((), move |s: &Summary| count(s) > 0);
         c.next();
         let mut i = 0;
         std::iter::from_fn(move || {
@@ -456,7 +482,7 @@ impl Parsed {
                 let chunk = c.item()?;
                 while let Some(b) = chunk.blocks.get(i) {
                     i += 1;
-                    if is_heading(b) {
+                    if is(b) {
                         return at(chunk, *c.start(), i - 1);
                     }
                 }

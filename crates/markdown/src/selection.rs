@@ -70,6 +70,17 @@ impl Parsed {
     /// own lines (a blank line between paragraphs, not between list items),
     /// table cells separated by tabs. List markers are not included.
     pub fn text_between(&self, a: TextPos, b: TextPos) -> String {
+        self.text_between_shown(a, b, |_| true)
+    }
+
+    /// [`Self::text_between`] with only the blocks (by index) that `shown`
+    /// tells: not those of folded sections.
+    pub fn text_between_shown(
+        &self,
+        a: TextPos,
+        b: TextPos,
+        shown: impl Fn(usize) -> bool,
+    ) -> String {
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
         let mut out = String::new();
         let mut prev: Option<&Block> = None;
@@ -79,6 +90,9 @@ impl Parsed {
             }
             let ix = block.ix;
             let block = block.block;
+            if !shown(ix) || block.is_comment() || block.kind == BlockKind::DetailsEnd {
+                continue;
+            }
             if let Some(prev) = prev {
                 let both_items = is_item(prev) && is_item(block);
                 out.push_str(if both_items { "\n" } else { "\n\n" });

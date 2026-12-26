@@ -226,6 +226,16 @@ between the two, drag moves, `Left` / `Right` go through the document's images,
 and freed on closing; sides over 8192 px are shrunk. Missing or unreadable: a short
 message instead. Try it: `samples/images/test.md`.
 
+## HTML (Preview)
+
+- `<details>` / `<summary>`: a section to fold, closed unless `<details open>`;
+  a click on its title toggles it. Markdown inside works (after a blank line),
+  sections nest. Copy leaves out closed sections; a link or the outline opens
+  the ones around its target. What you opened is kept while editing, not after
+  closing the tab. Titles keep bold, italic, strike and code.
+- `<!-- comments -->` are not shown; `<br>` breaks the line.
+- Any other tag is shown as text. Try it: `samples/html/test.md`.
+
 ## Footnotes (Preview)
 
 `text[^1]` shows a superscript `¹` (a named note `[^source]`: `[source]`)

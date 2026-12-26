@@ -13,6 +13,8 @@ sum_tree.workspace = true
 rayon.workspace = true
 
 [features]
-default = ["gfm"]
+default = ["gfm", "html"]
 # GitHub extensions: tables, task lists, strikethrough.
 gfm = []
+# A few HTML tags rendered: <details> sections, comments hidden.
+html = []

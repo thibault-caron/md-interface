@@ -21,6 +21,7 @@
 //! See docs/portability.md.
 
 mod doc;
+mod folds;
 mod images;
 mod render;
 mod viewer;
@@ -28,7 +29,7 @@ mod viewer;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::Parsed;
+use mdi_markdown::{Parsed, Splice};
 use mdi_markdown::{model::BlockKind, selection::TextPos};
 
 pub use doc::SharedParse;
@@ -101,7 +102,9 @@ pub struct MarkdownView {
     doc: SharedParse,
     /// The version of `doc` the list rows match.
     shown: u64,
+    /// One row per block shown ([`folds`]).
     list: ListState,
+    folds: Rc<folds::Folds>,
     /// Where the selection started and where it ends now (either order).
     selection: Option<(TextPos, TextPos)>,
     /// The left button went down in the text and is still down.
@@ -135,6 +138,7 @@ impl MarkdownView {
             doc,
             shown: 0,
             list: ListState::new(0, ListAlignment::Top, px(600.)),
+            folds: Rc::default(),
             selection: None,
             dragging: false,
             pending_scroll: None,
@@ -179,10 +183,13 @@ impl MarkdownView {
         // Positions are in the old blocks.
         self.selection = None;
         self.dragging = false;
-        match self.doc.splice_from(self.shown) {
-            Some(splice) => self.list.splice(splice.old, splice.new_count),
-            None => self.reset_list(),
-        }
+        let splice = self.doc.splice_from(self.shown);
+        let folds = self.doc.read(|p| {
+            self.folds
+                .updated(p.sections(), p.block_count(), splice.as_ref())
+        });
+        let old = std::mem::replace(&mut self.folds, Rc::new(folds));
+        self.update_rows(&old, splice);
         let first = self.shown == 0;
         self.shown = version;
         if first {
@@ -194,13 +201,43 @@ impl MarkdownView {
         }
     }
 
-    /// Shows a whole new parse, keeping the scroll position (by block index).
-    fn reset_list(&mut self) {
+    /// Brings the rows from the blocks shown by `old` to those shown now.
+    fn update_rows(&mut self, old: &folds::Folds, splice: Option<Splice>) {
+        let new = &self.folds;
+        if let Some(Splice {
+            old: blocks,
+            new_count,
+            ..
+        }) = splice
+        {
+            let new_end = blocks.start + new_count;
+            let rows = old.row_of(blocks.start)..old.row_of(blocks.end);
+            let new_rows = new.row_of(blocks.start)..new.row_of(new_end);
+            // Else a tag in the edit folds or unfolds blocks elsewhere.
+            if rows.start == new_rows.start && old.rows() - rows.end == new.rows() - new_rows.end {
+                return self.list.splice(rows, new_rows.len());
+            }
+        }
+        // All rows anew, keeping the scroll position (by block index).
         let top = self.list.logical_scroll_top();
-        let count = self.doc.read(|p| p.block_count());
-        self.list.reset(count);
-        if top != ListOffset::default() && top.item_ix < count {
-            self.list.scroll_to(top);
+        let block = old.block_of(top.item_ix);
+        self.list.reset(new.rows());
+        if top != ListOffset::default() && block < self.doc.read(|p| p.block_count()) {
+            self.list.scroll_to(ListOffset {
+                item_ix: new.row_of(block),
+                ..top
+            });
+        }
+    }
+
+    /// Opens or closes the `<details>` section whose title is block `ix`.
+    fn toggle_section(&mut self, ix: usize) {
+        let old = self.folds.clone();
+        if let Some(blocks) = Rc::make_mut(&mut self.folds).toggle(ix) {
+            let new = &self.folds;
+            let rows = old.row_of(blocks.start)..old.row_of(blocks.end);
+            let count = new.row_of(blocks.end) - new.row_of(blocks.start);
+            self.list.splice(rows, count);
         }
     }
 
@@ -234,9 +271,13 @@ impl MarkdownView {
         }
     }
 
+    /// Opens the sections block `ix` is in, if closed.
     fn scroll_to_block(&mut self, ix: usize) {
+        while let Some(section) = self.folds.hiding(ix) {
+            self.toggle_section(section);
+        }
         self.list.scroll_to(ListOffset {
-            item_ix: ix,
+            item_ix: self.folds.row_of(ix),
             offset_in_item: px(0.),
         });
     }
@@ -254,7 +295,9 @@ impl MarkdownView {
     /// The selection as plain text (tabs between table cells).
     pub fn selected_text(&self) -> Option<String> {
         let (a, b) = self.ordered_selection()?;
-        Some(self.parsed().text_between(a, b))
+        let folds = &self.folds;
+        let shown = |ix| folds.is_shown(ix);
+        Some(self.parsed().text_between_shown(a, b, shown))
     }
 
     fn mouse_down(
@@ -348,6 +391,14 @@ impl MarkdownView {
         window.focus(&viewer.focus_handle(cx), cx);
         self.viewer = Some(viewer);
         cx.notify();
+    }
+
+    /// The title of the section at block `ix` was clicked.
+    fn section_clicked(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.has_selection() {
+            self.toggle_section(ix);
+            cx.notify();
+        }
     }
 
     /// A footnote reference (`to_definition`) or a definition's label was
@@ -522,5 +573,59 @@ mod tests {
                 "`{name}`: mdi_markdown_view must not depend on app crates (docs/portability.md)"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod section_tests {
+    use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, px, size};
+
+    use crate::{MarkdownView, SharedParse, test_style};
+
+    /// A click on a `<details>` title shows its blocks and hides them
+    /// again; copy leaves out what is hidden; a link into it opens it.
+    #[gpui_kit::test]
+    fn sections_fold(cx: &mut TestAppContext) {
+        let text = "<!-- note -->\n\nbefore\n\n<details>\n<summary>More</summary>\n\n- inside\n\n## Deep\n\n</details>\n\nafter\n";
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
+        let (view, cx) =
+            cx.add_window_view(|_, cx| MarkdownView::new(parse.clone(), test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let draw = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        let copied = |cx: &mut VisualTestContext| {
+            view.update(cx, |view, cx| {
+                view.select_all(cx);
+                let text = view.selected_text().unwrap();
+                view.selection = None;
+                text
+            })
+        };
+        let rows = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.list.item_count());
+        draw(cx);
+        assert_eq!(rows(cx), 4); // Comment, before, title, after.
+        assert_eq!(copied(cx), "before\n\nMore\n\nafter");
+
+        for open in [true, false] {
+            let at = cx.debug_bounds("details-2").expect("title").center();
+            cx.simulate_click(at, Modifiers::default());
+            draw(cx);
+            assert_eq!(rows(cx), if open { 7 } else { 4 });
+            assert_eq!(copied(cx).contains("inside"), open);
+        }
+        assert!(view.update(cx, |view, _| view.scroll_to_anchor("deep")));
+        draw(cx);
+        assert_eq!(rows(cx), 7);
+
+        // Typed above, the section stays open.
+        let new = format!("typed\n\n{text}");
+        parse.note_edit(0, 7, new.len());
+        cx.update(|_, cx| assert!(parse.sync(new, cx, |_| {})));
+        view.update(cx, |_, cx| cx.notify());
+        draw(cx);
+        assert_eq!(rows(cx), 8);
     }
 }

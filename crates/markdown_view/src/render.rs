@@ -30,17 +30,19 @@ impl Render for MarkdownView {
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
         let this = cx.entity().downgrade();
-        let count = parsed.block_count();
+        let folds = self.folds.clone();
+        let count = folds.rows();
         let images = self.images.clone();
-        let items = list(list_state.clone(), move |ix, window, cx| {
-            // The list has `count` rows: `ix` is always a block.
+        let items = list(list_state.clone(), move |row, window, cx| {
+            // The list has `count` rows, one per block shown.
+            let ix = folds.block_of(row);
             let block = parsed.block(ix).expect("row past the last block");
             let shown = match &block.kind {
                 BlockKind::Image(list) => {
                     let mut images = images.borrow_mut();
                     let scale = window.scale_factor();
                     list.iter()
-                        .map(|i| images.get(&i.src, ix, COLUMN_WIDTH, scale, cx))
+                        .map(|i| images.get(&i.src, row, COLUMN_WIDTH, scale, cx))
                         .collect()
                 }
                 _ => Vec::new(),
@@ -53,6 +55,7 @@ impl Render for MarkdownView {
                 selection,
                 layouts: Vec::new(),
                 images: shown,
+                open: folds.is_open(ix),
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
@@ -62,8 +65,8 @@ impl Render for MarkdownView {
                 .flex()
                 .justify_center()
                 .px_8()
-                .when(ix == 0, |d| d.pt_6())
-                .when(ix + 1 == count, |d| d.pb_16())
+                .when(row == 0, |d| d.pt_6())
+                .when(row + 1 == count, |d| d.pb_16())
                 .cursor(CursorStyle::IBeam)
                 .on_mouse_down(MouseButton::Left, {
                     let (this, layouts) = (this.clone(), layouts.clone());
@@ -168,6 +171,8 @@ struct Texts<'a> {
     cell: usize,
     selection: Option<(TextPos, TextPos)>,
     layouts: Vec<TextLayout>,
+    /// For a `<details>` title: its section is open.
+    open: bool,
     /// For an image block: what to show for each of its images.
     images: Vec<Shown>,
 }
@@ -322,6 +327,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         selection: None,
         layouts: Vec::new(),
         images: Vec::new(),
+        open: true,
     };
     card.children(blocks.iter().map(|b| block_element(b, &mut texts)))
 }
@@ -438,6 +444,31 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                             this.update(cx, |this, cx| this.footnote_clicked(&back, false, cx))
                                 .ok();
                         }),
+                )
+                .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
+                .into_any_element()
+        }
+        // Comments, `</details>`: a row of no height.
+        BlockKind::DetailsEnd => return div().into_any_element(),
+        BlockKind::Html if block.is_comment() => return div().into_any_element(),
+        BlockKind::Details { .. } => {
+            let (this, ix) = (t.this.clone(), t.block);
+            div()
+                .id(("details", ix))
+                .debug_selector(move || format!("details-{ix}"))
+                .flex()
+                .pb_3()
+                .cursor_pointer()
+                .on_click(move |_, _, cx| {
+                    this.update(cx, |this, cx| this.section_clicked(ix, cx))
+                        .ok();
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(INDENT))
+                        .text_color(p.muted_text)
+                        .child(if t.open { "▾" } else { "▸" }),
                 )
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
                 .into_any_element()

@@ -242,6 +242,9 @@ struct Builder<'a> {
     link: Option<(Option<usize>, String)>,
     /// Images of the open block, to tell an images-only paragraph.
     images: Vec<ImageAt>,
+    /// Of the open HTML block: where each piece of its text comes from
+    /// (bytes in the text, in the source).
+    html_at: Vec<(usize, usize)>,
     /// Label of a footnote definition whose first block has not started,
     /// and where the definition starts.
     footnote: Option<(Box<str>, usize)>,
@@ -320,12 +323,41 @@ impl<'a> Builder<'a> {
         });
     }
 
+    /// The parts of an HTML block with `<details>` tags, `range` in all.
+    fn push_html_pieces(
+        &mut self,
+        pieces: Vec<crate::html::Piece>,
+        html_at: &[(usize, usize)],
+        range: Range<usize>,
+    ) {
+        let source = |at: usize| {
+            let k = html_at.partition_point(|&(text, _)| text <= at);
+            let (text, source) = html_at[k.saturating_sub(1)];
+            source + (at - text)
+        };
+        let last = pieces.len() - 1;
+        for (k, (piece, kind, inlines)) in pieces.into_iter().enumerate() {
+            // Its last byte, + 1: the byte after may be on the next line.
+            let end = match k == last {
+                true => range.end,
+                false => source(piece.end - 1) + 1,
+            };
+            self.push_block(kind, source(piece.start)..end, inlines);
+        }
+    }
+
     fn flush(&mut self) {
         let images = std::mem::take(&mut self.images);
+        let html_at = std::mem::take(&mut self.html_at);
         if let Some(mut open) = self.open.take() {
             if matches!(open.kind, BlockKind::CodeBlock { .. } | BlockKind::Html) {
                 let trimmed = open.inlines.text.trim_end_matches(['\n', '\r']).len();
                 open.inlines.text.truncate(trimmed);
+            }
+            if open.kind == BlockKind::Html
+                && let Some(pieces) = crate::html::split(&open.inlines.text)
+            {
+                return self.push_html_pieces(pieces, &html_at, open.range);
             }
             if open.kind == BlockKind::Paragraph && only_images(&open.inlines.text, &images) {
                 let one = images.len() == 1;
@@ -595,12 +627,17 @@ impl<'a> Builder<'a> {
             Event::InlineMath(s) | Event::DisplayMath(s) => self.text(&s, Style::CODE, range),
             Event::Html(s) => {
                 self.start(BlockKind::Html, range.clone());
+                let at = self.inlines().map_or(0, |i| i.text.len());
+                self.html_at.push((at, range.start));
                 self.text(&s, Style::PLAIN, range)
             }
             Event::InlineHtml(s) => {
                 self.mark(range.clone(), MarkKind::Html);
                 if is_line_break(&s) {
                     return self.text("\n", Style::PLAIN, range);
+                }
+                if crate::html::is_comment(&s) {
+                    return;
                 }
                 let style = self.style() | Style::CODE | Style::HTML;
                 self.text(&s, style, range)
