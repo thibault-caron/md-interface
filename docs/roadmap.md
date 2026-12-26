@@ -55,7 +55,8 @@
    ([decision](commands-and-lint.md#lint-own-rules-rumdl-when-installed)): first MD024/MD025 (duplicate headings, one H1) *(done)*, MD031/MD058
    (blank lines around fences and tables) *(done)*, MD034 (bare URLs), MD051
    (broken `#anchor` links, reusing `anchor.rs`) *(done)*, MD013 (line length,
-   needs rule options) *(done)*. Also: the problem count in the status bar (click:
+   needs rule options) *(done)*, 20 style rules and `markdownlint-disable`
+   comments *(done)*. Also: the problem count in the status bar (click:
    next problem) *(done)*. No problems panel (decided 2026-12-25): the
    count, `F8` and the fixes cover one file; only with a folder-wide
    lint (every file's problems listed), if wanted later.

@@ -111,7 +111,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+F8`: the previous one; both wrap around, and switch from the
   Preview to Source.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
-  (`mdi_lint`, 17 rules so far, with their options) run off the UI thread when a file
+  (`mdi_lint`, 37 rules so far, with their options) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they stay while typing,
   moved with the text (those the edit touched are hidden until the next
@@ -124,7 +124,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   key, so the help palette doesn't list it) fixes the problem under the cursor (else the first fixable one on its line);
   `Alt+Shift+L` fixes all, as one undo step, from the current results
   (right after typing: once a background run ends; typing meanwhile
-  cancels it).
+  cancels it). Comments turn rules off inside a file:
+  `<!-- markdownlint-disable MD013 -->` until `<!-- markdownlint-enable
+  MD013 -->`, `-disable-line`, `-disable-next-line`, `-disable-file`...
+  ([commands-and-lint.md](commands-and-lint.md#comments-that-turn-rules-off)).
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
   [desktop-integration.md](desktop-integration.md)), Wayland shows the MI

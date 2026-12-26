@@ -82,6 +82,16 @@ fn has_tags(text: &str) -> bool {
     cfg!(feature = "html") && !other && !is_any(first, &["pre", "script", "style", "textarea"])
 }
 
+/// The tags in `text`, with their ranges: not those in comments.
+pub fn tags(text: &str) -> impl Iterator<Item = (Range<usize>, Tag<'_>)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let (start, tag) = next_tag(text, at)?;
+        at = start + tag.len;
+        Some((start..at, tag))
+    })
+}
+
 /// `<br>`, `<br/>`, `<br class="x">`.
 pub(crate) fn is_line_break(s: &str) -> bool {
     tag_at(s).is_some_and(|t| t.is("br") && !t.closing)
@@ -317,7 +327,8 @@ fn unescape(s: &str) -> String {
     out
 }
 
-struct Tag<'a> {
+/// An HTML tag, as written.
+pub struct Tag<'a> {
     name: &'a str,
     closing: bool,
     attributes: &'a str,
@@ -326,7 +337,8 @@ struct Tag<'a> {
 }
 
 impl Tag<'_> {
-    fn is(&self, name: &str) -> bool {
+    /// Whether it is a `name` tag (any case), opening or closing.
+    pub fn is(&self, name: &str) -> bool {
         self.name.eq_ignore_ascii_case(name)
     }
 
@@ -359,13 +371,14 @@ impl Tag<'_> {
         })
     }
 
-    fn attribute(&self, name: &str) -> Option<&str> {
+    /// The value of `name` (any case), quotes removed; empty if it has none.
+    pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(_, value)| value)
     }
 
-    fn has_attribute(&self, name: &str) -> bool {
+    pub fn has_attribute(&self, name: &str) -> bool {
         self.attribute(name).is_some()
     }
 

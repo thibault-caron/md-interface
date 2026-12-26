@@ -21,7 +21,7 @@ mod parse;
 pub mod selection;
 
 pub use blocks::BlockRef;
-pub use html::Section;
+pub use html::{Section, Tag, tags};
 pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, parse};
 

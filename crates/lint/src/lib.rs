@@ -9,6 +9,7 @@
 //! `.markdownlint.json` is the caller's job; it feeds the keys to
 //! [`Config::set`]. See `docs/commands-and-lint.md`.
 
+mod comments;
 mod doc;
 mod options;
 mod rules;
@@ -41,6 +42,10 @@ impl Rule {
         std::iter::once(&self.id)
             .chain(self.aliases)
             .any(|name| key.eq_ignore_ascii_case(name))
+    }
+
+    pub(crate) fn has_tag(&self, key: &str) -> bool {
+        self.tags.iter().any(|t| key.eq_ignore_ascii_case(t))
     }
 }
 
@@ -87,6 +92,13 @@ pub(crate) enum Detail {
         actual: u32,
         side: Option<&'static str>,
     },
+    /// `Expected: dash; Actual: plus`.
+    Style {
+        expected: &'static str,
+        actual: &'static str,
+    },
+    /// MD026: `Punctuation: '.'`.
+    Char(char),
     /// MD010: `Column: 5`.
     Column(u32),
     /// MD009: `Expected: 0 or 2; Actual: 3` (just `0` if `br` < 2).
@@ -96,7 +108,7 @@ pub(crate) enum Detail {
     },
 }
 
-/// A fix: replace `range` by `insert` (or, for `Wrap`, put `<` `>` around it).
+/// A fix: replace the range by `insert` (or change its two ends).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fix {
     start: usize,
@@ -111,9 +123,16 @@ pub(crate) enum Insert {
     Newlines(u32),
     /// This many spaces.
     Spaces(u32),
-    /// `<` before the range and `>` after it (MD034: a bare URL becomes an
-    /// autolink).
-    Wrap,
+    /// This number, in digits.
+    Number(u32),
+    /// This ASCII character (a list marker).
+    Char(u8),
+    /// One ASCII character before the range and one after it (MD034: a bare
+    /// URL becomes an autolink, `<url>`).
+    Around(u8, u8),
+    /// The first and last `n` bytes become this ASCII character (`_a_` to
+    /// `*a*`).
+    Delimiters(u8, u8),
 }
 
 impl Fix {
@@ -125,15 +144,27 @@ impl Fix {
         }
     }
 
-    /// One edit, or two for `Wrap`.
+    /// One edit, or two where both ends change.
     fn push_edits(&self, edits: &mut Vec<Edit>) {
         let text = match self.insert {
             Insert::Nothing => String::new(),
             Insert::Newlines(n) => "\n".repeat(n as usize),
             Insert::Spaces(n) => " ".repeat(n as usize),
-            Insert::Wrap => {
-                edits.push(Edit::new(self.start..self.start, "<".to_string()));
-                edits.push(Edit::new(self.end..self.end, ">".to_string()));
+            Insert::Number(n) => n.to_string(),
+            Insert::Char(c) => char::from(c).to_string(),
+            Insert::Around(before, after) => {
+                edits.push(Edit::new(
+                    self.start..self.start,
+                    char::from(before).to_string(),
+                ));
+                edits.push(Edit::new(self.end..self.end, char::from(after).to_string()));
+                return;
+            }
+            Insert::Delimiters(c, n) => {
+                let n = usize::from(n);
+                let text = char::from(c).to_string().repeat(n);
+                edits.push(Edit::new(self.start..self.start + n, text.clone()));
+                edits.push(Edit::new(self.end - n..self.end, text));
                 return;
             }
         };
@@ -158,6 +189,10 @@ impl Diagnostic {
                 let side = side.map(|s| format!("; {s}")).unwrap_or_default();
                 format!("{description} [Expected: {expected}; Actual: {actual}{side}]")
             }
+            Detail::Style { expected, actual } => {
+                format!("{description} [Expected: {expected}; Actual: {actual}]")
+            }
+            Detail::Char(c) => format!("{description} [Punctuation: '{c}']"),
             Detail::Column(c) => format!("{description} [Column: {c}]"),
             Detail::BrSpaces { br, actual } => {
                 let expected = match br {
@@ -221,7 +256,7 @@ impl Config {
         let all = key.eq_ignore_ascii_case("default");
         let mut known = all;
         for (rule, enabled) in rules().iter().zip(&mut self.enabled) {
-            if all || rule.is_named(key) || rule.tags.iter().any(|t| key.eq_ignore_ascii_case(t)) {
+            if all || rule.is_named(key) || rule.has_tag(key) {
                 *enabled = on;
                 known = true;
             }
@@ -254,19 +289,27 @@ pub fn lint(text: &str, config: &Config) -> Vec<Diagnostic> {
     lint_parsed(text, &mdi_markdown::parse(text), config)
 }
 
-/// [`lint`] reading `parsed`, the current parse of `text`.
+/// [`lint`] reading `parsed`, the current parse of `text`. Comments in the
+/// text (`<!-- markdownlint-disable -->`) turn rules on and off too.
 pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnostic> {
     let doc = Doc::new(text, parsed, &config.options);
+    let on = config.enabled.iter().enumerate();
+    let on = on.fold(0, |set, (i, &on)| set | comments::Set::from(on) << i);
+    let lines = comments::Lines::new(&doc, on);
     let mut out = Vec::new();
-    for (rule, &on) in rules().iter().zip(&config.enabled) {
-        if on {
-            (rule.check)(
-                &doc,
-                &mut Sink {
-                    rule,
-                    out: &mut out,
-                },
-            );
+    for (i, rule) in rules().iter().enumerate() {
+        if lines.any() >> i & 1 == 0 {
+            continue;
+        }
+        let from = out.len();
+        let mut sink = Sink {
+            rule,
+            out: &mut out,
+        };
+        (rule.check)(&doc, &mut sink);
+        if !lines.is_uniform() {
+            let kept = out.split_off(from).into_iter();
+            out.extend(kept.filter(|d| lines.is_on(i, doc.line_of(d.range.start))));
         }
     }
     out.sort_by_key(|d| (d.range.start, d.rule.id));
@@ -382,7 +425,7 @@ mod tests {
     #[test]
     fn config_keys_like_markdownlint() {
         let mut config = Config::default();
-        let md009 = &rules()[1];
+        let md009 = rule("MD009").unwrap();
         assert!(config.set("no-trailing-spaces", false));
         assert!(!config.is_enabled(md009));
         assert!(config.set("md009", true));
@@ -459,8 +502,9 @@ mod tests {
         // last line into a new blank line, so a second run finishes it.
         let once = fixed("a\n\n\n ");
         assert_eq!(once, "a\n\n\n");
-        assert_eq!(fixed(&once), "a\n\n");
-        assert!(lint("a\n\n", &Config::default()).is_empty());
+        assert_eq!(fixed(&once), "a\n");
+        assert_eq!(fixed("a\n\n"), "a\n");
+        assert_eq!(fixed("a\n\n\n\n"), "a\n");
         assert_eq!(fixed("a   "), "a\n");
     }
 }

@@ -1,14 +1,19 @@
 //! What the rules need to know about a text: its lines, and its headings,
 //! lists and code blocks, read from the shared parse (`Parsed`).
 
-use std::ops::Range;
+use std::{borrow::Cow, iter::Peekable, ops::Range};
 
-use mdi_markdown::{Parsed, model::BlockKind};
+use mdi_markdown::{
+    BlockRef, Parsed,
+    model::{BlockKind, Mark, MarkKind},
+};
 
 pub(super) struct Doc<'a> {
     pub text: &'a str,
-    /// For what the fields below don't hold (marks: links, code, HTML).
+    /// For what the fields below don't hold (ids).
     pub parsed: &'a Parsed,
+    /// Every piece of syntax, by start, outer first.
+    pub marks: Vec<Mark>,
     /// The rules' options.
     pub opts: &'a crate::Options,
     /// Byte where each line starts. The empty "line" after a final `\n`
@@ -25,6 +30,8 @@ pub(super) struct Doc<'a> {
     pub headings: Vec<Heading>,
     /// Top-level lists outside block quotes, trailing blank lines trimmed.
     pub lists: Vec<Range<usize>>,
+    /// Every list item, nested and quoted ones too.
+    pub items: Vec<Item>,
     /// Fenced code blocks: their range, and the language they name.
     pub fences: Vec<(Range<usize>, Option<Box<str>>)>,
     /// Fenced code blocks and tables outside block quotes (where a blank
@@ -32,6 +39,8 @@ pub(super) struct Doc<'a> {
     /// With whether they are in a list item.
     pub unquoted_fences: Vec<(Range<usize>, bool)>,
     pub unquoted_tables: Vec<Range<usize>>,
+    /// Blank lines between two block quotes (MD028).
+    pub quote_gaps: Vec<usize>,
     /// The first content (HTML comments aside) is `headings[0]`.
     pub starts_with_heading: bool,
     /// The front matter has a `title:` (MD025 counts it as an h1).
@@ -51,6 +60,16 @@ pub(super) struct Heading {
     pub text: Box<str>,
 }
 
+pub(super) struct Item {
+    /// `-`, `1.`
+    pub marker: Range<usize>,
+    pub ordered: bool,
+    /// The items of one list share a number.
+    pub list: usize,
+    /// The end of its last block, nested lists included.
+    pub end: usize,
+}
+
 impl<'a> Doc<'a> {
     /// `parsed` must be the parse of `text`.
     pub fn new(text: &'a str, parsed: &'a Parsed, opts: &'a crate::Options) -> Self {
@@ -66,6 +85,7 @@ impl<'a> Doc<'a> {
         let mut doc = Doc {
             text,
             parsed,
+            marks: parsed.marks_in(0..text.len()).collect(),
             opts,
             in_code: vec![false; line_starts.len()],
             code_blocks: vec![],
@@ -74,6 +94,8 @@ impl<'a> Doc<'a> {
             body: 0,
             headings: vec![],
             lists: vec![],
+            items: vec![],
+            quote_gaps: vec![],
             fences: vec![],
             unquoted_fences: vec![],
             unquoted_tables: vec![],
@@ -94,7 +116,29 @@ impl<'a> Doc<'a> {
         };
         self.front_matter_title = self.text[..base].lines().any(is_title_key);
         let mut first = true;
+        let marks = std::mem::take(&mut self.marks);
+        let is_marker = |m: &&Mark| m.kind == MarkKind::ListMarker && !m.range.is_empty();
+        let mut markers = marks.iter().filter(is_marker).peekable();
+        let mut items = Items::default();
+        // The end of the last block, if quoted.
+        let mut quoted = None;
         for b in parsed.blocks() {
+            if b.quote > 0 {
+                if let Some(end) = quoted {
+                    let (from, to) = (self.line_of(end), self.line_of(b.range.start));
+                    for line in from + 1..to {
+                        if self.is_blank(line) {
+                            self.quote_gaps.push(line);
+                            // Another quote: its lists are new ones.
+                            items.close(u8::MAX, b.quote - 1);
+                        }
+                    }
+                }
+                quoted = Some(b.range.start + self.text[b.range.clone()].trim_end().len());
+            } else {
+                quoted = None;
+            }
+            items.add(&b, self.text, &mut markers);
             let comment =
                 b.kind == BlockKind::Html && b.inlines.text.trim_start().starts_with("<!--");
             if first && !comment && b.kind != BlockKind::FrontMatter {
@@ -141,7 +185,23 @@ impl<'a> Doc<'a> {
                 _ => {}
             }
         }
-        self.lists = parsed.lists().collect();
+        self.items = items.found;
+        for item in &mut self.items {
+            let source = &self.text[item.marker.start..item.end];
+            item.end = item.marker.start + source.trim_end().len();
+        }
+        drop(markers);
+        self.marks = marks;
+        // (The parser's lists run on over link definitions after them.)
+        let mut items = self.items.iter().peekable();
+        for mut list in parsed.lists() {
+            let mut end = list.start;
+            while let Some(item) = items.next_if(|i| i.marker.start < list.end) {
+                end = end.max(item.end);
+            }
+            list.end = end.clamp(list.start, list.end);
+            self.lists.push(list);
+        }
     }
 
     fn trim_end(&self, range: Range<usize>) -> Range<usize> {
@@ -193,6 +253,14 @@ impl<'a> Doc<'a> {
         self.line(line).trim().is_empty()
     }
 
+    /// Blank, also but for `>`s and comments (or parts of one).
+    pub fn is_empty(&self, line: usize) -> bool {
+        let blank = |c: char| c.is_whitespace() || c == '>';
+        without_comments(self.line(line))
+            .trim_matches(blank)
+            .is_empty()
+    }
+
     /// The lines from the one holding `range.start` to the one holding its
     /// last byte.
     pub fn lines_of(&self, range: &Range<usize>) -> (usize, usize) {
@@ -201,6 +269,97 @@ impl<'a> Doc<'a> {
             first,
             self.line_of(range.end.max(range.start + 1) - 1).max(first),
         )
+    }
+}
+
+/// `line` without its comments, nor what continues on another line.
+pub(super) fn without_comments(line: &str) -> Cow<'_, str> {
+    let start = match (line.find("-->"), line.find("<!--")) {
+        (Some(end), open) if open.is_none_or(|open| end < open) => end + 3,
+        (_, None) => return Cow::Borrowed(line),
+        _ => 0,
+    };
+    let mut out = String::new();
+    let mut rest = &line[start..];
+    while let Some(open) = rest.find("<!--") {
+        out.push_str(&rest[..open]);
+        let end = rest[open..].find("-->");
+        rest = end.map_or("", |end| &rest[open + end + 3..]);
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
+/// Finds which list each item is in: blocks come flat, with their depth.
+#[derive(Default)]
+struct Items {
+    found: Vec<Item>,
+    /// The items open at this point, outer first: depth, quote level, index
+    /// in `found`.
+    open: Vec<(u8, u8, usize)>,
+    /// How many lists so far.
+    lists: usize,
+}
+
+impl Items {
+    /// `markers`: those not used yet.
+    fn add<'m>(
+        &mut self,
+        b: &BlockRef,
+        text: &str,
+        markers: &mut Peekable<impl Iterator<Item = &'m Mark>>,
+    ) {
+        self.close(b.depth.saturating_add(1), b.quote);
+        if matches!(b.kind, BlockKind::ListItem(_)) {
+            // (An empty item's range has the indentation too.)
+            let source = &text[b.range.clone()];
+            let start = b.range.start + source.len() - source.trim_start().len();
+            let mut own = Vec::new();
+            while let Some(m) = markers.next_if(|m| m.range.start <= start) {
+                own.push(m.range.clone());
+            }
+            // Several: `- 1. a`, where only the innermost item has a block.
+            for (i, marker) in own.iter().enumerate() {
+                let outer = (own.len() - 1 - i).min(255) as u8;
+                let depth = b.depth.saturating_sub(outer);
+                self.open(marker.clone(), (depth, b.quote), text);
+            }
+        }
+        for &(_, _, i) in &self.open {
+            self.found[i].end = self.found[i].end.max(b.range.end);
+        }
+    }
+
+    fn open(&mut self, marker: Range<usize>, (depth, quote): (u8, u8), text: &str) {
+        self.close(depth.saturating_add(1), quote);
+        // A list also ends where the marker changes (`-` to `*`, `1.` to `1)`).
+        let sign = |m: &Range<usize>| text.as_bytes()[m.end - 1];
+        let before = self.open.last().filter(|o| (o.0, o.1) == (depth, quote));
+        let before = before.map(|&(_, _, i)| &self.found[i]);
+        let list = match before.filter(|i| sign(&i.marker) == sign(&marker)) {
+            Some(item) => item.list,
+            None => {
+                self.lists += 1;
+                self.lists
+            }
+        };
+        self.close(depth, quote);
+        self.open.push((depth, quote, self.found.len()));
+        self.found.push(Item {
+            ordered: marker.len() > 1,
+            end: marker.end,
+            marker,
+            list,
+        });
+    }
+
+    /// Closes the items at `depth` and deeper, and those in deeper quotes
+    /// than `quote`.
+    fn close(&mut self, depth: u8, quote: u8) {
+        let ended = |&(d, q, _): &(u8, u8, usize)| d >= depth || q > quote;
+        while self.open.last().is_some_and(ended) {
+            self.open.pop();
+        }
     }
 }
 

@@ -42,6 +42,27 @@ pub(crate) struct Options {
     pub language_only: bool,
     /// MD051 `ignore_case`.
     pub fragment_ignore_case: bool,
+    /// MD003 `style`; empty: like the first one, here and below.
+    pub heading_style: &'static str,
+    /// MD004 `style`.
+    pub bullet: &'static str,
+    /// MD026 `punctuation`.
+    pub heading_punctuation: String,
+    /// MD027 `list_items`.
+    pub quote_list_items: bool,
+    /// MD029 `style`.
+    pub numbering: &'static str,
+    /// MD030.
+    pub marker_spaces: MarkerSpaces,
+    /// MD035 `style`: the line itself (`---`).
+    pub rule_style: String,
+    /// MD036 `punctuation`.
+    pub emphasis_punctuation: String,
+    /// MD046, MD048, MD049, MD050 `style`.
+    pub code_style: &'static str,
+    pub fence_style: &'static str,
+    pub emphasis_style: &'static str,
+    pub strong_style: &'static str,
     /// MD013.
     pub line_length: LineLength,
 }
@@ -57,6 +78,15 @@ pub(crate) struct LineLength {
     /// Report every long line; by default a line whose part past the limit
     /// has no space (a long URL) is fine.
     pub strict: bool,
+}
+
+/// Spaces after a list marker, in lists of one-line items and others.
+#[derive(Clone, Debug)]
+pub(crate) struct MarkerSpaces {
+    pub ul_single: u32,
+    pub ul_multi: u32,
+    pub ol_single: u32,
+    pub ol_multi: u32,
 }
 
 impl Default for Options {
@@ -76,6 +106,23 @@ impl Default for Options {
             allowed_languages: Vec::new(),
             language_only: false,
             fragment_ignore_case: false,
+            heading_style: "",
+            bullet: "",
+            heading_punctuation: ".,;:!。，；：！".into(),
+            quote_list_items: true,
+            numbering: "one_or_ordered",
+            marker_spaces: MarkerSpaces {
+                ul_single: 1,
+                ul_multi: 1,
+                ol_single: 1,
+                ol_multi: 1,
+            },
+            rule_style: String::new(),
+            emphasis_punctuation: ".,;:!?。，；：！？".into(),
+            code_style: "",
+            fence_style: "",
+            emphasis_style: "",
+            strong_style: "",
             line_length: LineLength {
                 limit: 80,
                 heading_limit: 80,
@@ -108,8 +155,57 @@ impl Options {
             List(_) => Err("a list per heading level is not supported yet".to_string()),
             _ => Err("expected a number from 0 to 1000 (-1: any)".to_string()),
         };
+        let text = || match value {
+            Str(s) => Ok(s.clone()),
+            _ => Err("expected a string".to_string()),
+        };
+        // `consistent`, or one of `names`.
+        let style = |names: &[&'static str]| match value {
+            Str(s) if s == "consistent" => Ok(""),
+            Str(s) => names
+                .iter()
+                .find(|n| *n == s)
+                .copied()
+                .ok_or_else(|| format!("expected consistent, {}", names.join(", "))),
+            _ => Err("expected a string".to_string()),
+        };
         let ll = &mut self.line_length;
+        let spaces = &mut self.marker_spaces;
         match (id, name) {
+            ("MD003", "style") => {
+                self.heading_style = style(&[
+                    "atx",
+                    "atx_closed",
+                    "setext",
+                    "setext_with_atx",
+                    "setext_with_atx_closed",
+                ])?
+            }
+            ("MD004", "style") => self.bullet = style(&["asterisk", "dash", "plus"])?,
+            ("MD026", "punctuation") => self.heading_punctuation = text()?,
+            ("MD027", "list_items") => self.quote_list_items = flag()?,
+            ("MD029", "style") => {
+                self.numbering = match value {
+                    Str(s) if s == "consistent" => return Err("unknown style".into()),
+                    _ => style(&["one", "ordered", "one_or_ordered", "zero"])?,
+                }
+            }
+            ("MD030", "ul_single") => spaces.ul_single = count(4)?.max(1),
+            ("MD030", "ul_multi") => spaces.ul_multi = count(4)?.max(1),
+            ("MD030", "ol_single") => spaces.ol_single = count(4)?.max(1),
+            ("MD030", "ol_multi") => spaces.ol_multi = count(4)?.max(1),
+            ("MD035", "style") => {
+                let style = text()?;
+                self.rule_style = match style.as_str() {
+                    "consistent" => String::new(),
+                    _ => style,
+                }
+            }
+            ("MD036", "punctuation") => self.emphasis_punctuation = text()?,
+            ("MD046", "style") => self.code_style = style(&["fenced", "indented"])?,
+            ("MD048", "style") => self.fence_style = style(&["backtick", "tilde"])?,
+            ("MD049", "style") => self.emphasis_style = style(&["asterisk", "underscore"])?,
+            ("MD050", "style") => self.strong_style = style(&["asterisk", "underscore"])?,
             ("MD009", "br_spaces") => self.br_spaces = count(100)?,
             ("MD009", "strict") => self.br_strict = flag()?,
             ("MD010", "code_blocks") => self.tabs_in_code = flag()?,

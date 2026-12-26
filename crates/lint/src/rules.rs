@@ -6,15 +6,36 @@ use std::ops::Range;
 
 use mdi_markdown::{anchor::percent_decode, model::MarkKind};
 
+mod headings;
+mod inline;
+mod style;
+#[cfg(test)]
+#[path = "rules/tests.rs"]
+mod style_tests;
+
 use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
-pub(super) static RULES: [Rule; 17] = [
+pub(super) static RULES: [Rule; 37] = [
     Rule {
         id: "MD001",
         aliases: &["heading-increment"],
         tags: &["headings"],
         description: "Heading levels should only increment by one level at a time",
         check: md001,
+    },
+    Rule {
+        id: "MD003",
+        aliases: &["heading-style"],
+        tags: &["headings"],
+        description: "Heading style",
+        check: headings::md003,
+    },
+    Rule {
+        id: "MD004",
+        aliases: &["ul-style"],
+        tags: &["bullet", "ul"],
+        description: "Unordered list style",
+        check: style::md004,
     },
     Rule {
         id: "MD009",
@@ -59,11 +80,32 @@ pub(super) static RULES: [Rule; 17] = [
         check: md019,
     },
     Rule {
+        id: "MD020",
+        aliases: &["no-missing-space-closed-atx"],
+        tags: &["headings", "atx_closed", "spaces"],
+        description: "No space inside hashes on closed atx style heading",
+        check: headings::md020,
+    },
+    Rule {
+        id: "MD021",
+        aliases: &["no-multiple-space-closed-atx"],
+        tags: &["headings", "atx_closed", "spaces"],
+        description: "Multiple spaces inside hashes on closed atx style heading",
+        check: headings::md021,
+    },
+    Rule {
         id: "MD022",
         aliases: &["blanks-around-headings"],
         tags: &["headings", "blank_lines"],
         description: "Headings should be surrounded by blank lines",
         check: md022,
+    },
+    Rule {
+        id: "MD023",
+        aliases: &["heading-start-left"],
+        tags: &["headings", "spaces"],
+        description: "Headings must start at the beginning of the line",
+        check: headings::md023,
     },
     Rule {
         id: "MD024",
@@ -78,6 +120,41 @@ pub(super) static RULES: [Rule; 17] = [
         tags: &["headings"],
         description: "Multiple top-level headings in the same document",
         check: md025,
+    },
+    Rule {
+        id: "MD026",
+        aliases: &["no-trailing-punctuation"],
+        tags: &["headings"],
+        description: "Trailing punctuation in heading",
+        check: headings::md026,
+    },
+    Rule {
+        id: "MD027",
+        aliases: &["no-multiple-space-blockquote"],
+        tags: &["blockquote", "whitespace", "indentation"],
+        description: "Multiple spaces after blockquote symbol",
+        check: style::md027,
+    },
+    Rule {
+        id: "MD028",
+        aliases: &["no-blanks-blockquote"],
+        tags: &["blockquote", "whitespace"],
+        description: "Blank line inside blockquote",
+        check: style::md028,
+    },
+    Rule {
+        id: "MD029",
+        aliases: &["ol-prefix"],
+        tags: &["ol"],
+        description: "Ordered list item prefix",
+        check: style::md029,
+    },
+    Rule {
+        id: "MD030",
+        aliases: &["list-marker-space"],
+        tags: &["ol", "ul", "whitespace"],
+        description: "Spaces after list markers",
+        check: style::md030,
     },
     Rule {
         id: "MD031",
@@ -101,6 +178,34 @@ pub(super) static RULES: [Rule; 17] = [
         check: md034,
     },
     Rule {
+        id: "MD035",
+        aliases: &["hr-style"],
+        tags: &["hr"],
+        description: "Horizontal rule style",
+        check: style::md035,
+    },
+    Rule {
+        id: "MD036",
+        aliases: &["no-emphasis-as-heading"],
+        tags: &["headings", "emphasis"],
+        description: "Emphasis used instead of a heading",
+        check: headings::md036,
+    },
+    Rule {
+        id: "MD038",
+        aliases: &["no-space-in-code"],
+        tags: &["whitespace", "code"],
+        description: "Spaces inside code span elements",
+        check: inline::md038,
+    },
+    Rule {
+        id: "MD039",
+        aliases: &["no-space-in-links"],
+        tags: &["whitespace", "links"],
+        description: "Spaces inside link text",
+        check: inline::md039,
+    },
+    Rule {
         id: "MD040",
         aliases: &["fenced-code-language"],
         tags: &["code", "language"],
@@ -108,11 +213,53 @@ pub(super) static RULES: [Rule; 17] = [
         check: md040,
     },
     Rule {
+        id: "MD042",
+        aliases: &["no-empty-links"],
+        tags: &["links"],
+        description: "No empty links",
+        check: inline::md042,
+    },
+    Rule {
+        id: "MD045",
+        aliases: &["no-alt-text"],
+        tags: &["accessibility", "images"],
+        description: "Images should have alternate text (alt text)",
+        check: inline::md045,
+    },
+    Rule {
+        id: "MD046",
+        aliases: &["code-block-style"],
+        tags: &["code"],
+        description: "Code block style",
+        check: style::md046,
+    },
+    Rule {
         id: "MD047",
         aliases: &["single-trailing-newline"],
         tags: &["blank_lines"],
         description: "Files should end with a single newline character",
         check: md047,
+    },
+    Rule {
+        id: "MD048",
+        aliases: &["code-fence-style"],
+        tags: &["code"],
+        description: "Code fence style",
+        check: style::md048,
+    },
+    Rule {
+        id: "MD049",
+        aliases: &["emphasis-style"],
+        tags: &["emphasis"],
+        description: "Emphasis style",
+        check: inline::md049,
+    },
+    Rule {
+        id: "MD050",
+        aliases: &["strong-style"],
+        tags: &["emphasis"],
+        description: "Strong style",
+        check: inline::md050,
     },
     Rule {
         id: "MD051",
@@ -291,13 +438,26 @@ fn md012(doc: &Doc, sink: &mut Sink) {
             sink.report(doc.line_range(line), detail, Some(fix));
         }
     }
+    // The empty line after the last line break counts too, as in
+    // markdownlint; it cannot be deleted, a blank line above it can.
+    if run >= max && doc.text.ends_with('\n') {
+        let line = doc.line_count() - 1 - (run - max) as usize;
+        let detail = Detail::Count {
+            expected: max,
+            actual: run + 1,
+            side: None,
+        };
+        let fix = Fix::new(whole_line(doc, line), Insert::Nothing);
+        sink.report(doc.line_range(line), detail, Some(fix));
+    }
 }
 
 /// Lines longer than `line_length` (80) characters; headings and code
 /// blocks have their own limits and can be left out (`headings`,
 /// `code_blocks`, `tables`). Unless `strict`, a line with no space past
-/// the limit is fine (a long URL can't be broken). Link and image
-/// reference definitions never count. No fix.
+/// the limit is fine (a long URL can't be broken). Reference definitions,
+/// lines that are only a link or an image, and headings or
+/// table rows with one never count. No fix.
 fn md013(doc: &Doc, sink: &mut Sink) {
     let o = &doc.opts.line_length;
     // Per line: 0 text, 1 heading, 2 code block, 3 table.
@@ -311,6 +471,7 @@ fn md013(doc: &Doc, sink: &mut Sink) {
     mark(&mut doc.headings.iter().map(|h| &h.range), 1);
     mark(&mut doc.code_blocks.iter(), 2);
     mark(&mut doc.tables.iter(), 3);
+    let links = link_lines(doc, &kind);
     for (line, &kind) in kind.iter().enumerate().skip(doc.body) {
         let (limit, checked) = match kind {
             1 => (o.heading_limit, o.headings),
@@ -326,8 +487,13 @@ fn md013(doc: &Doc, sink: &mut Sink) {
         let Some((cut, _)) = text.char_indices().nth(limit as usize) else {
             continue;
         };
-        let past = &text[cut..];
-        if (!o.strict && !past.contains([' ', '\t'])) || is_reference_definition(text) {
+        // (With the last character allowed: a space there is a place to cut.)
+        let last = text[..cut].chars().next_back().map_or(0, char::len_utf8);
+        let cuttable = text[cut - last..].contains([' ', '\t']);
+        if (!o.strict && !cuttable)
+            || is_reference_definition(text)
+            || links.binary_search(&line).is_ok()
+        {
             continue;
         }
         let start = doc.line_start(line);
@@ -338,6 +504,37 @@ fn md013(doc: &Doc, sink: &mut Sink) {
         };
         sink.report(start + cut..start + text.len(), detail, None);
     }
+}
+
+/// The lines MD013 leaves alone for their links: headings and table rows
+/// with one, and lines with nothing else. `kind`: as in [`md013`].
+fn link_lines(doc: &Doc, kind: &[u8]) -> Vec<usize> {
+    let mut lines = Vec::new();
+    for (i, mark) in doc.marks.iter().enumerate() {
+        if mark.kind != MarkKind::Link {
+            continue;
+        }
+        let line = doc.line_of(mark.range.start);
+        let url = doc.marks[i + 1..]
+            .iter()
+            .take_while(|m| m.range.start <= mark.range.end)
+            .find(|m| m.kind == MarkKind::LinkUrl && m.range.start == mark.range.end);
+        let end = url.map_or(mark.range.end, |m| m.range.end);
+        let range = doc.line_range(line);
+        let alone = || {
+            let marker = |c: char| " \t>-+*_.)".contains(c) || c.is_ascii_digit();
+            let before = &doc.text[range.start..mark.range.start];
+            end <= range.end
+                && before.chars().all(marker)
+                && doc.text[end..range.end]
+                    .trim_matches([' ', '\t', '*', '_'])
+                    .is_empty()
+        };
+        if lines.last() != Some(&line) && (matches!(kind[line], 1 | 3) || alone()) {
+            lines.push(line);
+        }
+    }
+    lines
 }
 
 /// `[label]: url`, up to 3 spaces in.
@@ -354,7 +551,9 @@ fn md018(doc: &Doc, sink: &mut Sink) {
         let text = doc.line(line);
         let hashes = text.len() - text.trim_start_matches('#').len();
         let next = text[hashes..].chars().next();
-        if hashes == 0 || next.is_none_or(|c| c == ' ' || c == '\t') {
+        // (`##B##`: MD020.)
+        let closed = text.trim_end().ends_with('#');
+        if hashes == 0 || closed || next.is_none_or(|c| c == ' ' || c == '\t') {
             continue;
         }
         let at = doc.line_start(line) + hashes;
@@ -367,7 +566,9 @@ fn md018(doc: &Doc, sink: &mut Sink) {
 }
 
 fn md019(doc: &Doc, sink: &mut Sink) {
-    for h in doc.headings.iter().filter(|h| h.atx) {
+    // (Closed ones, `# A #`: MD021.)
+    let open = |h: &&super::doc::Heading| headings::style(doc, h) == "atx";
+    for h in doc.headings.iter().filter(open) {
         let text = &doc.text[h.range.clone()];
         let indent = text.len() - text.trim_start().len();
         let after = &text[indent..];
@@ -400,14 +601,18 @@ fn md032(doc: &Doc, sink: &mut Sink) {
 /// MD022 / MD031 / MD032 / MD058: `above` blank lines just before `range`
 /// and `below` after it (-1: any), unless it is at the start / end of the
 /// text (the front matter counts as outside). The fix inserts the missing
-/// ones.
+/// ones. A line with only a comment is as good as blank. Reported on the first line, or the last one if below (not for
+/// a heading).
 fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>, above: i64, below: i64) {
     let (first, last) = doc.lines_of(range);
-    let underline = doc.line_range(first).start..doc.line_range(last).end;
+    let headings = &doc.headings;
+    let heading = headings
+        .binary_search_by_key(&range.start, |h| h.range.start)
+        .is_ok();
     let count = |lines: &mut dyn Iterator<Item = usize>, want: i64| -> Option<u32> {
         let blanks = lines
             .take(want.max(0) as usize)
-            .take_while(|&l| doc.is_blank(l))
+            .take_while(|&l| doc.is_empty(l))
             .count();
         (want >= 0 && (blanks as i64) < want).then_some(blanks as u32)
     };
@@ -418,7 +623,9 @@ fn blank_around(doc: &Doc, sink: &mut Sink, range: &Range<usize>, above: i64, be
             side: Some(side),
         };
         let fix = Fix::new(at..at, Insert::Newlines(want as u32 - have));
-        sink.report(underline.clone(), detail, Some(fix));
+        let below = side == "Below" && !heading;
+        let line = if below { last } else { first };
+        sink.report(doc.line_range(line), detail, Some(fix));
     };
     if first > doc.body
         && let Some(have) = count(&mut (doc.body..first).rev(), above)
@@ -465,7 +672,15 @@ fn md034(doc: &Doc, sink: &mut Sink) {
     for line in doc.body..doc.line_count() {
         let text = doc.line(line);
         let maybe = text.contains("://") || text.contains("www.") || text.contains('@');
-        if doc.in_code[line] || !maybe {
+        // (A definition given twice has no mark.)
+        let titled = |s: &str| s.trim_start().starts_with(['"', '\'', '(']);
+        let definition = is_reference_definition(text)
+            && !text.trim_start().starts_with("[^")
+            && text.split_once("]:").is_some_and(|(_, url)| {
+                let after = url.trim().split_once(' ');
+                after.is_none_or(|(_, title)| titled(title))
+            });
+        if doc.in_code[line] || !maybe || definition {
             continue;
         }
         let start = doc.line_start(line);
@@ -485,7 +700,7 @@ fn md034(doc: &Doc, sink: &mut Sink) {
     }
     // Where URLs are not bare, merged into disjoint ranges.
     let mut covered: Vec<Range<usize>> = Vec::new();
-    for mark in doc.parsed.marks_in(0..doc.text.len()) {
+    for mark in &doc.marks {
         let hides = matches!(
             mark.kind,
             MarkKind::Link | MarkKind::LinkUrl | MarkKind::Code | MarkKind::Html
@@ -493,7 +708,7 @@ fn md034(doc: &Doc, sink: &mut Sink) {
         match covered.last_mut() {
             _ if !hides => {}
             Some(last) if mark.range.start <= last.end => last.end = last.end.max(mark.range.end),
-            _ => covered.push(mark.range),
+            _ => covered.push(mark.range.clone()),
         }
     }
     let mut c = covered.iter().peekable();
@@ -507,7 +722,7 @@ fn md034(doc: &Doc, sink: &mut Sink) {
         // (After a `\`, the `<` would be plain text.)
         let escaped = doc.text[..url.start].ends_with('\\');
         let fixable = !escaped && is_autolink(&doc.text[url.clone()]);
-        let fix = fixable.then(|| Fix::new(url.clone(), Insert::Wrap));
+        let fix = fixable.then(|| Fix::new(url.clone(), Insert::Around(b'<', b'>')));
         sink.report(url, Detail::None, fix);
     }
 }
@@ -630,10 +845,10 @@ fn email_at(line: &str, at: usize) -> Option<Range<usize>> {
 /// (GitHub's anchors), an HTML `id`/`name`, `#top` or a `#L12` line. Case
 /// counts (`ignore_case: false`). No fix.
 fn md051(doc: &Doc, sink: &mut Sink) {
-    let marks = doc.parsed.marks_in(0..doc.text.len());
+    let marks = doc.marks.iter();
     let links: Vec<_> = marks
         .filter(|mark| mark.kind == MarkKind::LinkUrl)
-        .filter_map(|mark| fragment_link(doc.text, mark.range))
+        .filter_map(|mark| fragment_link(doc.text, mark.range.clone()))
         .collect();
     if links.is_empty() {
         return;
@@ -763,7 +978,13 @@ mod tests {
         // Any level, any section; markup and closing hashes don't count.
         assert_eq!(
             found("# A\n\n## B\n\n### A\n\n## **B** ##\n\nB\n-\n"),
-            [("MD024", 5), ("MD024", 7), ("MD024", 9)]
+            [
+                ("MD024", 5),
+                ("MD003", 7),
+                ("MD024", 7),
+                ("MD003", 9),
+                ("MD024", 9)
+            ]
         );
         assert_eq!(found("# A\n\n## a\n"), [], "case matters");
     }
@@ -772,7 +993,7 @@ mod tests {
     fn md025_single_h1() {
         assert_eq!(
             found("# A\n\n## B\n\n# C\n\nC2\n==\n"),
-            [("MD025", 5), ("MD025", 7)]
+            [("MD025", 5), ("MD003", 7), ("MD025", 7)]
         );
         // A comment before the title is fine.
         assert_eq!(found("<!-- x -->\n\n# A\n\n# C\n"), [("MD025", 5)]);
@@ -788,13 +1009,13 @@ mod tests {
     #[test]
     fn md031_blanks_around_fences() {
         let text = "a\n```rs\nx\n```\nb\n";
-        assert_eq!(found(text), [("MD031", 2), ("MD031", 2)]);
+        assert_eq!(found(text), [("MD031", 2), ("MD031", 4)]);
         assert_eq!(fixed(text), "a\n\n```rs\nx\n```\n\nb\n");
         // Start and end of the text need none; a list item's fence does.
         assert_eq!(found("```rs\nx\n```\n"), []);
         assert_eq!(
             found("- a\n  ```rs\n  x\n  ```\n- b\n"),
-            [("MD031", 2), ("MD031", 2)]
+            [("MD031", 2), ("MD031", 4)]
         );
         // In a block quote: not checked yet.
         assert_eq!(found("> a\n> ```rs\n> x\n> ```\n"), []);
@@ -1058,7 +1279,7 @@ mod tests {
         // Two spaces are a line break; one or three are not.
         assert_eq!(found("a  \nb\n"), []);
         assert_eq!(
-            found("a \nb   \n  \n"),
+            found("a \nb   \n  \nc\n"),
             [("MD009", 1), ("MD009", 2), ("MD009", 3)]
         );
         assert_eq!(fixed("a \nb   \n"), "a\nb\n");
@@ -1093,7 +1314,10 @@ mod tests {
         assert_eq!(fixed("a\n\n\n\nb\n"), "a\n\nb\n");
         assert_eq!(found("```rs\nx\n\n\ny\n```\n"), []);
         // A blank line holding spaces: deleted, not just trimmed (MD009).
-        assert_eq!(fixed("a\n\n \n"), "a\n\n");
+        assert_eq!(fixed("a\n\n \nb\n"), "a\n\nb\n");
+        // At the end, none: the last line break starts one more.
+        assert_eq!(found("a\n\n"), [("MD012", 2)]);
+        assert_eq!(fixed("a\n\n \n"), "a\n");
     }
 
     #[test]

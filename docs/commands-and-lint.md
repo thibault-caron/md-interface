@@ -165,16 +165,46 @@ MD040 `allowed_languages`, `language_only`; MD051 `ignore_case`. A bad or
 unsupported option is shown once in the lint banner (the default stays);
 options of rules we don't have yet are ignored silently.
 
+**Rules added 2026-12-26** (`lint/src/rules/`), compared with markdownlint
+0.42 on 600 real files and thousands of generated ones: MD003, MD004,
+MD020, MD021, MD023, MD026-MD030, MD035, MD036, MD038, MD039, MD042,
+MD045, MD046, MD048-MD050. Options: `style` (MD003, MD004 without
+`sublist`, MD029, MD035, MD046, MD048, MD049, MD050), `punctuation`
+(MD026, MD036), `list_items` (MD027), `ul_single`, `ul_multi`,
+`ol_single`, `ol_multi` (MD030).
+
+**A fix never changes what the reader sees** beyond the problem itself.
+Where markdownlint's would, we report without a fix: `# About C#`
+(MD020: the `#` would vanish), a list starting at 1988 (MD029), an item
+of several lines or one the next paragraph would join (MD029, MD030), list
+items and fences in quotes (MD027), `_a*b_` (MD049).
+
+#### Comments that turn rules off
+
+`lint/src/comments.rs`, as in markdownlint: `<!-- markdownlint-disable -->`
+(every rule) or `<!-- markdownlint-disable MD013 no-bare-urls headings -->`
+(IDs, aliases, tags, separated by spaces), from that line on;
+`-enable` ends it (and turns on a rule the config has off);
+`-disable-line`, `-disable-next-line`; `-disable-file`, `-enable-file`
+anywhere in the file; `-capture` and `-restore` save and bring back the
+state (without a capture: the config's). Each comment on one line.
+Unlike markdownlint, and like rumdl, one shown in a code block does
+nothing. A line with only a comment counts as blank for MD022, MD031,
+MD032, MD058. Not yet: `-configure-file`.
+
 **MD013** (line length, 80; off by default in the user's rules, our only
 change to markdownlint's defaults; a project `.markdownlint.json` gets
 markdownlint's, on): counts
 characters; headings and code blocks have their own limits; a line with
 no space past the limit (a long URL) is fine unless `strict`; reference
-definitions never count. No fix. Not yet: `stern`.
+definitions, lines that are only a link or image, and headings or table
+rows with a link never count. No fix. Not yet: `stern`.
 
 **Not yet:** MD010 `ignore_code_languages`, MD009 `list_item_empty_lines`,
 regex options, headings/lists inside block quotes and list items
-for MD022/MD032, in-file comments (`<!-- markdownlint-disable MD033 -->`),
+for MD022/MD023/MD031/MD032, and the rules MD005, MD007 (list
+indentation), MD011, MD014, MD033 (inline HTML), MD037, MD041, MD043,
+MD044, MD052-MD056, MD059, MD060,
 `.markdownlint.yaml` and `extends`. Front matter is skipped, as in
 markdownlint (B13, 2026-12-19).
 

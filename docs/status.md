@@ -21,12 +21,12 @@ done: Preview, hover pop-up, `Ctrl+Alt+F`
 ([features.md](features.md#footnotes-preview)); a few HTML tags
 ([features.md](features.md#html-preview)).
 
-Lint: the roadmap's first rules, rule options, the status bar count and
+Lint: 37 rules with their options, `markdownlint-disable` comments, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. More rules toward rumdl's coverage, in-file `markdownlint-disable`
-   comments.
+1. The rules still missing ([commands-and-lint.md](commands-and-lint.md),
+   "Not yet"): to choose; MD033 would report the HTML we render.
 
 With it: outline panel fold/unfold all and current-section
 highlight, resizable docks. After that: terminal, git panel, Live mode (code review

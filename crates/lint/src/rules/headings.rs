@@ -1,0 +1,186 @@
+//! How headings are written.
+
+use mdi_markdown::model::{BlockKind, Style};
+
+use crate::{
+    Detail, Fix, Insert, Sink,
+    doc::{Doc, Heading, without_comments},
+};
+
+/// `atx` (`# A`), `atx_closed` (`# A #`) or `setext` (underlined).
+pub(super) fn style(doc: &Doc, h: &Heading) -> &'static str {
+    if !h.atx {
+        return "setext";
+    }
+    match closing(doc.text[h.range.clone()].trim_start()) {
+        0 => "atx",
+        _ => "atx_closed",
+    }
+}
+
+/// Bytes of the closing `#`s of `line`, an atx heading: 0 if it has none.
+fn closing(line: &str) -> usize {
+    let content = line.trim_start_matches('#');
+    let before = content.trim_end_matches('#');
+    match before.is_empty() || before.ends_with([' ', '\t']) {
+        true => content.len() - before.len(),
+        false => 0,
+    }
+}
+
+/// Every heading written the same way: the first one's, or `style`. No fix.
+pub(super) fn md003(doc: &Doc, sink: &mut Sink) {
+    let wanted = doc.opts.heading_style;
+    let first = doc.headings.first().map_or("", |h| style(doc, h));
+    for h in &doc.headings {
+        let actual = style(doc, h);
+        let expected = match (wanted, h.level) {
+            ("", _) => first,
+            ("setext_with_atx" | "setext_with_atx_closed", 1 | 2) => "setext",
+            ("setext_with_atx", _) => "atx",
+            ("setext_with_atx_closed", _) => "atx_closed",
+            _ => wanted,
+        };
+        if actual != expected {
+            sink.report(h.range.clone(), Detail::Style { expected, actual }, None);
+        }
+    }
+}
+
+/// `##B##`, `## B##`: a space is missing inside the hashes. A real heading
+/// that ends with `#` (`# About C#`) gets no fix, unlike in markdownlint:
+/// its `#` would no longer show.
+pub(super) fn md020(doc: &Doc, sink: &mut Sink) {
+    for line in doc.body..doc.line_count() {
+        let text = doc.line(line).trim_end();
+        if doc.in_code[line] || !text.starts_with('#') || !text.ends_with('#') {
+            continue;
+        }
+        let inner = text.trim_matches('#');
+        let content = inner.trim_matches([' ', '\t']);
+        if content.is_empty() || content.contains('#') || content.ends_with('\\') {
+            continue;
+        }
+        let space = |s: &str| s.len() < inner.len();
+        let left = space(inner.trim_start_matches([' ', '\t']));
+        let right = space(inner.trim_end_matches([' ', '\t']));
+        if left && right {
+            continue;
+        }
+        let start = doc.line_start(line);
+        let at = start + text.len() - text.trim_start_matches('#').len();
+        let fix = match (left, right) {
+            (true, _) => None,
+            (false, true) => Some(Fix::new(at..at, Insert::Spaces(1))),
+            (false, false) => Some(Fix::new(at..at + inner.len(), Insert::Around(b' ', b' '))),
+        };
+        sink.report(start..start + text.len(), Detail::None, fix);
+    }
+}
+
+pub(super) fn md021(doc: &Doc, sink: &mut Sink) {
+    for h in &doc.headings {
+        let text = &doc.text[h.range.clone()];
+        let line = text.trim_start();
+        if style(doc, h) != "atx_closed" {
+            continue;
+        }
+        let inner = line[..line.len() - closing(line)].trim_start_matches('#');
+        let spaces = [' ', '\t'];
+        let left = inner.len() - inner.trim_start_matches(spaces).len();
+        let right = inner.len() - inner.trim_end_matches(spaces).len();
+        if left == inner.len() {
+            continue;
+        }
+        let from = h.range.end - closing(line) - inner.len();
+        let to = from + inner.len();
+        for range in [from..from + left, to - right..to] {
+            if range.len() > 1 {
+                let fix = Fix::new(range.clone(), Insert::Spaces(1));
+                sink.report(range, Detail::None, Some(fix));
+            }
+        }
+    }
+}
+
+/// Not in lists and block quotes yet.
+pub(super) fn md023(doc: &Doc, sink: &mut Sink) {
+    for h in doc.headings.iter().filter(|h| !h.nested) {
+        let line = doc.line_of(h.range.start);
+        let text = doc.line(line);
+        let indent = text.len() - text.trim_start().len();
+        if indent > 0 {
+            let start = doc.line_start(line);
+            let fix = Fix::new(start..start + indent, Insert::Nothing);
+            sink.report(start..start + text.len(), Detail::None, Some(fix));
+        }
+    }
+}
+
+/// A heading ending with one of `punctuation`; not a character reference
+/// (`&copy;`) or an emoji's name (`:smile:`).
+pub(super) fn md026(doc: &Doc, sink: &mut Sink) {
+    for h in &doc.headings {
+        let text = &doc.text[h.range.clone()];
+        let content = match h.atx {
+            true => &text[..text.len() - closing(text.trim_start())],
+            false => text.rsplit_once('\n').map_or(text, |(above, _)| above),
+        }
+        .trim_end();
+        let Some(last) = content.chars().next_back() else {
+            continue;
+        };
+        if !doc.opts.heading_punctuation.contains(last) || ends_with_name(content) {
+            continue;
+        }
+        let end = h.range.start + content.len();
+        let range = end - last.len_utf8()..end;
+        let fix = Fix::new(range.clone(), Insert::Nothing);
+        sink.report(range, Detail::Char(last), Some(fix));
+    }
+}
+
+/// `&copy;`, `&#169;`, `:smile:`, `:+1:` at the end of `s`.
+fn ends_with_name(s: &str) -> bool {
+    let (open, body) = match (s.strip_suffix(';'), s.strip_suffix(':')) {
+        (Some(body), _) => ('&', body),
+        (_, Some(body)) => (':', body),
+        _ => return false,
+    };
+    let name = |c: char| match open {
+        '&' => c.is_ascii_alphanumeric() || c == '#',
+        _ => c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+'),
+    };
+    let before = body.trim_end_matches(name);
+    before.len() < body.len() && before.ends_with(open)
+}
+
+/// A one-line paragraph, all bold or all italic, is a heading in disguise;
+/// not if it ends with one of `punctuation` (a sentence). No fix.
+pub(super) fn md036(doc: &Doc, sink: &mut Sink) {
+    for b in doc.parsed.blocks() {
+        if b.kind != BlockKind::Paragraph || b.depth > 0 || b.quote > 0 {
+            continue;
+        }
+        let source = doc.text[b.range.clone()].trim_end();
+        let text = &b.inlines.text;
+        let mut spans = b.inlines.spans.iter();
+        // (Blank ones: before a comment.)
+        let Some(span) = spans.next() else {
+            continue;
+        };
+        let whole = span.range.start == 0 && text[span.range.end..].trim().is_empty();
+        let plain = span.style == Style::BOLD || span.style == Style::ITALIC;
+        // (`<b>` is not markdown's.)
+        let marks = ['*', '_'];
+        let shown = without_comments(source);
+        let marked = shown.starts_with(marks) && shown.trim_end().ends_with(marks);
+        let sentence = text
+            .trim_end()
+            .ends_with(|c| doc.opts.emphasis_punctuation.contains(c));
+        if whole && plain && marked && !sentence && !source.contains('\n') {
+            let range = b.range.start..b.range.start + source.len();
+            sink.report(range, Detail::None, None);
+        }
+    }
+}
