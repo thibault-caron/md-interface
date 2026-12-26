@@ -1,10 +1,13 @@
 //! Code spans, links, images, emphasis.
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
-use mdi_markdown::model::MarkKind;
+use mdi_markdown::model::{BlockKind, MarkKind};
 
-use crate::{Detail, Fix, Insert, Sink, doc::Doc};
+use crate::{
+    Detail, Fix, Insert, Sink,
+    doc::{Doc, touches},
+};
 
 /// Spaces at the ends of a code span. One on each side is fine (both are
 /// dropped when shown), and so are those that keep a backtick apart.
@@ -169,4 +172,165 @@ fn emphasis(doc: &Doc, sink: &mut Sink, kind: MarkKind, n: u8, mut wanted: &'sta
         };
         sink.report(range.clone(), detail, fix);
     }
+}
+
+/// HTML tags, unless in `allowed_elements` (`table_allowed_elements` in a
+/// table). End tags and comments are not reported. No fix.
+pub(super) fn md033(doc: &Doc, sink: &mut Sink) {
+    let allowed = &doc.opts.allowed_html;
+    let in_tables = doc.opts.allowed_table_html.as_ref().unwrap_or(allowed);
+    let mut done = 0;
+    for mark in doc.marks.iter().filter(|m| m.kind == MarkKind::Html) {
+        // (A block's mark and those inside.)
+        if mark.range.start < done {
+            continue;
+        }
+        done = mark.range.end;
+        let source = &doc.text[mark.range.clone()];
+        for (range, tag) in mdi_markdown::tags(source) {
+            let range = mark.range.start + range.start..mark.range.start + range.end;
+            let allowed = match touches(&doc.tables, &range) {
+                true => in_tables,
+                false => allowed,
+            };
+            if tag.is_closing() || allowed.iter().any(|a| tag.is(a)) {
+                continue;
+            }
+            let line_end = doc.line_range(doc.line_of(range.start)).end;
+            sink.report(range.start..range.end.min(line_end), Detail::None, None);
+        }
+    }
+}
+
+/// `** bold **`: with a space inside, the markers are shown as written.
+/// Markers left over in a text are taken two by two, as in markdownlint, so
+/// `2 * 3 * 4` is reported too, but without a fix.
+pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
+    let text = doc.text;
+    let bytes = text.as_bytes();
+    let counts = |b: u8| (b == b'*') | (b == b'_') | (b == b'\\') | (b == b'|') | (b == b'\n');
+    let mut marks = doc.marks.iter().peekable();
+    // The end of the syntax so far that is not emphasis (code, urls...), or
+    // is emphasis that works.
+    let mut covered = 0;
+    // The links and emphasis we are in: both markers must be in the same.
+    let mut inside: Vec<(Range<usize>, MarkKind)> = Vec::new();
+    // The marker waiting for its pair: by cell, holder, character, length.
+    let mut open: HashMap<(usize, usize, u8, usize), Range<usize>> = HashMap::new();
+    for b in doc.parsed.blocks() {
+        let table = matches!(b.kind, BlockKind::Table(_));
+        let is_text = matches!(
+            b.kind,
+            BlockKind::Heading(_)
+                | BlockKind::Paragraph
+                | BlockKind::ListItem(_)
+                | BlockKind::Footnote(_)
+        );
+        if !table && !is_text {
+            continue;
+        }
+        open.clear();
+        let mut cell = 0;
+        let mut at = b.range.start;
+        while at < b.range.end {
+            // Most of a text is none of these: skipped 16 bytes at a time (with
+            // no early exit, so the compiler can compare them at once).
+            let next = bytes.get(at..at + 16);
+            if next.is_some_and(|n| !n.iter().fold(false, |found, &b| found | counts(b))) {
+                at += 16;
+                continue;
+            }
+            let c = bytes[at];
+            if !counts(c) {
+                at += 1;
+                continue;
+            }
+            if table && matches!(c, b'|' | b'\n') {
+                cell += 1;
+            }
+            while let Some(m) = marks.next_if(|m| m.range.start <= at) {
+                match m.kind {
+                    MarkKind::Heading(_) | MarkKind::TableHeader => {}
+                    MarkKind::Strong | MarkKind::Emphasis | MarkKind::Strike => {
+                        inside.push((m.range.clone(), m.kind))
+                    }
+                    MarkKind::Link if bytes[m.range.start] != b'<' => {
+                        inside.push((m.range.clone(), m.kind))
+                    }
+                    _ => covered = covered.max(m.range.end),
+                }
+            }
+            if at < covered {
+                at = covered;
+                continue;
+            }
+            if c == b'\\' {
+                at += 2;
+                continue;
+            }
+            if !matches!(c, b'*' | b'_') {
+                at += 1;
+                continue;
+            }
+            let end = marks.peek().map_or(b.range.end, |m| m.range.start);
+            let run = &bytes[at..end.min(b.range.end)];
+            let len = run.iter().take_while(|&&b| b == c).count();
+            let marker = at..at + len;
+            at = marker.end;
+            inside.retain(|(r, _)| r.end > marker.start);
+            // (Like markdownlint: not in a text that is emphasized.)
+            let emphasized = inside.iter().any(|(_, kind)| *kind != MarkKind::Link);
+            if len > 3 || emphasized || in_formula(doc, &marker) {
+                continue;
+            }
+            let holder = inside.last().map_or(0, |(r, _)| r.start + 1);
+            let key = (cell, holder, c, len);
+            match open.remove(&key) {
+                Some(first) => spaces_inside(doc, sink, first, marker),
+                None => _ = open.insert(key, marker),
+            }
+        }
+    }
+}
+
+/// Reports the spaces after `open` and before `close`, on their lines.
+fn spaces_inside(doc: &Doc, sink: &mut Sink, open: Range<usize>, close: Range<usize>) {
+    let around = |marker: &Range<usize>| {
+        let line = doc.line_range(doc.line_of(marker.start));
+        let before = &doc.text[line.start..marker.start];
+        let after = &doc.text[marker.end..line.end];
+        // None at the start or the end of the line.
+        let left = match before.trim_end() {
+            "" => 0,
+            text => before.len() - text.len(),
+        };
+        let right = match after.trim_start() {
+            "" => 0,
+            text => after.len() - text.len(),
+        };
+        (left, right)
+    };
+    let ((open_left, after), (before, close_right)) = (around(&open), around(&close));
+    // `2 * 3 * 4`, not `* it *` alone.
+    let sign = doc.text[open.clone()] == *"*"
+        && open_left > 0
+        && after > 0
+        && before > 0
+        && close_right > 0;
+    for range in [
+        open.end..open.end + after,
+        close.start - before..close.start,
+    ] {
+        if !range.is_empty() {
+            let fix = (!sign).then(|| Fix::new(range.clone(), Insert::Nothing));
+            sink.report(range, Detail::None, fix);
+        }
+    }
+}
+
+/// Between two `$` of its line: math, where `*` and `_` are signs.
+fn in_formula(doc: &Doc, marker: &Range<usize>) -> bool {
+    let line = doc.line_range(doc.line_of(marker.start));
+    doc.text[line.start..marker.start].matches('$').count() % 2 == 1
+        && doc.text[marker.end..line.end].contains('$')
 }

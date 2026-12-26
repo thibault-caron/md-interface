@@ -73,9 +73,10 @@ pub struct LintSettings {
 }
 
 /// Our defaults where markdownlint's don't suit notes: MD013 (line
-/// length) off, as prose is often written one paragraph per line. A
+/// length) off, as prose is often written one paragraph per line, and
+/// MD033 (inline HTML) too, as the Preview shows the common tags. A
 /// project's `.markdownlint.json` replaces these too (it wins whole).
-pub const DEFAULT_RULES: &[(&str, bool)] = &[("MD013", false)];
+pub const DEFAULT_RULES: &[(&str, bool)] = &[("MD013", false), ("MD033", false)];
 
 impl Default for LintSettings {
     fn default() -> Self {
@@ -355,6 +356,7 @@ mod tests {
             rules,
             [
                 ("MD013", false),
+                ("MD033", false),
                 ("default", false),
                 ("MD009", true),
                 ("MD013", true),

@@ -8,14 +8,21 @@ use mdi_markdown::{anchor::percent_decode, model::MarkKind};
 
 mod headings;
 mod inline;
+mod links;
+mod lists;
+mod names;
+#[cfg(test)]
+#[path = "rules/structure_tests.rs"]
+mod structure_tests;
 mod style;
 #[cfg(test)]
 #[path = "rules/tests.rs"]
 mod style_tests;
+mod tables;
 
 use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
-pub(super) static RULES: [Rule; 37] = [
+pub(super) static RULES: [Rule; 53] = [
     Rule {
         id: "MD001",
         aliases: &["heading-increment"],
@@ -38,6 +45,20 @@ pub(super) static RULES: [Rule; 37] = [
         check: style::md004,
     },
     Rule {
+        id: "MD005",
+        aliases: &["list-indent"],
+        tags: &["bullet", "ul", "indentation"],
+        description: "Inconsistent indentation for list items at the same level",
+        check: lists::md005,
+    },
+    Rule {
+        id: "MD007",
+        aliases: &["ul-indent"],
+        tags: &["bullet", "ul", "indentation"],
+        description: "Unordered list indentation",
+        check: lists::md007,
+    },
+    Rule {
         id: "MD009",
         aliases: &["no-trailing-spaces"],
         tags: &["whitespace"],
@@ -52,6 +73,13 @@ pub(super) static RULES: [Rule; 37] = [
         check: md010,
     },
     Rule {
+        id: "MD011",
+        aliases: &["no-reversed-links"],
+        tags: &["links"],
+        description: "Reversed link syntax",
+        check: links::md011,
+    },
+    Rule {
         id: "MD012",
         aliases: &["no-multiple-blanks"],
         tags: &["whitespace", "blank_lines"],
@@ -64,6 +92,13 @@ pub(super) static RULES: [Rule; 37] = [
         tags: &["line_length"],
         description: "Line length",
         check: md013,
+    },
+    Rule {
+        id: "MD014",
+        aliases: &["commands-show-output"],
+        tags: &["code"],
+        description: "Dollar signs used before commands without showing output",
+        check: style::md014,
     },
     Rule {
         id: "MD018",
@@ -171,6 +206,13 @@ pub(super) static RULES: [Rule; 37] = [
         check: md032,
     },
     Rule {
+        id: "MD033",
+        aliases: &["no-inline-html"],
+        tags: &["html"],
+        description: "Inline HTML",
+        check: inline::md033,
+    },
+    Rule {
         id: "MD034",
         aliases: &["no-bare-urls"],
         tags: &["links", "url"],
@@ -190,6 +232,13 @@ pub(super) static RULES: [Rule; 37] = [
         tags: &["headings", "emphasis"],
         description: "Emphasis used instead of a heading",
         check: headings::md036,
+    },
+    Rule {
+        id: "MD037",
+        aliases: &["no-space-in-emphasis"],
+        tags: &["whitespace", "emphasis"],
+        description: "Spaces inside emphasis markers",
+        check: inline::md037,
     },
     Rule {
         id: "MD038",
@@ -213,11 +262,32 @@ pub(super) static RULES: [Rule; 37] = [
         check: md040,
     },
     Rule {
+        id: "MD041",
+        aliases: &["first-line-heading", "first-line-h1"],
+        tags: &["headings"],
+        description: "First line in a file should be a top-level heading",
+        check: headings::md041,
+    },
+    Rule {
         id: "MD042",
         aliases: &["no-empty-links"],
         tags: &["links"],
         description: "No empty links",
         check: inline::md042,
+    },
+    Rule {
+        id: "MD043",
+        aliases: &["required-headings"],
+        tags: &["headings"],
+        description: "Required heading structure",
+        check: headings::md043,
+    },
+    Rule {
+        id: "MD044",
+        aliases: &["proper-names"],
+        tags: &["spelling"],
+        description: "Proper names should have the correct capitalization",
+        check: names::md044,
     },
     Rule {
         id: "MD045",
@@ -269,11 +339,60 @@ pub(super) static RULES: [Rule; 37] = [
         check: md051,
     },
     Rule {
+        id: "MD052",
+        aliases: &["reference-links-images"],
+        tags: &["images", "links"],
+        description: "Reference links and images should use a label that is defined",
+        check: links::md052,
+    },
+    Rule {
+        id: "MD053",
+        aliases: &["link-image-reference-definitions"],
+        tags: &["images", "links"],
+        description: "Link and image reference definitions should be needed",
+        check: links::md053,
+    },
+    Rule {
+        id: "MD054",
+        aliases: &["link-image-style"],
+        tags: &["images", "links"],
+        description: "Link and image style",
+        check: links::md054,
+    },
+    Rule {
+        id: "MD055",
+        aliases: &["table-pipe-style"],
+        tags: &["table"],
+        description: "Table pipe style",
+        check: tables::md055,
+    },
+    Rule {
+        id: "MD056",
+        aliases: &["table-column-count"],
+        tags: &["table"],
+        description: "Table column count",
+        check: tables::md056,
+    },
+    Rule {
         id: "MD058",
         aliases: &["blanks-around-tables"],
         tags: &["table"],
         description: "Tables should be surrounded by blank lines",
         check: md058,
+    },
+    Rule {
+        id: "MD059",
+        aliases: &["descriptive-link-text"],
+        tags: &["accessibility", "links"],
+        description: "Link text should be descriptive",
+        check: links::md059,
+    },
+    Rule {
+        id: "MD060",
+        aliases: &["table-column-style"],
+        tags: &["table"],
+        description: "Table column style",
+        check: tables::md060,
     },
 ];
 
@@ -699,18 +818,12 @@ fn md034(doc: &Doc, sink: &mut Sink) {
         return;
     }
     // Where URLs are not bare, merged into disjoint ranges.
-    let mut covered: Vec<Range<usize>> = Vec::new();
-    for mark in &doc.marks {
-        let hides = matches!(
-            mark.kind,
+    let covered = doc.covered(|m| {
+        matches!(
+            m.kind,
             MarkKind::Link | MarkKind::LinkUrl | MarkKind::Code | MarkKind::Html
-        );
-        match covered.last_mut() {
-            _ if !hides => {}
-            Some(last) if mark.range.start <= last.end => last.end = last.end.max(mark.range.end),
-            _ => covered.push(mark.range.clone()),
-        }
-    }
+        )
+    });
     let mut c = covered.iter().peekable();
     for url in urls {
         while c.peek().is_some_and(|r| r.end <= url.start) {
@@ -1043,8 +1156,10 @@ mod tests {
             "See <https://x.io/a_(b)>. Mail <me@x.org>, or www.x.io!\n"
         );
         // Links, autolinks, code, HTML, definitions: not bare.
-        let ok = "[https://x.io](https://x.io) <https://y.io> `https://z.io`\n\n<a href=\"https://h.io\">h</a>\n\n[r]: https://r.io\n\n```txt\nhttps://c.io\n```\n";
+        let ok = "[https://x.io](https://x.io) <https://y.io> `https://z.io`\n\n[r]: https://r.io\n\n```txt\nhttps://c.io\n```\n";
         assert_eq!(found(ok), []);
+        let html = "<a href=\"https://h.io\">h</a>\n";
+        assert_eq!(found(html), [("MD033", 1)]);
         // Inside a word or a path: not a URL start.
         assert_eq!(found("xhttps://x.io and a/b@c.io\n"), []);
         // Non-ASCII text around: no slicing inside a character.
@@ -1124,7 +1239,7 @@ mod tests {
         // No space past 80: a long URL is fine, unless `strict`.
         let url = format!("See {}\n", "x".repeat(90));
         assert_eq!(found(&url), []);
-        let mut strict = crate::Config::default();
+        let mut strict = crate::Config::from_keys([("default", false), ("MD013", true)]);
         strict
             .set_option("MD013", "strict", &crate::OptionValue::Bool(true))
             .unwrap();
@@ -1138,7 +1253,7 @@ mod tests {
         );
         let code = format!("```txt\n{long}\n```\n");
         assert_eq!(found(&code), [("MD013", 2)]);
-        let mut config = crate::Config::default();
+        let mut config = crate::Config::from_keys([("default", false), ("MD013", true)]);
         config
             .set_option(
                 "line-length",
@@ -1165,7 +1280,7 @@ mod tests {
     fn options_change_the_rules() {
         use crate::OptionValue::{Bool, Int, List, Str};
         let with = |opts: &[(&str, &str, crate::OptionValue)], text: &str| -> Vec<&'static str> {
-            let mut config = crate::Config::default();
+            let mut config = crate::Config::from_keys([("MD041", false)]);
             for (rule, name, value) in opts {
                 config.set_option(rule, name, value).unwrap();
             }

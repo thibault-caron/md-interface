@@ -111,7 +111,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+F8`: the previous one; both wrap around, and switch from the
   Preview to Source.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
-  (`mdi_lint`, 37 rules so far, with their options) run off the UI thread when a file
+  (`mdi_lint`, all 53 rules, with their options) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they stay while typing,
   moved with the text (those the edit touched are hidden until the next
@@ -152,7 +152,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`
   keys and options) chooses the rules where no project `.markdownlint.json`
   is found up the folder tree (a project file wins whole). Our default
-  there: MD013 (line length) off (`DEFAULT_RULES` in `core/src/settings.rs`);
+  there: MD013 (line length) and MD033 (HTML tags) off (`DEFAULT_RULES` in `core/src/settings.rs`);
   `"MD013": true` or an options object turns it on. `"lint": { "fix_on_save": true }`:
   `Ctrl+S` first applies every fix (one undo step; lints first if the
   results are stale; typing meanwhile saves without the fixes). Saves from

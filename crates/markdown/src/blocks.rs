@@ -44,6 +44,16 @@ pub struct BlockRef<'a> {
     pub block: &'a Block,
 }
 
+/// A link reference definition: `[label]: url "title"`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Definition<'a> {
+    /// Bytes of the source text.
+    pub range: Range<usize>,
+    /// As [`crate::normalize_label`] makes it.
+    pub label: &'a str,
+    pub url: &'a str,
+}
+
 impl Deref for BlockRef<'_> {
     type Target = Block;
 
@@ -555,6 +565,16 @@ impl Parsed {
     pub(crate) fn defs(&self) -> impl Iterator<Item = (usize, &RefDef)> {
         self.chunks(|s| s.defs > 0)
             .flat_map(|(start, chunk)| chunk.defs.iter().map(move |d| (start + d.range.start, d)))
+    }
+
+    /// The link reference definitions (`[label]: url`), in order. One given
+    /// twice is only here the first time (the others do nothing).
+    pub fn definitions(&self) -> impl Iterator<Item = Definition<'_>> {
+        self.defs().map(|(start, d)| Definition {
+            range: start..start + d.range.len(),
+            label: &d.label,
+            url: &d.dest.url,
+        })
     }
 
     /// The ids of HTML tags (`id`, or an `<a>`'s `name`), in order, with the

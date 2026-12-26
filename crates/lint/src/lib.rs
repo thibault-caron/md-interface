@@ -14,7 +14,7 @@ mod doc;
 mod options;
 mod rules;
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use mdi_markdown::Parsed;
 use mdi_text::{Edit, Transaction};
@@ -65,8 +65,9 @@ pub fn rules() -> &'static [Rule] {
     &rules::RULES
 }
 
-/// One problem found. Small and with no heap data (a big file can have
-/// 100k of them): its message and fix are built when asked for.
+/// One problem found. Small and with no heap data of its own (a big file
+/// can have 100k of them; the few rules that need a text share it): its
+/// message and fix are built when asked for.
 #[derive(Clone, Debug)]
 pub struct Diagnostic {
     pub rule: &'static Rule,
@@ -78,7 +79,7 @@ pub struct Diagnostic {
 }
 
 /// The numbers behind a message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Detail {
     None,
     /// MD001: `Expected: h2; Actual: h3`.
@@ -97,6 +98,10 @@ pub(crate) enum Detail {
         expected: &'static str,
         actual: &'static str,
     },
+    /// What is wrong, where a rule has several cases.
+    Note(&'static str),
+    /// `Expected: GitHub`.
+    Expected(Arc<str>),
     /// MD026: `Punctuation: '.'`.
     Char(char),
     /// MD010: `Column: 5`.
@@ -109,14 +114,14 @@ pub(crate) enum Detail {
 }
 
 /// A fix: replace the range by `insert` (or change its two ends).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Fix {
     start: usize,
     end: usize,
     insert: Insert,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Insert {
     Nothing,
     /// This many line breaks.
@@ -133,6 +138,12 @@ pub(crate) enum Insert {
     /// The first and last `n` bytes become this ASCII character (`_a_` to
     /// `*a*`).
     Delimiters(u8, u8),
+    Text(Arc<str>),
+    /// MD011: `(text)[url]` to `[text](url)`; the `)` is this far in.
+    Reversed(u32),
+    /// MD005, MD007: each of these ranges (of the text) becomes that many
+    /// spaces: a whole list, whose lines only move right together.
+    Indent(Arc<[(Range<usize>, u32)]>),
 }
 
 impl Fix {
@@ -146,25 +157,41 @@ impl Fix {
 
     /// One edit, or two where both ends change.
     fn push_edits(&self, edits: &mut Vec<Edit>) {
-        let text = match self.insert {
+        let text = match &self.insert {
             Insert::Nothing => String::new(),
-            Insert::Newlines(n) => "\n".repeat(n as usize),
-            Insert::Spaces(n) => " ".repeat(n as usize),
+            Insert::Newlines(n) => "\n".repeat(*n as usize),
+            Insert::Spaces(n) => " ".repeat(*n as usize),
             Insert::Number(n) => n.to_string(),
-            Insert::Char(c) => char::from(c).to_string(),
+            Insert::Char(c) => char::from(*c).to_string(),
+            Insert::Text(s) => s.to_string(),
             Insert::Around(before, after) => {
                 edits.push(Edit::new(
                     self.start..self.start,
-                    char::from(before).to_string(),
+                    char::from(*before).to_string(),
                 ));
-                edits.push(Edit::new(self.end..self.end, char::from(after).to_string()));
+                edits.push(Edit::new(
+                    self.end..self.end,
+                    char::from(*after).to_string(),
+                ));
                 return;
             }
             Insert::Delimiters(c, n) => {
-                let n = usize::from(n);
-                let text = char::from(c).to_string().repeat(n);
+                let n = usize::from(*n);
+                let text = char::from(*c).to_string().repeat(n);
                 edits.push(Edit::new(self.start..self.start + n, text.clone()));
                 edits.push(Edit::new(self.end - n..self.end, text));
+                return;
+            }
+            Insert::Reversed(close) => {
+                let close = self.start + *close as usize;
+                edits.push(Edit::new(self.start..self.start + 1, "["));
+                edits.push(Edit::new(close..close + 2, "]("));
+                edits.push(Edit::new(self.end - 1..self.end, ")"));
+                return;
+            }
+            Insert::Indent(lines) => {
+                let lines = lines.iter();
+                edits.extend(lines.map(|(r, n)| Edit::new(r.clone(), " ".repeat(*n as usize))));
                 return;
             }
         };
@@ -176,7 +203,7 @@ impl Diagnostic {
     /// The rule's description, plus details (`Expected: h2; Actual: h3`).
     pub fn message(&self) -> String {
         let description = self.rule.description;
-        match self.detail {
+        match &self.detail {
             Detail::None => description.to_string(),
             Detail::Level { expected, actual } => {
                 format!("{description} [Expected: h{expected}; Actual: h{actual}]")
@@ -192,6 +219,8 @@ impl Diagnostic {
             Detail::Style { expected, actual } => {
                 format!("{description} [Expected: {expected}; Actual: {actual}]")
             }
+            Detail::Note(note) => format!("{description} [{note}]"),
+            Detail::Expected(text) => format!("{description} [Expected: {text}]"),
             Detail::Char(c) => format!("{description} [Punctuation: '{c}']"),
             Detail::Column(c) => format!("{description} [Column: {c}]"),
             Detail::BrSpaces { br, actual } => {
@@ -212,7 +241,7 @@ impl Diagnostic {
     /// The fix, as one transaction; `None` if the rule has none.
     pub fn fix(&self) -> Option<Transaction> {
         let mut edits = Vec::new();
-        self.fix?.push_edits(&mut edits);
+        self.fix.as_ref()?.push_edits(&mut edits);
         Some(Transaction::new(edits))
     }
 }
@@ -320,7 +349,7 @@ pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnost
 /// `diagnostics` that don't touch the same text as an earlier one. Fixes
 /// left out are found again by the next lint run.
 pub fn fix_all(diagnostics: &[Diagnostic]) -> Transaction {
-    let mut fixes: Vec<Fix> = diagnostics.iter().filter_map(|d| d.fix).collect();
+    let mut fixes: Vec<Fix> = diagnostics.iter().filter_map(|d| d.fix.clone()).collect();
     // The widest fix first where two start together: deleting a line wins
     // over trimming its spaces.
     fixes.sort_by_key(|f| (f.start, std::cmp::Reverse(f.end)));
@@ -376,16 +405,22 @@ impl Sink<'_> {
 mod tests {
     use super::*;
 
+    /// Every rule but those a piece of a document can't follow: a title
+    /// first (MD041), definitions that are used (MD053).
+    fn config() -> Config {
+        Config::from_keys([("MD041", false), ("MD053", false)])
+    }
+
     /// `(rule id, 1-based line)` of each diagnostic.
     pub(super) fn found(text: &str) -> Vec<(&'static str, usize)> {
-        lint(text, &Config::default())
+        lint(text, &config())
             .iter()
             .map(|d| (d.rule.id, text[..d.range.start].matches('\n').count() + 1))
             .collect()
     }
 
     pub(super) fn fixed(text: &str) -> String {
-        let tx = fix_all(&lint(text, &Config::default()));
+        let tx = fix_all(&lint(text, &config()));
         match tx.compose(text) {
             Some((span, new)) => format!("{}{new}{}", &text[..span.start], &text[span.end..]),
             None => text.to_string(),

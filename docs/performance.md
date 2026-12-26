@@ -78,6 +78,22 @@ encode, write, flush, rename) ~19 ms, over one frame. Both still run on
 the UI thread; moving them off is the roadmap's "Background file load and
 save" step.
 
+## Lint against other linters
+
+2026-12-26, release, all 53 of markdownlint's rules, our own docs repeated to
+each size (medians):
+
+| File | Ours: parse + lint | rumdl 0.4.4 | markdownlint 0.42 |
+|---|---|---|---|
+| 19 KB | 0.13 + 0.12 ms | 9 ms | 21 ms |
+| 1 MB | 3.7 + 8.3 ms | 112 ms | 1.3 s |
+| 8 MB | 17 + 71 ms | 0.93 s | 21 s |
+
+rumdl's times include starting the program, reading the file and writing
+JSON (no cache); markdownlint's are the library alone, in Node. With 37 rules
+our lint took 48 ms on 8 MB. The slowest rule is MD037 (~14 ms: it
+reads every byte for `*` and `_`), then MD034 (~5 ms).
+
 ## Known slow spots on big files
 
 - **Open and mode switch** (8.5 MB `.md`): no freeze since gpui-kit 1.1

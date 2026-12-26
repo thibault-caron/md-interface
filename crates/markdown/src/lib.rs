@@ -20,10 +20,10 @@ mod parallel;
 mod parse;
 pub mod selection;
 
-pub use blocks::BlockRef;
+pub use blocks::{BlockRef, Definition};
 pub use html::{Section, Tag, tags};
 pub use incremental::{Change, Splice, TextSource};
-pub use parse::{Parsed, parse};
+pub use parse::{Parsed, normalize_label, parse};
 
 /// Keeps this crate portable: see `docs/portability.md`.
 #[cfg(test)]

@@ -68,6 +68,12 @@ pub(super) struct Item {
     pub list: usize,
     /// The end of its last block, nested lists included.
     pub end: usize,
+    /// The item it is in (its index).
+    pub parent: Option<usize>,
+    /// Block quotes around it.
+    pub quote: u8,
+    /// In a footnote definition.
+    pub footnote: bool,
 }
 
 impl<'a> Doc<'a> {
@@ -204,6 +210,20 @@ impl<'a> Doc<'a> {
         }
     }
 
+    /// The marks `picks` wants, merged into disjoint ranges, by start.
+    pub fn covered(&self, picks: impl Fn(&Mark) -> bool) -> Vec<Range<usize>> {
+        let mut out: Vec<Range<usize>> = Vec::new();
+        for mark in self.marks.iter().filter(|m| picks(m)) {
+            match out.last_mut() {
+                Some(last) if mark.range.start <= last.end => {
+                    last.end = last.end.max(mark.range.end)
+                }
+                _ => out.push(mark.range.clone()),
+            }
+        }
+        out
+    }
+
     fn trim_end(&self, range: Range<usize>) -> Range<usize> {
         let end = range.start + self.text[range.clone()].trim_end().len();
         range.start..end.max(range.start)
@@ -272,6 +292,12 @@ impl<'a> Doc<'a> {
     }
 }
 
+/// Whether `range` touches one of `ranges` (disjoint, by start).
+pub(super) fn touches(ranges: &[Range<usize>], range: &Range<usize>) -> bool {
+    let next = ranges.partition_point(|r| r.end <= range.start);
+    ranges.get(next).is_some_and(|r| r.start < range.end)
+}
+
 /// `line` without its comments, nor what continues on another line.
 pub(super) fn without_comments(line: &str) -> Cow<'_, str> {
     let start = match (line.find("-->"), line.find("<!--")) {
@@ -299,6 +325,8 @@ struct Items {
     open: Vec<(u8, u8, usize)>,
     /// How many lists so far.
     lists: usize,
+    /// The depth of the footnote definition we are in.
+    footnote: Option<u8>,
 }
 
 impl Items {
@@ -309,8 +337,15 @@ impl Items {
         text: &str,
         markers: &mut Peekable<impl Iterator<Item = &'m Mark>>,
     ) {
+        let is_item = matches!(b.kind, BlockKind::ListItem(_));
+        if matches!(b.kind, BlockKind::Footnote(_)) {
+            self.close(b.depth, b.quote);
+            self.footnote = Some(b.depth);
+        } else if (self.footnote).is_some_and(|d| b.depth < d) {
+            self.footnote = None;
+        }
         self.close(b.depth.saturating_add(1), b.quote);
-        if matches!(b.kind, BlockKind::ListItem(_)) {
+        if is_item {
             // (An empty item's range has the indentation too.)
             let source = &text[b.range.clone()];
             let start = b.range.start + source.len() - source.trim_start().len();
@@ -332,6 +367,8 @@ impl Items {
 
     fn open(&mut self, marker: Range<usize>, (depth, quote): (u8, u8), text: &str) {
         self.close(depth.saturating_add(1), quote);
+        // (In the footnote it would be deeper.)
+        self.footnote = self.footnote.filter(|&d| depth > d);
         // A list also ends where the marker changes (`-` to `*`, `1.` to `1)`).
         let sign = |m: &Range<usize>| text.as_bytes()[m.end - 1];
         let before = self.open.last().filter(|o| (o.0, o.1) == (depth, quote));
@@ -344,12 +381,16 @@ impl Items {
             }
         };
         self.close(depth, quote);
+        let parent = self.open.last().map(|o| o.2);
         self.open.push((depth, quote, self.found.len()));
         self.found.push(Item {
             ordered: marker.len() > 1,
             end: marker.end,
             marker,
             list,
+            parent,
+            quote,
+            footnote: self.footnote.is_some(),
         });
     }
 

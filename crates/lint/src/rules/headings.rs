@@ -184,3 +184,96 @@ pub(super) fn md036(doc: &Doc, sink: &mut Sink) {
         }
     }
 }
+
+/// The document starts with a heading of `level` (1), HTML comments aside, or
+/// its front matter has a `title:`. `<h1>` counts. `allow_preamble`: other
+/// content may come before the first heading. No fix.
+pub(super) fn md041(doc: &Doc, sink: &mut Sink) {
+    let o = doc.opts;
+    if doc.front_matter_title && o.first_front_matter_title {
+        return;
+    }
+    let definition = doc.parsed.definitions().next().map(|d| d.range.start);
+    for b in doc.parsed.blocks() {
+        let source = &doc.text[b.range.clone()];
+        let level = match b.kind {
+            BlockKind::FrontMatter => continue,
+            BlockKind::Html if source.trim_start().starts_with("<!--") => continue,
+            BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => Some(level),
+            BlockKind::Html => mdi_markdown::tags(source).next().and_then(|(_, tag)| {
+                let level = tag.name().strip_prefix(['h', 'H'])?.parse::<u8>().ok()?;
+                (1..=6).contains(&level).then_some(level)
+            }),
+            _ => None,
+        };
+        let first = definition.filter(|&d| d < b.range.start);
+        if (first.is_some() || level.is_none()) && o.allow_preamble {
+            if level.is_none() {
+                continue;
+            }
+        } else if let Some(at) = first {
+            sink.report(doc.line_range(doc.line_of(at)), Detail::None, None);
+            return;
+        }
+        if level != Some(o.first_level) {
+            let start = b.range.start + source.len() - source.trim_start().len();
+            sink.report(doc.line_range(doc.line_of(start)), Detail::None, None);
+        }
+        return;
+    }
+    // Only definitions.
+    if let Some(at) = definition.filter(|_| !o.allow_preamble) {
+        sink.report(doc.line_range(doc.line_of(at)), Detail::None, None);
+    }
+}
+
+/// The headings are those of `headings` (`## Text`), in order; `*`: any
+/// number of others, `+`: at least one, `?`: exactly one. Reports the first
+/// that does not fit, or the last line if some are missing. No fix.
+pub(super) fn md043(doc: &Doc, sink: &mut Sink) {
+    let Some(wanted) = &doc.opts.required_headings else {
+        return;
+    };
+    let matches = |h: &Heading, wanted: &str| {
+        let source = doc.text[h.range.clone()].trim_start();
+        let text = if h.atx {
+            let line = &source[..source.len() - closing(source)];
+            line.trim_start_matches('#').trim().to_string()
+        } else {
+            let lines: Vec<_> = source.lines().map(str::trim).collect();
+            lines[..lines.len() - 1].join(" ")
+        };
+        let actual = format!("{} {text}", "#".repeat(h.level.into()));
+        match doc.opts.required_match_case {
+            true => actual == wanted,
+            false => actual.to_lowercase() == wanted.to_lowercase(),
+        }
+    };
+    let mut next = 0;
+    // After a `*` or `+`: other headings are fine until the next one wanted.
+    let mut any = false;
+    for h in &doc.headings {
+        match wanted.get(next).map(String::as_str) {
+            Some("*") => match wanted.get(next + 1) {
+                Some(after) if matches(h, after) => next += 2,
+                _ => (next, any) = (next + 1, true),
+            },
+            Some("+") => (next, any) = (next + 1, true),
+            Some("?") => next += 1,
+            Some(text) if matches(h, text) => (next, any) = (next + 1, false),
+            _ if any => {}
+            text => {
+                let text = text.unwrap_or("no heading");
+                sink.report(h.range.clone(), Detail::Expected(text.into()), None);
+                return;
+            }
+        }
+    }
+    let missing = wanted[next.min(wanted.len())..].iter().find(|w| *w != "*");
+    if let Some(text) = missing
+        && doc.line_count() > 0
+    {
+        let last = doc.line_range(doc.line_count() - 1);
+        sink.report(last, Detail::Expected(text.as_str().into()), None);
+    }
+}

@@ -2,7 +2,12 @@
 
 Goal: once mdi is mostly feature-complete, another GPUI editor (Zed, for its
 markdown preview) should be able to take our markdown code **without** the
-rest of the app (docks, tabs, file tree, git, terminal, settings).
+rest of the app (docks, tabs, file tree, git, terminal, settings). The lint
+can also serve any editor, GPUI or not ([as a language server](#the-lint-elsewhere-a-language-server)).
+
+Each part stands alone: a host can take the Preview and keep its own editor
+and linters, or take only the lint. `mdi_lint` and `mdi_markdown_view` don't
+know each other.
 
 ## What is reusable, and how much
 
@@ -12,6 +17,10 @@ rest of the app (docks, tabs, file tree, git, terminal, settings).
 | Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark` + `sum_tree` + `rayon`. |
 | Lint rules and fixes, on the parse | `crates/lint` (`mdi_lint`) | Yes: only `mdi_markdown` + `mdi_text`. |
 | Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
+| Switching modes at the same place in the file | Preview half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
+| Lint shown in the editor (underlines, `F8`, `Ctrl+.`) | `main_area` (`lint.rs`, `problems.rs`) | No: tied to gpui-component's editor. The host has its own diagnostics. |
+| Source mode | gpui-component's editor | Not needed: the host has an editor. |
+| Live mode | not built | See [Live mode](#live-mode-decide-before-building). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
 ## Licence: these four crates are dual-licensed
@@ -90,6 +99,67 @@ gpui-component's theme), and the column width, indents and text sizes are
 constants, not in `PreviewStyle`. Scroll position is a block index, not a
 source offset yet.
 
-What Zed would still have to do: replace the scrollbar (or init
-gpui-component), map its theme to `PreviewStyle`, feed buffer edits to
-`SharedParse::note_edit`, and match the GPUI version (`gpui-kit` pins one).
+### What Zed would have to do
+
+- Replace the scrollbar (or init gpui-component: our only use of it there).
+- Map its theme to `PreviewStyle`.
+- Feed buffer edits to `SharedParse::note_edit` + `sync`, with a
+  `TextSource` over its rope.
+- Match the GPUI version: `gpui-kit` uses the published `gpui` 0.3 crates,
+  Zed a git revision of `zed-industries/gpui`. To Rust these are different
+  types, so the `use gpui_kit::*;` imports must become Zed's `gpui`.
+- Rewrite the editor half of `place.rs` on its own `Editor`.
+
+What it would gain (Zed's `main` read 2026-12-26): its preview waits 200 ms,
+then parses the whole file again and walks all of it at each layout; ours
+re-parses around the edit (~0.1 ms) and lays out only the blocks near the
+screen. What it has and we don't: Mermaid, search in the preview,
+per-language code colors.
+
+Before proposing it: the constants above into `PreviewStyle`, our own
+scrollbar, and an example app using only `mdi_markdown_view`, as a proof.
+
+## Live mode: decide before building
+
+It edits, so unlike the Preview it can't be a view apart from the host's
+editor: in Zed it would have to be built on `Editor`'s own folds and blocks.
+What can be shared is the decision of what to hide, reveal and draw for a
+given parse and cursor. If Live mode should be portable, put that in a crate
+with no UI (plain ranges in, plain ranges out) and keep the part tied to
+gpui-component's editor thin.
+
+## The lint elsewhere: a language server
+
+Editors don't build linters in: they show what an extension or a separate
+program sends them, mostly over LSP (the Language Server Protocol).
+VS Code: the markdownlint extension. Zed: the markdownlint or rumdl
+extension, both language servers. Neovim: an LSP client, or a plugin that
+runs a command. So `mdi_lint` can serve all of them, with none of our UI,
+through a small program. **Not built**; the plan:
+
+- A binary crate (`crates/lint_server`), GPL like the app or dual-licensed
+  like the lint, talking LSP on stdin/stdout. It depends on `mdi_lint`,
+  `mdi_markdown`, `mdi_text`, `lsp-types` (already in the tree) and
+  `serde_json`: no async runtime, a read loop and one worker thread.
+- **In:** `didOpen`, `didChange` (incremental), `didSave`, `didClose`. Keep
+  each file's text and `Parsed`; an edit goes to `Parsed::reparse`, so a
+  key costs ~0.1 ms of parsing, not a whole parse.
+- **Out:** `publishDiagnostics` (a `Diagnostic`'s rule as `code`,
+  `message()`, range), after a pause in typing, dropped if the text changed.
+- **Fixes:** `codeAction` (`fix()` as a `quickfix`, `fix_all()` as
+  `source.fixAll`). A `Transaction` maps to one `WorkspaceEdit`.
+- **Positions:** LSP counts lines and UTF-16 units (or UTF-8 if the client
+  offers it, as Zed and Neovim do); we count bytes. A line index converts.
+- **Config:** `main_area/src/markdownlint.rs` (finds and reads
+  `.markdownlint.json`) has to move to a crate both can use; it needs
+  `shared::jsonc`, which has no UI but lives in a crate that has.
+- **Command line:** the same program with file names prints the problems
+  (`--fix` applies them), for CI and editors without LSP.
+- Then one thin extension per editor, which only starts the program.
+
+Our app would not use it: linting in the same process shares the tab's parse
+and moves the problems with each edit. Worth building now that markdownlint's
+rules are all there ([commands-and-lint.md](commands-and-lint.md)); against
+rumdl, its case would be speed (figures:
+[performance.md](performance.md#lint-against-other-linters)) and fixes that
+don't change what is shown.

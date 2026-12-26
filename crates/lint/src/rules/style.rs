@@ -263,3 +263,52 @@ pub(super) fn md048(doc: &Doc, sink: &mut Sink) {
         }
     }
 }
+
+/// Every line of a code block is a command (`$ ls`), none an output: the
+/// `$`s are in the way of a copy.
+pub(super) fn md014(doc: &Doc, sink: &mut Sink) {
+    let mut fences = doc.fences.iter().peekable();
+    for block in &doc.code_blocks {
+        let fenced = fences.next_if(|(range, _)| range == block).is_some();
+        let (first, last) = doc.lines_of(block);
+        let quoted = || {
+            let block = doc.parsed.block(doc.parsed.block_ix_at(block.start));
+            block.is_some_and(|b| b.quote > 0)
+        };
+        let closes = |line: usize| {
+            let line = doc
+                .line(line)
+                .trim_start_matches([' ', '\t', '>'])
+                .trim_end();
+            line.len() >= 3
+                && (line.trim_matches('`').is_empty() || line.trim_matches('~').is_empty())
+        };
+        let lines = match fenced {
+            true => first + 1..last + usize::from(last > first && !closes(last)),
+            false => first..last + 1,
+        };
+        // Per line: the bytes of its `$ `.
+        let mut dollars = Vec::new();
+        let commands = lines.filter(|&l| !doc.line(l).is_empty()).all(|line| {
+            let text = doc.line(line);
+            let mut rest = text.trim_start_matches([' ', '\t']);
+            if rest.starts_with('>') && quoted() {
+                rest = rest.trim_start_matches([' ', '\t', '>']);
+                if rest.is_empty() {
+                    return true;
+                }
+            }
+            let after = rest.strip_prefix('$').unwrap_or("");
+            let spaces = after.len() - after.trim_start_matches([' ', '\t']).len();
+            let start = doc.line_range(line).end - rest.len();
+            dollars.push(start..start + 1 + spaces);
+            spaces > 0
+        });
+        if commands {
+            for range in dollars {
+                let fix = Fix::new(range.clone(), Insert::Nothing);
+                sink.report(range, Detail::None, Some(fix));
+            }
+        }
+    }
+}

@@ -21,12 +21,14 @@ done: Preview, hover pop-up, `Ctrl+Alt+F`
 ([features.md](features.md#footnotes-preview)); a few HTML tags
 ([features.md](features.md#html-preview)).
 
-Lint: 37 rules with their options, `markdownlint-disable` comments, the status bar count and
+Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comments, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. The rules still missing ([commands-and-lint.md](commands-and-lint.md),
-   "Not yet"): to choose; MD033 would report the HTML we render.
+1. To choose: rumdl's own rules and the options left
+   ([commands-and-lint.md](commands-and-lint.md), "Not yet"), or a
+   language server for other editors
+   ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
 With it: outline panel fold/unfold all and current-section
 highlight, resizable docks. After that: terminal, git panel, Live mode (code review
@@ -48,6 +50,6 @@ shows the branch; only Source mode edits.
 
 ## Next review
 
-At ~22,100 lines of Rust or before Live mode, whichever comes first
+Due now (23,700 lines of Rust; planned at ~22,100), and before Live mode
 ([code-review.md](code-review.md)). Last: 2026-12-26,
 plan done: `history/checkpoint-report-2026-12-26-html.md`.

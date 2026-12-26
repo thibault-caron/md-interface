@@ -109,15 +109,19 @@ mod tests {
     fn options_reach_the_rules_and_bad_ones_warn() {
         let keys = parse(
             r#"{ "MD013": { "line_length": 20, "stern": true, "tables": 3 },
-                 "MD033": { "allowed_elements": ["br"] } }"#,
+                 "MD033": { "allowed_elements": ["br"] },
+                 "MD999": { "x": 1 } }"#,
         )
         .unwrap();
         let (config, warnings) = config(&keys);
-        // `stern` not supported, `tables` not a bool; MD033 unknown: silent.
+        // `stern` not supported, `tables` not a bool; MD999 unknown: silent.
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         let text = "a line longer than twenty characters\n";
         let found = mdi_lint::lint(text, &config);
         assert!(found.iter().any(|d| d.rule.id == "MD013"));
+        let html = mdi_lint::lint("# a<br>b <i>c</i>\n", &config);
+        let html = html.iter().filter(|d| d.rule.id == "MD033");
+        assert_eq!(html.count(), 1);
     }
 
     /// Our default (settings): MD013 off; the user's key after it wins.

@@ -607,7 +607,8 @@ fn status_bar_counts_the_problems(cx: &mut TestAppContext) {
         })
         .unwrap();
     cx.run_until_parked();
-    assert_eq!(count.read_with(cx, |c, _| c.count()), Some(2));
+    // No title first, trailing spaces, no blank line above the heading.
+    assert_eq!(count.read_with(cx, |c, _| c.count()), Some(3));
 }
 
 /// After F8 the editor's pop-up shows the message of the problem jumped

@@ -60,7 +60,7 @@ are allowed; every key is optional. Read at startup.
   "ui_font_size": 16,
   "content_font_size": 16,
   // false turns linting off
-  "lint": { "fix_on_save": false, "rules": { "MD013": false } },
+  "lint": { "fix_on_save": false, "rules": { "MD013": false, "MD033": false } },
 }
 ```
 

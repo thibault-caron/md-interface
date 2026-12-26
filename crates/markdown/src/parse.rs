@@ -195,7 +195,7 @@ pub(crate) fn parse_window(window: &str, known_labels: &Labels, at_start: bool) 
 }
 
 /// Link labels match case-insensitively, with runs of whitespace as one space.
-pub(crate) fn normalize_label(label: &str) -> String {
+pub fn normalize_label(label: &str) -> String {
     label
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -602,7 +602,8 @@ impl<'a> Builder<'a> {
     /// The `-` / `1.` that starts a list item.
     fn mark_list_marker(&mut self, range: &Range<usize>) {
         let s = self.src(range);
-        let indent = s.len() - s.trim_start_matches([' ', '\t']).len();
+        // (After a tab, the item's range starts at the line break before.)
+        let indent = s.len() - s.trim_start_matches([' ', '\t', '\r', '\n']).len();
         let rest = &s.as_bytes()[indent..];
         let len = match rest.first() {
             Some(b'-' | b'*' | b'+') => 1,
@@ -1254,6 +1255,18 @@ mod tests {
             .text
             .clone();
         assert_eq!(text, "[^a b] [^] [x]");
+    }
+
+    /// pulldown-cmark starts such an item at the line break before it.
+    #[test]
+    fn a_list_marker_after_a_tab_is_marked() {
+        let text = "- a\n\t- b\n\t10. c\n";
+        let marks: Vec<_> = parse(text)
+            .marks_in(0..text.len())
+            .filter(|m| m.kind == MarkKind::ListMarker)
+            .map(|m| text[m.range].to_string())
+            .collect();
+        assert_eq!(marks, ["-", "-", "10."]);
     }
 
     #[test]

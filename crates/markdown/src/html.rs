@@ -342,6 +342,16 @@ impl Tag<'_> {
         self.name.eq_ignore_ascii_case(name)
     }
 
+    /// As written: `br`, `IMG`.
+    pub fn name(&self) -> &str {
+        self.name
+    }
+
+    /// `</p>`.
+    pub fn is_closing(&self) -> bool {
+        self.closing
+    }
+
     /// Names and values (quotes removed; empty if there is none).
     fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
         let mut rest = self.attributes;

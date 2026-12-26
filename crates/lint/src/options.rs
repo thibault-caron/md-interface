@@ -2,6 +2,8 @@
 //! 100 }`), with markdownlint's defaults. Values come in as [`OptionValue`]
 //! (the caller reads the JSON), so this crate needs no JSON library.
 
+use std::sync::Arc;
+
 /// One option's value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OptionValue {
@@ -65,6 +67,50 @@ pub(crate) struct Options {
     pub strong_style: &'static str,
     /// MD013.
     pub line_length: LineLength,
+    /// MD007 `indent`, `start_indented`, `start_indent` (like `indent`).
+    pub list_indent: u32,
+    pub list_start_indented: bool,
+    pub list_start_indent: Option<u32>,
+    /// MD033 `allowed_elements`, `table_allowed_elements` (like the first).
+    pub allowed_html: Vec<String>,
+    pub allowed_table_html: Option<Vec<String>>,
+    /// MD041 `level`, `front_matter_title` (as MD025's), `allow_preamble`.
+    pub first_level: u8,
+    pub first_front_matter_title: bool,
+    pub allow_preamble: bool,
+    /// MD043 `headings` (`None`: not checked), `match_case`.
+    pub required_headings: Option<Vec<String>>,
+    pub required_match_case: bool,
+    /// MD044 `names`, `code_blocks`, `html_elements`.
+    pub names: Vec<Arc<str>>,
+    pub names_in_code: bool,
+    pub names_in_html: bool,
+    /// MD052 `shortcut_syntax`, `ignored_labels` (normalized).
+    pub shortcut_syntax: bool,
+    pub ignored_labels: Vec<String>,
+    /// MD053 `ignored_definitions` (normalized).
+    pub ignored_definitions: Vec<String>,
+    /// MD054.
+    pub link_styles: LinkStyles,
+    /// MD055 `style`.
+    pub pipe_style: &'static str,
+    /// MD059 `prohibited_texts`.
+    pub prohibited_texts: Vec<String>,
+    /// MD060 `style` (empty: any), `aligned_delimiter`.
+    pub table_style: &'static str,
+    pub aligned_delimiter: bool,
+}
+
+/// The ways to write a link that are allowed.
+#[derive(Clone, Debug)]
+pub(crate) struct LinkStyles {
+    pub autolink: bool,
+    pub inline: bool,
+    pub full: bool,
+    pub collapsed: bool,
+    pub shortcut: bool,
+    /// `[https://x.io](https://x.io)`, where `<https://x.io>` would do.
+    pub url_inline: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -132,6 +178,36 @@ impl Default for Options {
                 headings: true,
                 strict: false,
             },
+            list_indent: 2,
+            list_start_indented: false,
+            list_start_indent: None,
+            allowed_html: Vec::new(),
+            allowed_table_html: None,
+            first_level: 1,
+            first_front_matter_title: true,
+            allow_preamble: false,
+            required_headings: None,
+            required_match_case: false,
+            names: Vec::new(),
+            names_in_code: true,
+            names_in_html: true,
+            shortcut_syntax: false,
+            ignored_labels: vec!["x".into()],
+            ignored_definitions: vec!["//".into()],
+            link_styles: LinkStyles {
+                autolink: true,
+                inline: true,
+                full: true,
+                collapsed: true,
+                shortcut: true,
+                url_inline: true,
+            },
+            pipe_style: "",
+            prohibited_texts: ["click here", "here", "link", "more"]
+                .map(String::from)
+                .into(),
+            table_style: "",
+            aligned_delimiter: false,
         }
     }
 }
@@ -159,6 +235,24 @@ impl Options {
             Str(s) => Ok(s.clone()),
             _ => Err("expected a string".to_string()),
         };
+        let list = || match value {
+            List(items) => Ok(items.clone()),
+            _ => Err("expected a list of strings".to_string()),
+        };
+        let labels = || {
+            let list = list()?;
+            Ok::<_, String>(
+                list.iter()
+                    .map(|l| mdi_markdown::normalize_label(l))
+                    .collect(),
+            )
+        };
+        // `Str("")` turns it off; no patterns, as we have no regex.
+        let title_pattern = || match value {
+            Str(s) if s.is_empty() => Ok(false),
+            Str(_) => Err("only \"\" (off) is supported, no patterns".to_string()),
+            _ => Err("expected a string".to_string()),
+        };
         // `consistent`, or one of `names`.
         let style = |names: &[&'static str]| match value {
             Str(s) if s == "consistent" => Ok(""),
@@ -171,6 +265,7 @@ impl Options {
         };
         let ll = &mut self.line_length;
         let spaces = &mut self.marker_spaces;
+        let links = &mut self.link_styles;
         match (id, name) {
             ("MD003", "style") => {
                 self.heading_style = style(&[
@@ -215,11 +310,7 @@ impl Options {
             ("MD022", "lines_below") => self.heading_lines_below = lines()?,
             ("MD024", "siblings_only") => self.siblings_only = flag()?,
             ("MD025", "level") => self.title_level = count(6)?.max(1) as u8,
-            ("MD025", "front_matter_title") => match value {
-                Str(s) if s.is_empty() => self.front_matter_title = false,
-                Str(_) => return Err("only \"\" (off) is supported, no patterns".into()),
-                _ => return Err("expected a string".into()),
-            },
+            ("MD025", "front_matter_title") => self.front_matter_title = title_pattern()?,
             ("MD031", "list_items") => self.fence_list_items = flag()?,
             ("MD040", "allowed_languages") => match value {
                 List(langs) => self.allowed_languages = langs.clone(),
@@ -234,6 +325,55 @@ impl Options {
             ("MD013", "tables") => ll.tables = flag()?,
             ("MD013", "headings") => ll.headings = flag()?,
             ("MD013", "strict") => ll.strict = flag()?,
+            ("MD007", "indent") => self.list_indent = count(16)?.max(1),
+            ("MD007", "start_indented") => self.list_start_indented = flag()?,
+            ("MD007", "start_indent") => self.list_start_indent = Some(count(16)?.max(1)),
+            ("MD033", "allowed_elements") => self.allowed_html = list()?,
+            ("MD033", "table_allowed_elements") => self.allowed_table_html = Some(list()?),
+            ("MD041", "level") => self.first_level = count(6)?.max(1) as u8,
+            ("MD041", "front_matter_title") => self.first_front_matter_title = title_pattern()?,
+            ("MD041", "allow_preamble") => self.allow_preamble = flag()?,
+            ("MD043", "headings") => {
+                let headings = list()?;
+                if headings.iter().any(|h| h.starts_with(['%', '^'])) {
+                    return Err("patterns (%) and loops (^) are not supported yet".into());
+                }
+                self.required_headings = Some(headings);
+            }
+            ("MD043", "match_case") => self.required_match_case = flag()?,
+            ("MD044", "names") => {
+                let names = list()?.into_iter().filter(|n| !n.is_empty());
+                self.names = names.map(Arc::from).collect();
+            }
+            ("MD044", "code_blocks") => self.names_in_code = flag()?,
+            ("MD044", "html_elements") => self.names_in_html = flag()?,
+            ("MD052", "shortcut_syntax") => self.shortcut_syntax = flag()?,
+            ("MD052", "ignored_labels") => self.ignored_labels = labels()?,
+            ("MD053", "ignored_definitions") => self.ignored_definitions = labels()?,
+            ("MD054", "autolink") => links.autolink = flag()?,
+            ("MD054", "inline") => links.inline = flag()?,
+            ("MD054", "full") => links.full = flag()?,
+            ("MD054", "collapsed") => links.collapsed = flag()?,
+            ("MD054", "shortcut") => links.shortcut = flag()?,
+            ("MD054", "url_inline") => links.url_inline = flag()?,
+            ("MD055", "style") => {
+                self.pipe_style = style(&[
+                    "leading_and_trailing",
+                    "leading_only",
+                    "trailing_only",
+                    "no_leading_or_trailing",
+                    "per_table",
+                ])?
+            }
+            ("MD059", "prohibited_texts") => self.prohibited_texts = list()?,
+            ("MD060", "style") => {
+                self.table_style = match value {
+                    Str(s) if s == "any" => "",
+                    Str(s) if s == "consistent" => return Err("unknown style".into()),
+                    _ => style(&["aligned", "compact", "tight"])?,
+                }
+            }
+            ("MD060", "aligned_delimiter") => self.aligned_delimiter = flag()?,
             _ => return Err("unknown or not supported yet".into()),
         }
         Ok(())

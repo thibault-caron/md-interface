@@ -4,7 +4,7 @@
 use crate::{Config, OptionValue, fix_all, lint};
 
 /// The lines `id` is reported on, and the text once its fixes are applied.
-fn run(id: &str, options: &[(&str, OptionValue)], text: &str) -> (Vec<usize>, String) {
+pub(super) fn run(id: &str, options: &[(&str, OptionValue)], text: &str) -> (Vec<usize>, String) {
     let mut config = Config::from_keys([("default", false), (id, true)]);
     for (name, value) in options {
         config.set_option(id, name, value).unwrap();
@@ -19,17 +19,17 @@ fn run(id: &str, options: &[(&str, OptionValue)], text: &str) -> (Vec<usize>, St
     (lines, fixed)
 }
 
-fn check(id: &str, text: &str, lines: &[usize], fixed: &str) {
+pub(super) fn check(id: &str, text: &str, lines: &[usize], fixed: &str) {
     let got = run(id, &[], text);
     assert_eq!((&got.0[..], &*got.1), (lines, fixed), "{id}: {text}");
 }
 
 /// Reported, with no fix.
-fn only_reported(id: &str, text: &str, lines: &[usize]) {
+pub(super) fn only_reported(id: &str, text: &str, lines: &[usize]) {
     check(id, text, lines, text);
 }
 
-fn style(name: &str) -> [(&'static str, OptionValue); 1] {
+pub(super) fn style(name: &str) -> [(&'static str, OptionValue); 1] {
     [("style", OptionValue::Str(name.into()))]
 }
 

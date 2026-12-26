@@ -67,8 +67,8 @@ non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
 
 - **Default engine: our rules**, markdownlint-compatible: same IDs, aliases
   and tags (`MD009` / `no-trailing-spaces` / `whitespace`), same default
-  options and fixes, same config keys. Not all ~50 rules: a missing rule is
-  just not checked.
+  options and fixes, same config keys. All 53 rules since
+  2026-12-26.
 - **rumdl engine** (to build), used when installed and enabled; our rules
   otherwise, and when it fails or its output can't be read. Setting:
 
@@ -192,21 +192,55 @@ Unlike markdownlint, and like rumdl, one shown in a code block does
 nothing. A line with only a comment counts as blank for MD022, MD031,
 MD032, MD058. Not yet: `-configure-file`.
 
-**MD013** (line length, 80; off by default in the user's rules, our only
-change to markdownlint's defaults; a project `.markdownlint.json` gets
-markdownlint's, on): counts
+**MD013** (line length, 80; off by default in the user's rules, as is
+MD033, our only changes to markdownlint's defaults; a project
+`.markdownlint.json` gets markdownlint's, on): counts
 characters; headings and code blocks have their own limits; a line with
 no space past the limit (a long URL) is fine unless `strict`; reference
 definitions, lines that are only a link or image, and headings or table
 rows with a link never count. No fix. Not yet: `stern`.
 
+#### The last 16 rules (2026-12-26)
+
+All 53 of markdownlint's rules are there. Compared line by line with
+markdownlint 0.42 on 1100 real files, 1800 generated tables and 3500 other
+generated files, with three sets of options. Their options are all read,
+but for those said below.
+
+| Rules | File in `lint/src/rules/` | Fix |
+|---|---|---|
+| MD005, MD007 (list indentation) | `lists.rs` | Yes: the whole list at once |
+| MD011 (`(text)[url]`) | `links.rs` | Yes, but not right after a link |
+| MD014 (`$` before commands) | `style.rs` | Yes |
+| MD033 (HTML) | `inline.rs` | No |
+| MD037 (`** a **`) | `inline.rs` | Yes, but not `2 * 3 * 4` |
+| MD041 (title first), MD043 (`headings`) | `headings.rs` | No |
+| MD044 (`names`) | `names.rs` | In text only, not in code or HTML |
+| MD052 (undefined labels), MD054, MD059 (`here`) | `links.rs` | No |
+| MD053 (unused, duplicate definitions) | `links.rs` | Deletes the line; not a footnote's, a comment's (`[x]: # (note)`), or where the next line would become code or a list |
+| MD055, MD056 (pipes, cells) | `tables.rs` | No |
+| MD060 (table style) | `tables.rs` | `compact`, `tight`; for `aligned`, "format table" |
+
+- **MD005/MD007's fix** moves every line of the list (and of lists right
+  after it) together: a line moved alone could leave its item. Before it is
+  offered, the list is parsed as it would be; if any block would change,
+  there is no fix (`lists.rs`, `reindent`). None with tabs in the
+  indentation (MD010's fix first). In "fix all", other fixes inside the
+  list wait for the next run.
+- **Off or silent by default:** MD043 without `headings`, MD044 without
+  `names`, MD054 with all styles allowed; MD033 in the user's rules (the
+  Preview shows the common tags).
+- **Differences on purpose:** MD044 not in URLs of HTML attributes; MD052
+  reports an undefined image inside an undefined link too; an HTML block's
+  text is not read as markdown (MD033, MD044); tables are those of our
+  parser (a table right under a line of text is not one).
+
 **Not yet:** MD010 `ignore_code_languages`, MD009 `list_item_empty_lines`,
-regex options, headings/lists inside block quotes and list items
-for MD022/MD023/MD031/MD032, and the rules MD005, MD007 (list
-indentation), MD011, MD014, MD033 (inline HTML), MD037, MD041, MD043,
-MD044, MD052-MD056, MD059, MD060,
-`.markdownlint.yaml` and `extends`. Front matter is skipped, as in
-markdownlint (B13, 2026-12-19).
+regex options (`front_matter_title`, MD043's `%` patterns and `^` loops),
+MD054's fix, headings/lists inside block quotes and list items
+for MD022/MD023/MD031/MD032,
+`.markdownlint.yaml` and `extends`. Then rumdl's own rules (MD057, MD061 and
+up). Front matter is skipped, as in markdownlint (B13, 2026-12-19).
 
 ### Done so far
 

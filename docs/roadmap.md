@@ -56,7 +56,7 @@
    (blank lines around fences and tables) *(done)*, MD034 (bare URLs), MD051
    (broken `#anchor` links, reusing `anchor.rs`) *(done)*, MD013 (line length,
    needs rule options) *(done)*, 20 style rules and `markdownlint-disable`
-   comments *(done)*. Also: the problem count in the status bar (click:
+   comments *(done)*, the last 16 markdownlint rules *(done)*. Also: the problem count in the status bar (click:
    next problem) *(done)*. No problems panel (decided 2026-12-25): the
    count, `F8` and the fixes cover one file; only with a folder-wide
    lint (every file's problems listed), if wanted later.
