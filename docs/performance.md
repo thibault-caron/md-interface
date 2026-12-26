@@ -112,9 +112,24 @@ reads every byte for `*` and `_`), then MD034 (~5 ms).
 
 Many images (2026-12-26, dev, 1.4 MB file, 256 images, scrolled through):
 156 MB private, was 370 MB before `M_MMAP_THRESHOLD` was fixed at startup
-(`app/src/main.rs`: glibc kept freed decode buffers). On an integrated GPU
+(`app/src/memory.rs`: glibc kept freed decode buffers). On an integrated GPU
 its buffers come on top, in system memory: ~105 MB idle, 140-240 MB while
 scrolling images.
+
+### 9. A font size change in Source re-wraps every line at once [ ]
+
+2026-12-26, dev, 1.4 MB file (14,880 lines, 245k words), invisible window:
+each `Ctrl+=` / `Ctrl+-` in Source freezes ~3.2 s (Preview: 3-7 ms).
+gpui-kit's `TextWrapper::set_font` wraps the whole text in the frame; our
+#4920 made only width changes gradual
+([gpui-kit-upstream.md](gpui-kit-upstream.md)). No way round it from the
+app: turning soft wrap off and on wraps at once too.
+
+It also shapes everything in one frame: +300 MB of small blocks, freed
+right after but kept by glibc. Now given back by `malloc_trim` once memory
+has grown by 32 MB and settled, looked at every 5 s
+(`app/src/memory.rs`): private memory 58 -> 360 -> 60-108 MB. mimalloc
+gives it back by itself but starts at 194 MB instead of 51: not adopted.
 
 ### 8. Big-file memory: baseline and the Source uptick [ ]
 

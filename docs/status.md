@@ -30,7 +30,8 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-Then Live mode, after a short code review; terminal and git panel later
+Then the fixes of the last review (below), then Live mode; terminal and
+git panel later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors: done ([features.md](features.md)).
 
@@ -43,6 +44,9 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).
 
+- Zooming in Source freezes on big files (~3 s per step at 1.4 MB): to
+  fix in gpui-kit ([performance.md](performance.md#open-fixes)).
+
 ## Placeholders (not built yet)
 
 Live mode and the terminal show "not implemented yet"; the git panel only
@@ -50,6 +54,6 @@ shows the branch; only Source mode edits.
 
 ## Next review
 
-At ~26,700 lines of Rust, and before Live mode
-([code-review.md](code-review.md)). Last: 2026-12-26, plan done:
-`history/checkpoint-report-2026-12-26-lint.md`.
+At ~27,800 lines of Rust ([code-review.md](code-review.md)).
+Last: 2026-12-26, plan open:
+`history/checkpoint-report-2026-12-26-live.md`.

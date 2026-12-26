@@ -40,6 +40,11 @@ first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   and search land right; the wrap pauses while the window is hidden.
   Work notes live in the gpui-kit clone, `docs/issue-4911/`.
 
+- **A font size change still re-wraps every line on the UI thread** (3.2 s
+  per zoom step on 1.4 MB of prose, dev build): `TextWrapper::set_font`,
+  left out of #4920 on purpose. To propose: keep the old rows as estimates
+  and mark them stale, as `begin_wrap_width` does. Not reported yet.
+
 ## Related issues worth knowing
 
 - #1220 (closed 2025): edits only re-wrap the changed lines; 200k lines
