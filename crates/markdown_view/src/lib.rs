@@ -586,7 +586,7 @@ mod section_tests {
     /// again; copy leaves out what is hidden; a link into it opens it.
     #[gpui_kit::test]
     fn sections_fold(cx: &mut TestAppContext) {
-        let text = "<!-- note -->\n\nbefore\n\n<details>\n<summary>More</summary>\n\n- inside\n\n## Deep\n\n</details>\n\nafter\n";
+        let text = "<!-- note -->\n\nbefore\n\n<details>\n<summary>More</summary>\n\n- in<a id=\"spot\"></a>side\n\n## Deep\n\n</details>\n\nafter\n";
         let parse = SharedParse::default();
         cx.update(|cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
         let (view, cx) =
@@ -618,6 +618,11 @@ mod section_tests {
         }
         assert!(view.update(cx, |view, _| view.scroll_to_anchor("deep")));
         draw(cx);
+        assert_eq!(rows(cx), 7);
+        // Same for an `<a id>` in it.
+        view.update(cx, |view, _| view.toggle_section(2));
+        assert_eq!(rows(cx), 4);
+        assert!(view.update(cx, |view, _| view.scroll_to_anchor("spot")));
         assert_eq!(rows(cx), 7);
 
         // Typed above, the section stays open.

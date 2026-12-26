@@ -57,7 +57,7 @@ impl Parsed {
     pub fn heading_ids(&self) -> impl Iterator<Item = (BlockRef<'_>, String)> {
         let mut seen: std::collections::HashMap<String, usize> = Default::default();
         self.headings().map(move |block| {
-            let base = slug(&block.inlines.text);
+            let base = slug(&block.inlines.unraised());
             let n = seen.entry(base.clone()).or_insert(0);
             let id = if *n == 0 { base } else { format!("{base}-{n}") };
             *n += 1;
@@ -65,8 +65,8 @@ impl Parsed {
         })
     }
 
-    /// The heading block `#anchor` points to (`anchor` without the `#`).
-    /// Same ids as [`Self::heading_ids`], without building them: each
+    /// The block `#anchor` points to (`anchor` without the `#`): a heading,
+    /// or else where an HTML tag has it as `id` (or `<a name>`). Same ids as [`Self::heading_ids`], without building them: each
     /// heading's slug is compared as it is produced (most stop at the
     /// first character), and only the two slugs the anchor can come from
     /// are counted: the anchor itself, and its base before a `-N`.
@@ -82,7 +82,7 @@ impl Parsed {
         });
         let (mut whole_seen, mut base_seen) = (0, 0);
         for block in self.headings() {
-            let text = &*block.inlines.text;
+            let text = &*block.inlines.unraised();
             if slug_chars(text).eq(anchor.chars()) {
                 if whole_seen == 0 {
                     return Some(block.ix);
@@ -98,7 +98,9 @@ impl Parsed {
                 base_seen += 1;
             }
         }
-        None
+        let (at, _) = self.targets().find(|(_, id)| id.to_lowercase() == anchor)?;
+        let ix = self.block_ix_at(at);
+        (ix < self.block_count()).then_some(ix)
     }
 }
 

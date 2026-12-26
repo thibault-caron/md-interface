@@ -30,6 +30,7 @@ crates/markdown/src/
 ├── parallel.rs       # big texts: parse parts on all cores, join their chunks
 ├── blocks.rs         # how `Parsed` is stored (sum tree of 32-block chunks) and read: `block`, `blocks`, `marks_in`...
 ├── html.rs           # `<details>` tags, comments
+├── inline_tags.rs    # `<kbd>`, `<sub>`, `<sup>`, `<a id>`
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
@@ -115,14 +116,12 @@ With the `html` group, a small tag scanner of our own (no HTML parser
 crate: disk) recognizes these tags inside pulldown-cmark's `Html` /
 `InlineHtml` events:
 
-Done: `<details>`, comments, `<br>`. The rest of the table is next.
-
 | Tag | Rendering |
 |---|---|
 | `<details>`, `<summary>`, `<details open>` | foldable section; click the summary to toggle; closed by default (like GitHub), open with `open` |
 | `<!-- ... -->` | hidden (TOC markers, `omit from toc`) |
 | `<br>` | line break |
-| `<kbd>`, `<sub>`, `<sup>` | inline styles (new `Style` bits) |
+| `<kbd>`, `<sub>`, `<sup>` | inline styles (`Style::KBD`, `SCRIPT`, `SMALL`) |
 | `<a id="...">` / `<a name="...">` | a target for `#anchor` links |
 | anything else | unchanged: dimmed text, like today |
 
@@ -147,7 +146,18 @@ block and maps rows to blocks; what the user opened follows its section
 through edits. Copy skips hidden blocks; links and the outline open the
 sections around their target.
 
-**Comments** stay `Html` blocks (`Block::is_comment`: lint and the TOC read
+**Inline tags** (`inline_tags.rs`): an opening tag is added as text; its
+closing tag removes it and styles what is between, so an unclosed one stays
+text. GPUI cannot shift the baseline or change the size inside a text, so
+`<sub>`/`<sup>` become Unicode characters (x², H₂O: `SCRIPT`) when every
+character has one and there are at most 12; else the text is dimmed
+(`SMALL`). Heading ids use the characters as written (`#h2o`).
+
+**Anchor targets**: any tag's `id`, or `<a name>`, kept with its offset in
+the chunks like link definitions. `Parsed::find_anchor` tries headings
+first. `<a id>` without `href` is not shown.
+
+**Comments** stay `Html` blocks (`Block::is_blank`: lint and the TOC read
 them), drawn with no height; in a text they are dropped.
 
 **Live mode** shows the raw tags near the cursor, like other markup, and

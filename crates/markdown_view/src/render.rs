@@ -448,9 +448,9 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
                 .into_any_element()
         }
-        // Comments, `</details>`: a row of no height.
+        // Comments, `<a id>` targets, `</details>`: a row of no height.
         BlockKind::DetailsEnd => return div().into_any_element(),
-        BlockKind::Html if block.is_comment() => return div().into_any_element(),
+        _ if block.is_blank() => return div().into_any_element(),
         BlockKind::Details { .. } => {
             let (this, ix) = (t.this.clone(), t.block);
             div()
@@ -722,6 +722,13 @@ fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
     }
     if style.has(Style::CODE) {
         h.background_color = Some(p.code_background);
+    }
+    if style.has(Style::KBD) {
+        h.background_color = Some(p.border);
+        h.font_weight = Some(FontWeight::BOLD);
+    }
+    if style.has(Style::SMALL) {
+        h.color = Some(p.muted_text);
     }
     if style.has(Style::LINK) {
         h.color = Some(p.link);

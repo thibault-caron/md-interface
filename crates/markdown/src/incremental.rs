@@ -411,10 +411,11 @@ mod tests {
         for pos in boundaries(&doc) {
             for s in ["x", "\n\n", "```\n", "<!--", "- ", "[a]: b\n"] {
                 let done = check(&doc, pos..pos, s);
-                // (`[^- 1]`, `[^1- ]`: a label with a space.)
+                // (`[^- 1]`, `[^1<!--]`: a label with a space or markup.)
                 let label = doc[..pos].rfind("[^").map(|i| &doc[i..pos]);
-                let spaced = s == "- " && label.is_some_and(|l| !l.contains(']'));
-                assert!(done || s.contains("]:") || spaced, "gave up: {pos} {s:?}");
+                let in_label =
+                    matches!(s, "- " | "<!--") && label.is_some_and(|l| !l.contains(']'));
+                assert!(done || s.contains("]:") || in_label, "gave up: {pos} {s:?}");
             }
         }
     }
@@ -529,6 +530,23 @@ mod tests {
         }
     }
 
+    /// A reference edited to match a label with markup in it.
+    #[test]
+    fn footnote_labels_with_markup() {
+        for (bang, add) in [("", "**"), ("", "</kbd>"), ("!", "</kbd>")] {
+            let old = format!("{bang}[^n]\n\n[^n{add}]: note\n");
+            let new = format!("{bang}[^n{add}]\n\n[^n{add}]: note\n");
+            let mut change = Change::NONE;
+            let at = bang.len() + 3;
+            change.note(at, at + add.len(), new.len());
+            let mut parsed = parse(&old);
+            // Giving up is right too.
+            if parsed.reparse(new.as_str(), change, usize::MAX).is_some() {
+                assert_eq!(parsed, parse(&new), "{add}");
+            }
+        }
+    }
+
     /// A paragraph after indented code that becomes more of it.
     #[test]
     fn indented_code_goes_on_after_blank_lines() {
@@ -574,6 +592,13 @@ mod tests {
             "</div>\n\n",
             "<details>\n<summary>S</summary>\n\n",
             "\n\n</details>\n\n",
+            "<kbd>",
+            "</kbd>",
+            "<sup>2</sup>",
+            "</sup>",
+            "<a id=\"x\">",
+            "</a>",
+            "\n\n<a name=y></a>\n\n",
             "<details open>\n",
             "<!--",
             "-->",

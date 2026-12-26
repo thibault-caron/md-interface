@@ -234,7 +234,13 @@ message instead. Try it: `samples/images/test.md`.
   the ones around its target. What you opened is kept while editing, not after
   closing the tab. Titles keep bold, italic, strike and code.
 - `<!-- comments -->` are not shown; `<br>` breaks the line.
-- Any other tag is shown as text. Try it: `samples/html/test.md`.
+- `<kbd>` looks like a key. `<sub>` and `<sup>` use small Unicode characters
+  (H₂O, x²; copied so) up to 12; text with a character that has none
+  (`q`, `b` below) is only dimmed.
+- `<a id="x">`, `<a name="x">` and any tag's `id` are targets for `#x` links;
+  a heading with that id wins.
+- Any other tag, or one not closed, is shown as text. Try it:
+  `samples/html/test.md`.
 
 ## Footnotes (Preview)
 

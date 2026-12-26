@@ -13,6 +13,7 @@ pub mod footnotes;
 pub mod front_matter;
 mod html;
 mod incremental;
+mod inline_tags;
 pub mod lines;
 pub mod model;
 mod parallel;

@@ -90,7 +90,7 @@ impl Parsed {
             }
             let ix = block.ix;
             let block = block.block;
-            if !shown(ix) || block.is_comment() || block.kind == BlockKind::DetailsEnd {
+            if !shown(ix) || block.is_blank() {
                 continue;
             }
             if let Some(prev) = prev {

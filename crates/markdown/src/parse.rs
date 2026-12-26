@@ -16,6 +16,7 @@ use pulldown_cmark::{
 };
 
 use crate::blocks::{Chunk, Flat, small, tree};
+use crate::inline_tags::Tag as InlineTag;
 use crate::model::{
     Align, Block, BlockKind, Image, Inlines, InlinesBuf, Link, ListMarker, Mark, MarkKind, Style,
     Table,
@@ -149,6 +150,9 @@ pub(crate) fn parse_window(window: &str, known_labels: &Labels, at_start: bool) 
             }
             b.footnote_unsure |= matches!(ahead.front(), Some((Event::Text(t), _))
                 if t.starts_with('^') && t.contains(char::is_whitespace));
+            // `[^a*b*]`: markup in what may be a label defined elsewhere.
+            let whole = matches!(ahead.get(1), Some((Event::Text(t), _)) if &**t == "]");
+            b.footnote_unsure |= !whole && is_split_label(&b.src[shifted(range.clone()).start..]);
             if let [(Event::Text(label), _), (Event::Text(close), end)] = ahead.make_contiguous()
                 && &**close == "]"
                 && let Some(label) = crate::footnotes::label_of(label)
@@ -182,6 +186,7 @@ pub(crate) fn parse_window(window: &str, known_labels: &Labels, at_start: bool) 
             defs,
             marks: b.marks,
             lists: b.list_ranges,
+            targets: b.targets,
             len: window.len(),
         },
         asked,
@@ -227,6 +232,8 @@ struct Builder<'a> {
     table: Option<TableBuilder>,
     /// Top-level lists outside quotes ([`Flat::lists`]).
     list_ranges: Vec<Range<usize>>,
+    /// HTML ids ([`Flat::targets`]).
+    targets: Vec<(usize, Box<str>)>,
     /// One entry per open list: next number for ordered lists.
     lists: Vec<Option<u64>>,
     quote: u8,
@@ -330,11 +337,7 @@ impl<'a> Builder<'a> {
         html_at: &[(usize, usize)],
         range: Range<usize>,
     ) {
-        let source = |at: usize| {
-            let k = html_at.partition_point(|&(text, _)| text <= at);
-            let (text, source) = html_at[k.saturating_sub(1)];
-            source + (at - text)
-        };
+        let source = |at: usize| source_of(html_at, at);
         let last = pieces.len() - 1;
         for (k, (piece, kind, inlines)) in pieces.into_iter().enumerate() {
             // Its last byte, + 1: the byte after may be on the next line.
@@ -353,6 +356,11 @@ impl<'a> Builder<'a> {
             if matches!(open.kind, BlockKind::CodeBlock { .. } | BlockKind::Html) {
                 let trimmed = open.inlines.text.trim_end_matches(['\n', '\r']).len();
                 open.inlines.text.truncate(trimmed);
+            }
+            if open.kind == BlockKind::Html {
+                let ids = crate::html::targets(&open.inlines.text).into_iter();
+                self.targets
+                    .extend(ids.map(|(at, id)| (source_of(&html_at, at), id)));
             }
             if open.kind == BlockKind::Html
                 && let Some(pieces) = crate::html::split(&open.inlines.text)
@@ -376,6 +384,40 @@ impl<'a> Builder<'a> {
     /// Whether text goes to a table cell rather than the open block.
     fn in_cell(&self) -> bool {
         self.table.as_ref().is_some_and(|t| t.cell.is_some())
+    }
+
+    /// An inline tag or comment.
+    fn inline_html(&mut self, s: &str, range: Range<usize>) {
+        use crate::html::Inline;
+        let html = crate::html::inline(s);
+        if let Some(id) = html.id {
+            self.targets.push((range.start, id));
+        }
+        let raw = self.style() | Style::CODE | Style::HTML;
+        match html.kind {
+            Inline::Comment => {}
+            Inline::Raw => self.text(s, raw, range),
+            Inline::Open(tag) => {
+                let at = self.inlines().map_or(0, |i| i.text.len());
+                let shown = if tag == InlineTag::Target { "" } else { s };
+                self.text(shown, raw, range);
+                if let Some(inlines) = self.inlines() {
+                    inlines.open_tag(tag, at);
+                }
+            }
+            Inline::Close(is) => {
+                // The open link's start and the images' texts stay put.
+                let link = self.link.as_ref().and_then(|(start, _)| *start);
+                let images = match self.in_cell() {
+                    true => None,
+                    false => self.images.last().map(|i| i.alt.end),
+                };
+                let fixed = link.max(images).unwrap_or(0);
+                if !self.inlines().is_some_and(|i| i.close_tag(is, fixed)) {
+                    self.text(s, raw, range);
+                }
+            }
+        }
     }
 
     fn start_image(&mut self, src: &str, title: &str, range: Range<usize>) {
@@ -636,11 +678,7 @@ impl<'a> Builder<'a> {
                 if is_line_break(&s) {
                     return self.text("\n", Style::PLAIN, range);
                 }
-                if crate::html::is_comment(&s) {
-                    return;
-                }
-                let style = self.style() | Style::CODE | Style::HTML;
-                self.text(&s, style, range)
+                self.inline_html(&s, range)
             }
             Event::FootnoteReference(label) => {
                 self.mark(range.clone(), MarkKind::Link);
@@ -904,6 +942,25 @@ impl<'a> Builder<'a> {
             TagEnd::TableHead | TagEnd::TableRow | TagEnd::DefinitionList => {}
         }
     }
+}
+
+/// Whether `src` starts with `[^label]` or `![^label]`, no space in the label.
+fn is_split_label(src: &str) -> bool {
+    src.strip_prefix('!')
+        .unwrap_or(src)
+        .strip_prefix("[^")
+        .and_then(|rest| {
+            let end = rest.find(|c: char| c == ']' || c == '[' || c.is_whitespace())?;
+            Some(end > 0 && rest[end..].starts_with(']'))
+        })
+        .unwrap_or(false)
+}
+
+/// Where byte `at` of an HTML block's text is in the source ([`Builder::html_at`]).
+fn source_of(html_at: &[(usize, usize)], at: usize) -> usize {
+    let k = html_at.partition_point(|&(text, _)| text <= at);
+    let (text, source) = html_at[k.saturating_sub(1)];
+    source + (at - text)
 }
 
 /// Whether a paragraph's `text` is only `images`' alt texts and white space.

@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use crate::{
     Parsed,
+    inline_tags::Tag as Inlined,
     model::{BlockKind, Inlines, InlinesBuf, Style},
 };
 
@@ -20,39 +21,21 @@ pub(crate) type Piece = (Range<usize>, BlockKind, Inlines);
 /// Cuts an HTML block's `text` at its `<details>` tags. `None` if it has
 /// none, or holds text to show as is (`<pre>`, `<script>`, `<?`...).
 pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
-    if !cfg!(feature = "html") {
-        return None;
-    }
-    let start = text.trim_start();
-    // `<?...?>`, `<!X...>`, `<![CDATA[...]]>`: no tags inside.
-    if start.starts_with("<?") || (start.starts_with("<!") && !start.starts_with("<!--")) {
-        return None;
-    }
-    let first = tag_at(start).map(|t| t.name);
-    if first.is_some_and(|n| is_any(n, &["pre", "script", "style", "textarea"])) {
+    if !has_tags(text) {
         return None;
     }
     let mut pieces: Vec<Piece> = Vec::new();
     let mut from = 0; // After the last tag.
     let mut found = false;
     let mut at = 0;
-    while let Some(lt) = text[at..].find('<') {
-        at += lt;
-        if let Some(len) = comment_len(&text[at..]) {
-            at += len;
-            continue;
-        }
-        let Some(tag) = tag_at(&text[at..]) else {
-            at += 1;
-            continue;
-        };
+    while let Some((start, tag)) = next_tag(text, at) {
+        at = start;
         if !is_any(tag.name, &["details"]) {
             at += tag.len;
             continue;
         }
         found = true;
         push_raw(&mut pieces, text, from..at);
-        let start = at;
         at += tag.len;
         if tag.closing {
             pieces.push((start..at, BlockKind::DetailsEnd, Inlines::default()));
@@ -68,6 +51,95 @@ pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
     }
     push_raw(&mut pieces, text, from..text.len());
     found.then_some(pieces)
+}
+
+/// Whether the tags in an HTML block's `text` are to be read: not when it
+/// is text to show as is.
+fn has_tags(text: &str) -> bool {
+    let start = text.trim_start();
+    // `<?...?>`, `<!X...>`, `<![CDATA[...]]>`: no tags inside.
+    let other = start.starts_with("<?") || (start.starts_with("<!") && !start.starts_with("<!--"));
+    let first = tag_at(start).map(|t| t.name);
+    cfg!(feature = "html")
+        && !other
+        && !first.is_some_and(|n| is_any(n, &["pre", "script", "style", "textarea"]))
+}
+
+/// The first tag from byte `at` on, out of comments, and where it starts.
+fn next_tag(text: &str, mut at: usize) -> Option<(usize, Tag<'_>)> {
+    loop {
+        at += text[at..].find('<')?;
+        let rest = &text[at..];
+        if let Some(len) = comment_len(rest) {
+            at += len;
+        } else if let Some(tag) = tag_at(rest) {
+            return Some((at, tag));
+        } else {
+            at += 1;
+        }
+    }
+}
+
+/// The ids in an HTML block's `text`, with where their tags start.
+pub(crate) fn targets(text: &str) -> Vec<(usize, Box<str>)> {
+    let mut out = Vec::new();
+    if !has_tags(text) {
+        return out;
+    }
+    let mut at = 0;
+    while let Some((start, tag)) = next_tag(text, at) {
+        out.extend(tag.id().map(|id| (start, id)));
+        at = start + tag.len;
+    }
+    out
+}
+
+/// What an inline tag is to us.
+pub(crate) struct InlineHtml {
+    pub(crate) kind: Inline,
+    /// The anchor it is the target of.
+    pub(crate) id: Option<Box<str>>,
+}
+
+pub(crate) enum Inline {
+    /// Shown as written.
+    Raw,
+    Comment,
+    Open(Inlined),
+    /// Closes a tag that this tells.
+    Close(fn(Inlined) -> bool),
+}
+
+pub(crate) fn inline(s: &str) -> InlineHtml {
+    let mut out = InlineHtml {
+        kind: Inline::Raw,
+        id: None,
+    };
+    if !cfg!(feature = "html") {
+        return out;
+    }
+    if s.starts_with("<!--") {
+        out.kind = Inline::Comment;
+        return out;
+    }
+    let Some(tag) = tag_at(s) else {
+        return out;
+    };
+    out.id = tag.id();
+    let is = |name| tag.name.eq_ignore_ascii_case(name);
+    out.kind = match tag.closing {
+        true if is("a") => Inline::Close(|t| matches!(t, Inlined::Target | Inlined::Anchor)),
+        true if is("kbd") => Inline::Close(|t| t == Inlined::Kbd),
+        true if is("sub") => Inline::Close(|t| t == Inlined::Sub),
+        true if is("sup") => Inline::Close(|t| t == Inlined::Sup),
+        false if tag.is_target() => Inline::Open(Inlined::Target),
+        false if is("a") => Inline::Open(Inlined::Anchor),
+        false if is("kbd") => Inline::Open(Inlined::Kbd),
+        false if is("sub") => Inline::Open(Inlined::Sub),
+        false if is("sup") => Inline::Open(Inlined::Sup),
+        _ => Inline::Raw,
+    };
+    out
 }
 
 fn push_raw(pieces: &mut Vec<Piece>, text: &str, range: Range<usize>) {
@@ -100,11 +172,15 @@ fn summary(text: &str) -> (usize, Inlines) {
     (end, title.finish())
 }
 
+/// Styles open at once in a title; bounds the work on `<b><b><b>...`.
+const MAX_OPEN: usize = 16;
+
 /// The styled text from `at` up to `</summary>` (or the end), and where
 /// that ends. Tags other than the simple styles are dropped.
 fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
     let mut out = InlinesBuf::default();
-    let mut styles: Vec<(&str, Style)> = Vec::new();
+    // With where their text starts.
+    let mut styles: Vec<(&str, Style, usize)> = Vec::new();
     while at < text.len() {
         let rest = &text[at..];
         if let Some(len) = comment_len(rest) {
@@ -115,20 +191,28 @@ fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
                 if is_any(tag.name, &["summary"]) {
                     break;
                 }
-                let open = |(n, _): &(&str, Style)| n.eq_ignore_ascii_case(tag.name);
+                let open = |(n, ..): &(&str, Style, usize)| n.eq_ignore_ascii_case(tag.name);
                 if let Some(i) = styles.iter().rposition(open) {
-                    styles.remove(i);
+                    let (_, _, from) = styles.remove(i);
+                    match () {
+                        _ if is_any(tag.name, &["sub"]) => out.render(Inlined::Sub, from..from),
+                        _ if is_any(tag.name, &["sup"]) => out.render(Inlined::Sup, from..from),
+                        _ => {}
+                    }
                 }
             } else if is_any(tag.name, &["br"]) {
                 push_text(&mut out, " ", Style::PLAIN);
             } else {
-                styles.push((tag.name, style_of(tag.name)));
+                styles.push((tag.name, style_of(tag.name), out.text.len()));
+                if styles.len() > MAX_OPEN {
+                    styles.remove(0);
+                }
             }
         } else {
             // Up to the next `<`; one here is only text.
             let first = rest.chars().next().map_or(0, char::len_utf8);
             let len = rest[first..].find('<').map_or(rest.len(), |i| first + i);
-            let style = styles.iter().fold(Style::PLAIN, |a, &(_, s)| a | s);
+            let style = styles.iter().fold(Style::PLAIN, |a, &(_, s, _)| a | s);
             push_text(&mut out, &unescape(&rest[..len]), style);
             at += len;
         }
@@ -163,8 +247,10 @@ fn style_of(name: &str) -> Style {
         Style::ITALIC
     } else if is_any(name, &["s", "del"]) {
         Style::STRIKE
-    } else if is_any(name, &["code", "kbd"]) {
+    } else if is_any(name, &["code"]) {
         Style::CODE
+    } else if is_any(name, &["kbd"]) {
+        Style::KBD
     } else {
         Style::PLAIN
     }
@@ -197,35 +283,64 @@ struct Tag<'a> {
 }
 
 impl Tag<'_> {
+    /// Names and values (quotes removed; empty if there is none).
+    fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
+        let mut rest = self.attributes;
+        std::iter::from_fn(move || {
+            rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+            let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '/' | '=');
+            // A stray `=` first is part of the name, as in browsers.
+            let first = rest.chars().next()?.len_utf8();
+            let len = rest[first..].find(ends).map_or(rest.len(), |i| first + i);
+            let name = &rest[..len];
+            rest = rest[len..].trim_start();
+            let Some(value) = rest.strip_prefix('=') else {
+                return Some((name, ""));
+            };
+            let value = value.trim_start();
+            let quoted = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+            let (value, after) = match quoted {
+                Some(q) => value[1..].split_once(q).unwrap_or((&value[1..], "")),
+                None => value.split_at(
+                    value
+                        .find(|c: char| c.is_ascii_whitespace())
+                        .unwrap_or(value.len()),
+                ),
+            };
+            rest = after;
+            Some((name, value))
+        })
+    }
+
+    fn attribute(&self, name: &str) -> Option<&str> {
+        self.attributes()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    }
+
     fn has_attribute(&self, name: &str) -> bool {
-        // Values may hold spaces: only look outside quotes.
-        let mut quote = None;
-        let bare: String = self
-            .attributes
-            .chars()
-            .map(|c| match quote {
-                Some(q) => {
-                    if c == q {
-                        quote = None;
-                    }
-                    '_'
-                }
-                None if c == '"' || c == '\'' => {
-                    quote = Some(c);
-                    '_'
-                }
-                None => c,
-            })
-            .collect();
-        bare.split(|c: char| c.is_ascii_whitespace() || c == '/')
-            .filter_map(|a| a.split('=').next())
-            .any(|a| a.eq_ignore_ascii_case(name))
+        self.attribute(name).is_some()
+    }
+
+    /// What `#links` call it: its `id`, or the `name` of an `<a>`.
+    fn id(&self) -> Option<Box<str>> {
+        let name = || self.attribute("name").filter(|_| is_any(self.name, &["a"]));
+        let id = self.attribute("id").or_else(name)?;
+        (!self.closing && !id.is_empty()).then(|| unescape(id).into())
+    }
+
+    /// `<a id="x">`, not a link: nothing to show.
+    fn is_target(&self) -> bool {
+        is_any(self.name, &["a"]) && !self.has_attribute("href") && self.id().is_some()
     }
 }
 
 fn is_any(name: &str, names: &[&str]) -> bool {
     names.iter().any(|n| name.eq_ignore_ascii_case(n))
 }
+
+/// Longer tags are text: bounds the search for `>`.
+const MAX_TAG: usize = 4096;
 
 /// The tag `s` starts with.
 fn tag_at(s: &str) -> Option<Tag<'_>> {
@@ -241,7 +356,7 @@ fn tag_at(s: &str) -> Option<Tag<'_>> {
         return None;
     }
     let mut quote = None;
-    for (i, c) in rest[name..].char_indices() {
+    for (i, c) in rest[name..].char_indices().take(MAX_TAG) {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
             (Some(_), _) => {}
@@ -266,16 +381,25 @@ fn comment_len(s: &str) -> Option<usize> {
         .then(|| s[4..].find("-->").map_or(s.len(), |i| 4 + i + 3))
 }
 
-/// Only comments and spaces: nothing to show.
-pub(crate) fn is_comment(text: &str) -> bool {
+/// Only comments, `<a id>` targets and spaces: nothing to show.
+pub(crate) fn is_blank(text: &str) -> bool {
     let mut rest = text.trim_start();
     if !cfg!(feature = "html") || rest.is_empty() {
         return false;
     }
-    while let Some(len) = comment_len(rest) {
+    let mut target = false; // One came before: its `</a>` too.
+    loop {
+        let len = match (comment_len(rest), tag_at(rest)) {
+            (Some(len), _) => len,
+            (_, Some(tag)) if tag.is_target() => {
+                target = true;
+                tag.len
+            }
+            (_, Some(tag)) if target && tag.closing && is_any(tag.name, &["a"]) => tag.len,
+            _ => return rest.is_empty(),
+        };
         rest = rest[len..].trim_start();
     }
-    rest.is_empty()
 }
 
 /// A `<details>` section.
@@ -349,7 +473,7 @@ mod tests {
                     BlockKind::Details { open: true } => "open",
                     BlockKind::Details { open: false } => "details",
                     BlockKind::DetailsEnd => "end",
-                    BlockKind::Html if b.is_comment() => "comment",
+                    BlockKind::Html if b.is_blank() => "comment",
                     BlockKind::Html => "html",
                     BlockKind::ListItem(_) => "item",
                     BlockKind::Heading(_) => "heading",
@@ -432,6 +556,10 @@ mod tests {
             title("Été <i>日</i>"),
             ("Été 日".into(), vec![(6..9, Style::ITALIC)])
         );
+        assert_eq!(
+            title("x<sup>2</sup> y"),
+            ("x² y".into(), vec![(1..3, Style::SCRIPT)])
+        );
         assert_eq!(title(""), ("Details".into(), vec![]));
     }
 
@@ -453,10 +581,10 @@ mod tests {
     #[test]
     fn comments_have_nothing_to_show() {
         for text in ["<!-- a -->\n", "<!-- a --> <!--\n\nb -->\n", "<!-- open\n"] {
-            assert!(parse(text).block(0).unwrap().is_comment(), "{text}");
+            assert!(parse(text).block(0).unwrap().is_blank(), "{text}");
         }
         for text in ["<!-- a --> b\n", "<div>\n", "`<!-- a -->`\n", "para\n"] {
-            assert!(!parse(text).block(0).unwrap().is_comment(), "{text}");
+            assert!(!parse(text).block(0).unwrap().is_blank(), "{text}");
         }
         // Inside a text.
         assert_eq!(kinds("a <!-- b --> c\n"), ["text a  c"]);

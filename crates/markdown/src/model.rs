@@ -38,7 +38,7 @@ pub enum BlockKind {
         /// Between ``` or ~~~ fences, not indented.
         fenced: bool,
     },
-    /// Raw HTML, shown as text (see [`Block::is_comment`]).
+    /// Raw HTML, shown as text (see [`Block::is_blank`]).
     Html,
     /// `<details>` and its `<summary>`, whose text is in the `inlines`: the
     /// title of a section to fold ([`crate::Parsed::sections`]).
@@ -132,6 +132,8 @@ pub(crate) struct InlinesBuf {
     pub(crate) text: String,
     pub(crate) spans: Vec<Span>,
     pub(crate) links: Vec<Link>,
+    /// HTML tags not closed yet.
+    pub(crate) tags: Vec<crate::inline_tags::OpenTag>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,7 +197,7 @@ pub enum MarkKind {
 
 /// Inline style flags, combined with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Style(pub u8);
+pub struct Style(pub u16);
 
 impl Style {
     pub const PLAIN: Style = Style(0);
@@ -206,6 +208,12 @@ impl Style {
     pub const LINK: Style = Style(1 << 4);
     /// An inline HTML tag, shown as written (with `CODE`).
     pub const HTML: Style = Style(1 << 5);
+    /// `<kbd>`: a key.
+    pub const KBD: Style = Style(1 << 6);
+    /// `<sub>`, `<sup>` already in Unicode's lowered or raised characters.
+    pub const SCRIPT: Style = Style(1 << 7);
+    /// `<sub>`, `<sup>` of text that has no such characters: as written.
+    pub const SMALL: Style = Style(1 << 8);
 
     pub fn has(self, other: Style) -> bool {
         self.0 & other.0 == other.0
@@ -220,9 +228,15 @@ impl std::ops::BitOr for Style {
 }
 
 impl Block {
-    /// An HTML block of only comments: nothing to show.
-    pub fn is_comment(&self) -> bool {
-        self.kind == BlockKind::Html && crate::html::is_comment(&self.inlines.text)
+    /// Nothing to show: only comments or `<a id>` targets, `</details>`.
+    pub fn is_blank(&self) -> bool {
+        let text = &self.inlines.text;
+        match self.kind {
+            BlockKind::Html => crate::html::is_blank(text),
+            BlockKind::Paragraph => text.trim_matches(' ').is_empty(),
+            BlockKind::DetailsEnd => true,
+            _ => false,
+        }
     }
 
     /// The texts shown for this block, in reading order: a table's cells row
