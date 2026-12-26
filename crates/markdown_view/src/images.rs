@@ -24,6 +24,8 @@ use image::{
     imageops,
 };
 
+use mdi_markdown::anchor::percent_decode;
+
 use crate::MarkdownView;
 
 /// Bigger files are not read: more likely a mistake than a picture.
@@ -367,7 +369,7 @@ pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<PathBuf, &'stati
         None if src.contains("://") => return Err("unsupported URL"),
         None => src,
     };
-    let path = PathBuf::from(percent_decode(path));
+    let path = PathBuf::from(&*percent_decode(path));
     if path.is_absolute() {
         return Ok(path);
     }
@@ -377,36 +379,11 @@ pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<PathBuf, &'stati
     }
 }
 
-/// `my%20pic.png` -> `my pic.png`; a `%` not followed by two hex digits
-/// stays.
-fn percent_decode(s: &str) -> String {
-    if !s.contains('%') {
-        return s.to_string();
-    }
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        match (bytes[i], bytes.get(i + 1), bytes.get(i + 2)) {
-            (b'%', Some(&h), Some(&l)) if hex(h).is_some() && hex(l).is_some() => {
-                out.push((hex(h).unwrap() * 16 + hex(l).unwrap()) as u8);
-                i += 3;
-            }
-            (b, _, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{percent_decode, resolve};
+    use super::resolve;
 
     #[test]
     fn sources_resolve_against_the_folder() {
@@ -432,8 +409,6 @@ mod tests {
         assert!(resolve("HTTP://x.io/a.png", Some(base)).is_err());
         assert!(resolve("data:image/png;base64,xx", Some(base)).is_err());
         assert!(resolve("ftp://x.io/a.png", Some(base)).is_err());
-        assert_eq!(percent_decode("100%"), "100%");
-        assert_eq!(percent_decode("%zz%41"), "%zzA");
     }
 
     /// A big image shrinks to the column, proportions kept, and is decoded

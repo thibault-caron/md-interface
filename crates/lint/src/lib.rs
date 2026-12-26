@@ -26,13 +26,27 @@ pub(crate) use options::Options;
 pub struct Rule {
     /// `MD009`.
     pub id: &'static str,
-    /// `no-trailing-spaces`.
-    pub alias: &'static str,
+    /// `no-trailing-spaces`. The first one is shown.
+    pub aliases: &'static [&'static str],
     /// markdownlint's tags (`whitespace`, `headings`...): a config key can
     /// turn all the rules of a tag on or off.
     pub tags: &'static [&'static str],
     pub description: &'static str,
     check: fn(&Doc, &mut Sink),
+}
+
+impl Rule {
+    /// Whether `key` is the rule's ID or one of its aliases (any case).
+    pub fn is_named(&self, key: &str) -> bool {
+        std::iter::once(&self.id)
+            .chain(self.aliases)
+            .any(|name| key.eq_ignore_ascii_case(name))
+    }
+}
+
+/// The rule with this ID or alias (any case).
+pub fn rule(key: &str) -> Option<&'static Rule> {
+    rules().iter().find(|r| r.is_named(key))
 }
 
 impl std::fmt::Debug for Rule {
@@ -207,11 +221,7 @@ impl Config {
         let all = key.eq_ignore_ascii_case("default");
         let mut known = all;
         for (rule, enabled) in rules().iter().zip(&mut self.enabled) {
-            if all
-                || key.eq_ignore_ascii_case(rule.id)
-                || key.eq_ignore_ascii_case(rule.alias)
-                || rule.tags.iter().any(|t| key.eq_ignore_ascii_case(t))
-            {
+            if all || rule.is_named(key) || rule.tags.iter().any(|t| key.eq_ignore_ascii_case(t)) {
                 *enabled = on;
                 known = true;
             }
@@ -224,10 +234,7 @@ impl Config {
     /// an unknown rule or option, a value of the wrong kind, or an option
     /// we don't support yet (it is then ignored, the default stays).
     pub fn set_option(&mut self, key: &str, name: &str, value: &OptionValue) -> Result<(), String> {
-        let rule = rules()
-            .iter()
-            .find(|r| key.eq_ignore_ascii_case(r.id) || key.eq_ignore_ascii_case(r.alias))
-            .ok_or_else(|| format!("{key}: no such rule (yet)"))?;
+        let rule = rule(key).ok_or_else(|| format!("{key}: no such rule (yet)"))?;
         self.options
             .set(rule.id, name, value)
             .map_err(|e| format!("{key}.{name}: {e}"))

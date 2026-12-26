@@ -11,6 +11,7 @@ use gpui_kit::*;
 /// Set around the palette; its keys (`keymap.rs`) use `HelpPalette > Input`
 /// so they beat the filter field's own Up/Down/Enter/Escape.
 pub const KEY_CONTEXT: &str = "HelpPalette";
+pub const INPUT_CONTEXT: &str = "HelpPalette > Input";
 
 actions!(help, [SelectPrev, SelectNext, Confirm, Dismiss]);
 

@@ -66,6 +66,8 @@ pub struct PreviewStyle {
     pub border: Hsla,
     /// Background of code blocks and inline code.
     pub code_background: Hsla,
+    /// Background of the pop-ups (footnotes, image titles).
+    pub popup_background: Hsla,
     pub link: Hsla,
     pub selection: Hsla,
     pub font_family: SharedString,
@@ -359,6 +361,7 @@ pub(crate) fn test_style() -> PreviewStyle {
         muted_text: gray,
         border: gray,
         code_background: gray,
+        popup_background: gray,
         link: gray,
         selection: gray,
         font_family: "Arial".into(),

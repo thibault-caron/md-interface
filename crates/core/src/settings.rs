@@ -38,7 +38,7 @@ pub enum GpuDrivers {
     All,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Settings {
     pub theme: ThemeSetting,
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
@@ -86,19 +86,6 @@ impl Default for LintSettings {
                 .map(|(k, on)| (k.to_string(), Value::Bool(*on)))
                 .collect(),
             fix_on_save: false,
-        }
-    }
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            theme: ThemeSetting::default(),
-            ui_font_size: None,
-            content_font_size: None,
-            content_zoom: 0.0,
-            gpu_drivers: GpuDrivers::default(),
-            lint: LintSettings::default(),
         }
     }
 }

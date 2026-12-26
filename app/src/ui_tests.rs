@@ -358,13 +358,7 @@ fn lint_gives_the_editor_only_the_problems_on_screen(cx: &mut TestAppContext) {
     let shown = |cx: &mut TestAppContext| {
         cx.update_window(window.into(), |root, window, cx| {
             window.refresh();
-            let root = root.downcast::<Root>().unwrap();
-            let view = root
-                .read(cx)
-                .view()
-                .clone()
-                .downcast::<Workspace>()
-                .unwrap();
+            let view = workspace_in(root, cx);
             let main = view.read(cx).main.clone();
             let state = main.read(cx).active_editor().unwrap().read(cx);
             let set = state.diagnostics().unwrap();
@@ -399,9 +393,7 @@ fn panel_keys_toggle_their_panels(cx: &mut TestAppContext) {
             if let Some(key) = key {
                 window.press(key, cx);
             }
-            let root = root.downcast::<Root>().unwrap();
-            let view = root.read(cx).view().clone();
-            let ws = view.downcast::<Workspace>().unwrap().read(cx);
+            let ws = workspace_in(root, cx).read(cx);
             (
                 ws.right
                     .read(cx)
@@ -421,12 +413,15 @@ fn panel_keys_toggle_their_panels(cx: &mut TestAppContext) {
 
 /// The workspace in `window`.
 fn workspace(window: WindowHandle<Root>, cx: &mut TestAppContext) -> gpui_kit::Entity<Workspace> {
-    cx.update_window(window.into(), |root, _, cx| {
-        let root = root.downcast::<Root>().unwrap();
-        let view = root.read(cx).view().clone();
-        view.downcast::<Workspace>().unwrap()
-    })
-    .unwrap()
+    cx.update_window(window.into(), |root, _, cx| workspace_in(root, cx))
+        .unwrap()
+}
+
+/// The same, inside an `update_window`.
+fn workspace_in(root: gpui_kit::AnyView, cx: &gpui_kit::App) -> gpui_kit::Entity<Workspace> {
+    let root = root.downcast::<Root>().unwrap();
+    let view = root.read(cx).view().clone();
+    view.downcast::<Workspace>().unwrap()
 }
 
 /// Every outline the main area sends from now on, as heading texts.
@@ -607,9 +602,7 @@ fn status_bar_counts_the_problems(cx: &mut TestAppContext) {
     let count = cx
         .update_window(window.into(), |root, window, cx| {
             window.press("ctrl-2", cx); // Source: the file is linted there
-            let root = root.downcast::<Root>().unwrap();
-            let view = root.read(cx).view().clone();
-            let ws = view.downcast::<Workspace>().unwrap().read(cx);
+            let ws = workspace_in(root, cx).read(cx);
             ws.main.read(cx).problem_count()
         })
         .unwrap();
@@ -631,9 +624,7 @@ fn f8_shows_the_message_of_the_problem(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let popup = |cx: &mut TestAppContext| {
         cx.update_window(window.into(), |root, _, cx| {
-            let root = root.downcast::<Root>().unwrap();
-            let view = root.read(cx).view().clone();
-            let ws = view.downcast::<Workspace>().unwrap().read(cx);
+            let ws = workspace_in(root, cx).read(cx);
             let main = ws.main.read(cx);
             let editor = main.active_editor().unwrap().read(cx);
             editor

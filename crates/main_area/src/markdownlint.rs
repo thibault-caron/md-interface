@@ -48,10 +48,7 @@ pub fn config(keys: &[(String, Value)]) -> (Config, Vec<String>) {
         let Value::Object(options) = value else {
             continue;
         };
-        if !mdi_lint::rules()
-            .iter()
-            .any(|r| key.eq_ignore_ascii_case(r.id) || key.eq_ignore_ascii_case(r.alias))
-        {
+        if mdi_lint::rule(key).is_none() {
             continue;
         }
         for (name, value) in options {

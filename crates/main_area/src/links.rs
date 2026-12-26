@@ -1,5 +1,7 @@
 //! Links clicked in the Preview: `#heading`, other files, web and mail.
 
+use mdi_markdown::anchor::percent_decode;
+
 use super::*;
 
 impl MainArea {
@@ -37,7 +39,7 @@ impl MainArea {
             _ => {}
         }
         let (path, anchor) = match url.split_once('#') {
-            Some((path, anchor)) => (path, Some(percent_decode(anchor))),
+            Some((path, anchor)) => (path, Some(percent_decode(anchor).into_owned())),
             None => (url, None),
         };
         let base = tab
@@ -45,7 +47,7 @@ impl MainArea {
             .path
             .parent()
             .unwrap_or(std::path::Path::new("."));
-        let target = base.join(percent_decode(path));
+        let target = base.join(&*percent_decode(path));
         if !target.is_file() {
             self.error = Some(format!("Link target not found: {}", target.display()).into());
             cx.notify();
@@ -61,44 +63,5 @@ impl MainArea {
             let view = self.preview(self.active, window, cx);
             view.update(cx, |view, _| view.scroll_to_anchor(&anchor));
         }
-    }
-}
-
-/// Decodes `%XX` escapes (e.g. `my%20notes.md`); leaves bad ones as is.
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        if bytes[i] == b'%'
-            && let (Some(Some(hi)), Some(Some(lo))) = (
-                bytes.get(i + 1).map(|&b| hex(b)),
-                bytes.get(i + 2).map(|&b| hex(b)),
-            )
-        {
-            out.push((hi * 16 + lo) as u8);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::percent_decode;
-
-    #[test]
-    fn decodes_percent_escapes() {
-        assert_eq!(
-            percent_decode("my%20notes.md"),
-            "my%20notes.md".replace("%20", " ")
-        );
-        assert_eq!(percent_decode("caf%C3%A9"), "café");
-        assert_eq!(percent_decode("100%"), "100%");
-        assert_eq!(percent_decode("%zz%4"), "%zz%4");
     }
 }

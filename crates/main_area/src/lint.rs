@@ -159,6 +159,21 @@ fn job(
 }
 
 impl MainArea {
+    /// The text of tab `ix` as it is now, and the [`job`] linting it.
+    fn lint_job(&self, ix: usize, cx: &App) -> (Rope, impl Future<Output = Outcome> + use<>) {
+        let tab = &self.tabs[ix];
+        let rope = tab.document.editor.read(cx).text().clone();
+        let parsed = tab.parse.current();
+        let job = job(
+            &tab.document.path,
+            &self.lint_configs,
+            rope.clone(),
+            parsed,
+            cx,
+        );
+        (rope, job)
+    }
+
     /// Lints tab `ix` after `DEBOUNCE` (now if `!debounce`), replacing any
     /// pending run. Markdown files only.
     pub(crate) fn schedule_lint(&mut self, ix: usize, debounce: bool, cx: &mut Context<Self>) {
@@ -353,14 +368,8 @@ impl MainArea {
             apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
             return;
         }
-        let job = job(
-            &tab.document.path,
-            &self.lint_configs,
-            editor.read(cx).text().clone(),
-            tab.parse.current(),
-            cx,
-        );
-        tab.lint.task = Some(cx.spawn_in(window, async move |this, cx| {
+        let (_, job) = self.lint_job(self.active, cx);
+        self.tabs[self.active].lint.task = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = cx.background_spawn(job).await;
             this.update_in(cx, |this, window, cx| {
                 this.show_lint(editor.clone(), outcome, cx);
@@ -388,14 +397,7 @@ impl MainArea {
             self.save_after_edits(editor, window, cx);
             return;
         }
-        let rope = editor.read(cx).text().clone();
-        let job = job(
-            &tab.document.path,
-            &self.lint_configs,
-            rope.clone(),
-            tab.parse.current(),
-            cx,
-        );
+        let (rope, job) = self.lint_job(self.active, cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = cx.background_spawn(job).await;
             this.update_in(cx, |this, window, cx| {
@@ -486,7 +488,7 @@ impl Lint {
                     d.message(),
                 )
                 .with_severity(DiagnosticSeverity::Warning)
-                .with_code(format!("{}/{}", d.rule.id, d.rule.alias))
+                .with_code(format!("{}/{}", d.rule.id, d.rule.aliases[0]))
                 .with_source("markdownlint")
             }));
             cx.notify();

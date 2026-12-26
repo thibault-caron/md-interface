@@ -219,6 +219,44 @@ impl Texts<'_> {
     }
 }
 
+/// A tooltip in the document's style (gpui-component's reads its own theme).
+struct Popup {
+    style: PreviewStyle,
+    content: Box<dyn Fn() -> AnyElement>,
+}
+
+impl Popup {
+    fn build(
+        style: PreviewStyle,
+        cx: &mut App,
+        content: impl Fn() -> AnyElement + 'static,
+    ) -> AnyView {
+        let content = Box::new(content);
+        cx.new(|_| Popup { style, content }).into()
+    }
+}
+
+impl Render for Popup {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // The outer box leaves room between the pointer and the card.
+        div().child(
+            div()
+                .m_3()
+                .px_2()
+                .py_0p5()
+                .bg(self.style.popup_background)
+                .border_1()
+                .border_color(self.style.border)
+                .rounded_md()
+                .shadow_md()
+                .font_family(self.style.font_family.clone())
+                .text_size(self.style.font_size * 0.875)
+                .text_color(self.style.text)
+                .child((self.content)()),
+        )
+    }
+}
+
 /// The note's blocks shown at most in a pop-up (a long note is cut).
 const NOTE_BLOCKS: usize = 20;
 
@@ -230,7 +268,7 @@ fn footnote_tooltip(
     style: PreviewStyle,
     this: WeakEntity<MarkdownView>,
 ) -> impl Fn(usize, &mut Window, &mut App) -> Option<AnyView> + 'static {
-    move |ix, window, cx| {
+    move |ix, _, cx| {
         let k = ranges.iter().position(|r| r.contains(&ix))?;
         let (label, true) = &links[k] else {
             return None;
@@ -242,10 +280,9 @@ fn footnote_tooltip(
             note.iter().map(|b| note_block(b, depth)).collect()
         });
         let (style, this) = (style.clone(), this.clone());
-        let card = gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
-            note_card(&blocks, &style, &this)
-        });
-        Some(card.build(window, cx))
+        Some(Popup::build(style.clone(), cx, move || {
+            note_card(&blocks, &style, &this).into_any_element()
+        }))
     }
 }
 
@@ -266,10 +303,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         .py_1()
         .max_w(px(420.))
         .max_h(px(320.))
-        .overflow_hidden()
-        .font_family(style.font_family.clone())
-        .text_size(style.font_size * 0.875)
-        .text_color(style.text);
+        .overflow_hidden();
     if blocks.is_empty() {
         return card
             .text_color(style.muted_text)
@@ -524,8 +558,10 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
         return el.into_any_element();
     }
     let title = SharedString::from(image.title.to_string());
-    el.tooltip(move |window, cx| {
-        gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+    let style = t.p.clone();
+    el.tooltip(move |_, cx| {
+        let title = title.clone();
+        Popup::build(style.clone(), cx, move || title.clone().into_any_element())
     })
     .into_any_element()
 }

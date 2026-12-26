@@ -1,5 +1,7 @@
 //! Heading anchors, for `[text](#some-heading)` links: GitHub's rules.
 
+use std::borrow::Cow;
+
 use crate::{BlockRef, Parsed};
 
 /// GitHub's anchor for a heading text: lowercase, spaces to `-`, and only
@@ -21,6 +23,32 @@ fn slug_chars(heading: &str) -> impl Iterator<Item = char> + '_ {
             _ => None,
         })
         .flat_map(char::to_lowercase)
+}
+
+/// A link's target with its `%XX` escapes decoded: `my%20notes.md` ->
+/// `my notes.md`. A `%` not followed by two hex digits stays; unchanged if
+/// the result is not UTF-8.
+pub fn percent_decode(s: &str) -> Cow<'_, str> {
+    if !s.contains('%') {
+        return s.into();
+    }
+    let hex = |b: Option<&u8>| b.and_then(|&b| (b as char).to_digit(16));
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (bytes[i], hex(bytes.get(i + 1)), hex(bytes.get(i + 2))) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_or(s.into(), Cow::Owned)
 }
 
 impl Parsed {
@@ -84,6 +112,16 @@ mod tests {
         assert_eq!(slug("Hello, World!"), "hello-world");
         assert_eq!(slug("  Step 3: the `list`  "), "step-3-the-list");
         assert_eq!(slug("Ünïcode_and-dash"), "ünïcode_and-dash");
+    }
+
+    #[test]
+    fn decodes_percent_escapes() {
+        assert_eq!(percent_decode("my%20notes.md"), "my notes.md");
+        assert_eq!(percent_decode("caf%C3%A9"), "café");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("%zz%4"), "%zz%4");
+        assert_eq!(percent_decode("%zz%41"), "%zzA");
+        assert_eq!(percent_decode("%FF"), "%FF");
     }
 
     /// `find_anchor` agrees with `heading_ids` for every id, also when a

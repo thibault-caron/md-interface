@@ -15,7 +15,7 @@ const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
 /// Set by the Preview (`mdi_markdown_view`).
 const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
 /// The help palette's filter field.
-const HELP: &str = "HelpPalette > Input";
+const HELP: &str = crate::help::INPUT_CONTEXT;
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([

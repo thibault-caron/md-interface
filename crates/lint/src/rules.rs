@@ -4,126 +4,126 @@
 
 use std::ops::Range;
 
-use mdi_markdown::model::MarkKind;
+use mdi_markdown::{anchor::percent_decode, model::MarkKind};
 
 use super::{Detail, Fix, Insert, Rule, Sink, doc::Doc};
 
 pub(super) static RULES: [Rule; 17] = [
     Rule {
         id: "MD001",
-        alias: "heading-increment",
+        aliases: &["heading-increment"],
         tags: &["headings"],
         description: "Heading levels should only increment by one level at a time",
         check: md001,
     },
     Rule {
         id: "MD009",
-        alias: "no-trailing-spaces",
+        aliases: &["no-trailing-spaces"],
         tags: &["whitespace"],
         description: "Trailing spaces",
         check: md009,
     },
     Rule {
         id: "MD010",
-        alias: "no-hard-tabs",
+        aliases: &["no-hard-tabs"],
         tags: &["whitespace", "hard_tab"],
         description: "Hard tabs",
         check: md010,
     },
     Rule {
         id: "MD012",
-        alias: "no-multiple-blanks",
+        aliases: &["no-multiple-blanks"],
         tags: &["whitespace", "blank_lines"],
         description: "Multiple consecutive blank lines",
         check: md012,
     },
     Rule {
         id: "MD013",
-        alias: "line-length",
+        aliases: &["line-length"],
         tags: &["line_length"],
         description: "Line length",
         check: md013,
     },
     Rule {
         id: "MD018",
-        alias: "no-missing-space-atx",
+        aliases: &["no-missing-space-atx"],
         tags: &["headings", "atx", "spaces"],
         description: "No space after hash on atx style heading",
         check: md018,
     },
     Rule {
         id: "MD019",
-        alias: "no-multiple-space-atx",
+        aliases: &["no-multiple-space-atx"],
         tags: &["headings", "atx", "spaces"],
         description: "Multiple spaces after hash on atx style heading",
         check: md019,
     },
     Rule {
         id: "MD022",
-        alias: "blanks-around-headings",
+        aliases: &["blanks-around-headings"],
         tags: &["headings", "blank_lines"],
         description: "Headings should be surrounded by blank lines",
         check: md022,
     },
     Rule {
         id: "MD024",
-        alias: "no-duplicate-heading",
+        aliases: &["no-duplicate-heading"],
         tags: &["headings"],
         description: "Multiple headings with the same content",
         check: md024,
     },
     Rule {
         id: "MD025",
-        alias: "single-h1",
+        aliases: &["single-title", "single-h1"],
         tags: &["headings"],
         description: "Multiple top-level headings in the same document",
         check: md025,
     },
     Rule {
         id: "MD031",
-        alias: "blanks-around-fences",
+        aliases: &["blanks-around-fences"],
         tags: &["code", "blank_lines"],
         description: "Fenced code blocks should be surrounded by blank lines",
         check: md031,
     },
     Rule {
         id: "MD032",
-        alias: "blanks-around-lists",
-        tags: &["bullet", "ol", "blank_lines"],
+        aliases: &["blanks-around-lists"],
+        tags: &["bullet", "ul", "ol", "blank_lines"],
         description: "Lists should be surrounded by blank lines",
         check: md032,
     },
     Rule {
         id: "MD034",
-        alias: "no-bare-urls",
+        aliases: &["no-bare-urls"],
         tags: &["links", "url"],
         description: "Bare URL used",
         check: md034,
     },
     Rule {
         id: "MD040",
-        alias: "fenced-code-language",
+        aliases: &["fenced-code-language"],
         tags: &["code", "language"],
         description: "Fenced code blocks should have a language specified",
         check: md040,
     },
     Rule {
         id: "MD047",
-        alias: "single-trailing-newline",
+        aliases: &["single-trailing-newline"],
         tags: &["blank_lines"],
         description: "Files should end with a single newline character",
         check: md047,
     },
     Rule {
         id: "MD051",
-        alias: "link-fragments",
+        aliases: &["link-fragments"],
         tags: &["links"],
         description: "Link fragments should be valid",
         check: md051,
     },
     Rule {
         id: "MD058",
-        alias: "blanks-around-tables",
+        aliases: &["blanks-around-tables"],
         tags: &["table"],
         description: "Tables should be surrounded by blank lines",
         check: md058,
@@ -653,10 +653,10 @@ fn md051(doc: &Doc, sink: &mut Sink) {
         ids = ids.into_iter().map(|id| id.to_lowercase()).collect();
     }
     for range in links {
-        let fragment = &doc.text[range.start + 1..range.end];
+        let fragment = percent_decode(&doc.text[range.start + 1..range.end]);
         let found = match fold {
             true => ids.contains(&fragment.to_lowercase()),
-            false => ids.contains(fragment),
+            false => ids.contains(&*fragment),
         };
         if !found {
             sink.report(range, Detail::None, None);
@@ -913,6 +913,8 @@ mod tests {
             .map(|d| &text[d.range])
             .collect();
         assert_eq!(got, ["#nope", "#Intro", "#gone"]);
+        // Percent-encoded: the same heading, as when clicked.
+        assert_eq!(found("# Été\n\n[a](#%C3%A9t%C3%A9)\n"), []);
     }
 
     #[test]

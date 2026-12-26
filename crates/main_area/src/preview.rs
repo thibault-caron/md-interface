@@ -53,6 +53,7 @@ fn preview_style(cx: &App) -> PreviewStyle {
         muted_text: theme.muted_foreground,
         border: theme.border,
         code_background: theme.muted,
+        popup_background: theme.popover,
         link: theme.link,
         selection: theme.selection,
         font_family: theme.font_family.clone(),
