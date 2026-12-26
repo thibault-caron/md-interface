@@ -10,7 +10,7 @@ code after the agent's report; the others are as reported.
 
 ## Plan
 
-1. [ ] Crashes: C1, C2, C7, C10.
+1. [x] Crashes: C1, C2, C7, C10.
 2. [ ] Fixes that damage text: C3, C4, C5, C6, with S2 (same code as C3-C4).
 3. [ ] Parser: C8 with S1 (both in the re-parse window), C9.
 4. [ ] Docs, names, less code: D1-D6, L1-L4.
@@ -18,10 +18,10 @@ code after the agent's report; the others are as reported.
 
 ## Correctness
 
-- **C1** [ ] (v) Any edit crashes the app when byte 64 of the text is
+- **C1** [x] (v) Any edit crashes the app when byte 64 of the text is
   inside a multibyte character: `front_matter::opens` slices `0..64`, at
   each re-parse. Older than this diff. Fix: end on a char boundary.
-- **C2** [ ] (v) A footnote starting with a list or table, or an item
+- **C2** [x] (v) A footnote starting with a list or table, or an item
   starting with a footnote (`[^1]: - item`, `- [^1]:`), gives blocks out of
   order; `into_chunks` (`blocks.rs`) then panics when a chunk is cut there
   (31 paragraphs + `- [^1]:` + 29 paragraphs). Fix: push the pending label
@@ -39,14 +39,14 @@ code after the agent's report; the others are as reported.
   matter, table, rule or HTML writes the reference on the closing line
   (`` ```[^1] ``: the fence no longer closes). Fix: a new paragraph unless the
   last block is text.
-- **C7** [ ] (v) `[^18446744073709551615]` overflows `next_number` (panics
+- **C7** [x] (v) `[^18446744073709551615]` overflows `next_number` (panics
   in dev builds).
 - **C8** [ ] (v) Re-parse and parallel parse differ from a full parse when
   the definition is outside the window: `Wow![^1]`, `[^a b]`, and the title
   of `![a][r]` (`RefDef` has none).
 - **C9** [ ] (v) The hover pop-up shows a list that follows the note: an
   item and a note both have depth 1 (`footnote_blocks`).
-- **C10** [ ] (v) MD022 `lines_above` / `lines_below` have no upper limit:
+- **C10** [x] (v) MD022 `lines_above` / `lines_below` have no upper limit:
   4294967296 panics (dev), 100000000 inserts 100 MB of newlines.
 - **C11** [ ] (v) Fix-all may need a second run (`text\n#x`: MD018, then
   MD022), and MD022 `lines_above: 2` fights MD012's default forever.

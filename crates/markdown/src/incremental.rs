@@ -421,6 +421,16 @@ mod tests {
     /// second one. A full parse keeps only the first (pulldown-cmark), the
     /// window's parse sees its own: the labels differ and it gives up.
     #[test]
+    fn multibyte_character_across_byte_64() {
+        // `front_matter::opens` reads the first 64 bytes, at each edit.
+        for n in 58..66 {
+            let doc = format!("{}é日🙂 and more\n\nend\n", "a".repeat(n));
+            check(&doc, 0..0, "x");
+            check(&doc, doc.len() - 1..doc.len() - 1, "x");
+        }
+    }
+
+    #[test]
     fn label_defined_again_in_the_window_keeps_the_first() {
         let doc = "[a]: one\n\n# H\n\nz [a]\n\n[a]: two\n\nend\n";
         let at = doc.find("z [a]").unwrap();

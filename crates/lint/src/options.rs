@@ -104,9 +104,9 @@ impl Options {
             _ => Err("expected true or false".to_string()),
         };
         let lines = || match value {
-            Int(n) if *n >= -1 => Ok(*n),
+            Int(n) if (-1..=1000).contains(n) => Ok(*n),
             List(_) => Err("a list per heading level is not supported yet".to_string()),
-            _ => Err("expected a number (-1: any)".to_string()),
+            _ => Err("expected a number from 0 to 1000 (-1: any)".to_string()),
         };
         let ll = &mut self.line_length;
         match (id, name) {

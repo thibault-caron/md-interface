@@ -974,6 +974,9 @@ mod tests {
         let mut c = crate::Config::default();
         assert!(c.set_option("MD999", "x", &Int(1)).is_err());
         assert!(c.set_option("MD013", "nope", &Int(1)).is_err());
+        // No limit: the fix would insert that many newlines.
+        assert!(c.set_option("MD022", "lines_above", &Int(1 << 32)).is_err());
+        assert!(c.set_option("MD022", "lines_below", &Int(1001)).is_err());
         assert!(c.set_option("MD013", "line_length", &Bool(true)).is_err());
     }
 

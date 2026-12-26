@@ -78,6 +78,7 @@ impl Parsed {
 /// The next free number for a new footnote in `text`: one more than the
 /// highest `[^n]` written (references and definitions), 1 if none.
 pub fn next_number(text: &str) -> u64 {
+    // `u32`: a longer number is no footnote count, and `+ 1` can't overflow.
     let mut highest = 0;
     let mut rest = text;
     while let Some(at) = rest.find("[^") {
@@ -85,9 +86,9 @@ pub fn next_number(text: &str) -> u64 {
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
         if digits > 0
             && rest.as_bytes().get(digits) == Some(&b']')
-            && let Ok(n) = rest[..digits].parse::<u64>()
+            && let Ok(n) = rest[..digits].parse::<u32>()
         {
-            highest = highest.max(n);
+            highest = highest.max(u64::from(n));
         }
     }
     highest + 1
@@ -183,6 +184,7 @@ mod tests {
         assert_eq!(next_number("no notes"), 1);
         assert_eq!(next_number("a[^1] b[^7] c[^note]\n\n[^3]: x\n"), 8);
         assert_eq!(next_number("[^12x] [^"), 1);
+        assert_eq!(next_number("[^2] [^18446744073709551615]"), 3);
     }
 
     #[test]

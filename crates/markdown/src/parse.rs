@@ -249,17 +249,15 @@ impl<'a> Builder<'a> {
         if self.open.is_some() {
             return;
         }
-        let kind = match (kind, self.footnote.take()) {
-            (BlockKind::Paragraph, Some((label, _))) => BlockKind::Footnote(label),
-            (kind, Some((label, _))) => {
-                self.push_block(
-                    BlockKind::Footnote(label),
-                    range.start..range.start,
-                    Inlines::default(),
-                );
+        let kind = match kind {
+            BlockKind::Paragraph => match self.footnote.take() {
+                Some((label, _)) => BlockKind::Footnote(label),
+                None => kind,
+            },
+            _ => {
+                self.push_footnote_label(range.start);
                 kind
             }
-            (kind, None) => kind,
         };
         let kind = match (kind, self.marker.take()) {
             (BlockKind::Paragraph, Some(marker)) => BlockKind::ListItem(marker),
@@ -280,6 +278,14 @@ impl<'a> Builder<'a> {
     /// rule, table): its marker becomes an empty block at `at`, before it.
     fn push_marker(&mut self, marker: ListMarker, at: usize) {
         self.push_block(BlockKind::ListItem(marker), at..at, Inlines::default());
+    }
+
+    /// Same for a footnote whose first content is not a paragraph: its label
+    /// becomes an empty block at `at`.
+    fn push_footnote_label(&mut self, at: usize) {
+        if let Some((label, _)) = self.footnote.take() {
+            self.push_block(BlockKind::Footnote(label), at..at, Inlines::default());
+        }
     }
 
     fn push_block(&mut self, kind: BlockKind, range: Range<usize>, inlines: Inlines) {
@@ -659,6 +665,8 @@ impl<'a> Builder<'a> {
                     let len = self.src(&range).trim_end().len();
                     self.list_ranges.push(range.start..range.start + len);
                 }
+                // Before the items, and at the footnote's own depth.
+                self.push_footnote_label(range.start);
                 self.lists.push(first);
             }
             Tag::Item => {
@@ -677,6 +685,7 @@ impl<'a> Builder<'a> {
             Tag::Table(aligns) => {
                 self.mark_table(range.clone());
                 self.flush();
+                self.push_footnote_label(range.start);
                 if let Some(marker) = self.marker.take() {
                     self.push_marker(marker, range.start);
                 }
@@ -754,6 +763,10 @@ impl<'a> Builder<'a> {
                 if let Some(end) = src.find("]:") {
                     self.mark(range.start..range.start + end + 2, MarkKind::Link);
                 }
+                // `- [^1]: note`: the item's marker comes first.
+                if let Some(marker) = self.marker.take() {
+                    self.push_marker(marker, range.start);
+                }
                 self.footnote = Some((label.as_ref().into(), range.start));
                 self.footnotes = self.footnotes.saturating_add(1);
             }
@@ -775,9 +788,9 @@ impl<'a> Builder<'a> {
             | TagEnd::MetadataBlock(_) => self.flush(),
             TagEnd::FootnoteDefinition => {
                 self.flush();
-                if let Some((label, at)) = self.footnote.take() {
+                if let Some((_, at)) = self.footnote {
                     // Empty definition: still show its label.
-                    self.push_block(BlockKind::Footnote(label), at..at, Inlines::default());
+                    self.push_footnote_label(at);
                 }
                 self.footnotes = self.footnotes.saturating_sub(1);
             }
@@ -1140,6 +1153,33 @@ mod tests {
             .map(|(_, s)| s)
             .collect();
         assert_eq!(marked, ["[^1]", "[^1]:", "[^e]:", "[^c]:"]);
+    }
+
+    #[test]
+    fn footnotes_and_lists_nested_first_keep_block_order() {
+        let got = |t: &str| -> Vec<(BlockKind, u8, String)> {
+            let blocks = kinds(t).into_iter();
+            blocks.map(|(k, d, _, s)| (k, d, s)).collect()
+        };
+        let note = |d: u8, s: &str| (BlockKind::Footnote("1".into()), d, s.to_string());
+        let item = |d: u8, s: &str| (BlockKind::ListItem(ListMarker::Bullet), d, s.to_string());
+        assert_eq!(got("[^1]: - item\n"), [note(1, ""), item(2, "item")]);
+        assert_eq!(got("- [^1]:\n"), [item(1, ""), note(2, "")]);
+        assert_eq!(got("- [^1]: text\n"), [item(1, ""), note(2, "text")]);
+        let table = got("[^1]: | a |\n    |---|\n");
+        assert_eq!(table[0], note(1, ""));
+        assert!(matches!(table[1].0, BlockKind::Table(_)));
+        // Wherever a chunk is cut (every 32 blocks), its blocks are in order.
+        for nested in ["- [^1]:", "|\n[^1]:-", "[^1]: | a |\n    |---|"] {
+            for before in 28..36 {
+                for after in 26..34 {
+                    let text = "p\n\n".repeat(before) + nested + "\n\n" + &"q\n\n".repeat(after);
+                    let parsed = parse(&text);
+                    let starts: Vec<_> = parsed.blocks().map(|b| b.range.start).collect();
+                    assert!(starts.is_sorted(), "{before} {nested:?} {after}");
+                }
+            }
+        }
     }
 
     /// The marks of `text` as `(kind, marked text)`.

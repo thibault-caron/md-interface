@@ -24,7 +24,7 @@ Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. Fixes from the 2026-12-26 review, crashes first (its plan:
+1. Fixes from the 2026-12-26 review, crashes done (its plan:
    `history/checkpoint-report-2026-12-26.md`).
 2. The HTML allowlist (before Live mode).
 3. More rules toward rumdl's coverage, in-file `markdownlint-disable`
@@ -39,8 +39,6 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Known problems
 
-- Any edit crashes the app if byte 64 of the file is inside an accented
-  letter (C1 in the 2026-12-26 report).
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).

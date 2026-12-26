@@ -36,7 +36,12 @@ pub fn end(text: &str) -> Option<usize> {
 /// Reads only that line.
 pub(crate) fn opens(text: &(impl TextSource + ?Sized)) -> bool {
     // An opening line longer than this is not worth reading.
-    let head = text.slice(0..text.len().min(64));
+    let mut end = text.len().min(64);
+    // Not inside a multibyte character: slicing there panics.
+    while matches!(text.byte(end), Some(0x80..=0xBF)) {
+        end -= 1;
+    }
+    let head = text.slice(0..end);
     let line = head.split_inclusive('\n').next().unwrap_or("");
     matches!(delimiter(line), Some("---" | "+++"))
 }
