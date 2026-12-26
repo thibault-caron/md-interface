@@ -28,6 +28,7 @@ Due at the **first** of these that comes up. The next one is written in
 | 2026-12-18 | ~9,700 | Lint, outline, docks: `history/checkpoint-report-2026-12-18.md`. |
 | 2026-12-25 | ~12,600 | Core stage 2, gpui-kit 1.1: `history/checkpoint-report-2026-12-25.md`. |
 | 2026-12-26 | ~16,200 | Lint crate, images, footnotes: `history/checkpoint-report-2026-12-26.md`. |
+| 2026-12-26 | ~19,100 | Images, viewer, HTML: `history/checkpoint-report-2026-12-26-html.md`. |
 
 ## How to run one
 

@@ -76,6 +76,12 @@
       `Enter`, `Left`/`Right` to fold).
    4. Later: drag a heading to move its section, promote/demote a section
       (`HeadingUp`/`HeadingDown` on the whole section), Live mode.
+   **Resizable docks** (with the outline work; proposed 2026-12-26): drag
+   the edge of the left, right or bottom dock (`core/src/dock.rs`, fixed
+   at 260 / 240 px today). Smallest and largest size, double-click on the
+   edge resets it, sizes kept between launches (per folder once sessions
+   exist). Look at gpui-component's `resizable` first. Cheap in Source
+   since gpui-kit 1.1: the re-wrap runs under a per-frame budget.
 6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
    palette) and the dock keys through instead of sending them to the shell.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
@@ -125,9 +131,7 @@ context menu (Close, Close Others, Close to the Right, Close Saved, Close
 All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
 context menus on the panels (file tree, git, terminal), the tab bar and
 the editor/preview (cut/copy/paste, markdown commands, ...);
-drag-to-resize docks (left, right, bottom; width changes are cheap in
-the Source editor since gpui-kit 1.1: the re-wrap runs under a per-frame
-budget), file watching (size+mtime first, then an
+file watching (size+mtime first, then an
 xxh3 hash of the content to ignore same-content changes and our own saves), scroll
 sync between modes, settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:

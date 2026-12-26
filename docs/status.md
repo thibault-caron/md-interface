@@ -24,11 +24,12 @@ Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. More rules toward rumdl's coverage, in-file `markdownlint-disable`
+1. The fixes of the last review (its "Plan", see below).
+2. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.
 
-In parallel: outline panel fold/unfold all and current-section
-highlight. After that: terminal, git panel, Live mode (code review
+With step 2: outline panel fold/unfold all and current-section
+highlight, resizable docks. After that: terminal, git panel, Live mode (code review
 first); maybe Live mode first, not decided ([roadmap.md](roadmap.md)).
 
 On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
@@ -47,6 +48,6 @@ shows the branch; only Source mode edits.
 
 ## Next review
 
-At ~19,200 lines of Rust or before Live mode, whichever comes first
-([code-review.md](code-review.md)). Last: 2026-12-26, all its
-plan done; open items in `history/checkpoint-report-2026-12-26.md`.
+At ~22,100 lines of Rust or before Live mode, whichever comes first
+([code-review.md](code-review.md)). Last: 2026-12-26,
+plan not started: `history/checkpoint-report-2026-12-26-html.md`.
