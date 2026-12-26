@@ -57,7 +57,7 @@ impl Parsed {
     pub fn heading_ids(&self) -> impl Iterator<Item = (BlockRef<'_>, String)> {
         let mut seen: std::collections::HashMap<String, usize> = Default::default();
         self.headings().map(move |block| {
-            let base = slug(&block.inlines.unraised());
+            let base = slug(&block.inlines.written());
             let n = seen.entry(base.clone()).or_insert(0);
             let id = if *n == 0 { base } else { format!("{base}-{n}") };
             *n += 1;
@@ -82,7 +82,7 @@ impl Parsed {
         });
         let (mut whole_seen, mut base_seen) = (0, 0);
         for block in self.headings() {
-            let text = &*block.inlines.unraised();
+            let text = &*block.inlines.written();
             if slug_chars(text).eq(anchor.chars()) {
                 if whole_seen == 0 {
                     return Some(block.ix);
@@ -114,6 +114,21 @@ mod tests {
         assert_eq!(slug("Hello, World!"), "hello-world");
         assert_eq!(slug("  Step 3: the `list`  "), "step-3-the-list");
         assert_eq!(slug("Ünïcode_and-dash"), "ünïcode_and-dash");
+    }
+
+    /// Tags shown as text are not part of the id.
+    #[test]
+    fn ids_leave_out_tags() {
+        for (source, id) in [
+            ("## The <code>x</code> option\n", "the-x-option"),
+            ("## <b>Bold</b> t\n", "bold-t"),
+            ("## <img src=\"x.png\" width=\"20\"> Logo\n", "logo"),
+            ("## a <u>b</u>  c\n", "a-b--c"),
+        ] {
+            let doc = parse(source);
+            assert_eq!(doc.heading_ids().next().unwrap().1, id);
+            assert_eq!(doc.find_anchor(id), Some(0));
+        }
     }
 
     #[test]

@@ -42,17 +42,17 @@ Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
   "Details" and the tags show as text.
 - **H4** [x] (v) `<!-->` and `<!--->` are whole comments, taken as unclosed:
   the text after them on the line disappears.
-- **H5** [ ] (v) Old. Heading ids hold the names of tags shown as text:
+- **H5** [x] (v) Old. Heading ids hold the names of tags shown as text:
   `## The <code>x</code> option` is `#the-codexcode-option` (GitHub:
   `#the-x-option`). TOC links, `#` links and MD051 are wrong for them.
-- **H6** [ ] (v) MD051 looks for ids itself: misses `ID="x"`, takes those in
+- **H6** [x] (v) MD051 looks for ids itself: misses `ID="x"`, takes those in
   comments. Use `Parsed::targets` (~25 lines less).
-- **H7** [ ] Titles decode only 6 entities (`&copy;`, `&mdash;`, `&#x27;` stay).
+- **H7** [x] Titles decode only 6 entities (`&copy;`, `&mdash;`, `&#x27;` stay).
 - **H8** [x] (v) `<a id="x"></a>` then a line of text: starts with a space.
-- **H9** [ ] `<details>` inside `<script>`/`<style>` that do not come first in
+- **H9** [x] `<details>` inside `<script>`/`<style>` that do not come first in
   the block is taken as a section.
-- **H10** [ ] `[<kbd>](u)x</kbd>` leaves a link with no text.
-- **H11** [ ] MD024 takes `x<sup>2</sup>` and `x²` as the same heading.
+- **H10** [x] `[<kbd>](u)x</kbd>` leaves a link with no text.
+- **H11** [x] MD024 takes `x<sup>2</sup>` and `x²` as the same heading.
 
 ## Preview and image overlay
 

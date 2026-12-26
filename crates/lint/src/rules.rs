@@ -630,28 +630,22 @@ fn email_at(line: &str, at: usize) -> Option<Range<usize>> {
 /// (GitHub's anchors), an HTML `id`/`name`, `#top` or a `#L12` line. Case
 /// counts (`ignore_case: false`). No fix.
 fn md051(doc: &Doc, sink: &mut Sink) {
-    // One walk over the marks: the `#` links, and the HTML (ids).
-    let mut links = Vec::new();
-    let mut html = Vec::new();
-    for mark in doc.parsed.marks_in(0..doc.text.len()) {
-        match mark.kind {
-            MarkKind::LinkUrl => {
-                if let Some(fragment) = fragment_link(doc.text, mark.range) {
-                    links.push(fragment);
-                }
-            }
-            MarkKind::Html => html.push(mark.range),
-            _ => {}
-        }
-    }
+    let marks = doc.parsed.marks_in(0..doc.text.len());
+    let links: Vec<_> = marks
+        .filter(|mark| mark.kind == MarkKind::LinkUrl)
+        .filter_map(|mark| fragment_link(doc.text, mark.range))
+        .collect();
     if links.is_empty() {
         return;
     }
     let fold = doc.opts.fragment_ignore_case;
-    let mut ids = anchors(doc, &html);
-    if fold {
-        ids = ids.into_iter().map(|id| id.to_lowercase()).collect();
-    }
+    // (Heading ids are lowercase: `#Intro` is reported.)
+    let headings = doc.parsed.heading_ids().map(|(_, id)| id);
+    let targets = doc.parsed.targets().map(|(_, id)| match fold {
+        true => id.to_lowercase(),
+        false => id.to_string(),
+    });
+    let ids: std::collections::HashSet<String> = headings.chain(targets).collect();
     for range in links {
         let fragment = percent_decode(&doc.text[range.start + 1..range.end]);
         let found = match fold {
@@ -697,38 +691,6 @@ fn is_line_fragment(f: &str) -> bool {
         let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
         digits(line) && digits(col)
     })
-}
-
-/// What a `#fragment` may name: heading anchors (GitHub's, lowercase:
-/// `#Intro` is reported) and the HTML's `id="x"` and `name="x"`.
-fn anchors(doc: &Doc, html: &[Range<usize>]) -> std::collections::HashSet<String> {
-    let mut ids: std::collections::HashSet<String> =
-        doc.parsed.heading_ids().map(|(_, id)| id).collect();
-    for range in html {
-        let html = &doc.text[range.clone()];
-        for key in ["id=", "name="] {
-            let mut from = 0;
-            while let Some(i) = html[from..].find(key) {
-                let at = from + i;
-                from = at + key.len();
-                let before_ok = at == 0 || html.as_bytes()[at - 1].is_ascii_whitespace();
-                let value = &html[from..];
-                let (quote, value) = match value.as_bytes().first() {
-                    Some(&q @ (b'"' | b'\'')) => (Some(q as char), &value[1..]),
-                    _ => (None, value),
-                };
-                let end = match quote {
-                    Some(q) => value.find(q),
-                    None => value.find(|c: char| c.is_whitespace() || c == '>'),
-                }
-                .unwrap_or(value.len());
-                if before_ok && end > 0 {
-                    ids.insert(value[..end].to_string());
-                }
-            }
-        }
-    }
-    ids
 }
 
 /// A fence names a language; with `allowed_languages`, one of them; with
@@ -902,6 +864,22 @@ mod tests {
         assert_eq!(end("x.io/a_(b))."), 10);
         assert_eq!(end("x.io/a)b)"), 8);
         assert_eq!(end(&format!("x.io{}", ")".repeat(200_000))), 4);
+    }
+
+    /// The parser's ids: any case of `ID`, not in comments; tags in a
+    /// heading are not part of its id nor of its text.
+    #[test]
+    fn html_ids_and_headings() {
+        let found = |text: &str, rule: &str| {
+            let all = crate::lint(text, &crate::Config::default());
+            all.iter().filter(|d| d.rule.id == rule).count()
+        };
+        let links = "[a](#q) [b](#w) [c](#the-x-option)\n";
+        let ids = "<A ID = 'q'></A> <i id=w>x</i>\n\n## The <code>x</code> option\n";
+        assert_eq!(found(&format!("{links}\n{ids}"), "MD051"), 0);
+        assert_eq!(found("[a](#q)\n\n<!-- <a id=\"q\"> -->\n", "MD051"), 1);
+        assert_eq!(found("# x<sup>2</sup>\n\n## x²\n", "MD024"), 0);
+        assert_eq!(found("# x<sup>2</sup>\n\n## x<sup>2</sup>\n", "MD024"), 1);
     }
 
     #[test]

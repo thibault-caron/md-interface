@@ -551,8 +551,9 @@ impl Parsed {
         .flat_map(|(start, chunk)| chunk.defs.iter().map(move |d| (start + d.range.start, d)))
     }
 
-    /// The ids of HTML tags, in order, with the offset where each starts.
-    pub(crate) fn targets(&self) -> impl Iterator<Item = (usize, &str)> {
+    /// The ids of HTML tags (`id`, or an `<a>`'s `name`), in order, with the
+    /// offset where each tag starts. None without the `html` feature.
+    pub fn targets(&self) -> impl Iterator<Item = (usize, &str)> {
         let mut c = self.tree.filter::<_, Pos>((), |s: &Summary| s.targets > 0);
         c.next();
         std::iter::from_fn(move || {

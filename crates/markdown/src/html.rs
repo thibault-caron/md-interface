@@ -82,7 +82,8 @@ fn has_tags(text: &str) -> bool {
     cfg!(feature = "html") && !other && !is_any(first, &["pre", "script", "style", "textarea"])
 }
 
-/// The first tag from byte `at` on, out of comments, and where it starts.
+/// The first tag from byte `at` on, and where it starts; not in comments
+/// or in what browsers read as text (`<script>`...).
 fn next_tag(text: &str, mut at: usize) -> Option<(usize, Tag<'_>)> {
     loop {
         at += text[at..].find('<')?;
@@ -90,7 +91,17 @@ fn next_tag(text: &str, mut at: usize) -> Option<(usize, Tag<'_>)> {
         if let Some(len) = comment_len(rest) {
             at += len;
         } else if let Some(tag) = tag_at(rest) {
-            return Some((at, tag));
+            if tag.closing || !is_any(tag.name, &["script", "style", "textarea"]) {
+                return Some((at, tag));
+            }
+            // To its end tag.
+            at += tag.len;
+            let ends = |i: &usize| {
+                let end = tag_at(&text[at + i..]);
+                end.is_some_and(|t| t.closing && t.name.eq_ignore_ascii_case(tag.name))
+            };
+            let end = text[at..].match_indices("</").map(|(i, _)| i).find(ends);
+            at += end.unwrap_or(text.len() - at);
         } else {
             at += 1;
         }
@@ -272,22 +283,31 @@ fn style_of(name: &str) -> Style {
     }
 }
 
-/// The common character references.
+/// `s` with its character references (`&copy;`, `&#x27;`) replaced, by
+/// pulldown-cmark, which knows them all.
 fn unescape(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let name = |c: char| c.is_ascii_alphanumeric() || c == '#';
+        let len = 1 + rest[1..].find(|c| !name(c)).unwrap_or(rest.len() - 1);
+        // The longest name has 31 letters.
+        if rest[len..].starts_with(';') && len < 40 {
+            for event in pulldown_cmark::Parser::new(&rest[..len + 1]) {
+                if let pulldown_cmark::Event::Text(text) = event {
+                    out.push_str(&text);
+                }
+            }
+            rest = &rest[len + 1..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
+        }
     }
-    // `&amp;` last: `&amp;lt;` is `&lt;`.
-    [
-        ("&lt;", "<"),
-        ("&gt;", ">"),
-        ("&quot;", "\""),
-        ("&#39;", "'"),
-        ("&nbsp;", "\u{a0}"),
-        ("&amp;", "&"),
-    ]
-    .iter()
-    .fold(s.to_string(), |s, (from, to)| s.replace(from, to))
+    out.push_str(rest);
+    out
 }
 
 struct Tag<'a> {
@@ -603,6 +623,14 @@ mod tests {
         );
         assert_eq!(kinds("<!b\n\n<details>\n"), ["html <!b\n\n<details>"]);
         assert_eq!(kinds("<pre\n\n<details>\n"), ["html <pre\n\n<details>"]);
+        assert_eq!(
+            kinds("<div>\n<script>\n\"<details>\"\n</SCRIPT>\n<details>\n</div>\n"),
+            [
+                "html <div>\n<script>\n\"<details>\"\n</SCRIPT>",
+                "details Details",
+                "html </div>"
+            ]
+        );
         assert_eq!(kinds("<detailsx>\n"), ["html <detailsx>"]);
     }
 
@@ -632,6 +660,10 @@ mod tests {
         assert_eq!(
             title("x<sup>2</sup> y"),
             ("x² y".into(), vec![(1..3, Style::SCRIPT)])
+        );
+        assert_eq!(
+            title("A&copy; &#x27;q&#39; &mdash; &amp;lt; &no; & b&"),
+            ("A© 'q' — &lt; &no; & b&".into(), vec![])
         );
         assert_eq!(title(""), ("Details".into(), vec![]));
     }

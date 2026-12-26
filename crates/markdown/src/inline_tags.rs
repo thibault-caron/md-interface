@@ -119,6 +119,8 @@ impl InlinesBuf {
         for l in &mut self.links[first..] {
             l.range = moved(l.range.start)..moved(l.range.end);
         }
+        // One around the tag only.
+        self.links.retain(|l| !l.range.is_empty());
         let first = self.spans.partition_point(|s| s.range.end <= start);
         let old = self.spans.split_off(first);
         let mut add = |range: Range<usize>, style| {
@@ -142,13 +144,14 @@ impl InlinesBuf {
 }
 
 impl Inlines {
-    /// The text with raised and lowered characters (`<sup>2</sup>`) as they
-    /// were written.
-    pub(crate) fn unraised(&self) -> Cow<'_, str> {
+    /// The text without its HTML tags, raised and lowered characters
+    /// (`<sup>2</sup>`) as they were written: what a heading's id is made
+    /// of, on GitHub.
+    pub fn written(&self) -> Cow<'_, str> {
         let mut scripts = self
             .spans
             .iter()
-            .filter(|s| s.style.has(Style::SCRIPT))
+            .filter(|s| s.style.has(Style::SCRIPT) || s.style.has(Style::HTML))
             .peekable();
         if scripts.peek().is_none() {
             return Cow::Borrowed(&self.text);
@@ -162,7 +165,9 @@ impl Inlines {
                     .or_else(|| swap(c, SUB.1, SUB.0))
                     .unwrap_or(c)
             };
-            out.extend(self.text[s.range.clone()].chars().map(written));
+            if s.style.has(Style::SCRIPT) {
+                out.extend(self.text[s.range.clone()].chars().map(written));
+            }
             from = s.range.end;
         }
         out.push_str(&self.text[from..]);
