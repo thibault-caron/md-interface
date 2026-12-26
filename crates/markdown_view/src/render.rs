@@ -55,7 +55,7 @@ impl Render for MarkdownView {
                 selection,
                 layouts: Vec::new(),
                 images: shown,
-                open: folds.is_open(ix),
+                section: folds.is_open(ix),
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
@@ -171,8 +171,8 @@ struct Texts<'a> {
     cell: usize,
     selection: Option<(TextPos, TextPos)>,
     layouts: Vec<TextLayout>,
-    /// For a `<details>` title: its section is open.
-    open: bool,
+    /// For the title of a `<details>` section: whether that is open.
+    section: Option<bool>,
     /// For an image block: what to show for each of its images.
     images: Vec<Shown>,
 }
@@ -327,7 +327,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         selection: None,
         layouts: Vec::new(),
         images: Vec::new(),
-        open: true,
+        section: None,
     };
     card.children(blocks.iter().map(|b| block_element(b, &mut texts)))
 }
@@ -373,6 +373,10 @@ fn with_selection<T: Copy>(
 
 fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
     let p = t.p;
+    // Comments, `<a id>` targets, `</details>`: a row of no height.
+    if block.is_blank() {
+        return div().into_any_element();
+    }
     let body: AnyElement = match &block.kind {
         BlockKind::Heading(level) => {
             let d = div()
@@ -400,7 +404,12 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .into_any_element()
         }
         BlockKind::Image(images) => images_element(images, block, t),
-        BlockKind::Paragraph => div()
+        BlockKind::Paragraph
+        | BlockKind::Details { .. }
+        | BlockKind::Summary
+        // (Blank: not drawn.)
+        | BlockKind::DetailsEnd
+        | BlockKind::SummaryEnd => div()
             .pb_3()
             .child(t.styled(&block.inlines))
             .into_any_element(),
@@ -448,31 +457,6 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
                 .into_any_element()
         }
-        // Comments, `<a id>` targets, `</details>`: a row of no height.
-        BlockKind::DetailsEnd => return div().into_any_element(),
-        _ if block.is_blank() => return div().into_any_element(),
-        BlockKind::Details { .. } => {
-            let (this, ix) = (t.this.clone(), t.block);
-            div()
-                .id(("details", ix))
-                .debug_selector(move || format!("details-{ix}"))
-                .flex()
-                .pb_3()
-                .cursor_pointer()
-                .on_click(move |_, _, cx| {
-                    this.update(cx, |this, cx| this.section_clicked(ix, cx))
-                        .ok();
-                })
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(INDENT))
-                        .text_color(p.muted_text)
-                        .child(if t.open { "▾" } else { "▸" }),
-                )
-                .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
-                .into_any_element()
-        }
         BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter => div()
             .mb_3()
             .p_3()
@@ -484,6 +468,11 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .into_any_element(),
         BlockKind::Rule => div().my_4().h(px(1.)).bg(p.border).into_any_element(),
         BlockKind::Table(table) => table_element(table, t),
+    };
+
+    let body = match t.section {
+        Some(open) => section_title(body, open, block, t),
+        None => body,
     };
 
     // Lists: the item's marker sits in the parent level's indent column.
@@ -501,6 +490,32 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .child(el);
     }
     el.into_any_element()
+}
+
+/// `body` as the title of a `<details>` section: after a chevron; a click
+/// opens or closes it.
+fn section_title(body: AnyElement, open: bool, block: &Block, t: &Texts) -> AnyElement {
+    let (this, ix) = (t.this.clone(), t.block);
+    div()
+        .id(("details", ix))
+        .debug_selector(move || format!("details-{ix}"))
+        .flex()
+        .cursor_pointer()
+        .on_click(move |_, _, cx| {
+            this.update(cx, |this, cx| this.section_clicked(ix, cx))
+                .ok();
+        })
+        .child(
+            div()
+                .flex_none()
+                .w(px(INDENT))
+                // As above the text of a heading.
+                .when(matches!(block.kind, BlockKind::Heading(_)), |d| d.pt_4())
+                .text_color(t.p.muted_text)
+                .child(if open { "▾" } else { "▸" }),
+        )
+        .child(div().flex_1().min_w_0().child(body))
+        .into_any_element()
 }
 
 /// A lone image with its alt text as caption below, centered on it; or a

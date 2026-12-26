@@ -50,4 +50,4 @@ shows the branch; only Source mode edits.
 
 At ~22,100 lines of Rust or before Live mode, whichever comes first
 ([code-review.md](code-review.md)). Last: 2026-12-26,
-plan not started: `history/checkpoint-report-2026-12-26-html.md`.
+plan step 1 of 4 done: `history/checkpoint-report-2026-12-26-html.md`.

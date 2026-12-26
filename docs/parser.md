@@ -133,13 +133,16 @@ block at a blank line, so a typical section arrives as an HTML block
 (`<details>` + `<summary>...</summary>`), normal markdown blocks, then an
 HTML block `</details>`. The markdown inside is already parsed; the parser
 only cuts HTML blocks at these tags, into `BlockKind::Details { open }`
-(title in its `inlines`), `DetailsEnd`, and `Html` for the text between.
+(title in its `inlines`), `DetailsEnd`, and `Html` for the text between; a
+`<summary>` apart from its `<details>` is `Summary` / `SummaryEnd`. An end
+tag after text on its line ends that block.
 
 They are **brackets, with no nesting count on the blocks**: a block does not
 know its section, so a parse depends on nothing far above and the
 incremental re-parse needs no special case. `Parsed::sections` pairs them
-(reads only the chunks that hold some). Not closed: to the end of the list
-item, quote or document.
+(reads only the chunks that hold some, and the rest of a list item or quote
+around one) and finds titles further down. Not closed: to the end of the
+list item, quote or document.
 
 The Preview (`markdown_view/src/folds.rs`) has one list row per *shown*
 block and maps rows to blocks; what the user opened follows its section

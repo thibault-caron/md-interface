@@ -405,6 +405,18 @@ impl<'a> Builder<'a> {
                     inlines.open_tag(tag, at);
                 }
             }
+            Inline::End(kind) => {
+                // Ends the block here; the text after it starts another.
+                let ends = self.styles.is_empty() && !self.in_cell() && self.image_depth == 0;
+                if !ends {
+                    return self.text(s, raw, range);
+                }
+                if let Some(open) = &mut self.open {
+                    open.range.end = range.start.max(open.range.start);
+                }
+                self.flush();
+                self.push_block(kind, range, Inlines::default());
+            }
             Inline::Close(is) => {
                 // The open link's start and the images' texts stay put.
                 let link = self.link.as_ref().and_then(|(start, _)| *start);
@@ -694,7 +706,12 @@ impl<'a> Builder<'a> {
                     });
                 }
             }
-            Event::SoftBreak => self.text(" ", self.style(), range),
+            Event::SoftBreak => {
+                // Not first: only a hidden tag came before.
+                if self.inlines().is_some_and(|i| !i.text.is_empty()) {
+                    self.text(" ", self.style(), range)
+                }
+            }
             Event::HardBreak => self.text("\n", Style::PLAIN, range),
             Event::Rule => {
                 let rule = self.trim_end(range.clone());

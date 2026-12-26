@@ -88,15 +88,26 @@ impl Folds {
         let mut before = 0;
         let mut shown_from = 0;
         for f in &self.sections {
-            let blocks = f.section.ix + 1..f.section.end.min(self.blocks);
             // One in a closed section is hidden already.
-            if f.is_open() || blocks.is_empty() || f.section.ix < shown_from {
+            if f.section.start < shown_from {
                 continue;
             }
-            shown_from = blocks.end;
-            let len = blocks.len();
-            self.hidden.push(Hidden { blocks, before });
-            before += len;
+            let body = f.section.ix + 1..f.section.end.max(f.section.ix + 1);
+            let closed = if f.is_open() {
+                body.end..body.end
+            } else {
+                body
+            };
+            // `<details>` whose title is a block further down.
+            for blocks in [f.section.start..f.section.ix, closed] {
+                if blocks.is_empty() {
+                    continue;
+                }
+                shown_from = blocks.end;
+                let len = blocks.len();
+                self.hidden.push(Hidden { blocks, before });
+                before += len;
+            }
         }
     }
 
@@ -131,9 +142,9 @@ impl Folds {
         self.hidden.get(k).is_none_or(|h| ix < h.blocks.start)
     }
 
-    /// Whether the section whose title is block `ix` is open.
-    pub(crate) fn is_open(&self, ix: usize) -> bool {
-        self.find(ix).is_some_and(|i| self.sections[i].is_open())
+    /// If block `ix` is the title of a section: whether that is open.
+    pub(crate) fn is_open(&self, ix: usize) -> Option<bool> {
+        self.find(ix).map(|i| self.sections[i].is_open())
     }
 
     fn find(&self, ix: usize) -> Option<usize> {
@@ -148,7 +159,7 @@ impl Folds {
         let i = self.find(ix)?;
         let f = &mut self.sections[i];
         f.choice = Some(!f.is_open());
-        let blocks = ix + 1..f.section.end.min(self.blocks);
+        let blocks = ix + 1..f.section.end.max(ix + 1);
         self.hide();
         Some(blocks)
     }
@@ -157,7 +168,9 @@ impl Folds {
     pub(crate) fn hiding(&self, ix: usize) -> Option<usize> {
         let k = self.hidden.partition_point(|h| h.blocks.end <= ix);
         let h = self.hidden.get(k)?;
-        (h.blocks.start <= ix).then(|| h.blocks.start - 1)
+        // Else it is hidden for good (nothing to show).
+        let title = h.blocks.start.checked_sub(1)?;
+        (h.blocks.start <= ix && self.is_open(title) == Some(false)).then_some(title)
     }
 }
 
@@ -204,6 +217,25 @@ mod tests {
         assert_eq!(f.toggle(0), None);
     }
 
+    /// `<details>` whose title is a block further down: that is its row.
+    #[test]
+    fn a_title_further_down() {
+        // 0 a, 1 details, 2 (summary), 3 heading, 4 end, 5 b, 6 end, 7 c.
+        let text = "a\n\n<details>\n\n<summary>\n\n## T\n\n</summary>\n\nb\n\n</details>\n\nc\n";
+        let mut f = folds(&parse(text));
+        assert_eq!(shown(&f), [0, 3, 7]);
+        assert_eq!(
+            (f.hiding(5), f.hiding(1), f.hiding(3)),
+            (Some(3), None, None)
+        );
+        assert_eq!(f.toggle(3), Some(4..8 - 1));
+        assert_eq!(shown(&f), [0, 3, 4, 5, 6, 7]);
+        // First in the text.
+        let f = folds(&parse(&text[3..]));
+        assert_eq!(shown(&f), [2, 6]);
+        assert_eq!(f.hiding(0), None);
+    }
+
     /// The user's choices follow their sections through an edit.
     #[test]
     fn choices_follow_edits() {
@@ -222,13 +254,21 @@ mod tests {
         };
         // Two paragraphs before everything.
         let (text, f) = edit(0, "x\n\ny\n\n", DOC, &f);
-        assert!(f.is_open(3) && !f.is_open(5) && !f.is_open(10));
+        assert!(
+            f.is_open(3) == Some(true)
+                && f.is_open(5) == Some(false)
+                && f.is_open(10) == Some(false)
+        );
         // Another section before them.
         let (text, f) = edit(0, "<details>\n\n</details>\n\n", &text, &f);
-        assert!(!f.is_open(0) && f.is_open(5) && !f.is_open(12));
+        assert!(
+            f.is_open(0) == Some(false)
+                && f.is_open(5) == Some(true)
+                && f.is_open(12) == Some(false)
+        );
         // In a title.
         let at = text.find("b\n").unwrap() - 2;
         let (_, f) = edit(at, "<summary>T</summary>", &text, &f);
-        assert!(f.is_open(5) && !f.is_open(12));
+        assert!(f.is_open(5) == Some(true) && f.is_open(12) == Some(false));
     }
 }

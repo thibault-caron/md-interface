@@ -212,7 +212,8 @@ photos turned upright (EXIF). At most 128 MB of decoded images are kept,
 all tabs together (~60 big photos, ~16 on a 2x screen): those off screen the
 longest are freed, keep their place on the page, and are decoded again
 (0.1-0.3 s) when scrolled back to. Three are decoded at a time, those on
-screen first. An animation over 128 MB shows its first frame. A lone image has its alt text as a caption
+screen first. An animation over 128 MB shows its first frame. An image over 512 MB
+decoded (~130 megapixels) is not shown. A lone image has its alt text as a caption
 below and its title as a tooltip; a row of images (badges) wraps, no
 caption. A linked image opens its link.
 
@@ -229,7 +230,8 @@ message instead. Try it: `samples/images/test.md`.
 ## HTML (Preview)
 
 - `<details>` / `<summary>`: a section to fold, closed unless `<details open>`;
-  a click on its title toggles it. Markdown inside works (after a blank line),
+  a click on its title toggles it. Markdown inside works (after a blank line), also
+  a heading as title (`<summary>`, blank line, `## Title`),
   sections nest. Copy leaves out closed sections; a link or the outline opens
   the ones around its target. What you opened is kept while editing, not after
   closing the tab. Titles keep bold, italic, strike and code.

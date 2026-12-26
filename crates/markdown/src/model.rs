@@ -45,9 +45,17 @@ pub enum BlockKind {
     Details {
         /// `<details open>`: unfolded at first.
         open: bool,
+        /// Has a `<summary>` right after it. If not, the text is `Details`,
+        /// unless a title follows further down ([`crate::Section::ix`]).
+        titled: bool,
     },
     /// `</details>`: nothing to show.
     DetailsEnd,
+    /// A `<summary>` apart from its `<details>` (a blank line between), its
+    /// text in the `inlines`; empty if other blocks are the title.
+    Summary,
+    /// `</summary>` apart from its `<summary>`: nothing to show.
+    SummaryEnd,
     /// YAML or TOML at the start of the text ([`crate::front_matter`]):
     /// its lines between the delimiters, shown as text.
     FrontMatter,
@@ -233,8 +241,8 @@ impl Block {
         let text = &self.inlines.text;
         match self.kind {
             BlockKind::Html => crate::html::is_blank(text),
-            BlockKind::Paragraph => text.trim_matches(' ').is_empty(),
-            BlockKind::DetailsEnd => true,
+            BlockKind::Paragraph | BlockKind::Summary => text.trim_matches(' ').is_empty(),
+            BlockKind::DetailsEnd | BlockKind::SummaryEnd => true,
             _ => false,
         }
     }

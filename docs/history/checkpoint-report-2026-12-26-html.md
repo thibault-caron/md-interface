@@ -22,25 +22,25 @@ measurements. (v): checked again by hand, by running or in the source.
 
 Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
 
-- **P1** [ ] (v) `Parsed::sections` is quadratic for `<details>` never closed
+- **P1** [x] (v) `Parsed::sections` is quadratic for `<details>` never closed
   inside a list item or a quote: `> <details>` lines, 30 KB 0.19 s, 60 KB
   0.73 s; 240 KB 12-22 s (reviewer). On the UI thread at each version of
   the text. Fix with H2: one sweep.
-- **P2** [ ] (v) A tag without `>` is scanned for 4,096 characters at each
+- **P2** [x] (v) A tag without `>` is scanned for 4,096 characters at each
   `<`: `<div>` + `<a "` repeated, 200 KB 4.5 s (was 0.1 ms). Fix: a `<`
   outside quotes ends the scan; one scan for `targets` and `split`.
 
 ## HTML and anchors
 
-- **H1** [ ] (v) `</details>` at the end of a text line (`body</details>`) is
+- **H1** [x] (v) `</details>` at the end of a text line (`body</details>`) is
   not seen: the closed section hides the rest of the document.
-- **H2** [ ] (v) `</details>` closes a section whose list item or quote has
+- **H2** [x] (v) `</details>` closes a section whose list item or quote has
   already ended: hides the next items, or leaves the outer section open to
-  the document's end. Two quotes in a row are taken as one.
-- **H3** [ ] (v) `<summary>` is only found right after `<details>`: after a
+  the document's end. Left open: two quotes in a row are taken as one.
+- **H3** [x] (v) `<summary>` is only found right after `<details>`: after a
   blank line or a comment, or around a `## heading`, the title is
   "Details" and the tags show as text.
-- **H4** [ ] (v) `<!-->` and `<!--->` are whole comments, taken as unclosed:
+- **H4** [x] (v) `<!-->` and `<!--->` are whole comments, taken as unclosed:
   the text after them on the line disappears.
 - **H5** [ ] (v) Old. Heading ids hold the names of tags shown as text:
   `## The <code>x</code> option` is `#the-codexcode-option` (GitHub:
@@ -48,7 +48,7 @@ Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
 - **H6** [ ] (v) MD051 looks for ids itself: misses `ID="x"`, takes those in
   comments. Use `Parsed::targets` (~25 lines less).
 - **H7** [ ] Titles decode only 6 entities (`&copy;`, `&mdash;`, `&#x27;` stay).
-- **H8** [ ] (v) `<a id="x"></a>` then a line of text: starts with a space.
+- **H8** [x] (v) `<a id="x"></a>` then a line of text: starts with a space.
 - **H9** [ ] `<details>` inside `<script>`/`<style>` that do not come first in
   the block is taken as a section.
 - **H10** [ ] `[<kbd>](u)x</kbd>` leaves a link with no text.
@@ -56,10 +56,10 @@ Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
 
 ## Preview and image overlay
 
-- **M1** [ ] (v) Old. No memory limit when decoding: `still` skips the
+- **M1** [x] (v) Old. No memory limit when decoding: `still` skips the
   `image` crate's 512 MB check. A small 30,000 x 30,000 PNG would take
   several GB. Check `total_bytes()` first.
-- **A1** [ ] (v) `<a id="x"></a>` alone on a line still takes room: the blank
+- **A1** [x] (v) `<a id="x"></a>` alone on a line still takes room: the blank
   case comes after `Paragraph` in `block_element`.
 - **V1** [ ] (v) Overlay open, another tab and back: keys go to the Preview
   behind, `Esc` does nothing. `focus_handle()` should be the viewer's.
@@ -77,6 +77,11 @@ Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
   outside the queue of 3; a decode that runs is not stopped.
 - **V8** [ ] Sizes arriving just after a toggle re-measure the wrong row
   (row numbers of the last draw). A few ms; corrected when drawn.
+
+- **M2** [x] (v) Not in the review, reported in use: ~500 MB after scrolling
+  a 1.4 MB file with 256 images. ~200 MB of it was memory already freed,
+  kept by glibc in the heaps of the decoding threads. `M_MMAP_THRESHOLD`
+  fixed at startup (`app/src/main.rs`): private memory 370 -> 156 MB.
 
 ## Less code (~65 lines, estimate; H6 not counted)
 

@@ -10,7 +10,7 @@
 use std::ops::Range;
 
 use crate::{
-    Parsed,
+    BlockRef, Parsed,
     inline_tags::Tag as Inlined,
     model::{BlockKind, Inlines, InlinesBuf, Style},
 };
@@ -18,7 +18,7 @@ use crate::{
 /// A part of an HTML block, with its bytes in the block's text.
 pub(crate) type Piece = (Range<usize>, BlockKind, Inlines);
 
-/// Cuts an HTML block's `text` at its `<details>` tags. `None` if it has
+/// Cuts an HTML block's `text` at its `<details>` and `<summary>` tags. `None` if it has
 /// none, or holds text to show as is (`<pre>`, `<script>`, `<?`...).
 pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
     if !has_tags(text) {
@@ -30,23 +30,37 @@ pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
     let mut at = 0;
     while let Some((start, tag)) = next_tag(text, at) {
         at = start;
-        if !is_any(tag.name, &["details"]) {
+        let is_summary = is_any(tag.name, &["summary"]);
+        if !is_summary && !is_any(tag.name, &["details"]) {
             at += tag.len;
             continue;
         }
         found = true;
         push_raw(&mut pieces, text, from..at);
         at += tag.len;
-        if tag.closing {
-            pieces.push((start..at, BlockKind::DetailsEnd, Inlines::default()));
-        } else {
-            let (len, title) = summary(&text[at..]);
-            at += len;
-            let kind = BlockKind::Details {
-                open: tag.has_attribute("open"),
-            };
-            pieces.push((start..at, kind, title));
-        }
+        let (kind, title) = match (is_summary, tag.closing) {
+            (true, true) => (BlockKind::SummaryEnd, Inlines::default()),
+            (false, true) => (BlockKind::DetailsEnd, Inlines::default()),
+            (true, false) => {
+                let (end, title) = title(text, at);
+                at = end;
+                (BlockKind::Summary, title.finish())
+            }
+            (false, false) => {
+                let summary = summary(&text[at..]);
+                let titled = summary.is_some();
+                let (len, title) = summary.unwrap_or_else(|| {
+                    // As in browsers.
+                    let mut title = InlinesBuf::default();
+                    title.push("Details", Style::PLAIN);
+                    (0, title.finish())
+                });
+                at += len;
+                let open = tag.has_attribute("open");
+                (BlockKind::Details { open, titled }, title)
+            }
+        };
+        pieces.push((start..at, kind, title));
         from = at;
     }
     push_raw(&mut pieces, text, from..text.len());
@@ -59,10 +73,13 @@ fn has_tags(text: &str) -> bool {
     let start = text.trim_start();
     // `<?...?>`, `<!X...>`, `<![CDATA[...]]>`: no tags inside.
     let other = start.starts_with("<?") || (start.starts_with("<!") && !start.starts_with("<!--"));
-    let first = tag_at(start).map(|t| t.name);
-    cfg!(feature = "html")
-        && !other
-        && !first.is_some_and(|n| is_any(n, &["pre", "script", "style", "textarea"]))
+    // The name is enough: `<pre` may be closed lines below, or not yet.
+    let name = start.strip_prefix('<').unwrap_or_default();
+    let first = name
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .next()
+        .unwrap_or_default();
+    cfg!(feature = "html") && !other && !is_any(first, &["pre", "script", "style", "textarea"])
 }
 
 /// The first tag from byte `at` on, out of comments, and where it starts.
@@ -102,6 +119,8 @@ pub(crate) struct InlineHtml {
 }
 
 pub(crate) enum Inline {
+    /// `</details>`, `</summary>` at the end of a text.
+    End(BlockKind),
     /// Shown as written.
     Raw,
     Comment,
@@ -128,6 +147,8 @@ pub(crate) fn inline(s: &str) -> InlineHtml {
     out.id = tag.id();
     let is = |name| tag.name.eq_ignore_ascii_case(name);
     out.kind = match tag.closing {
+        true if is("details") => Inline::End(BlockKind::DetailsEnd),
+        true if is("summary") => Inline::End(BlockKind::SummaryEnd),
         true if is("a") => Inline::Close(|t| matches!(t, Inlined::Target | Inlined::Anchor)),
         true if is("kbd") => Inline::Close(|t| t == Inlined::Kbd),
         true if is("sub") => Inline::Close(|t| t == Inlined::Sub),
@@ -155,21 +176,16 @@ fn push_raw(pieces: &mut Vec<Piece>, text: &str, range: Range<usize>) {
     pieces.push((range, BlockKind::Html, inlines.finish()));
 }
 
-/// The `<summary>` that `text` starts with (after spaces): its length and
-/// title. `Details`, as in browsers, if there is none.
-fn summary(text: &str) -> (usize, Inlines) {
-    let at = text.len() - text.trim_start().len();
-    let tag = tag_at(&text[at..]).filter(|t| !t.closing && is_any(t.name, &["summary"]));
-    let (end, title) = match tag {
-        None => (0, InlinesBuf::default()),
-        Some(tag) => title(text, at + tag.len),
-    };
-    if title.text.trim().is_empty() {
-        let mut title = InlinesBuf::default();
-        title.push("Details", Style::PLAIN);
-        return (end, title.finish());
+/// The `<summary>` that `text` starts with (after spaces and comments):
+/// its length and title. `None` if there is none, or it is empty.
+fn summary(text: &str) -> Option<(usize, Inlines)> {
+    let mut rest = text.trim_start();
+    while let Some(len) = comment_len(rest) {
+        rest = rest[len..].trim_start();
     }
-    (end, title.finish())
+    let tag = tag_at(rest).filter(|t| !t.closing && is_any(t.name, &["summary"]))?;
+    let (end, title) = title(text, text.len() - rest.len() + tag.len);
+    (!title.text.trim().is_empty()).then(|| (end, title.finish()))
 }
 
 /// Styles open at once in a title; bounds the work on `<b><b><b>...`.
@@ -361,6 +377,8 @@ fn tag_at(s: &str) -> Option<Tag<'_>> {
             (Some(q), c) if c == q => quote = None,
             (Some(_), _) => {}
             (None, '"' | '\'') => quote = Some(c),
+            // Another tag: this one is not closed.
+            (None, '<') => return None,
             (None, '>') => {
                 return Some(Tag {
                     name: &rest[..name],
@@ -377,8 +395,13 @@ fn tag_at(s: &str) -> Option<Tag<'_>> {
 
 /// The length of the comment `s` starts with (all of it if unclosed).
 fn comment_len(s: &str) -> Option<usize> {
-    s.starts_with("<!--")
-        .then(|| s[4..].find("-->").map_or(s.len(), |i| 4 + i + 3))
+    let rest = s.strip_prefix("<!--")?;
+    // `<!-->` and `<!--->` are whole comments.
+    let short = [">", "->"].into_iter().find(|end| rest.starts_with(end));
+    Some(match short {
+        Some(end) => 4 + end.len(),
+        None => rest.find("-->").map_or(s.len(), |i| 4 + i + 3),
+    })
 }
 
 /// Only comments, `<a id>` targets and spaces: nothing to show.
@@ -405,7 +428,11 @@ pub(crate) fn is_blank(text: &str) -> bool {
 /// A `<details>` section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Section {
-    /// The index of its [`BlockKind::Details`] block, always shown.
+    /// The index of its [`BlockKind::Details`] block.
+    pub start: usize,
+    /// The block shown as its title: `start`, or if `<summary>` is apart
+    /// from `<details>`, the block it is or holds. What is between has
+    /// nothing to show.
     pub ix: usize,
     /// After its last block (its `DetailsEnd` included): `ix + 1..end` is
     /// hidden while it is closed.
@@ -416,46 +443,89 @@ pub struct Section {
 
 impl Parsed {
     /// The `<details>` sections, in order; nested ones come after the one
-    /// they are in. One without its `</details>` runs to the end of the
-    /// list item or quote it is in, or of the document. Cheap: reads only
-    /// the parts of the document that have such tags.
+    /// they are in. A section ends at its `</details>`, or without one
+    /// where the list item or quote it is in does, or the document. Cheap:
+    /// reads only the parts of the document that have such tags, and the
+    /// blocks after one in a list or quote.
     pub fn sections(&self) -> Vec<Section> {
         let mut out: Vec<Section> = Vec::new();
-        let mut open: Vec<usize> = Vec::new(); // In `out`.
-        for b in self.details() {
-            match b.kind {
-                BlockKind::Details { open: is_open } => {
-                    open.push(out.len());
-                    out.push(Section {
-                        ix: b.ix,
-                        end: usize::MAX,
-                        open: is_open,
-                    });
-                }
-                _ => {
-                    if let Some(i) = open.pop() {
-                        out[i].end = b.ix + 1;
-                    }
-                }
+        // Those open: index in `out`, depth, quote.
+        let mut open: Vec<(usize, u8, u8)> = Vec::new();
+        let mut tags = self.details().peekable();
+        while let Some(first) = tags.next() {
+            self.section_tag(&first, &mut out, &mut open);
+            // In a list item or quote: look for its end, block by block.
+            if open.last().is_none_or(|o| (o.1, o.2) == (0, 0)) {
+                continue;
             }
-        }
-        for i in open {
-            let from = self.block(out[i].ix).expect("a section's block");
-            let inside = (from.depth, from.quote);
-            out[i].end = match inside {
-                (0, 0) => self.block_count(),
-                (depth, quote) => self
-                    .blocks_from(out[i].ix + 1)
-                    .find(|b| {
-                        // The next item of its list is outside too.
-                        let item =
-                            matches!(b.kind, BlockKind::ListItem(_) | BlockKind::Footnote(_));
-                        b.depth < depth || b.quote < quote || (item && b.depth == depth)
-                    })
-                    .map_or(self.block_count(), |b| b.ix),
-            };
+            let mut read = first.ix;
+            for b in self.blocks_from(first.ix + 1) {
+                let item = matches!(b.kind, BlockKind::ListItem(_) | BlockKind::Footnote(_));
+                // The next item of its list is outside too.
+                while let Some((i, ..)) = open.pop_if(|(_, depth, quote)| {
+                    b.depth < *depth
+                        || b.quote < *quote
+                        || (item && b.depth == *depth && *depth > 0)
+                }) {
+                    out[i].end = b.ix;
+                }
+                if open.last().is_none_or(|o| (o.1, o.2) == (0, 0)) {
+                    break;
+                }
+                read = b.ix;
+                self.section_tag(&b, &mut out, &mut open);
+            }
+            while tags.next_if(|t| t.ix <= read).is_some() {}
         }
         out
+    }
+
+    /// Opens or closes a section at `b`, if it is such a tag.
+    fn section_tag(&self, b: &BlockRef, out: &mut Vec<Section>, open: &mut Vec<(usize, u8, u8)>) {
+        match b.kind {
+            BlockKind::Details {
+                open: is_open,
+                titled,
+            } => {
+                open.push((out.len(), b.depth, b.quote));
+                out.push(Section {
+                    start: b.ix,
+                    ix: (!titled)
+                        .then(|| self.title_below(b))
+                        .flatten()
+                        .unwrap_or(b.ix),
+                    end: self.block_count(),
+                    open: is_open,
+                });
+            }
+            BlockKind::DetailsEnd => {
+                if let Some((i, ..)) = open.pop() {
+                    out[i].end = b.ix + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The title of the section `details`, which has none right after it:
+    /// `<summary>` after a blank line, or the one block (a heading) between
+    /// `<summary>` and `</summary>`.
+    fn title_below(&self, details: &BlockRef) -> Option<usize> {
+        let mut block = None;
+        for b in self.blocks_from(details.ix + 1).take(6) {
+            if (b.depth, b.quote) != (details.depth, details.quote) {
+                return None;
+            }
+            match &b.kind {
+                BlockKind::SummaryEnd => return block,
+                BlockKind::Details { .. } | BlockKind::DetailsEnd => return None,
+                _ if b.is_blank() => {}
+                _ if block.is_some() => return None,
+                BlockKind::Summary => return Some(b.ix),
+                _ => block = Some(b.ix),
+            }
+        }
+        None
     }
 }
 
@@ -470,9 +540,11 @@ mod tests {
             .blocks()
             .map(|b| {
                 let name = match &b.kind {
-                    BlockKind::Details { open: true } => "open",
-                    BlockKind::Details { open: false } => "details",
+                    BlockKind::Details { open: true, .. } => "open",
+                    BlockKind::Details { open: false, .. } => "details",
                     BlockKind::DetailsEnd => "end",
+                    BlockKind::Summary => "summary",
+                    BlockKind::SummaryEnd => "summary-end",
                     BlockKind::Html if b.is_blank() => "comment",
                     BlockKind::Html => "html",
                     BlockKind::ListItem(_) => "item",
@@ -530,6 +602,7 @@ mod tests {
             ["html <pre>\n<details>\n</pre>"]
         );
         assert_eq!(kinds("<!b\n\n<details>\n"), ["html <!b\n\n<details>"]);
+        assert_eq!(kinds("<pre\n\n<details>\n"), ["html <pre\n\n<details>"]);
         assert_eq!(kinds("<detailsx>\n"), ["html <detailsx>"]);
     }
 
@@ -578,12 +651,93 @@ mod tests {
         assert_eq!(sections("> <details>\n>\n> a\n\nb\n"), [(0, 2)]);
     }
 
+    /// The end tag of a list item's or quote's section never closes one
+    /// outside, and the other way around.
+    #[test]
+    fn sections_stay_in_their_item() {
+        assert_eq!(
+            sections("- <details>\n\n  a\n- b\n\n</details>\n\nc\n"),
+            [(1, 3)]
+        );
+        assert_eq!(
+            sections("<details>\n\n- <details>\n\n  a\n- b\n\n</details>\n\nc\n"),
+            [(0, 6), (2, 4)]
+        );
+        // Closed in the item, one after it, one more item.
+        assert_eq!(
+            sections(
+                "- <details>\n\n  a\n\n  </details>\n\n  <details>\n\n  b\n- c\n\n<details>\n\nd\n"
+            ),
+            [(1, 4), (4, 6), (7, 9)]
+        );
+        // Many never closed: one pass.
+        let text = "> <details>\n".repeat(20_000);
+        let started = std::time::Instant::now();
+        assert_eq!(sections(&text).len(), 20_000);
+        assert!(started.elapsed().as_secs() < 5);
+        parse(&format!("<div>\n{}", "<a \"".repeat(50_000)));
+        assert!(started.elapsed().as_secs() < 5);
+    }
+
+    /// An end tag after text on its line.
+    #[test]
+    fn end_tags_in_a_text() {
+        let text = "<details>\n<summary>T</summary>\n\n*body*</details>\n\n# After\n";
+        assert_eq!(
+            kinds(text),
+            ["details T", "text body", "end", "heading After"]
+        );
+        assert_eq!(sections(text), [(0, 3)]);
+        // Text after it is outside.
+        let text = "<details>\n\na</details>\nb\n\nc\n";
+        assert_eq!(
+            kinds(text),
+            ["details Details", "text a", "end", "text b", "text c"]
+        );
+        // Not inside a style or a link, where a block cannot end.
+        assert_eq!(kinds("*a</details> b*\n"), ["text a</details> b"]);
+    }
+
+    /// `<summary>` not right after `<details>`.
+    #[test]
+    fn titles_further_down() {
+        let titles = |text: &str| {
+            let doc = parse(text);
+            let title = |s: &Section| doc.block(s.ix).unwrap().block.inlines.text.to_string();
+            let titles: Vec<_> = doc.sections().iter().map(title).collect();
+            titles
+        };
+        for text in [
+            "<details>\n\n<summary>Title</summary>\n\nbody\n\n</details>\n",
+            "<details>\n<!-- c -->\n<summary>Title</summary>\n\nbody\n\n</details>\n",
+            "<details>\n\n<!-- c -->\n\n<summary>Title</summary>\n\nbody\n\n</details>\n",
+            "<details><summary>\n\n## Title\n\n</summary>\n\nbody\n\n</details>\n",
+            "<details>\n\n<summary>\n\nTitle</summary>\n\nbody\n\n</details>\n",
+        ] {
+            assert_eq!(titles(text), ["Title"], "{text}");
+        }
+        for text in [
+            "<details>\n\nbody\n\n<summary>No</summary>\n\n</details>\n",
+            "<details>\n\na\n\nb\n\n</summary>\n",
+            "<details>\n",
+        ] {
+            assert_eq!(titles(text), ["Details"], "{text}");
+        }
+    }
+
     #[test]
     fn comments_have_nothing_to_show() {
         for text in ["<!-- a -->\n", "<!-- a --> <!--\n\nb -->\n", "<!-- open\n"] {
             assert!(parse(text).block(0).unwrap().is_blank(), "{text}");
         }
-        for text in ["<!-- a --> b\n", "<div>\n", "`<!-- a -->`\n", "para\n"] {
+        for text in [
+            "<!--> b\n",
+            "<!---> b\n",
+            "<!-- a --> b\n",
+            "<div>\n",
+            "`<!-- a -->`\n",
+            "para\n",
+        ] {
             assert!(!parse(text).block(0).unwrap().is_blank(), "{text}");
         }
         // Inside a text.

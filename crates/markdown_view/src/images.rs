@@ -35,6 +35,10 @@ use crate::MarkdownView;
 /// Bigger files are not read: more likely a mistake than a picture.
 const MAX_FILE_BYTES: u64 = 256 << 20;
 
+/// Largest image decoded, in bytes (the `image` crate's own default, which
+/// its decoders do not check by themselves): ~130 megapixels.
+const MAX_DECODED: u64 = 512 << 20;
+
 /// Decoded pixels kept, all previews together. Images on screen stay even
 /// past it; the ones drawn longest ago go first.
 const BUDGET: usize = 128 << 20;
@@ -496,9 +500,14 @@ fn decode(path: &Path, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage
     };
     file.rewind().map_err(|e| io_error(path, e))?;
     let frames = match format {
-        ImageFormat::Gif => animation(GifDecoder::new(file).map_err(err)?.into_frames(), target)?,
+        ImageFormat::Gif => {
+            let decoder = GifDecoder::new(file).map_err(err)?;
+            check_size(&decoder)?;
+            animation(decoder.into_frames(), target)?
+        }
         ImageFormat::WebP => {
             let decoder = WebPDecoder::new(file).map_err(err)?;
+            check_size(&decoder)?;
             match decoder.has_animation() {
                 true => animation(decoder.into_frames(), target)?,
                 false => vec![still(decoder, target)?],
@@ -539,7 +548,18 @@ fn is_raster(path: &Path) -> Result<bool, String> {
     Ok(reader.map_err(|e| io_error(path, e))?.format().is_some())
 }
 
+/// Refuses an image that would take more than [`MAX_DECODED`]: a small file
+/// can hold a huge one.
+fn check_size(decoder: &impl ImageDecoder) -> Result<(), String> {
+    let (w, h) = decoder.dimensions();
+    match decoder.total_bytes() > MAX_DECODED {
+        true => Err(format!("too large ({w} x {h})")),
+        false => Ok(()),
+    }
+}
+
 fn still(mut decoder: impl ImageDecoder, target: u32) -> Result<Frame, String> {
+    check_size(&decoder)?;
     let orientation = decoder.orientation().ok();
     let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
     if let Some(o) = orientation {
@@ -779,6 +799,28 @@ mod tests {
         assert!(has_pixels(0, cx), "decoded again");
         assert_eq!(cx.update(|_, cx| cx.default_global::<Pool>().decoding), 0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A few KB that would take 2.7 GB.
+    #[test]
+    fn huge_images_are_refused() {
+        struct Huge;
+        impl image::ImageDecoder for Huge {
+            fn dimensions(&self) -> (u32, u32) {
+                (30_000, 30_000)
+            }
+            fn color_type(&self) -> image::ColorType {
+                image::ColorType::Rgb8
+            }
+            fn read_image(self, _: &mut [u8]) -> image::ImageResult<()> {
+                unreachable!("not decoded")
+            }
+            fn read_image_boxed(self: Box<Self>, _: &mut [u8]) -> image::ImageResult<()> {
+                unreachable!("not decoded")
+            }
+        }
+        let why = super::still(Huge, 820).err().unwrap();
+        assert_eq!(why, "too large (30000 x 30000)");
     }
 
     #[test]

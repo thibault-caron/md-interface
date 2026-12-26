@@ -120,7 +120,11 @@ impl<'a> Doc<'a> {
                         self.fences.push((range, lang.clone()));
                     }
                 }
-                BlockKind::Html | BlockKind::Details { .. } | BlockKind::DetailsEnd => {
+                BlockKind::Html
+                | BlockKind::Details { .. }
+                | BlockKind::DetailsEnd
+                | BlockKind::Summary
+                | BlockKind::SummaryEnd => {
                     let range = self.trim_end(b.range.clone());
                     self.mark_code(&range);
                 }
