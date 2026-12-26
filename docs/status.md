@@ -39,6 +39,8 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Known problems
 
+- Last review, not fixed yet: two crashes (MD011, `<sup>`/`<sub>` crossed in a
+  section title), lint fixes that damage text; first in its plan (below).
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB) ([performance.md](performance.md#known-slow-spots-on-big-files)).
@@ -50,6 +52,6 @@ shows the branch; only Source mode edits.
 
 ## Next review
 
-Due now (23,700 lines of Rust; planned at ~22,100), and before Live mode
-([code-review.md](code-review.md)). Last: 2026-12-26,
-plan done: `history/checkpoint-report-2026-12-26-html.md`.
+At ~26,700 lines of Rust, and before Live mode
+([code-review.md](code-review.md)). Last: 2026-12-26, plan open:
+`history/checkpoint-report-2026-12-26-lint.md`.
