@@ -128,6 +128,7 @@ fn rows(window: &Window, cx: &App) -> Vec<Row> {
             "" | "Workspace" => "".into(),
             "MarkdownEditor" => "Markdown".into(),
             "MarkdownPreview" => "Preview".into(),
+            "MarkdownImageViewer" => "Image".into(),
             _ => continue, // Library bindings (editor, lists...).
         };
         let keys = b

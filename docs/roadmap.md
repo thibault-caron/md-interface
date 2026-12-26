@@ -21,6 +21,8 @@
    text column, decoded off the UI thread at no more than the column
    width in device pixels (not again when the window narrows), alt text
    as caption, title as tooltip.
+   Click to open at full resolution *(done)*; in Live mode the same corner
+   button, as a click there places the cursor.
    4. Later: URLs (HTTP client + disk cache), reload on file change,
    `![[pic.png]]` embeds, `<img>`. Formats: PNG, JPEG,
    GIF, WebP, SVG come with GPUI (the `image` crate with those features

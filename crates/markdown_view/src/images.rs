@@ -344,6 +344,16 @@ impl Images {
         }
     }
 
+    pub(crate) fn known(&self, src: &str) -> Known {
+        let entry = resolve(src, self.base.as_deref())
+            .ok()
+            .and_then(|path| self.entries.get(&path));
+        entry.map_or(Known::default(), |e| Known {
+            size: e.size.clone().and_then(Result::ok),
+            pixels: e.pixels.as_ref().map(|p| p.image.clone()),
+        })
+    }
+
     /// Stores a size; returns the rows whose height may have changed.
     fn sized(&mut self, path: &Path, size: Result<(u32, u32), String>) -> Vec<usize> {
         let Some(entry) = self.entries.get_mut(path) else {
@@ -374,6 +384,13 @@ impl Images {
             }
         }
     }
+}
+
+/// What a view knows of an image already.
+#[derive(Default)]
+pub(crate) struct Known {
+    pub(crate) size: Option<(u32, u32)>,
+    pub(crate) pixels: Option<Arc<RenderImage>>,
 }
 
 impl MarkdownView {
@@ -493,6 +510,33 @@ fn decode(path: &Path, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage
         }
     };
     Ok(Arc::new(RenderImage::new(frames)))
+}
+
+/// The image at its own resolution (within [`MAX_SIDE`]) and its size, for
+/// the viewer. An SVG is drawn to fill `window` (device pixels), and that
+/// is its size.
+pub(crate) fn decode_original(
+    path: &Path,
+    window: Size<f32>,
+    svg: &SvgRenderer,
+) -> Result<((u32, u32), Arc<RenderImage>), String> {
+    let (width, height) = probe(path, svg)?;
+    if !is_raster(path)? {
+        let fill = (window.width / width as f32).min(window.height / height as f32);
+        let image = render_svg(
+            path,
+            fill.max(1.).min(MAX_SIDE as f32 / width.max(height) as f32),
+            svg,
+        )?;
+        let size = image.size(0);
+        return Ok(((size.width.0 as u32, size.height.0 as u32), image));
+    }
+    Ok(((width, height), decode(path, width, svg)?))
+}
+
+fn is_raster(path: &Path) -> Result<bool, String> {
+    let reader = ImageReader::new(BufReader::new(open(path)?)).with_guessed_format();
+    Ok(reader.map_err(|e| io_error(path, e))?.format().is_some())
 }
 
 fn still(mut decoder: impl ImageDecoder, target: u32) -> Result<Frame, String> {

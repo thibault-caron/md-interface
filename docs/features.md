@@ -214,7 +214,16 @@ longest are freed, keep their place on the page, and are decoded again
 (0.1-0.3 s) when scrolled back to. Three are decoded at a time, those on
 screen first. An animation over 128 MB shows its first frame. A lone image has its alt text as a caption
 below and its title as a tooltip; a row of images (badges) wraps, no
-caption. A linked image opens its link. Missing or unreadable: a short
+caption. A linked image opens its link.
+
+**Click an image** to open it over the whole window at its own resolution
+(`crates/markdown_view/src/viewer.rs`), or use the `⤢` button in its corner
+(shown on hover; the only way in for a linked image, whose click follows the
+link). Images under 120x80 have neither. Wheel, pinch, `+` / `-` zoom, `0`
+fits, `1` is 100 % (one image pixel per logical pixel), double click switches
+between the two, drag moves, `Left` / `Right` go through the document's images,
+`Esc` or a click beside the image closes. The original is decoded on opening
+and freed on closing; sides over 8192 px are shrunk. Missing or unreadable: a short
 message instead. Try it: `samples/images/test.md`.
 
 ## Footnotes (Preview)

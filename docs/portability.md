@@ -82,6 +82,8 @@ can read it too. `set_base_dir(folder)` finds relative image paths.
 `MarkdownView::new(parse, style)` shows it and catches up
 on render; `scroll_to_anchor`, `selected_text`;
 it emits `PreviewEvent::LinkClicked(url)` and the host opens the link.
+Its image viewer covers the window by itself; the host only binds its keys
+(`VIEWER_KEY_CONTEXT`).
 
 Left to do: the scrollbar is gpui-component's (`Scrollbar` reads
 gpui-component's theme), and the column width, indents and text sizes are

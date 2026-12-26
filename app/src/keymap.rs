@@ -14,6 +14,8 @@ pub(crate) const WORKSPACE: &str = "Workspace";
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
 /// Set by the Preview (`mdi_markdown_view`).
 const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
+/// An image opened from the Preview.
+const VIEWER: &str = main_area::markdown_view::VIEWER_KEY_CONTEXT;
 /// The help palette's filter field.
 const HELP: &str = crate::help::INPUT_CONTEXT;
 
@@ -84,5 +86,16 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-home", preview::ScrollToTop, Some(PREVIEW)),
         KeyBinding::new("end", preview::ScrollToBottom, Some(PREVIEW)),
         KeyBinding::new("ctrl-end", preview::ScrollToBottom, Some(PREVIEW)),
+        KeyBinding::new("escape", preview::CloseImage, Some(VIEWER)),
+        KeyBinding::new("right", preview::NextImage, Some(VIEWER)),
+        KeyBinding::new("left", preview::PreviousImage, Some(VIEWER)),
+        KeyBinding::new("+", preview::ZoomIn, Some(VIEWER)),
+        KeyBinding::new("=", preview::ZoomIn, Some(VIEWER)),
+        KeyBinding::new("ctrl-=", preview::ZoomIn, Some(VIEWER)),
+        KeyBinding::new("-", preview::ZoomOut, Some(VIEWER)),
+        KeyBinding::new("ctrl--", preview::ZoomOut, Some(VIEWER)),
+        KeyBinding::new("0", preview::ZoomFit, Some(VIEWER)),
+        KeyBinding::new("ctrl-0", preview::ZoomFit, Some(VIEWER)),
+        KeyBinding::new("1", preview::ZoomActualSize, Some(VIEWER)),
     ]);
 }

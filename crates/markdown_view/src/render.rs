@@ -108,6 +108,10 @@ impl Render for MarkdownView {
             .on_action(scroll::<ScrollToTop>(Scroll::Top, cx))
             .on_action(scroll::<ScrollToBottom>(Scroll::Bottom, cx))
             .child(items)
+            // Over the whole window, wherever the Preview is in it.
+            .children(self.viewer.clone().map(|viewer| {
+                deferred(anchored().position(Point::default()).child(viewer)).with_priority(1)
+            }))
             .child(
                 div()
                     .absolute()
@@ -532,7 +536,12 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
                 .when(!lone, |d| d.w(px(*width as f32)).max_w_full())
                 // Not decoded (yet, or any more): an empty frame.
                 .when(pixels.is_none(), |d| d.bg(p.code_background))
-                .children(pixels.clone().map(|pixels| img(pixels).size_full()))
+                // (GPUI animates only images with an id.)
+                .children(
+                    pixels
+                        .clone()
+                        .map(|pixels| img(pixels).id("pixels").size_full()),
+                )
         }
         // A lone image's alt text is already its caption.
         Shown::Loading => div()
@@ -555,7 +564,22 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
                 this.update(cx, |this, cx| this.link_clicked(&url, cx)).ok();
             })
         }
+        None if viewable(shown) => {
+            let (this, block) = (t.this.clone(), t.block);
+            el.cursor_pointer().on_click(move |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    if !this.has_selection() {
+                        this.open_image(block, k, window, cx);
+                    }
+                })
+                .ok();
+            })
+        }
         None => el,
+    };
+    let el = match viewable(shown) {
+        true => el.relative().group(IMAGE_GROUP).child(expand_button(k, t)),
+        false => el,
     };
     if image.title.is_empty() {
         return el.into_any_element();
@@ -567,6 +591,43 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
         Popup::build(style.clone(), cx, move || title.clone().into_any_element())
     })
     .into_any_element()
+}
+
+const IMAGE_GROUP: &str = "markdown-image";
+
+/// Large enough to be worth opening (not a badge or an icon), and to hold
+/// the button.
+fn viewable(shown: &Shown) -> bool {
+    matches!(shown, Shown::Sized { width, height, .. } if *width >= 120 && *height >= 80)
+}
+
+/// Shown in the image's corner while the mouse is over it: opens it, also
+/// when a click on the image follows its link.
+fn expand_button(k: usize, t: &Texts) -> impl IntoElement {
+    let (this, block) = (t.this.clone(), t.block);
+    div()
+        .id("expand")
+        .debug_selector(move || format!("expand-{block}-{k}"))
+        .absolute()
+        .top_2()
+        .right_2()
+        .px_2()
+        .rounded_md()
+        .border_1()
+        .border_color(t.p.border)
+        .bg(t.p.popup_background)
+        .text_color(t.p.text)
+        .cursor_pointer()
+        .invisible()
+        .group_hover(IMAGE_GROUP, |s| s.visible())
+        // Neither a text selection nor the image's link.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            this.update(cx, |this, cx| this.open_image(block, k, window, cx))
+                .ok();
+        })
+        .child("⤢")
 }
 
 fn alt_or_src(image: &Image) -> String {

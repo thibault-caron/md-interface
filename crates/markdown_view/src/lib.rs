@@ -23,14 +23,16 @@
 mod doc;
 mod images;
 mod render;
+mod viewer;
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gpui_kit::*;
 use mdi_markdown::Parsed;
-use mdi_markdown::selection::TextPos;
+use mdi_markdown::{model::BlockKind, selection::TextPos};
 
 pub use doc::SharedParse;
+pub use viewer::VIEWER_KEY_CONTEXT;
 
 /// Key context of the preview: bind [`actions`] in it.
 pub const KEY_CONTEXT: &str = "MarkdownPreview";
@@ -39,7 +41,8 @@ const LINE_SCROLL: f32 = 40.;
 
 pub mod actions {
     //! What the preview does on keys; the host binds keys to them in
-    //! [`KEY_CONTEXT`](crate::KEY_CONTEXT).
+    //! [`KEY_CONTEXT`](crate::KEY_CONTEXT); from `CloseImage` on, in
+    //! [`VIEWER_KEY_CONTEXT`](crate::VIEWER_KEY_CONTEXT).
     gpui_kit::actions!(
         markdown_view,
         [
@@ -51,6 +54,13 @@ pub mod actions {
             PageDown,
             ScrollToTop,
             ScrollToBottom,
+            CloseImage,
+            NextImage,
+            PreviousImage,
+            ZoomIn,
+            ZoomOut,
+            ZoomFit,
+            ZoomActualSize,
         ]
     );
 }
@@ -101,6 +111,8 @@ pub struct MarkdownView {
     pending_scroll: Option<PendingScroll>,
     /// Shared with the list's row builder.
     images: Rc<RefCell<images::Images>>,
+    /// An image opened over the window.
+    viewer: Option<Entity<viewer::ImageViewer>>,
 }
 
 impl EventEmitter<PreviewEvent> for MarkdownView {}
@@ -127,6 +139,7 @@ impl MarkdownView {
             dragging: false,
             pending_scroll: None,
             images: images::Images::new(cx.weak_entity(), cx),
+            viewer: None,
         }
     }
 
@@ -297,6 +310,46 @@ impl MarkdownView {
         }
     }
 
+    /// Opens image `k` of block `block` over the window; the arrows go
+    /// through all the document's images.
+    fn open_image(&mut self, block: usize, k: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.dragging = false;
+        let (mut items, mut ix) = (Vec::new(), None);
+        self.doc.read(|p| {
+            for b in p.blocks() {
+                let BlockKind::Image(images) = &b.kind else {
+                    continue;
+                };
+                if b.ix == block {
+                    ix = (k < images.len()).then_some(items.len() + k);
+                }
+                items.extend(images.iter().map(|i| viewer::Item {
+                    src: i.src.to_string(),
+                    alt: i.alt.to_string(),
+                }));
+            }
+        });
+        let Some(ix) = ix else {
+            return;
+        };
+        let known = self.images.borrow().known(&items[ix].src);
+        let base = self.base_dir();
+        let viewer = cx.new(|cx| viewer::ImageViewer::new(items, ix, base, known, window, cx));
+        cx.subscribe_in(
+            &viewer,
+            window,
+            |this, _, _: &viewer::Closed, window, cx| {
+                this.viewer = None;
+                window.focus(&this.focus, cx);
+                cx.notify();
+            },
+        )
+        .detach();
+        window.focus(&viewer.focus_handle(cx), cx);
+        self.viewer = Some(viewer);
+        cx.notify();
+    }
+
     /// A footnote reference (`to_definition`) or a definition's label was
     /// clicked: scrolls to the other end. Nothing if it isn't written.
     fn footnote_clicked(&mut self, label: &str, to_definition: bool, cx: &mut Context<Self>) {
@@ -328,6 +381,9 @@ impl MarkdownView {
     }
 
     fn scroll(&mut self, action: Scroll, cx: &mut Context<Self>) {
+        if self.viewer.is_some() {
+            return; // The document is behind it.
+        }
         let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
         match action {
             Scroll::Line(n) => self.list.scroll_by(px(LINE_SCROLL) * n),
