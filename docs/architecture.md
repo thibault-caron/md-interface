@@ -209,7 +209,8 @@ shared and the main area only. The panels' `#[cfg(feature = ...)]` lines
 live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`
 (their keys), plus the UI tests of the panels (`app/src/ui_tests.rs`), which is why feature crates must never depend on each other.
 Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
-task lists, strikethrough), on by default.
+task lists, strikethrough, footnotes) and `html` (`<details>`, `<kbd>`,
+`<a id>`..., comments hidden), both on by default.
 
 Today the panels are tiny, so leaving them out saves little: most of the build
 time and binary size is GPUI. That changes once the terminal (`alacritty_terminal`)

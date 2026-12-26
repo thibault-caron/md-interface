@@ -16,7 +16,7 @@ use std::{
     cmp::Reverse,
     collections::HashMap,
     fs::File,
-    io::{BufReader, Seek as _},
+    io::BufReader,
     path::{Path, PathBuf},
     rc::{Rc, Weak},
     sync::Arc,
@@ -447,13 +447,19 @@ fn open(path: &Path) -> Result<File, String> {
     File::open(path).map_err(|e| io_error(path, e))
 }
 
-/// The image's size, oriented (a phone photo taken upright is taller than
-/// wide even if stored sideways). Decodes nothing.
-fn probe(path: &Path, svg: &SvgRenderer) -> Result<(u32, u32), String> {
+/// The file's reader (at its start) and format; `None`: not a raster image.
+type Raster = (ImageReader<BufReader<File>>, ImageFormat);
+fn raster(path: &Path) -> Result<Option<Raster>, String> {
     let reader = ImageReader::new(BufReader::new(open(path)?))
         .with_guessed_format()
         .map_err(|e| io_error(path, e))?;
-    let (width, height) = if reader.format().is_some() {
+    Ok(reader.format().map(|format| (reader, format)))
+}
+
+/// The image's size, oriented (a phone photo taken upright is taller than
+/// wide even if stored sideways). Decodes nothing.
+fn probe(path: &Path, svg: &SvgRenderer) -> Result<(u32, u32), String> {
+    let (width, height) = if let Some((reader, _)) = raster(path)? {
         let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
         let (w, h) = decoder.dimensions();
         use image::metadata::Orientation::*;
@@ -493,25 +499,19 @@ fn io_error(path: &Path, e: std::io::Error) -> String {
 /// (only the first if they would not fit the budget).
 fn decode(path: &Path, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage>, String> {
     let err = |e: image::ImageError| e.to_string();
-    let mut file = BufReader::new(open(path)?);
-    let format = ImageReader::new(&mut file)
-        .with_guessed_format()
-        .map_err(|e| io_error(path, e))?
-        .format();
-    let Some(format) = format else {
+    let Some((reader, format)) = raster(path)? else {
         let width = probe(path, svg)?.0;
         // Sharp at any scale factor: may be drawn past its own size.
         return render_svg(path, target as f32 / width as f32, svg);
     };
-    file.rewind().map_err(|e| io_error(path, e))?;
     let frames = match format {
         ImageFormat::Gif => {
-            let decoder = GifDecoder::new(file).map_err(err)?;
+            let decoder = GifDecoder::new(reader.into_inner()).map_err(err)?;
             check_size(&decoder)?;
             animation(decoder.into_frames(), target)?
         }
         ImageFormat::WebP => {
-            let decoder = WebPDecoder::new(file).map_err(err)?;
+            let decoder = WebPDecoder::new(reader.into_inner()).map_err(err)?;
             check_size(&decoder)?;
             match decoder.has_animation() {
                 true => animation(decoder.into_frames(), target)?,
@@ -519,7 +519,6 @@ fn decode(path: &Path, target: u32, svg: &SvgRenderer) -> Result<Arc<RenderImage
             }
         }
         _ => {
-            let reader = ImageReader::with_format(file, format);
             vec![still(reader.into_decoder().map_err(err)?, target)?]
         }
     };
@@ -535,7 +534,7 @@ pub(crate) fn decode_original(
     svg: &SvgRenderer,
 ) -> Result<((u32, u32), Arc<RenderImage>), String> {
     let (width, height) = probe(path, svg)?;
-    if !is_raster(path)? {
+    if raster(path)?.is_none() {
         let fill = (window.width / width as f32).min(window.height / height as f32);
         let image = render_svg(
             path,
@@ -546,11 +545,6 @@ pub(crate) fn decode_original(
         return Ok(((size.width.0 as u32, size.height.0 as u32), image));
     }
     Ok(((width, height), decode(path, width, svg)?))
-}
-
-fn is_raster(path: &Path) -> Result<bool, String> {
-    let reader = ImageReader::new(BufReader::new(open(path)?)).with_guessed_format();
-    Ok(reader.map_err(|e| io_error(path, e))?.format().is_some())
 }
 
 /// Refuses an image that would take more than [`MAX_DECODED`]: a small file

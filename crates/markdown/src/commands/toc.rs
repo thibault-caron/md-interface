@@ -35,8 +35,12 @@ pub fn toc(text: &str, selection: Range<usize>) -> Transaction {
         {
             continue;
         }
-        let title = strip_comments(&block.inlines.text);
-        let title = title.trim().replace('[', "\\[").replace(']', "\\]");
+        let title = block
+            .inlines
+            .text
+            .trim()
+            .replace('[', "\\[")
+            .replace(']', "\\]");
         entries.push((level, format!("[{title}](#{id})")));
     }
     let min = entries.iter().map(|&(level, _)| level).min().unwrap_or(1);
@@ -72,18 +76,6 @@ pub fn toc(text: &str, selection: Range<usize>) -> Transaction {
     let insert = format!("{before}{START}{body}{END}{after}");
     let cursor = at + insert.len();
     Transaction::new(vec![Edit::new(at..at, insert)]).with_selection(cursor..cursor)
-}
-
-/// `s` without `<!-- ... -->` comments.
-fn strip_comments(s: &str) -> String {
-    let mut out = String::new();
-    let mut rest = s;
-    while let Some(i) = rest.find("<!--") {
-        out.push_str(&rest[..i]);
-        rest = rest[i..].find("-->").map_or("", |j| &rest[i + j + 3..]);
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]

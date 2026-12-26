@@ -15,8 +15,8 @@ would end up duplicating code.
 ### Crate (`crates/markdown`, crate name `mdi_markdown`)
 
 Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark),
-`incremental.rs`, `selection.rs`, `anchor.rs` and `footnotes.rs`; `extensions/` is planned (lint is its own
-crate, `mdi_lint`). The crate name
+`incremental.rs`, `selection.rs`, `anchor.rs`, `footnotes.rs`, `html.rs`
+and `inline_tags.rs` (lint is its own crate, `mdi_lint`). The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
 Dependencies: only `mdi_text` (edits), `pulldown-cmark`, `sum_tree`
 (the parse's storage) and `rayon` (big files parsed on all cores), no GPUI, so
@@ -37,12 +37,7 @@ crates/markdown/src/
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── footnotes.rs      # find notes and references, next number
-├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
-└── extensions/
-    ├── gfm/          # GitHub group (see below)
-    ├── html.rs       # allowlisted HTML tags (see "HTML" below)
-    ├── math.rs       # low priority
-    └── wikilinks.rs  # low priority
+└── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
 ```
 
 - **`model`** is the flat block list (each block with its inlines) shared
@@ -84,21 +79,19 @@ crates/markdown/src/
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
   positions to `TextPos` through GPUI's text layouts.
-- **Extensions** hook into the parser and add node types. The views
-  (`mdi_markdown_view`, later Live) know how to draw them. A view never depends on which flavor is
-  active, only on which node types it gets.
-- **A flavor is just a named set of extensions**, e.g.
-  `Flavor::CommonMark` (none) or `Flavor::Gfm` (the `gfm` group). It could later
-  become a setting (`"markdown_flavor": "gfm"`).
+- **An extension** is a parser option, its node types in the model, and a
+  module of its own if it needs one (`footnotes.rs`, `html.rs`). The views
+  (`mdi_markdown_view`, later Live) know how to draw the node types; they
+  never ask which extensions are on.
 
 ### Extension groups
 
 | Group | Contents | Priority |
 |---|---|---|
 | base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML shown as text | first |
-| `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, autolinks, footnotes, alerts `> [!NOTE]` | right after base |
-| `html` | a short allowlist of tags rendered: `<details>`/`<summary>`, comments hidden, `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>` (see below) | right after lint (roadmap step 5) |
-| `frontmatter` | YAML block at the top of the file, shown folded | medium |
+| `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, footnotes, *not yet:* alerts `> [!NOTE]`, bare-URL autolinks | done |
+| `html` | a short allowlist of tags rendered: `<details>`/`<summary>`, comments hidden, `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>` (see below) | done |
+| front matter (always on) | YAML or TOML block at the top of the file, shown as a code block | done |
 | `math` | `$inline$` and `$$block$$` | low |
 | `wikilinks` | Obsidian-style `[[page]]` and `[[page\|label]]` | low |
 
@@ -168,10 +161,10 @@ renders the section elsewhere.
 
 ### Compile-time options
 
-Like the panels, each group except base is a Cargo feature of the `markdown`
-crate (`gfm`, `frontmatter`, `math`, `wikilinks`). The `app` crate passes them
-through (e.g. `app` feature `markdown-gfm = ["markdown/gfm"]`), so a build with
-only CommonMark is possible. `gfm` will be on by default.
+`gfm` and `html` are Cargo features of `mdi_markdown`, both on by default;
+front matter is always on. The app does not pass them through: a build
+without one needs `default-features = false` on `mdi_markdown` in the root
+`Cargo.toml`. `math` and `wikilinks` would be features too.
 
 ## Preview: staying fast on big files
 

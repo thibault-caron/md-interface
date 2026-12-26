@@ -18,13 +18,14 @@ Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
 stage 3's per-block cache on hold, 4-5 not needed now). Images in the
 Preview done ([features.md](features.md#images-preview)); footnotes
 done: Preview, hover pop-up, `Ctrl+Alt+F`
-([features.md](features.md#footnotes-preview)).
+([features.md](features.md#footnotes-preview)); a few HTML tags
+([features.md](features.md#html-preview)).
 
 Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. The fixes of the last review (its "Plan", see below).
+1. Switching modes keeps the place in the file.
 2. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.
 
@@ -50,4 +51,4 @@ shows the branch; only Source mode edits.
 
 At ~22,100 lines of Rust or before Live mode, whichever comes first
 ([code-review.md](code-review.md)). Last: 2026-12-26,
-plan steps 1-2 of 4 done: `history/checkpoint-report-2026-12-26-html.md`.
+plan done: `history/checkpoint-report-2026-12-26-html.md`.

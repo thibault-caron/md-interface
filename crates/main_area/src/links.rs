@@ -18,7 +18,7 @@ impl MainArea {
                     .update(cx, |view, _| view.scroll_to_anchor(&percent_decode(anchor)))
             });
             if !found {
-                self.error = Some(format!("No heading for the link {url}").into());
+                self.error = Some(format!("Nothing to go to for the link {url}").into());
             }
             cx.notify();
             return;

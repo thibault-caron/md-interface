@@ -173,8 +173,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links, nested lists, tasks, ordered
   lists, quotes, code blocks, tables (with alignment), rules; `<br>`,
-  `<br/>`, `<br />` break the line (other inline HTML is shown as
-  written). Front
+  `<br/>`, `<br />` break the line (other tags: [HTML](#html-preview)). Front
   matter (YAML `---` or TOML `+++`, only at the very start of the file,
   `mdi_markdown::front_matter`) is shown as a code block, colored as one
   in Source, left out of the outline and of lint. The first
@@ -191,7 +190,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   table cells (double-click: word, triple-click: paragraph/cell,
   `Shift`+click: extend); `Ctrl+C` (or `Ctrl+Insert`) copies it as plain text (tabs between
   cells), `Ctrl+A` selects all; on Linux the selection is also the primary
-  selection. Links open on click: `#heading` scrolls to it (GitHub anchors),
+  selection. Links open on click: `#heading` or an HTML `id` scrolls to it (GitHub anchors),
   `http(s)`/`mailto` go to the system, relative files open in a tab
   (`other.md#heading` too). Keys: arrows, `PageUp`/`PageDown`,
   `Space`/`Shift+Space`, `Home`/`End` (or `Ctrl+Home`/`Ctrl+End`).

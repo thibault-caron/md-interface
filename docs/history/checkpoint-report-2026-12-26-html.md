@@ -86,29 +86,29 @@ Sections, per key: 1,000 in a file 0.2 ms, 10,000 2.7 ms.
 
 ## Less code (~65 lines, estimate; H6 not counted)
 
-- **C1** [ ] `blocks.rs`: `defs`, `targets`, `lists`, `all_marks` repeat one
+- **C1** [x] `blocks.rs`: `defs`, `targets`, `lists`, `all_marks` repeat one
   chunk walk (~18).
-- **C2** [ ] `images.rs`: format detection three times (~12).
-- **C3** [ ] `html.rs`: tag names to styles in three places (~10).
-- **C4** [ ] `toc.rs` `strip_comments`: comments are gone from headings
+- **C2** [x] `images.rs`: format detection three times (~12).
+- **C3** [x] `html.rs`: tag names to styles in three places (~10).
+- **C4** [x] `toc.rs` `strip_comments`: comments are gone from headings
   already (~12).
-- **C5** [ ] `is_line_break`: `<br class="x">` differs in titles; use the tag
+- **C5** [x] `is_line_break`: `<br class="x">` differs in titles; use the tag
   scanner (~6).
-- **C6** [ ] `text_between` is only called by tests; `base_dir`,
+- **C6** [x] `text_between` is only called by tests; `base_dir`,
   `has_selection`, `slug`, `is_named` need not be public.
 
 ## Structure and docs
 
 Dependency, portability and licence rules hold; no theme reads in the Preview.
 
-- **D1** [ ] `parser.md`: `app` does not pass `gfm`/`html` through; `Flavor`,
+- **D1** [x] `parser.md`: `app` does not pass `gfm`/`html` through; `Flavor`,
   `extensions/`, the `frontmatter` row are out of date.
-- **D2** [ ] `architecture.md` and `markdown/Cargo.toml`: name `html`, and
+- **D2** [x] `architecture.md` and `markdown/Cargo.toml`: name `html`, and
   footnotes in `gfm`.
-- **D3** [ ] `features.md`: "other inline HTML is shown as written"; `#links`
+- **D3** [x] `features.md`: "other inline HTML is shown as written"; `#links`
   also reach HTML ids. README and `development.md`: name the HTML sample.
-- **D4** [ ] `roadmap.md`: a leftover list number under step 3.
-- **D5** [ ] Comments: `mark_fences`, `scroll_to_anchor`, the footnote pop-up
+- **D4** [x] `roadmap.md`: a leftover list number under step 3.
+- **D5** [x] Comments: `mark_fences`, `scroll_to_anchor`, the footnote pop-up
   test; "No heading for the link" also covers ids.
 
 ## Fine

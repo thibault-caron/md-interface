@@ -14,7 +14,8 @@ rayon.workspace = true
 
 [features]
 default = ["gfm", "html"]
-# GitHub extensions: tables, task lists, strikethrough.
+# GitHub extensions: tables, task lists, strikethrough, footnotes.
 gfm = []
-# A few HTML tags rendered: <details> sections, comments hidden.
+# A few HTML tags rendered: <details>, <kbd>, <sub>, <sup>, <a id>;
+# comments hidden.
 html = []

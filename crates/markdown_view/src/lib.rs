@@ -160,7 +160,7 @@ impl MarkdownView {
         }
     }
 
-    pub fn base_dir(&self) -> Option<PathBuf> {
+    fn base_dir(&self) -> Option<PathBuf> {
         self.images.borrow().base().map(Into::into)
     }
 
@@ -247,8 +247,8 @@ impl MarkdownView {
         }
     }
 
-    /// Scrolls to the heading `anchor` (GitHub style, without `#`, already
-    /// percent-decoded) points to; `false` if none. Before the first parse
+    /// Scrolls to the heading or HTML id `anchor` (GitHub style, without `#`,
+    /// already percent-decoded) points to; `false` if none. Before the first parse
     /// is done, remembers it and returns `true`.
     pub fn scroll_to_anchor(&mut self, anchor: &str) -> bool {
         self.catch_up();
@@ -294,7 +294,7 @@ impl MarkdownView {
         (a != b).then(|| if a <= b { (a, b) } else { (b, a) })
     }
 
-    pub fn has_selection(&self) -> bool {
+    fn has_selection(&self) -> bool {
         self.ordered_selection().is_some()
     }
 
@@ -303,7 +303,7 @@ impl MarkdownView {
         let (a, b) = self.ordered_selection()?;
         let folds = &self.folds;
         let shown = |ix| folds.is_shown(ix);
-        Some(self.parsed().text_between_shown(a, b, shown))
+        Some(self.parsed().text_between(a, b, shown))
     }
 
     fn mouse_down(
@@ -532,8 +532,6 @@ mod footnote_tests {
         text.push_str("[^note]: The **far** note.\n\n    Its second paragraph.\n");
         let parse = SharedParse::default();
         cx.update(|cx| {
-            // The pop-up uses the kit's theme.
-            gpui_kit::init(cx);
             assert!(parse.sync(text, cx, |_| {}));
         });
         let (_view, cx) =

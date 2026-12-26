@@ -37,7 +37,7 @@ pub struct Rule {
 
 impl Rule {
     /// Whether `key` is the rule's ID or one of its aliases (any case).
-    pub fn is_named(&self, key: &str) -> bool {
+    pub(crate) fn is_named(&self, key: &str) -> bool {
         std::iter::once(&self.id)
             .chain(self.aliases)
             .any(|name| key.eq_ignore_ascii_case(name))

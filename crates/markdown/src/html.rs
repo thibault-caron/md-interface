@@ -30,8 +30,8 @@ pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
     let mut at = 0;
     while let Some((start, tag)) = next_tag(text, at) {
         at = start;
-        let is_summary = is_any(tag.name, &["summary"]);
-        if !is_summary && !is_any(tag.name, &["details"]) {
+        let is_summary = tag.is("summary");
+        if !is_summary && !tag.is("details") {
             at += tag.len;
             continue;
         }
@@ -80,6 +80,11 @@ fn has_tags(text: &str) -> bool {
         .next()
         .unwrap_or_default();
     cfg!(feature = "html") && !other && !is_any(first, &["pre", "script", "style", "textarea"])
+}
+
+/// `<br>`, `<br/>`, `<br class="x">`.
+pub(crate) fn is_line_break(s: &str) -> bool {
+    tag_at(s).is_some_and(|t| t.is("br") && !t.closing)
 }
 
 /// The first tag from byte `at` on, and where it starts; not in comments
@@ -136,8 +141,8 @@ pub(crate) enum Inline {
     Raw,
     Comment,
     Open(Inlined),
-    /// Closes a tag that this tells.
-    Close(fn(Inlined) -> bool),
+    /// (`Anchor`: a `Target` too.)
+    Close(Inlined),
 }
 
 pub(crate) fn inline(s: &str) -> InlineHtml {
@@ -156,22 +161,26 @@ pub(crate) fn inline(s: &str) -> InlineHtml {
         return out;
     };
     out.id = tag.id();
-    let is = |name| tag.name.eq_ignore_ascii_case(name);
-    out.kind = match tag.closing {
-        true if is("details") => Inline::End(BlockKind::DetailsEnd),
-        true if is("summary") => Inline::End(BlockKind::SummaryEnd),
-        true if is("a") => Inline::Close(|t| matches!(t, Inlined::Target | Inlined::Anchor)),
-        true if is("kbd") => Inline::Close(|t| t == Inlined::Kbd),
-        true if is("sub") => Inline::Close(|t| t == Inlined::Sub),
-        true if is("sup") => Inline::Close(|t| t == Inlined::Sup),
-        false if tag.is_target() => Inline::Open(Inlined::Target),
-        false if is("a") => Inline::Open(Inlined::Anchor),
-        false if is("kbd") => Inline::Open(Inlined::Kbd),
-        false if is("sub") => Inline::Open(Inlined::Sub),
-        false if is("sup") => Inline::Open(Inlined::Sup),
+    out.kind = match (tag.closing, rendered(tag.name)) {
+        (true, _) if tag.is("details") => Inline::End(BlockKind::DetailsEnd),
+        (true, _) if tag.is("summary") => Inline::End(BlockKind::SummaryEnd),
+        (true, Some(rendered)) => Inline::Close(rendered),
+        (false, _) if tag.is_target() => Inline::Open(Inlined::Target),
+        (false, Some(rendered)) => Inline::Open(rendered),
         _ => Inline::Raw,
     };
     out
+}
+
+fn rendered(name: &str) -> Option<Inlined> {
+    let all = [
+        ("a", Inlined::Anchor),
+        ("kbd", Inlined::Kbd),
+        ("sub", Inlined::Sub),
+        ("sup", Inlined::Sup),
+    ];
+    let found = all.iter().find(|(n, _)| name.eq_ignore_ascii_case(n))?;
+    Some(found.1)
 }
 
 fn push_raw(pieces: &mut Vec<Piece>, text: &str, range: Range<usize>) {
@@ -194,7 +203,7 @@ fn summary(text: &str) -> Option<(usize, Inlines)> {
     while let Some(len) = comment_len(rest) {
         rest = rest[len..].trim_start();
     }
-    let tag = tag_at(rest).filter(|t| !t.closing && is_any(t.name, &["summary"]))?;
+    let tag = tag_at(rest).filter(|t| !t.closing && t.is("summary"))?;
     let (end, title) = title(text, text.len() - rest.len() + tag.len);
     (!title.text.trim().is_empty()).then(|| (end, title.finish()))
 }
@@ -215,19 +224,17 @@ fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
         } else if let Some(tag) = tag_at(rest) {
             at += tag.len;
             if tag.closing {
-                if is_any(tag.name, &["summary"]) {
+                if tag.is("summary") {
                     break;
                 }
                 let open = |(n, ..): &(&str, Style, usize)| n.eq_ignore_ascii_case(tag.name);
                 if let Some(i) = styles.iter().rposition(open) {
                     let (_, _, from) = styles.remove(i);
-                    match () {
-                        _ if is_any(tag.name, &["sub"]) => out.render(Inlined::Sub, from..from),
-                        _ if is_any(tag.name, &["sup"]) => out.render(Inlined::Sup, from..from),
-                        _ => {}
+                    if let Some(script @ (Inlined::Sub | Inlined::Sup)) = rendered(tag.name) {
+                        out.render(script, from..from);
                     }
                 }
-            } else if is_any(tag.name, &["br"]) {
+            } else if tag.is("br") {
                 push_text(&mut out, " ", Style::PLAIN);
             } else {
                 styles.push((tag.name, style_of(tag.name), out.text.len()));
@@ -319,6 +326,10 @@ struct Tag<'a> {
 }
 
 impl Tag<'_> {
+    fn is(&self, name: &str) -> bool {
+        self.name.eq_ignore_ascii_case(name)
+    }
+
     /// Names and values (quotes removed; empty if there is none).
     fn attributes(&self) -> impl Iterator<Item = (&str, &str)> {
         let mut rest = self.attributes;
@@ -360,14 +371,14 @@ impl Tag<'_> {
 
     /// What `#links` call it: its `id`, or the `name` of an `<a>`.
     fn id(&self) -> Option<Box<str>> {
-        let name = || self.attribute("name").filter(|_| is_any(self.name, &["a"]));
+        let name = || self.attribute("name").filter(|_| self.is("a"));
         let id = self.attribute("id").or_else(name)?;
         (!self.closing && !id.is_empty()).then(|| unescape(id).into())
     }
 
     /// `<a id="x">`, not a link: nothing to show.
     fn is_target(&self) -> bool {
-        is_any(self.name, &["a"]) && !self.has_attribute("href") && self.id().is_some()
+        self.is("a") && !self.has_attribute("href") && self.id().is_some()
     }
 }
 
@@ -438,7 +449,7 @@ pub(crate) fn is_blank(text: &str) -> bool {
                 target = true;
                 tag.len
             }
-            (_, Some(tag)) if target && tag.closing && is_any(tag.name, &["a"]) => tag.len,
+            (_, Some(tag)) if target && tag.closing && tag.is("a") => tag.len,
             _ => return rest.is_empty(),
         };
         rest = rest[len..].trim_start();

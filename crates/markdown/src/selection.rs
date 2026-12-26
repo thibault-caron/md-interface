@@ -69,18 +69,9 @@ impl Parsed {
     /// The rendered text between two places, as plain text: blocks on their
     /// own lines (a blank line between paragraphs, not between list items),
     /// table cells separated by tabs. List markers are not included.
-    pub fn text_between(&self, a: TextPos, b: TextPos) -> String {
-        self.text_between_shown(a, b, |_| true)
-    }
-
-    /// [`Self::text_between`] with only the blocks (by index) that `shown`
-    /// tells: not those of folded sections.
-    pub fn text_between_shown(
-        &self,
-        a: TextPos,
-        b: TextPos,
-        shown: impl Fn(usize) -> bool,
-    ) -> String {
+    /// Only the blocks (by index) that `shown` tells: not those of folded
+    /// sections.
+    pub fn text_between(&self, a: TextPos, b: TextPos, shown: impl Fn(usize) -> bool) -> String {
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
         let mut out = String::new();
         let mut prev: Option<&Block> = None;
@@ -213,6 +204,10 @@ mod tests {
     use super::*;
     use crate::parse;
 
+    fn copied(doc: &Parsed, a: TextPos, b: TextPos) -> String {
+        doc.text_between(a, b, |_| true)
+    }
+
     fn p(block: usize, cell: usize, offset: usize) -> TextPos {
         TextPos::new(block, cell, offset)
     }
@@ -220,11 +215,11 @@ mod tests {
     #[test]
     fn copies_across_blocks() {
         let doc = parse("# Title\n\nSome **bold** text.\n\n- one\n- two\n");
-        assert_eq!(doc.text_between(p(0, 0, 2), p(1, 0, 4)), "tle\n\nSome");
-        assert_eq!(doc.text_between(p(2, 0, 0), p(3, 0, 3)), "one\ntwo");
+        assert_eq!(copied(&doc, p(0, 0, 2), p(1, 0, 4)), "tle\n\nSome");
+        assert_eq!(copied(&doc, p(2, 0, 0), p(3, 0, 3)), "one\ntwo");
         // Reversed ends give the same text.
-        assert_eq!(doc.text_between(p(1, 0, 4), p(0, 0, 2)), "tle\n\nSome");
-        let all = doc.text_between(TextPos::default(), doc.end_pos());
+        assert_eq!(copied(&doc, p(1, 0, 4), p(0, 0, 2)), "tle\n\nSome");
+        let all = copied(&doc, TextPos::default(), doc.end_pos());
         assert_eq!(all, "Title\n\nSome bold text.\n\none\ntwo");
     }
 
@@ -232,8 +227,8 @@ mod tests {
     fn copies_table_cells() {
         let doc = parse("| a | b |\n|---|---|\n| c | d |\n");
         assert_eq!(doc.end_pos(), p(0, 3, 1));
-        assert_eq!(doc.text_between(p(0, 0, 0), doc.end_pos()), "a\tb\nc\td");
-        assert_eq!(doc.text_between(p(0, 1, 0), p(0, 2, 1)), "b\nc");
+        assert_eq!(copied(&doc, p(0, 0, 0), doc.end_pos()), "a\tb\nc\td");
+        assert_eq!(copied(&doc, p(0, 1, 0), p(0, 2, 1)), "b\nc");
     }
 
     #[test]

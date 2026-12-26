@@ -69,11 +69,15 @@ impl InlinesBuf {
         self.tags.push(OpenTag { tag, at });
     }
 
-    /// Closes the last open tag that `is` tells. `false`: the closing tag
+    /// Closes the last open `tag` (`Anchor`: or `Target`). `false`: the closing tag
     /// is to be shown as written. Text before `fixed` must not change
     /// after it was added: someone holds positions there.
-    pub(crate) fn close_tag(&mut self, is: impl Fn(Tag) -> bool, fixed: usize) -> bool {
-        let Some(i) = self.tags.iter().rposition(|t| is(t.tag)) else {
+    pub(crate) fn close_tag(&mut self, closed: Tag, fixed: usize) -> bool {
+        let Some(i) = self
+            .tags
+            .iter()
+            .rposition(|t| t.tag == closed || (t.tag, closed) == (Tag::Target, Tag::Anchor))
+        else {
             return false;
         };
         // Those opened in it stay text.

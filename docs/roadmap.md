@@ -23,7 +23,7 @@
    as caption, title as tooltip.
    Click to open at full resolution *(done)*; in Live mode the same corner
    button, as a click there places the cursor.
-   4. Later: URLs (HTTP client + disk cache), reload on file change,
+   Later: URLs (HTTP client + disk cache), reload on file change,
    `![[pic.png]]` embeds, `<img>`. Formats: PNG, JPEG,
    GIF, WebP, SVG come with GPUI (the `image` crate with those features
    and `usvg` are already built). JPEG XL needs a decoder: `jxl-oxide`
@@ -76,6 +76,11 @@
       `Enter`, `Left`/`Right` to fold).
    4. Later: drag a heading to move its section, promote/demote a section
       (`HeadingUp`/`HeadingDown` on the whole section), Live mode.
+   **Same place when switching modes** (decided 2026-12-26, before the
+   docks): the view switched to shows the same block at its top. Cheap and
+   simple before exact: nothing runs while scrolling, only at the switch.
+   No split view: switching (and later Live mode) serves that need with
+   the whole width.
    **Resizable docks** (with the outline work; proposed 2026-12-26): drag
    the edge of the left, right or bottom dock (`core/src/dock.rs`, fixed
    at 260 / 240 px today). Smallest and largest size, double-click on the
@@ -132,8 +137,7 @@ All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
 context menus on the panels (file tree, git, terminal), the tab bar and
 the editor/preview (cut/copy/paste, markdown commands, ...);
 file watching (size+mtime first, then an
-xxh3 hash of the content to ignore same-content changes and our own saves), scroll
-sync between modes, settings reload on save, multiple cursors, find/replace,
+xxh3 hash of the content to ignore same-content changes and our own saves), settings reload on save, multiple cursors, find/replace,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
 list commands without a shortcut (a hand-written list, the step to a
 full command palette).

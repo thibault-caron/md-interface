@@ -539,29 +539,28 @@ impl Parsed {
         .filter(move |m| m.range.end > from)
     }
 
-    /// The link definitions, in order, with the offset where each starts.
-    pub(crate) fn defs(&self) -> impl Iterator<Item = (usize, &RefDef)> {
-        let mut c = self.tree.filter::<_, Pos>((), |s: &Summary| s.defs > 0);
+    /// The chunks that `has` tells (of them, or of several together), with
+    /// the offset where each starts.
+    fn chunks(&self, has: fn(&Summary) -> bool) -> impl Iterator<Item = (usize, &Chunk)> {
+        let mut c = self.tree.filter::<_, Pos>((), has);
         c.next();
         std::iter::from_fn(move || {
             let found = (c.start().bytes, c.item()?);
             c.next();
             Some(found)
         })
-        .flat_map(|(start, chunk)| chunk.defs.iter().map(move |d| (start + d.range.start, d)))
+    }
+
+    /// The link definitions, in order, with the offset where each starts.
+    pub(crate) fn defs(&self) -> impl Iterator<Item = (usize, &RefDef)> {
+        self.chunks(|s| s.defs > 0)
+            .flat_map(|(start, chunk)| chunk.defs.iter().map(move |d| (start + d.range.start, d)))
     }
 
     /// The ids of HTML tags (`id`, or an `<a>`'s `name`), in order, with the
     /// offset where each tag starts. None without the `html` feature.
     pub fn targets(&self) -> impl Iterator<Item = (usize, &str)> {
-        let mut c = self.tree.filter::<_, Pos>((), |s: &Summary| s.targets > 0);
-        c.next();
-        std::iter::from_fn(move || {
-            let found = (c.start().bytes, c.item()?);
-            c.next();
-            Some(found)
-        })
-        .flat_map(|(start, chunk)| {
+        self.chunks(|s| s.targets > 0).flat_map(|(start, chunk)| {
             let targets = chunk.targets.iter();
             targets.map(move |(at, id)| (start + *at as usize, &**id))
         })
@@ -570,14 +569,7 @@ impl Parsed {
     /// The top-level lists outside block quotes, in order: from the first
     /// item's marker to the end of the last item's text.
     pub fn lists(&self) -> impl Iterator<Item = Range<usize>> + '_ {
-        let mut c = self.cursor();
-        c.next();
-        std::iter::from_fn(move || {
-            let found = (c.start().bytes, c.item()?);
-            c.next();
-            Some(found)
-        })
-        .flat_map(|(at, chunk)| {
+        self.chunks(|_| true).flat_map(|(at, chunk)| {
             let shift = move |p: u32| at + p as usize;
             chunk
                 .lists
@@ -588,14 +580,8 @@ impl Parsed {
 
     /// Every mark, in order.
     pub(crate) fn all_marks(&self) -> impl Iterator<Item = Mark> {
-        let mut c = self.cursor();
-        c.next();
-        std::iter::from_fn(move || {
-            let found = (c.start().bytes, c.item()?);
-            c.next();
-            Some(found)
-        })
-        .flat_map(|(start, chunk)| chunk.marks.iter().map(move |m| m.mark(start)))
+        self.chunks(|_| true)
+            .flat_map(|(start, chunk)| chunk.marks.iter().map(move |m| m.mark(start)))
     }
 
     /// The tree with blocks `first..end` replaced by `window`, the new text

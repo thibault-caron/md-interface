@@ -417,7 +417,7 @@ impl<'a> Builder<'a> {
                 self.flush();
                 self.push_block(kind, range, Inlines::default());
             }
-            Inline::Close(is) => {
+            Inline::Close(tag) => {
                 // The open link's start and the images' texts stay put.
                 let link = self.link.as_ref().and_then(|(start, _)| *start);
                 let images = match self.in_cell() {
@@ -425,7 +425,7 @@ impl<'a> Builder<'a> {
                     false => self.images.last().map(|i| i.alt.end),
                 };
                 let fixed = link.max(images).unwrap_or(0);
-                if !self.inlines().is_some_and(|i| i.close_tag(is, fixed)) {
+                if !self.inlines().is_some_and(|i| i.close_tag(tag, fixed)) {
                     self.text(s, raw, range);
                 }
             }
@@ -553,7 +553,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// A fenced code block's opening and closing fence lines as delimiters.
     /// The front matter, bytes `0..end`: one block holding the lines
     /// between its delimiters, colored as a code block.
     fn front_matter(&mut self, end: usize) {
@@ -571,6 +570,7 @@ impl<'a> Builder<'a> {
         self.flush();
     }
 
+    /// A fenced code block's opening and closing fence lines as delimiters.
     fn mark_fences(&mut self, range: Range<usize>) {
         let s = self.src(&range);
         let first = s.find('\n').unwrap_or(s.len());
@@ -687,7 +687,7 @@ impl<'a> Builder<'a> {
             }
             Event::InlineHtml(s) => {
                 self.mark(range.clone(), MarkKind::Html);
-                if is_line_break(&s) {
+                if crate::html::is_line_break(&s) {
                     return self.text("\n", Style::PLAIN, range);
                 }
                 self.inline_html(&s, range)
@@ -995,18 +995,10 @@ fn only_images(text: &str, images: &[ImageAt]) -> bool {
     text[at..].trim().is_empty()
 }
 
-/// `<br>`, `<br/>`, `<br />` (any case): shown as a line break.
-fn is_line_break(html: &str) -> bool {
-    let Some(rest) = html.get(..3).filter(|t| t.eq_ignore_ascii_case("<br")) else {
-        return false;
-    };
-    let rest = html[rest.len()..].trim_start();
-    matches!(rest.strip_suffix('>').map(str::trim_end), Some("" | "/"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::html::is_line_break;
 
     fn kinds(text: &str) -> Vec<(BlockKind, u8, u8, String)> {
         parse(text)

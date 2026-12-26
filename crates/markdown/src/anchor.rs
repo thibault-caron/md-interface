@@ -7,7 +7,7 @@ use crate::{BlockRef, Parsed};
 /// GitHub's anchor for a heading text: lowercase, spaces to `-`, and only
 /// letters, digits, `-` and `_` kept. (Repeated headings get `-1`, `-2`...:
 /// see [`Parsed::find_anchor`].)
-pub fn slug(heading: &str) -> String {
+pub(crate) fn slug(heading: &str) -> String {
     slug_chars(heading).collect()
 }
 
