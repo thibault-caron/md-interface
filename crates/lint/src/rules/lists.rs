@@ -234,7 +234,11 @@ fn reindent(doc: &Doc, items: Range<usize>, to: &impl Fn(usize, i64) -> i64) -> 
     // With the block after it: it could join the last item. And if the list
     // moves right, the one before: the list could join it.
     let start = doc.line_start(first);
-    let after = doc.parsed.block(doc.parsed.block_ix_at(end));
+    let mut after = doc.parsed.block(doc.parsed.block_ix_at(end));
+    // (`end` is trimmed: this may still be the list's last block.)
+    if after.as_ref().is_some_and(|b| b.range.start < end) {
+        after = doc.parsed.block(doc.parsed.block_ix_at(end) + 1);
+    }
     let to = after.map_or(end, |b| b.range.end);
     let to = doc.line_range(doc.line_of(to.max(end) - 1)).end;
     let before = doc.parsed.block_ix_at(items[0].marker.start);

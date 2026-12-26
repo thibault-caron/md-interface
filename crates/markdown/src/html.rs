@@ -241,6 +241,13 @@ fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
                 if let Some(i) = styles.iter().rposition(open) {
                     let (_, _, from) = styles.remove(i);
                     if let Some(script @ (Inlined::Sub | Inlined::Sup)) = rendered(tag.name) {
+                        // Those opened in it hold positions in the text
+                        // that changes here: they end with it.
+                        let mut ix = 0;
+                        styles.retain(|(name, ..)| {
+                            ix += 1;
+                            ix <= i || !is_any(name, &["sub", "sup"])
+                        });
                         out.render(script, from..from);
                     }
                 }
@@ -789,6 +796,14 @@ mod tests {
         ] {
             assert_eq!(titles(text), ["Details"], "{text}");
         }
+    }
+
+    /// `<sup>` and `<sub>` closed in the wrong order: no crash.
+    #[test]
+    fn crossed_scripts_in_a_title() {
+        let text = "<details><summary><sup>ab<sub>c</sup>d</sub></summary>";
+        let parsed = crate::parse(text);
+        assert_eq!(&*parsed.block(0).unwrap().inlines.text, "ᵃᵇᶜd");
     }
 
     #[test]

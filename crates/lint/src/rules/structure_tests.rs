@@ -34,6 +34,8 @@ fn md007_bullet_indentation() {
     let fixed = "- a\n  - b\n    - c\n\n      d\n  - e\n- f\n";
     let text = "- a\n    - b\n        - c\n\n          d\n    - e\n- f\n";
     check("MD007", text, &[2, 3, 6], fixed);
+    // Moved, the list would take the paragraph after it.
+    only_reported("MD007", " * a\n\n   more\n\n  Text\n", &[1]);
     check(
         "MD007",
         "> - a\n>    - b\n>      c\n",
@@ -70,6 +72,8 @@ fn md011_reversed_links() {
     check("MD011", text, &[1], &text.replacen("(a)[b]", "[a](b)", 1));
     // A link already.
     only_reported("MD011", "[x](a)[b]\n", &[1]);
+    // Another `)[` in the url.
+    check("MD011", "f(a)[g(b)[0]]\n", &[1], "f[a](g(b)[0)]\n");
 }
 
 #[test]
@@ -188,6 +192,19 @@ fn md052_md053_labels() {
 }
 
 #[test]
+fn md053_keeps_blocks_apart() {
+    for text in [
+        "- a\n\n[x]: u\n\n    code\n",
+        "1. a\n\n[x]: u\n\n1. b\n",
+        "1. a\n\n[x]: u\n[y]: v\n\n1. b\n",
+        "[^1]\n\n[^1]: a\n\n[x]: u\n\n    code\n",
+    ] {
+        assert_eq!(run("MD053", &[], text).1, text);
+    }
+    check("MD053", "- a\n\n[x]: u\n\ntext\n", &[3], "- a\n\n\ntext\n");
+}
+
+#[test]
 fn md054_md059_links() {
     let text = "<http://a.b> [t](u) [t][r] [r][] [r] ![r] [http://a.b](http://a.b)\n\n[r]: u\n";
     only_reported("MD054", text, &[]);
@@ -225,6 +242,10 @@ fn md060_table_style() {
     only_reported("MD060", "|a|b|\n|---|---|\n|long|b|\n", &[]);
     let text = "| a | b |\n| --- | --- |\n| long |  b |\n";
     check("MD060", text, &[3], &text.replace("  b", " b"));
+    // Without its space, `\\ |` would be an escaped pipe.
+    let escape = "|a|b|\n|---|---|\n|\\ |b |\n";
+    let fixed = run("MD060", &style("tight"), escape).1;
+    assert_eq!(fixed, escape.replace("b |", "b|"));
     let (lines, fixed) = run("MD060", &style("tight"), text);
     assert_eq!(lines.len(), 12);
     assert_eq!(fixed, "|a|b|\n|---|---|\n|long|b|\n");

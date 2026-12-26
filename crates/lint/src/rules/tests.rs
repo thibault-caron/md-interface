@@ -207,6 +207,8 @@ fn md049_md050_emphasis() {
     check("MD049", "*a* _b_ _**c**_\n", &[1, 1], "*a* *b* ***c***\n");
     check("MD049", "_a_ *b* c*d*e\n", &[1], "_a_ _b_ c*d*e\n");
     check("MD050", "**a** __b__\n", &[1], "**a** **b**\n");
+    // At the end of a heading, before a tab.
+    check("MD049", "## _b_ and *t*\t\n", &[1], "## _b_ and _t_\t\n");
     // The `*` inside would close it.
     only_reported("MD049", "*a* _b*c_\n", &[1]);
     assert_eq!(run("MD049", &style("asterisk"), "_a_ *b*\n").1, "*a* *b*\n");

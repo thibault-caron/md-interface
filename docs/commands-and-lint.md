@@ -217,7 +217,7 @@ but for those said below.
 | MD041 (title first), MD043 (`headings`) | `headings.rs` | No |
 | MD044 (`names`) | `names.rs` | In text only, not in code or HTML |
 | MD052 (undefined labels), MD054, MD059 (`here`) | `links.rs` | No |
-| MD053 (unused, duplicate definitions) | `links.rs` | Deletes the line; not a footnote's, a comment's (`[x]: # (note)`), or where the next line would become code or a list |
+| MD053 (unused, duplicate definitions) | `links.rs` | Deletes the line; not a footnote's, a comment's (`[x]: # (note)`), where the next line would become code or a list, or where it keeps a list from what follows |
 | MD055, MD056 (pipes, cells) | `tables.rs` | No |
 | MD060 (table style) | `tables.rs` | `compact`, `tight`; for `aligned`, "format table" |
 

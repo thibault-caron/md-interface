@@ -9,7 +9,7 @@ without panels: clean.
 
 ## Plan
 
-1. Crashes and damaged text: F1-F6, H1.
+1. Crashes and damaged text: F1-F6, H1. *(done)*
 2. Sections and place: H2, H3, V1-V3.
 3. Slow long lines: P1, P2.
 4. Config and wrong reports: O1-O4, F7-F14.
@@ -39,20 +39,20 @@ run each: not a proven slowdown. Memory not measured.
 
 ## Lint: panic and fixes that damage text
 
-- **F1** [ ] (v) MD011 panics: `See f(a)[g(b)[0]] now` (`rules/links.rs:121`,
+- **F1** [x] (v) MD011 panics: `See f(a)[g(b)[0]] now` (`rules/links.rs:121`,
   start after end). What the app does then: not tested. Fix: skip a `)[`
   before `done`.
-- **F2** [ ] (v) Old. "Fix all" on `# T` then `http://a.io`: `<` and the new
+- **F2** [x] (v) Old. "Fix all" on `# T` then `http://a.io`: `<` and the new
   blank line go in at the same byte, giving `<`, newline, `http://a.io>`. Same
   after a code fence; an email gets one more `<>` at each run. Fix: `fix_all`
   takes an insertion at either end of an `Around` fix as a clash.
-- **F3** [ ] (v) MD007's fix takes the paragraph after the list into it:
+- **F3** [x] (v) MD007's fix takes the paragraph after the list into it:
   ` * a`, `   more`, `  Text` (blank lines between). 4 of ~1,200 real files.
   Fix: `shown_alike` must see the first block after the list.
-- **F4** [ ] (v) MD049/MD050 on a heading ending with a tab: `## _b_ and *t*⇥`
+- **F4** [x] (v) MD049/MD050 on a heading ending with a tab: `## _b_ and *t*⇥`
   becomes `## _b_ and _t*_`. The mark is one byte too long: look in the parser.
-- **F5** [ ] (v) MD060 `tight`: `| \ | b |` becomes `|\|b|`, one cell less.
-- **F6** [ ] (v) Ref. MD053's fix joins what the definition kept apart: two
+- **F5** [x] (v) MD060 `tight`: `| \ | b |` becomes `|\|b|`, one cell less.
+- **F6** [x] (v) Ref. MD053's fix joins what the definition kept apart: two
   lists, or a list and a code block. Our docs promise it does not.
 - **F7** [ ] (v) MD018 makes a heading of `#️⃣ text` (keycap emoji).
 - **F8** [ ] (v) Ref. MD020: `##Learn C#` becomes `## Learn C #`: `#` lost.
@@ -79,7 +79,7 @@ run each: not a proven slowdown. Memory not measured.
 
 ## Parser, sections, Preview
 
-- **H1** [ ] (v) Old. `<details><summary><sup>ab<sub>c</sup>d</sub></summary>`
+- **H1** [x] (v) Old. `<details><summary><sup>ab<sub>c</sup>d</sub></summary>`
   panics (`inline_tags.rs:99`, from `html.rs:244`), on the UI thread up to
   256 KB. Fix: closing a tag drops the styles opened after it.
 - **H2** [ ] (v) New. `<details>` in the middle of a line stays text, but its

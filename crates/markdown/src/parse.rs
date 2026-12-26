@@ -530,7 +530,11 @@ impl<'a> Builder<'a> {
 
     /// `kind` over `range`, with its first and last `n` bytes as delimiters
     /// (`**bold**`, `` `code` ``).
-    fn mark_delimited(&mut self, range: Range<usize>, kind: MarkKind, n: usize) {
+    fn mark_delimited(&mut self, mut range: Range<usize>, kind: MarkKind, n: usize) {
+        // At the end of a heading, pulldown-cmark takes a tab after it too.
+        if n > 0 {
+            range.end = range.start + self.src(&range).trim_end().len();
+        }
         self.mark(range.clone(), kind);
         if n > 0 && range.len() >= 2 * n {
             self.mark(range.start..range.start + n, MarkKind::Delimiter);

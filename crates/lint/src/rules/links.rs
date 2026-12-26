@@ -118,6 +118,10 @@ pub(super) fn md011(doc: &Doc, sink: &mut Sink) {
         let start = doc.line_start(line);
         let mut done = 0;
         for (close, _) in text.match_indices(")[") {
+            // In the url of the last one: `(a)[g(b)[0]]`.
+            if close < done {
+                continue;
+            }
             let Some(open) = text[done..close].rfind(['(', ')']).map(|i| done + i) else {
                 continue;
             };
@@ -253,9 +257,35 @@ fn label_at(rest: &str) -> Option<&str> {
         .then_some(label)
 }
 
+/// Without the definition on `line`, the block after it could join the list,
+/// footnote or indented code before it. (Those next to it are in no block:
+/// this looks past them, as they may be deleted too.)
+fn separates(doc: &Doc, line: usize) -> bool {
+    let start = doc.line_start(line);
+    let ix = doc.parsed.block_ix_at(start);
+    let starts_before = |ix| doc.parsed.block(ix).is_some_and(|b| b.range.start < start);
+    let next = if starts_before(ix) { ix + 1 } else { ix };
+    let Some(before) = next.checked_sub(1).and_then(|ix| doc.parsed.block(ix)) else {
+        return false;
+    };
+    let Some(after) = doc.parsed.block(next) else {
+        return false;
+    };
+    let indented = |b: &BlockKind| matches!(b, BlockKind::CodeBlock { fenced: false, .. });
+    let open = before.depth > 0
+        || matches!(before.kind, BlockKind::ListItem(_) | BlockKind::Footnote(_))
+        || indented(&before.kind);
+    let first = doc.line(doc.line_of(after.range.start));
+    open && (after.depth > 0
+        || matches!(after.kind, BlockKind::ListItem(_))
+        || indented(&after.kind)
+        || first.starts_with([' ', '\t']))
+}
+
 /// Definitions no link uses (footnotes too), and those given again, which
-/// do nothing. The fix deletes the line; none for a footnote, or for a
-/// comment written as a definition (`[note]: # (text)`).
+/// do nothing. The fix deletes the line; none for a footnote, for a
+/// comment written as a definition (`[note]: # (text)`), or where it keeps
+/// a list from what follows ([`separates`]).
 pub(super) fn md053(doc: &Doc, sink: &mut Sink) {
     let ignored = |label: &str| doc.opts.ignored_definitions.iter().any(|i| i == label);
     let line_fix = |line: usize| {
@@ -267,7 +297,7 @@ pub(super) fn md053(doc: &Doc, sink: &mut Sink) {
         let next = (line + 1 < doc.line_count()).then(|| doc.line(line + 1));
         let next = next.and_then(|l| l.chars().next());
         let safe = next.is_none_or(|c| c == '[' || c.is_alphabetic()) || doc.is_blank(line + 1);
-        (alone && safe && !matches!(url, "" | "#" | "<>" | "<#>"))
+        (alone && safe && !matches!(url, "" | "#" | "<>" | "<#>") && !separates(doc, line))
             .then(|| Fix::new(whole_line(doc, line), Insert::Nothing))
     };
 

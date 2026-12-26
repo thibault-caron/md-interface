@@ -351,8 +351,9 @@ pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnost
 pub fn fix_all(diagnostics: &[Diagnostic]) -> Transaction {
     let mut fixes: Vec<Fix> = diagnostics.iter().filter_map(|d| d.fix.clone()).collect();
     // The widest fix first where two start together: deleting a line wins
-    // over trimming its spaces.
-    fixes.sort_by_key(|f| (f.start, std::cmp::Reverse(f.end)));
+    // over trimming its spaces. But insertions before all: a new line goes
+    // before the `<` of `Around`, not after it.
+    fixes.sort_by_key(|f| (f.start, f.start != f.end, std::cmp::Reverse(f.end)));
     // Linear: a fix clashes with a taken one starting before it only if it
     // starts before the furthest end of those (`reach`); the taken ones
     // starting at the same byte (`group`) are compared one by one.
@@ -512,7 +513,7 @@ mod tests {
                 })
                 .collect();
             let mut want: Vec<Range<usize>> = diags.iter().map(|d| d.range.clone()).collect();
-            want.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
+            want.sort_by_key(|r| (r.start, !r.is_empty(), std::cmp::Reverse(r.end)));
             let mut taken: Vec<Range<usize>> = Vec::new();
             for r in want {
                 if !taken.iter().any(|t| overlap(&r, t)) {
@@ -533,6 +534,14 @@ mod tests {
         // MD022 and MD032 both want a blank line at the same place.
         assert_eq!(fixed("# Title\n- a\n"), "# Title\n\n- a\n");
         assert_eq!(fixed("#Title   \n\n\n\ntext"), "# Title\n\ntext\n");
+        // A blank line and the `<` of MD034 at the same place.
+        assert_eq!(fixed("# T\nhttp://a.io\n"), "# T\n\n<http://a.io>\n");
+        assert_eq!(fixed("# T\na@b.co\n"), "# T\n\n<a@b.co>\n");
+        let code = "# T\n\n```sh\nx\n```\n";
+        assert_eq!(
+            fixed(&format!("{code}http://a.io\n")),
+            format!("{code}\n<http://a.io>\n")
+        );
         // MD012 + MD047 at the end of the text: the MD047 fix turns the
         // last line into a new blank line, so a second run finishes it.
         let once = fixed("a\n\n\n ");

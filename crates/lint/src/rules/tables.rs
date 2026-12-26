@@ -230,7 +230,9 @@ fn spacing(doc: &Doc, row: &Row, spaces: usize, out: &mut Vec<Found>) {
             || before
                 .strip_suffix(['.', ')'])
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        let fix = (!marker).then(|| Fix::new(at, Insert::Spaces(spaces as u32)));
+        // `\ |` without its space is an escaped pipe.
+        let escapes = spaces == 0 && before.ends_with('\\');
+        let fix = (!marker && !escapes).then(|| Fix::new(at, Insert::Spaces(spaces as u32)));
         let pipe = row.at + pipe;
         out.push((pipe..pipe + 1, note, fix));
     };
