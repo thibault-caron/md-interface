@@ -220,6 +220,7 @@ pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
     let text = doc.text;
     let bytes = text.as_bytes();
     let counts = |b: u8| (b == b'*') | (b == b'_') | (b == b'\\') | (b == b'|') | (b == b'\n');
+    let dollars: Vec<usize> = text.match_indices('$').map(|(i, _)| i).collect();
     let mut marks = doc.marks.iter().peekable();
     // The end of the syntax so far that is not emphasis (code, urls...), or
     // is emphasis that works.
@@ -291,7 +292,7 @@ pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
             inside.retain(|(r, _)| r.end > marker.start);
             // (Like markdownlint: not in a text that is emphasized.)
             let emphasized = inside.iter().any(|(_, kind)| *kind != MarkKind::Link);
-            if len > 3 || emphasized || in_formula(doc, &marker) {
+            if len > 3 || emphasized || in_formula(doc, &dollars, &marker) {
                 continue;
             }
             let holder = inside.last().map_or(0, |(r, _)| r.start + 1);
@@ -355,8 +356,13 @@ fn by_operand(doc: &Doc, marker: &Range<usize>) -> bool {
 }
 
 /// Between two `$` of its line: math, where `*` and `_` are signs.
-fn in_formula(doc: &Doc, marker: &Range<usize>) -> bool {
+/// `dollars`: where each `$` of the text is.
+fn in_formula(doc: &Doc, dollars: &[usize], marker: &Range<usize>) -> bool {
+    if dollars.is_empty() {
+        return false;
+    }
     let line = doc.line_range(doc.line_of(marker.start));
-    doc.text[line.start..marker.start].matches('$').count() % 2 == 1
-        && doc.text[marker.end..line.end].contains('$')
+    let before = |at: usize| dollars.partition_point(|&d| d < at);
+    let here = before(marker.start);
+    (here - before(line.start)) % 2 == 1 && dollars.get(here).is_some_and(|&d| d < line.end)
 }

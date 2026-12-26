@@ -19,6 +19,8 @@ pub(super) struct Doc<'a> {
     /// Byte where each line starts. The empty "line" after a final `\n`
     /// is not one.
     line_starts: Vec<usize>,
+    /// Where the last line ends, without its line break.
+    last_end: usize,
     /// Per line: inside a code block or an HTML block.
     pub in_code: Vec<bool>,
     /// Code blocks and tables (quoted ones too), for MD013's limits.
@@ -93,6 +95,9 @@ impl<'a> Doc<'a> {
             parsed,
             marks: parsed.marks_in(0..text.len()).collect(),
             opts,
+            last_end: line_starts
+                .last()
+                .map_or(0, |&s| mdi_markdown::lines::end(text, s)),
             in_code: vec![false; line_starts.len()],
             code_blocks: vec![],
             tables: vec![],
@@ -255,11 +260,11 @@ impl<'a> Doc<'a> {
 
     /// Bytes of `line`, without its `\n` or `\r\n` ([`mdi_markdown::lines`]).
     /// O(1): the next line's start gives the end (rules call this for
-    /// every line, several times).
+    /// every line, and for each mark in it).
     pub fn line_range(&self, line: usize) -> Range<usize> {
         let start = self.line_starts[line];
         let Some(&next) = self.line_starts.get(line + 1) else {
-            return start..mdi_markdown::lines::end(self.text, start);
+            return start..self.last_end;
         };
         let crlf = next >= start + 2 && self.text.as_bytes()[next - 2] == b'\r';
         start..next - 1 - usize::from(crlf)

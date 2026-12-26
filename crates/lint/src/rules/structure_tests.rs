@@ -99,6 +99,21 @@ fn md033_html() {
     assert_eq!(run("MD033", &options, text).0, [1, 1, 3, 4]);
 }
 
+/// Rules that look at the line of each mark: one pass, also on the last
+/// line (nothing after it says where it ends).
+#[test]
+fn long_lines_are_linear() {
+    let started = std::time::Instant::now();
+    for unit in ["*a ", "$ *a ", "> ", "![](a) ", "[a](#b) ", "<b>x</b> "] {
+        let line = unit.repeat(400_000 / unit.len());
+        // (`> ` nested deep is slow to parse: much less of it.)
+        let line = if unit == "> " { &line[..20_000] } else { &line };
+        crate::lint(line, &crate::Config::default());
+        crate::lint(&format!("{line}\n\nend\n"), &crate::Config::default());
+    }
+    assert!(started.elapsed().as_secs() < 10);
+}
+
 #[test]
 fn md037_spaces_in_emphasis() {
     check(

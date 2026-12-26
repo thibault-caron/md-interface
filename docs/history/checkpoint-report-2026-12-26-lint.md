@@ -11,7 +11,7 @@ without panels: clean.
 
 1. Crashes and damaged text: F1-F6, H1. *(done)*
 2. Sections and place: H2, H3, V1-V3. *(done)*
-3. Slow long lines: P1, P2.
+3. Slow long lines: P1, P2. *(done: under 15 ms each)*
 4. Config and wrong reports: O1-O4, F12. *(F7-F11, F13, F14 done)*
 5. Less code and docs: C1-C6, S1, S2, D1-D5.
 
@@ -28,11 +28,11 @@ Same harness for both, 8.1 MB = our docs repeated, big = the 6.5 MB file.
 The lint runs 36 more rules, in the background. The re-parse range is one
 run each: not a proven slowdown. Memory not measured.
 
-- **P1** [ ] (v) Quadratic on a long last line (no line after it, final newline
+- **P1** [x] (v) Quadratic on a long last line (no line after it, final newline
   or not): `Doc::line_range` (`doc.rs`) looks for its end at each call.
   120 KB, release: MD027 0.42 s, MD030 0.21, MD013 0.12, MD033 0.09, most of
   MD037's 0.7. With a line after it: gone. Fix: keep the last line's end.
-- **P2** [ ] (v) MD037's `in_formula` counts the `$` of the line at each marker:
+- **P2** [x] (v) MD037's `in_formula` counts the `$` of the line at each marker:
   0.15 s for 120 KB of `*a ` on one line. Fix: count along.
 - **P3** (v) Old, left: `> ` repeated on one line parses in quadratic time
   (30,000 deep: 55 ms). Not a real document.
