@@ -223,8 +223,47 @@ impl Style {
     /// `<sub>`, `<sup>` of text that has no such characters: as written.
     pub const SMALL: Style = Style(1 << 8);
 
+    /// The flags markup can nest, in the order of [`Self::innermost`]'s
+    /// guess, and where the innermost one is kept: its place here, from 1.
+    const NESTING: [Style; 5] = [
+        Self::CODE,
+        Self::LINK,
+        Self::BOLD,
+        Self::ITALIC,
+        Self::STRIKE,
+    ];
+    const INNER_SHIFT: u16 = 9;
+
     pub fn has(self, other: Style) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    /// The markup right around the text: `ITALIC` for `b` in `**a *b***`
+    /// (`BOLD | ITALIC`). `PLAIN` if none.
+    pub fn innermost(self) -> Style {
+        match usize::from(self.0 >> Self::INNER_SHIFT) {
+            0 => {
+                let found = Self::NESTING.into_iter().find(|&s| self.has(s));
+                found.unwrap_or(Self::PLAIN)
+            }
+            place => Self::NESTING[place - 1],
+        }
+    }
+
+    /// These `styles`, outermost first, as one.
+    pub(crate) fn nested(styles: impl IntoIterator<Item = Style>) -> Style {
+        let (mut all, mut inner) = (Self::PLAIN, 0);
+        for style in styles {
+            if let Some(ix) = Self::NESTING.iter().position(|&s| style.has(s)) {
+                inner = ix as u16 + 1;
+            }
+            all = all | style;
+        }
+        // Not kept if it goes without saying: equal styles stay equal.
+        match all.innermost() == Self::NESTING[usize::from(inner.max(1)) - 1] {
+            true => all,
+            false => Style(all.0 | inner << Self::INNER_SHIFT),
+        }
     }
 }
 

@@ -243,7 +243,10 @@ mod tests {
             [
                 ("a ".into(), bold),
                 ("b ".into(), bold | Style::KBD),
-                ("c".into(), bold | Style::KBD | Style::ITALIC),
+                (
+                    "c".into(),
+                    Style::nested([bold, Style::ITALIC]) | Style::KBD
+                ),
                 (" d".into(), bold),
             ]
         );

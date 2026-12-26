@@ -7,50 +7,50 @@ test; (s): checked again in the source; the others only read by the reviewer.
 
 ## Plan
 
-1. Outline and scrolling: O1-O4, with tests T1.
-2. Saved sizes: S1, T2.
-3. Colors: C1, C2, T3.
+1. Outline and scrolling: O1-O4, with tests T1. *(done)*
+2. Saved sizes: S1, T2. *(done)*
+3. Colors: C1, C2, T3. *(done)*
 4. Live mode, first step: L1.
 
 ## Outline
 
-- **O1** [ ] (r)(s) In the Preview, `End` removes the highlight and
+- **O1** [x] (r)(s) In the Preview, `End` removes the highlight and
   `PageDown` near the end can highlight a later section: the section is read
   before the layout brings the scroll position back within the document
   (`MarkdownView::current_offset`). It stays wrong until the next scroll.
-- **O2** [ ] (r)(s) The current heading can be out of view in the panel:
+- **O2** [x] (r)(s) The current heading can be out of view in the panel:
   the section is sent at once, the list 300 ms later, and `set_headings`
   does not scroll. Same cause (read): a heading typed above others
   highlights the wrong row for those 300 ms; no scroll after switching to a
   tab with the same section index.
-- **O3** [ ] (plausible) A file over 256 KB may open in the Preview with no
+- **O3** [x] (plausible) A file over 256 KB may open in the Preview with no
   section until the first scroll: `catch_up` runs in render and tells nobody.
-- **O4** [ ] (s) `went_to` is only forgotten at a re-parse: in a document
+- **O4** [x] (s) `went_to` is only forgotten at a re-parse: in a document
   that fits in the view, `Home` leaves the clicked heading highlighted.
 
 ## Saved dock sizes
 
-- **S1** [ ] (s) `state.json`: two open windows overwrite each other's sizes
+- **S1** [x] (s) `state.json`: two open windows overwrite each other's sizes
   (each writes all it read at startup); a size changed less than 500 ms
   before quitting is lost; the write is not atomic (`write_atomic` in
   `document.rs` is there to use).
 
 ## Colors
 
-- **C1** [ ] (s) Source looks up headings, links, code and list markers by
+- **C1** [x] (s) Source looks up headings, links, code and list markers by
   itself: `colors.rs` changes them only in the Preview, though `howto.md`
   says both.
-- **C2** [ ] (s) Nested markup: the innermost wins in Source, a fixed order
+- **C2** [x] (s) Nested markup: the innermost wins in Source, a fixed order
   in the Preview (`**a *b***`, a link around code).
 
 ## Tests
 
-- **T1** [ ] (s) `outline_follows_the_section` uses `window.press`, which
+- **T1** [x] (s) `outline_follows_the_section` uses `window.press`, which
   draws a frame first and so hides O1: `simulate_keystrokes`. Nothing tests
   the panel's own scrolling and fold all, nor tab switches.
-- **T2** [ ] Nothing tests that a resize is saved, nor the right and bottom
+- **T2** [x] Nothing tests that a resize is saved, nor the right and bottom
   docks.
-- **T3** [ ] Nothing tests which colors the Preview shows per setting.
+- **T3** [x] Nothing tests which colors the Preview shows per setting.
 
 ## Live mode
 

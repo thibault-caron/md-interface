@@ -132,8 +132,9 @@ fn flatten(
     runs
 }
 
-/// The theme's style for a mark, by syntax name (with a fallback name: the
-/// default themes leave `punctuation.*` empty) or from `colors`, plus the font weight or
+/// The style of a mark, from `colors` or, for what the Preview does not
+/// show, the theme's by syntax name (with a fallback name: the default
+/// themes leave `punctuation.*` empty), plus the font weight or
 /// style the mark always has.
 fn style(
     kind: MarkKind,
@@ -159,7 +160,7 @@ fn style(
         ..Default::default()
     };
     match kind {
-        MarkKind::Heading(_) => named(&["title"]).highlight(bold),
+        MarkKind::Heading(_) => colored(colors.heading).highlight(bold),
         MarkKind::Strong => colored(colors.bold).highlight(bold),
         MarkKind::Emphasis => colored(colors.italic).highlight(italic),
         MarkKind::Strike => HighlightStyle {
@@ -169,14 +170,12 @@ fn style(
             }),
             ..colored(colors.strike)
         },
-        MarkKind::Code => named(&["text.code.span", "string"]),
+        MarkKind::Code => colored(colors.code),
         MarkKind::CodeBlock => named(&["text.literal", "string"]),
         MarkKind::Html => named(&["tag", "keyword"]),
-        MarkKind::Link => named(&["link_text"]),
+        MarkKind::Link => colored(colors.link),
         MarkKind::LinkUrl => named(&["link_uri"]),
-        MarkKind::ListMarker | MarkKind::TaskMarker => {
-            named(&["punctuation.list_marker", "keyword"])
-        }
+        MarkKind::ListMarker | MarkKind::TaskMarker => colored(colors.list_marker),
         MarkKind::QuoteMarker | MarkKind::Rule => named(&["punctuation.special", "comment"]),
         MarkKind::TableHeader => colored(colors.table_header).highlight(bold),
         MarkKind::Delimiter => named(&["punctuation.delimiter", "comment"]),

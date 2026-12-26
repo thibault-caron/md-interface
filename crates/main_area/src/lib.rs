@@ -35,6 +35,7 @@ use shared::FileKind;
 /// markdown command bindings (`Ctrl+B` = bold there, not the dock).
 pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
 
+pub use colors::preview_colors;
 /// The Preview's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
@@ -62,7 +63,7 @@ pub struct TabItem {
 
 struct Preview {
     view: Entity<MarkdownView>,
-    _events: [Subscription; 2],
+    _events: Subscription,
 }
 
 pub struct MainArea {

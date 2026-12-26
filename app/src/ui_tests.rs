@@ -712,35 +712,53 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
     assert_eq!(source(cx), (0, end.1));
 }
 
+/// Presses the left button at `from` and releases it at `to`.
+#[cfg(any(feature = "file-tree", feature = "git", feature = "terminal"))]
+fn drag(
+    from: gpui_kit::Point<gpui_kit::Pixels>,
+    to: gpui_kit::Point<gpui_kit::Pixels>,
+    cx: &mut gpui_kit::VisualTestContext,
+) {
+    use gpui_kit::{Modifiers, MouseButton};
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    // The first move starts the drag.
+    for position in [from + (to - from) * 0.5, to] {
+        cx.simulate_mouse_move(position, MouseButton::Left, none);
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+}
+
+/// The middle of a dock's resize strip: 2 px and the border inside its edge.
+#[cfg(any(feature = "file-tree", feature = "git", feature = "terminal"))]
+fn dock_edge(
+    dock: &'static str,
+    cx: &mut gpui_kit::VisualTestContext,
+) -> gpui_kit::Point<gpui_kit::Pixels> {
+    cx.run_until_parked();
+    cx.debug_bounds(dock).unwrap().center()
+}
+
 /// Dragging a dock's edge resizes it, within limits; a double click on the
 /// edge gives the default size back.
-/// (The strip's middle: 2 px and the border inside the edge.)
 #[cfg(feature = "file-tree")]
 #[gpui_kit::test]
 fn dock_edges_resize(cx: &mut TestAppContext) {
-    use gpui_kit::{Modifiers, MouseButton, VisualTestContext, point, px, size};
+    use gpui_kit::{MouseButton, VisualTestContext, point, px, size};
     let file = TempFile::new("# A\n");
     let window = open(cx, &file);
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     cx.simulate_resize(size(px(1000.), px(600.)));
-    let edge = |cx: &mut VisualTestContext| {
-        cx.run_until_parked();
-        cx.debug_bounds("resize-Left").unwrap().center()
+    let mut drag_to = |x: f32| {
+        let from = dock_edge("resize-Left", &mut cx);
+        drag(from, point(px(x), from.y), &mut cx);
+        dock_edge("resize-Left", &mut cx).x
     };
-    let none = Modifiers::none();
-    let mut drag = |to: f32| {
-        let from = edge(&mut cx);
-        cx.simulate_mouse_down(from, MouseButton::Left, none);
-        for x in [from.x + px(10.), px(to)] {
-            cx.simulate_mouse_move(point(x, from.y), MouseButton::Left, none);
-        }
-        cx.simulate_mouse_up(point(px(to), from.y), MouseButton::Left, none);
-        edge(&mut cx).x
-    };
-    assert_eq!(drag(330.), px(327.));
-    assert_eq!(drag(900.), px(397.), "at most 40% of the window");
-    assert_eq!(drag(5.), px(137.), "at least 140 px");
-    let at = edge(&mut cx);
+    assert_eq!(drag_to(330.), px(327.));
+    assert_eq!(drag_to(900.), px(397.), "at most 40% of the window");
+    assert_eq!(drag_to(5.), px(137.), "at least 140 px");
+    let at = dock_edge("resize-Left", &mut cx);
     cx.simulate_event(gpui_kit::MouseDownEvent {
         position: at,
         click_count: 2,
@@ -753,11 +771,81 @@ fn dock_edges_resize(cx: &mut TestAppContext) {
         button: MouseButton::Left,
         ..Default::default()
     });
-    assert_eq!(edge(&mut cx).x, px(257.));
+    assert_eq!(dock_edge("resize-Left", &mut cx).x, px(257.));
+}
+
+/// The right and bottom docks resize too; sizes are saved soon after, or
+/// when quitting before that, and used at the next start.
+#[cfg(all(feature = "git", feature = "terminal"))]
+#[gpui_kit::test]
+fn dock_sizes_are_saved(cx: &mut TestAppContext) {
+    use gpui_kit::{VisualTestContext, point, px, size};
+    let file = TempFile::new("# A\n");
+    let state = file.0.with_file_name("state.json");
+    let saved = |key: &str| {
+        let text = std::fs::read_to_string(&state).unwrap_or_default();
+        text.lines().find(|l| l.contains(key)).map(|l| {
+            l.split(": ")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches([',', ' ', '}'])
+                .to_string()
+        })
+    };
+    std::fs::write(&state, "{ \"right_dock_size\": 300 }").unwrap();
+    cx.update(|cx| cx.set_global(mdi_core::UiState::at(state.clone())));
+    let window = open(cx, &file);
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_resize(size(px(1000.), px(600.)));
+
+    let right = dock_edge("resize-Right", &mut vcx);
+    assert_eq!(right.x, px(703.), "300 px, as saved");
+    drag(right, point(px(750.), right.y), &mut vcx);
+    assert_eq!(dock_edge("resize-Right", &mut vcx).x, px(753.));
+    assert_eq!(saved("right").as_deref(), Some("300"), "not at each move");
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    vcx.run_until_parked();
+    assert_eq!(saved("right").as_deref(), Some("250.0"));
+
+    vcx.simulate_keystrokes("ctrl-j");
+    let bottom = dock_edge("resize-Bottom", &mut vcx);
+    // Up 60 px, from the default 240.
+    drag(bottom, point(bottom.x, bottom.y - px(63.)), &mut vcx);
+    let moved = bottom.y - dock_edge("resize-Bottom", &mut vcx).y;
+    assert_eq!(moved, px(60.));
+    assert_eq!(saved("bottom"), None);
+    cx.quit();
+    assert_eq!(saved("bottom").as_deref(), Some("300.0"));
+    assert_eq!(saved("right").as_deref(), Some("250.0"));
+}
+
+/// The sections the main area tells the outline, the last one told first.
+#[cfg(feature = "outline")]
+fn watch_section(
+    window: WindowHandle<Root>,
+    cx: &mut TestAppContext,
+) -> std::rc::Rc<std::cell::Cell<Option<usize>>> {
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let seen = std::rc::Rc::<std::cell::Cell<Option<usize>>>::default();
+    let (moved, listed) = (seen.clone(), seen.clone());
+    cx.update(|cx| {
+        cx.subscribe(&main, move |_, event: &mdi_core::SectionChanged, _| {
+            moved.set(event.0)
+        })
+        .detach();
+        cx.subscribe(&main, move |_, event: &mdi_core::OutlineChanged, _| {
+            listed.set(event.section)
+        })
+        .detach();
+    });
+    seen
 }
 
 /// The outline is told the section of the cursor (Source) or of the scroll
-/// position (Preview), also when the heading can't get to the top.
+/// position (Preview), also when the heading can't get to the top. (Real
+/// keystrokes: `window.press` draws a frame first, which hides what is told
+/// before the layout.)
 #[cfg(feature = "outline")]
 #[gpui_kit::test]
 fn outline_follows_the_section(cx: &mut TestAppContext) {
@@ -766,30 +854,18 @@ fn outline_follows_the_section(cx: &mut TestAppContext) {
     let file = TempFile::new(&text);
     let window = open(cx, &file);
     let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
-    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
-    let sink = seen.clone();
-    cx.update(|cx| {
-        cx.subscribe(&main, move |_, event: &mdi_core::SectionChanged, _| {
-            sink.set(event.0)
-        })
-        .detach()
-    });
+    let seen = watch_section(window, cx);
     let reveal = |heading: &str, cx: &mut TestAppContext| {
         let at = text.find(heading).unwrap();
         cx.update_window(window.into(), |_, window, cx| {
             main.update(cx, |m, cx| m.reveal(at, window, cx));
-            window.draw(cx).clear(cx);
         })
         .unwrap();
         cx.run_until_parked();
         seen.get()
     };
-    let press = |key: &str, cx: &mut TestAppContext| {
-        cx.update_window(window.into(), |_, window, cx| {
-            window.press(key, cx);
-            window.draw(cx).clear(cx);
-        })
-        .unwrap();
+    let press = |keys: &str, cx: &mut TestAppContext| {
+        cx.simulate_keystrokes(window.into(), keys);
         cx.run_until_parked();
         seen.get()
     };
@@ -798,9 +874,89 @@ fn outline_follows_the_section(cx: &mut TestAppContext) {
     assert_eq!(reveal("# B", cx), Some(1));
     assert_eq!(reveal("# C", cx), Some(2), "too near the end for the top");
     assert_eq!(press("home", cx), None, "before the first heading");
+    assert_eq!(press("end", cx), Some(1), "B is at the top");
+    assert_eq!(press("up pagedown", cx), Some(1), "past the end and back");
+    assert_eq!(reveal("# C", cx), Some(2));
+    assert_eq!(press("pageup end", cx), Some(1), "C is not remembered");
     // Source.
     press("ctrl-2", cx);
     assert_eq!(press("ctrl-end", cx), Some(2));
     assert_eq!(reveal("# A", cx), Some(0));
     assert_eq!(press("up", cx), None);
+}
+
+/// All of it is on screen: a clicked heading, then `Home`.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn outline_section_of_a_short_file(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n\n# B\n");
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let seen = watch_section(window, cx);
+    cx.run_until_parked();
+    assert_eq!(seen.get(), Some(0));
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |m, cx| m.reveal(5, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(seen.get(), Some(1));
+    cx.simulate_keystrokes(window.into(), "home");
+    cx.run_until_parked();
+    assert_eq!(seen.get(), Some(0));
+}
+
+/// Headings just typed: the section waits for the list it points into.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn outline_section_waits_for_the_list(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n\n# B\n");
+    let window = open(cx, &file);
+    let seen = watch_section(window, cx);
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window.into(), "ctrl-2 ctrl-end");
+    cx.run_until_parked();
+    assert_eq!(seen.get(), Some(1));
+    cx.update_window(window.into(), |_, window, cx| {
+        window.press("ctrl-home", cx);
+        window.input("# New\n\n", cx);
+        window.press("ctrl-end", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_ne!(seen.get(), Some(2), "the list has no third heading yet");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(seen.get(), Some(2));
+}
+
+/// `"preview_colors"`: which markup the Preview colors.
+#[gpui_kit::test]
+fn preview_colors_follow_the_setting(cx: &mut TestAppContext) {
+    use mdi_core::PreviewColors;
+    let file = TempFile::new("# A\n");
+    open(cx, &file);
+    let shown = |setting, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            cx.global_mut::<Settings>().preview_colors = setting;
+            main_area::preview_colors(cx)
+        })
+    };
+    let all = shown(PreviewColors::All, cx);
+    let each = [
+        all.heading,
+        all.bold,
+        all.italic,
+        all.strike,
+        all.code,
+        all.link,
+        all.list_marker,
+        all.table_header,
+    ];
+    assert!(each.iter().all(Option::is_some), "{all:?}");
+    let headings = shown(PreviewColors::Headings, cx);
+    assert_eq!(headings.heading, all.heading);
+    assert_eq!((headings.bold, headings.link), (None, None));
+    assert_eq!(shown(PreviewColors::None, cx), Default::default());
 }

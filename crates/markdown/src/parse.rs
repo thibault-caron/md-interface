@@ -268,7 +268,15 @@ struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     fn style(&self) -> Style {
-        self.styles.iter().fold(Style::PLAIN, |a, &s| a | s)
+        self.style_with(Style::PLAIN)
+    }
+
+    /// The same, with `inner` inside.
+    fn style_with(&self, inner: Style) -> Style {
+        if self.styles.is_empty() {
+            return inner; // Most text.
+        }
+        Style::nested(self.styles.iter().copied().chain([inner]))
     }
 
     fn depth(&self) -> u8 {
@@ -397,7 +405,7 @@ impl<'a> Builder<'a> {
         if let Some(id) = html.id {
             self.targets.push((range.start, id));
         }
-        let raw = self.style() | Style::CODE | Style::HTML;
+        let raw = self.style_with(Style::CODE | Style::HTML);
         match html.kind {
             Inline::Comment => {}
             Inline::Raw => self.text(s, raw, range),
@@ -694,7 +702,7 @@ impl<'a> Builder<'a> {
             Event::Code(s) => {
                 let ticks = self.src(&range).bytes().take_while(|&b| b == b'`').count();
                 self.mark_delimited(range.clone(), MarkKind::Code, ticks);
-                let style = self.style() | Style::CODE;
+                let style = self.style_with(Style::CODE);
                 self.text(&s, style, range)
             }
             Event::InlineMath(s) | Event::DisplayMath(s) => self.text(&s, Style::CODE, range),
@@ -714,7 +722,7 @@ impl<'a> Builder<'a> {
             Event::FootnoteReference(label) => {
                 self.mark(range.clone(), MarkKind::Link);
                 let shown = crate::footnotes::display(&label);
-                let style = self.style() | Style::LINK;
+                let style = self.style_with(Style::LINK);
                 self.text(&shown, style, range);
                 if let Some(inlines) = self.inlines() {
                     let end = inlines.text.len();
@@ -1111,7 +1119,10 @@ mod tests {
         let doc = parse(text);
         let block = doc.blocks().next().unwrap();
         assert_eq!(&*block.inlines.text, "A cat");
-        assert_eq!(block.inlines.spans[1].style, Style::LINK | Style::ITALIC);
+        assert_eq!(
+            block.inlines.spans[1].style,
+            Style::nested([Style::LINK, Style::ITALIC])
+        );
         assert_eq!(block.range, 0..text.len());
         // No alt text: still an image (it sends no text event).
         assert_eq!(

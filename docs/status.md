@@ -30,8 +30,8 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-Then the fixes of the last review (below), then Live mode; terminal and
-git panel later
+Then Live mode, first step: the parser keeps where drawn text comes from
+in the source (review below, L1); terminal and git panel later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors: done ([features.md](features.md)).
 
@@ -55,5 +55,5 @@ shows the branch; only Source mode edits.
 ## Next review
 
 At ~27,800 lines of Rust ([code-review.md](code-review.md)).
-Last: 2026-12-26, plan open:
+Last: 2026-12-26, only L1 (Live mode) open:
 `history/checkpoint-report-2026-12-26-live.md`.

@@ -467,8 +467,9 @@ mod tests {
         let _sub = cx.update(|_, cx| {
             let clicked = clicked.clone();
             cx.subscribe(&view, move |_, event: &PreviewEvent, _| {
-                let PreviewEvent::LinkClicked(url) = event;
-                clicked.borrow_mut().push(url.clone());
+                if let PreviewEvent::LinkClicked(url) = event {
+                    clicked.borrow_mut().push(url.clone());
+                }
             })
         });
         cx.simulate_resize(size(px(1080.), px(880.)));

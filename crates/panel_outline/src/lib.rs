@@ -52,12 +52,16 @@ impl OutlinePanel {
         &mut self,
         path: Option<PathBuf>,
         headings: Rc<[Heading]>,
+        section: Option<usize>,
         cx: &mut Context<Self>,
     ) {
         self.top_level = headings.iter().map(|h| h.level).min().unwrap_or(1);
         self.path = path;
         self.headings = headings;
+        self.section = section;
         self.rebuild_rows();
+        // Even if its index is the same: its row may have moved.
+        self.show_section();
         cx.notify();
     }
 
@@ -339,5 +343,68 @@ mod tests {
             visible(&levels, &[false, true, true, false, false]),
             [0, 1, 3, 4]
         );
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::OutlinePanel;
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+    use mdi_core::Heading;
+
+    /// Lists headings of these levels, the last one's section current.
+    fn list(panel: &Entity<OutlinePanel>, levels: &[u8], cx: &mut VisualTestContext) {
+        let heading = |(ix, &level): (usize, &u8)| Heading {
+            level,
+            text: format!("H{ix}").into(),
+            offset: ix * 10,
+            id: format!("h{ix}").into(),
+        };
+        let headings: Vec<_> = levels.iter().enumerate().map(heading).collect();
+        let last = headings.len() - 1;
+        panel.update(cx, |p, cx| {
+            p.set_headings(Some("a.md".into()), headings.into(), Some(last), cx)
+        });
+        cx.run_until_parked();
+    }
+
+    fn rows(panel: &Entity<OutlinePanel>, cx: &VisualTestContext) -> Vec<usize> {
+        panel.read_with(cx, |p, _| p.rows.clone())
+    }
+
+    /// Also when only the list changes, not the section's index.
+    #[gpui_kit::test]
+    fn keeps_the_section_in_view(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (panel, cx) = cx.add_window_view(|_, _| OutlinePanel::new());
+        cx.simulate_resize(size(px(200.), px(300.)));
+        // (scrolled by, at most)
+        let scrolled = |cx: &VisualTestContext| {
+            panel.read_with(cx, |p, _| {
+                let handle = p.scroll.0.borrow().base_handle.clone();
+                (-handle.offset().y, handle.max_offset().y)
+            })
+        };
+        panel.update(cx, |p, cx| p.set_section(Some(102), cx));
+        list(&panel, &[1; 103], cx);
+        let (by, most) = scrolled(cx);
+        assert!(most > px(1000.) && by == most, "{by} of {most}");
+        panel.update(cx, |p, cx| p.set_section(Some(0), cx));
+        cx.run_until_parked();
+        assert_eq!(scrolled(cx).0, px(0.));
+    }
+
+    #[gpui_kit::test]
+    fn folds_all_but_a_lone_title(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (panel, cx) = cx.add_window_view(|_, _| OutlinePanel::new());
+        list(&panel, &[1, 2, 3, 2, 3], cx);
+        panel.update(cx, |p, cx| p.fold_all(true, cx));
+        assert_eq!(rows(&panel, cx), [0, 1, 3], "the title stays open");
+        panel.update(cx, |p, cx| p.fold_all(false, cx));
+        assert_eq!(rows(&panel, cx), [0, 1, 2, 3, 4]);
+        list(&panel, &[1, 2, 1, 2], cx);
+        panel.update(cx, |p, cx| p.fold_all(true, cx));
+        assert_eq!(rows(&panel, cx), [0, 2]);
     }
 }

@@ -105,6 +105,9 @@ pub struct MarkupColors {
 }
 
 pub enum PreviewEvent {
+    /// [`MarkdownView::current_offset`] may have changed. Sent once the
+    /// view is laid out, so after scrolling past an end is undone.
+    Moved,
     /// A link was clicked (and the click did not select text). The URL is
     /// as written in the source: `#anchor`, `other.md#anchor`, `https://...`.
     /// For `#anchor`, the host can call [`MarkdownView::scroll_to_anchor`].
@@ -130,6 +133,8 @@ pub struct MarkdownView {
     pending_scroll: Option<PendingScroll>,
     /// The block last scrolled to ([`Self::current_offset`]).
     went_to: Option<usize>,
+    /// The offset the host was last told of ([`PreviewEvent::Moved`]).
+    told: Option<usize>,
     /// Shared with the list's row builder.
     images: Rc<RefCell<images::Images>>,
     /// An image opened over the window.
@@ -165,6 +170,7 @@ impl MarkdownView {
             dragging: false,
             pending_scroll: None,
             went_to: None,
+            told: None,
             images: images::Images::new(cx.weak_entity(), cx),
             viewer: None,
         }
@@ -315,8 +321,26 @@ impl MarkdownView {
             Some(block) if block > top && self.at_end() => block,
             _ => top,
         };
-        self.doc
-            .read(|p| (self.shown > 0).then(|| p.block(block).map(|b| b.range.start))?)
+        self.doc.read(|p| {
+            // Asked to go to the end, not laid out yet: past the last block.
+            let block = block.min(p.block_count().checked_sub(1)?);
+            (self.shown > 0).then(|| p.block(block).map(|b| b.range.start))?
+        })
+    }
+
+    /// Laid out: forgets the block scrolled to if the view has left it, and
+    /// tells the host where it is now.
+    fn settled(&mut self, cx: &mut Context<Self>) {
+        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let there = |block| block == top || (block > top && self.at_end());
+        if !self.went_to.is_some_and(there) {
+            self.went_to = None;
+        }
+        let offset = self.current_offset();
+        if self.told != offset {
+            self.told = offset;
+            cx.emit(PreviewEvent::Moved);
+        }
     }
 
     /// Where another view of the text, with byte `current` at its top, should
@@ -354,6 +378,7 @@ impl MarkdownView {
         let ix = ix.min(count.saturating_sub(1));
         let ix = self.folds.hiding(ix).unwrap_or(ix);
         if ix < count && ix != top && !(at_end && top > ix) {
+            self.told = None;
             self.list.scroll_to(ListOffset {
                 item_ix: self.folds.row_of(ix),
                 offset_in_item: px(0.),
@@ -367,6 +392,7 @@ impl MarkdownView {
             self.toggle_section(section);
         }
         self.went_to = Some(ix);
+        self.told = None;
         self.list.scroll_to(ListOffset {
             item_ix: self.folds.row_of(ix),
             offset_in_item: px(0.),
@@ -535,6 +561,8 @@ impl MarkdownView {
         if self.viewer.is_some() {
             return; // The document is behind it.
         }
+        // Even if it cannot scroll: all of it is shown.
+        self.went_to = None;
         let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
         match action {
             Scroll::Line(n) => self.list.scroll_by(px(LINE_SCROLL) * n),

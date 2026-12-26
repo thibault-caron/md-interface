@@ -57,8 +57,12 @@ impl Workspace {
                 &main,
                 move |_, _, event: &mdi_core::OutlineChanged, cx| {
                     panel.update(cx, |o, cx| {
-                        o.set_headings(event.path.clone(), event.headings.clone(), cx);
-                        o.set_section(event.section, cx);
+                        o.set_headings(
+                            event.path.clone(),
+                            event.headings.clone(),
+                            event.section,
+                            cx,
+                        );
                     })
                 },
             ));

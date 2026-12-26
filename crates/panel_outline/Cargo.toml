@@ -10,3 +10,6 @@ rust-version.workspace = true
 gpui-kit.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

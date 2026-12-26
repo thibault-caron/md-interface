@@ -11,7 +11,7 @@ use mdi_core::{Heading, OutlineChanged, SectionChanged, ViewMode};
 use mdi_markdown::Parsed;
 use mdi_markdown::model::BlockKind;
 
-use crate::MainArea;
+use crate::{MainArea, TabItem};
 
 /// Quiet time after the last edit before listing the headings again.
 const DEBOUNCE: Duration = Duration::from_millis(300);
@@ -99,9 +99,11 @@ impl MainArea {
                 if *outline.headings != *headings {
                     outline.headings = headings.into();
                     if ix == this.active {
-                        this.emit_outline(cx);
+                        return this.emit_outline(cx);
                     }
                 }
+                // Held back while the list was behind.
+                this.update_section(cx);
             })
             .ok();
         }));
@@ -118,9 +120,12 @@ impl MainArea {
         });
     }
 
-    /// Tells the outline if the active tab is now in another section.
+    /// Tells the outline if the active tab is now in another section: not
+    /// while its list of headings is behind the parse, which would point to
+    /// the wrong one (told once it is made).
     pub(crate) fn update_section(&mut self, cx: &mut Context<Self>) {
-        if !self.outline_enabled {
+        let behind = |t: &TabItem| t.parse.headings_version() > t.outline.version;
+        if !self.outline_enabled || self.tabs.get(self.active).is_some_and(behind) {
             return;
         }
         let section = self.current_section(cx);

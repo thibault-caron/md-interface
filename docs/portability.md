@@ -90,7 +90,8 @@ only that window, or the whole text in the background and calls `done`); other v
 can read it too. `set_base_dir(folder)` finds relative image paths.
 `MarkdownView::new(parse, style)` shows it and catches up
 on render; `scroll_to_anchor`, `selected_text`;
-it emits `PreviewEvent::LinkClicked(url)` and the host opens the link.
+it emits `PreviewEvent::LinkClicked(url)` and the host opens the link, and
+`Moved` when `current_offset()` (the block being read) changes.
 Its image viewer covers the window by itself; the host only binds its keys
 (`VIEWER_KEY_CONTEXT`).
 

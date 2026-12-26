@@ -62,7 +62,7 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("settings: {warning}");
             }
             cx.set_global(settings);
-            if let Some(state) = mdi_core::UiState::load() {
+            if let Some(state) = mdi_core::UiState::new() {
                 cx.set_global(state);
             }
 

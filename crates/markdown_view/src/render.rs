@@ -117,6 +117,18 @@ impl Render for MarkdownView {
             .on_action(scroll::<ScrollToTop>(Scroll::Top, cx))
             .on_action(scroll::<ScrollToBottom>(Scroll::Bottom, cx))
             .child(items)
+            // Prepaints after the list, which then knows where it is.
+            .child(
+                canvas(
+                    {
+                        let this = cx.entity();
+                        move |_, _, cx| this.update(cx, |this, cx| this.settled(cx))
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_0(),
+            )
             // Over the whole window, wherever the Preview is in it.
             .children(self.viewer.clone().map(|viewer| {
                 deferred(anchored().position(Point::default()).child(viewer)).with_priority(1)
@@ -732,18 +744,20 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
 }
 
 fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
-    let mut h = HighlightStyle::default();
-    // The last one wins.
-    for (flag, color) in [
-        (Style::STRIKE, p.colors.strike),
-        (Style::ITALIC, p.colors.italic),
-        (Style::BOLD, p.colors.bold),
-        (Style::CODE, p.colors.code),
-    ] {
-        if style.has(flag) {
-            h.color = color.or(h.color);
-        }
-    }
+    let link = p.colors.link.unwrap_or(p.link);
+    // The innermost markup's, as in Source.
+    let color = match style.innermost() {
+        Style::CODE => p.colors.code,
+        Style::LINK => Some(link),
+        Style::BOLD => p.colors.bold,
+        Style::ITALIC => p.colors.italic,
+        Style::STRIKE => p.colors.strike,
+        _ => None,
+    };
+    let mut h = HighlightStyle {
+        color: color.or(style.has(Style::LINK).then_some(link)),
+        ..Default::default()
+    };
     if style.has(Style::BOLD) {
         h.font_weight = Some(FontWeight::BOLD);
     }
@@ -767,11 +781,9 @@ fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
         h.color = Some(p.muted_text);
     }
     if style.has(Style::LINK) {
-        let color = p.colors.link.unwrap_or(p.link);
-        h.color = Some(color);
         h.underline = Some(UnderlineStyle {
             thickness: px(1.),
-            color: Some(color),
+            color: Some(link),
             wavy: false,
         });
     }
@@ -780,7 +792,62 @@ fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
 
 #[cfg(test)]
 mod tests {
-    use super::with_selection;
+    use super::{highlight, with_selection};
+    use crate::{MarkupColors, test_style};
+    use gpui_kit::{Hsla, hsla};
+
+    /// The color of each piece of `text`, by the markup it stands for.
+    fn colors_of(text: &str, colors: MarkupColors) -> Vec<(String, Option<Hsla>)> {
+        let mut style = test_style();
+        style.colors = colors;
+        let parsed = mdi_markdown::parse(text);
+        let inlines = &parsed.block(0).unwrap().inlines;
+        let piece = |s: &mdi_markdown::model::Span| {
+            let color = highlight(s.style, &style).color;
+            (inlines.text[s.range.clone()].to_string(), color)
+        };
+        inlines.spans.iter().map(piece).collect()
+    }
+
+    #[test]
+    fn the_innermost_markup_gives_the_color() {
+        let color = |n: f32| Some(hsla(n, 0.5, 0.5, 1.));
+        let (bold, italic, strike, code, link) =
+            (color(0.1), color(0.2), color(0.3), color(0.4), color(0.5));
+        let colors = MarkupColors {
+            bold,
+            italic,
+            strike,
+            code,
+            link,
+            ..Default::default()
+        };
+        for (text, expected) in [
+            ("**a *b***", vec![("a ", bold), ("b", italic)]),
+            ("*a **b***", vec![("a ", italic), ("b", bold)]),
+            ("~~a **b**~~", vec![("a ", strike), ("b", bold)]),
+            ("**~~b~~**", vec![("b", strike)]),
+            (
+                "[a `c` **b**](u)",
+                vec![("a ", link), ("c", code), (" ", link), ("b", bold)],
+            ),
+            ("**[a](u)**", vec![("a", link)]),
+            ("***[a](u)***", vec![("a", link)]),
+        ] {
+            let got = colors_of(text, colors);
+            let got: Vec<_> = got.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+            assert_eq!(got, expected, "{text}");
+        }
+    }
+
+    /// Without colors: the text's, but links keep theirs.
+    #[test]
+    fn no_markup_colors() {
+        let link = Some(test_style().link);
+        let got = colors_of("**a** `c` [**b**](u)", MarkupColors::default());
+        let got: Vec<_> = got.into_iter().map(|(_, c)| c).collect();
+        assert_eq!(got, [None, None, link]);
+    }
 
     #[test]
     fn selection_splits_spans_and_fills_gaps() {

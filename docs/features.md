@@ -72,7 +72,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **The same colors in the Preview:** headings, bold, italic,
   strikethrough, inline code, links, list markers and table headers.
   `"preview_colors": "all" | "headings" | "none"` (default `"all"`; `true` /
-  `false` mean `"all"` / `"none"`). Source always has its colors. Code
+  `false` mean `"all"` / `"none"`). In nested markup the innermost gives the
+  color, in both. Source always has its colors. Code
   blocks stay plain in the Preview.
 - **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once

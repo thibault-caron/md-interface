@@ -31,7 +31,7 @@ pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
 }
 
 /// Those the Preview shows (`"preview_colors"`).
-pub(crate) fn preview_colors(cx: &App) -> MarkupColors {
+pub fn preview_colors(cx: &App) -> MarkupColors {
     let setting = cx.try_global::<Settings>().map(|s| s.preview_colors);
     match setting.unwrap_or_default() {
         PreviewColors::All => markup_colors(cx),

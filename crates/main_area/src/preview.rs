@@ -36,12 +36,11 @@ impl MainArea {
         let view = cx.new(|cx| MarkdownView::new(parse, style, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
             PreviewEvent::LinkClicked(url) => this.open_link(url, window, cx),
+            PreviewEvent::Moved => this.update_section(cx),
         });
-        // It scrolled, maybe to another section.
-        let scroll = cx.observe(&view, |this, _, cx| this.update_section(cx));
         self.tabs[ix].preview = Some(Preview {
             view: view.clone(),
-            _events: [events, scroll],
+            _events: events,
         });
         view
     }

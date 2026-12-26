@@ -91,10 +91,11 @@ pub struct Dock {
     size: Option<f32>,
     /// Saves `size` soon; replacing it cancels it.
     save: Option<Task<()>>,
+    _quit: Subscription,
 }
 
 impl Dock {
-    pub fn new(position: DockPosition, cx: &App) -> Self {
+    pub fn new(position: DockPosition, cx: &mut Context<Self>) -> Self {
         Self {
             position,
             panels: Vec::new(),
@@ -102,6 +103,13 @@ impl Dock {
             open: true,
             size: UiState::dock_size(position, cx),
             save: None,
+            // Resized just before quitting.
+            _quit: cx.on_app_quit(|this, cx| {
+                if this.save.take().is_some() {
+                    UiState::save_dock_size(this.position, this.size, cx)();
+                }
+                async {}
+            }),
         }
     }
 
@@ -114,7 +122,9 @@ impl Dock {
         self.save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER).await;
             this.update(cx, |this, cx| {
-                UiState::set_dock_size(this.position, this.size, cx)
+                this.save = None;
+                let save = UiState::save_dock_size(this.position, this.size, cx);
+                cx.background_spawn(async move { save() }).detach();
             })
             .ok();
         }));

@@ -2,7 +2,8 @@
 //! sizes), in `state.json` next to the settings file, which stays the
 //! user's own. Not found, unreadable or read-only: the defaults.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use gpui_kit::{App, Global};
 use serde_json::{Map, Value};
@@ -12,7 +13,6 @@ use crate::{DockPosition, Settings};
 /// Without this global (tests), nothing is remembered.
 pub struct UiState {
     path: PathBuf,
-    values: Map<String, Value>,
 }
 
 impl Global for UiState {}
@@ -27,59 +27,62 @@ fn key(dock: DockPosition) -> &'static str {
 
 impl UiState {
     /// `None` without a config folder.
-    pub fn load() -> Option<Self> {
-        Some(Self::read(Settings::path()?.with_file_name("state.json")))
+    pub fn new() -> Option<Self> {
+        Some(Self::at(Settings::path()?.with_file_name("state.json")))
     }
 
-    fn read(path: PathBuf) -> Self {
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let values = serde_json::from_str(&text).unwrap_or_default();
-        Self { path, values }
+    /// Kept in the file `path`.
+    pub fn at(path: PathBuf) -> Self {
+        Self { path }
     }
 
     /// The size the user gave this dock, in px.
     pub(crate) fn dock_size(dock: DockPosition, cx: &App) -> Option<f32> {
-        cx.try_global::<Self>()?.size(dock)
+        size(&cx.try_global::<Self>()?.path, dock)
     }
 
-    fn size(&self, dock: DockPosition) -> Option<f32> {
-        Some(self.values.get(key(dock))?.as_f64()? as f32)
-    }
-
-    /// Remembers it (`None`: the default), and writes the file off the UI
-    /// thread.
-    pub(crate) fn set_dock_size(dock: DockPosition, size: Option<f32>, cx: &mut App) {
-        if !cx.has_global::<Self>() {
-            return;
-        }
-        let state = cx.global_mut::<Self>();
-        state.set_size(dock, size);
-        let (path, text) = (state.path.clone(), state.text());
-        let task = cx.background_executor().spawn(async move {
-            if let Err(err) = write(&path, &text) {
+    /// What remembers this dock's size (`None`: the default). Takes a few
+    /// ms on a slow disk: to call off the UI thread.
+    pub(crate) fn save_dock_size(
+        dock: DockPosition,
+        size: Option<f32>,
+        cx: &App,
+    ) -> impl FnOnce() + Send + 'static {
+        let path = cx.try_global::<Self>().map(|s| s.path.clone());
+        move || {
+            if let Some(path) = path
+                && let Err(err) = set_size(&path, dock, size)
+            {
                 eprintln!("{}: {err}", path.display());
             }
-        });
-        task.detach();
-    }
-
-    fn set_size(&mut self, dock: DockPosition, size: Option<f32>) {
-        match size {
-            Some(size) => self.values.insert(key(dock).into(), size.round().into()),
-            None => self.values.remove(key(dock)),
-        };
-    }
-
-    fn text(&self) -> String {
-        format!("{:#}\n", Value::Object(self.values.clone()))
+        }
     }
 }
 
-fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+fn read(path: &Path) -> Map<String, Value> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+fn size(path: &Path, dock: DockPosition) -> Option<f32> {
+    Some(read(path).get(key(dock))?.as_f64()? as f32)
+}
+
+/// Changes only this size in the file: another window may have saved others
+/// since.
+fn set_size(path: &Path, dock: DockPosition, size: Option<f32>) -> std::io::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock();
+    let mut values = read(path);
+    match size {
+        Some(size) => values.insert(key(dock).into(), size.round().into()),
+        None => values.remove(key(dock)),
+    };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, text)
+    let text = format!("{:#}\n", Value::Object(values));
+    crate::document::write_atomic(path, text.as_bytes())
 }
 
 #[cfg(test)]
@@ -88,19 +91,20 @@ mod tests {
 
     #[test]
     fn dock_sizes_survive_a_restart() {
+        use DockPosition::{Bottom, Left, Right};
         let dir = std::env::temp_dir().join(format!("mdi-state-{}", std::process::id()));
         let path = dir.join("new").join("state.json");
-        let mut state = UiState::read(path.clone());
-        assert_eq!(state.size(DockPosition::Left), None);
-        state.set_size(DockPosition::Left, Some(300.4));
-        state.set_size(DockPosition::Bottom, Some(200.));
-        state.set_size(DockPosition::Bottom, None);
-        write(&path, &state.text()).unwrap();
-        let state = UiState::read(path.clone());
-        assert_eq!(state.size(DockPosition::Left), Some(300.));
-        assert_eq!(state.size(DockPosition::Bottom), None);
+        assert_eq!(size(&path, Left), None);
+        set_size(&path, Left, Some(300.4)).unwrap();
+        // As another window would.
+        set_size(&path, Right, Some(200.)).unwrap();
+        set_size(&path, Bottom, Some(150.)).unwrap();
+        set_size(&path, Bottom, None).unwrap();
+        assert_eq!(size(&path, Left), Some(300.));
+        assert_eq!(size(&path, Right), Some(200.));
+        assert_eq!(size(&path, Bottom), None);
         std::fs::write(&path, "[ not ours").unwrap();
-        assert_eq!(UiState::read(path).size(DockPosition::Left), None);
+        assert_eq!(size(&path, Left), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

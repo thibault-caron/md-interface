@@ -223,7 +223,7 @@ impl Document {
 /// The temporary file gets a new name and is created fresh (never opened
 /// if it exists, so a planted symlink is not followed), private until it
 /// gets the original's permissions, and flushed to disk before the rename.
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write as _;
 
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
