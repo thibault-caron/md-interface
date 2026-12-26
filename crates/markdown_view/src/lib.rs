@@ -277,6 +277,49 @@ impl MarkdownView {
         }
     }
 
+    /// Where another view of the text, with byte `current` at its top, should
+    /// go to show the same place as this one: a block's start. `None`: it
+    /// shows it already.
+    pub fn place(&self, current: usize) -> Option<usize> {
+        if self.shown == 0 {
+            return None;
+        }
+        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        // At its end, this view cannot go down to where the other one is.
+        let last = self.list.item_count().saturating_sub(1);
+        let bottom = self.list.viewport_bounds().bottom() + px(1.);
+        let at_end = self
+            .list
+            .bounds_for_item(last)
+            .is_some_and(|b| b.bottom() <= bottom);
+        self.doc.read(|p| {
+            let ix = p.block_ix_at(current);
+            let same = top >= p.block_count() || ix == top || (at_end && ix > top);
+            (!same).then(|| p.block(top).map(|b| b.range.start))?
+        })
+    }
+
+    /// Shows the place another view of the text shows: the block at byte
+    /// `offset`, its top, goes to the top, unless this view's is as good (the
+    /// other is `at_end`: it cannot go down to where this one is). Closed
+    /// sections stay closed.
+    pub fn follow(&mut self, offset: usize, at_end: bool) {
+        self.catch_up();
+        if self.shown == 0 {
+            self.pending_scroll = Some(PendingScroll::Offset(offset));
+            return;
+        }
+        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let (ix, count) = self.doc.read(|p| (p.block_ix_at(offset), p.block_count()));
+        let ix = self.folds.hiding(ix).unwrap_or(ix);
+        if ix < count && ix != top && !(at_end && top > ix) {
+            self.list.scroll_to(ListOffset {
+                item_ix: self.folds.row_of(ix),
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
     /// Opens the sections block `ix` is in, if closed.
     fn scroll_to_block(&mut self, ix: usize) {
         while let Some(section) = self.folds.hiding(ix) {
@@ -588,6 +631,37 @@ mod section_tests {
 
     /// A click on a `<details>` title shows its blocks and hides them
     /// again; copy leaves out what is hidden; a link into it opens it.
+    /// Following Source: a closed section stays closed, its title at the top;
+    /// a view at its end stays there.
+    #[gpui_kit::test]
+    fn follows_another_view(cx: &mut TestAppContext) {
+        let lines = "line\n\n".repeat(100);
+        let text =
+            format!("{lines}<details>\n<summary>More</summary>\n\ninside\n\n</details>\n\n{lines}");
+        let inside = text.find("inside").unwrap();
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.clone(), cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| MarkdownView::new(parse, test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let mut follow = |offset: usize, at_end: bool| {
+            view.update(cx, |view, cx| {
+                view.follow(offset, at_end);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            view.read_with(cx, |view, _| (view.list.item_count(), view.place(offset)))
+        };
+        let (rows, _) = follow(0, false);
+        let (still, title) = follow(inside, false);
+        assert_eq!(still, rows, "the section was opened");
+        assert_eq!(title, text.find("<details>"));
+        // At the end, any place further down is as good as shown.
+        assert_eq!(follow(text.len() - 3, false).1, None);
+        // The other view is at its end: this one, further down, stays.
+        assert!(follow(0, true).1.is_some_and(|top| top > inside));
+    }
+
     #[gpui_kit::test]
     fn sections_fold(cx: &mut TestAppContext) {
         let text = "<!-- note -->\n\nbefore\n\n<details>\n<summary>More</summary>\n\n- in<a id=\"spot\"></a>side\n\n## Deep\n\n</details>\n\nafter\n";

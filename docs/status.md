@@ -25,11 +25,10 @@ Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. Switching modes keeps the place in the file.
-2. More rules toward rumdl's coverage, in-file `markdownlint-disable`
+1. More rules toward rumdl's coverage, in-file `markdownlint-disable`
    comments.
 
-With step 2: outline panel fold/unfold all and current-section
+With it: outline panel fold/unfold all and current-section
 highlight, resizable docks. After that: terminal, git panel, Live mode (code review
 first); maybe Live mode first, not decided ([roadmap.md](roadmap.md)).
 

@@ -44,7 +44,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+W` closes one.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
-  only offer Source.
+  only offer Source. Switching keeps the place in the file, by block (inside
+  a very long one, its start), and leaves the cursor where it was; a closed
+  `<details>` stays closed.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   search, soft wrap, line numbers; only the visible lines are laid out.

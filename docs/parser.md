@@ -46,7 +46,7 @@ crates/markdown/src/
   table pipe...) with its source range, for the Source editor's colors
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
   The incremental re-parse keeps them up to date like the blocks. Live mode needs it to reveal the markup under the
-  cursor, and mode switching needs it to keep the scroll position.
+  cursor, and mode switching uses it to keep the scroll position.
 - **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
   features). The model is **flat** (list items and quoted paragraphs are
   separate blocks with `depth` / `quote` numbers) so the preview list can

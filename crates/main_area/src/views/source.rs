@@ -22,7 +22,10 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     // Prepaints after the editor, which has just found its rows on screen.
     let (this, editor) = (cx.entity().downgrade(), tab.document.editor.clone());
     let lint_check = canvas(
-        move |_, _, cx| MainArea::lint_check_viewport(&this, &editor, cx),
+        move |_, _, cx| {
+            MainArea::lint_check_viewport(&this, &editor, cx);
+            MainArea::check_place(&this, &editor, cx);
+        },
         |_, _, _, _| {},
     )
     .absolute()

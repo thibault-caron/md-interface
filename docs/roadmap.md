@@ -76,11 +76,10 @@
       `Enter`, `Left`/`Right` to fold).
    4. Later: drag a heading to move its section, promote/demote a section
       (`HeadingUp`/`HeadingDown` on the whole section), Live mode.
-   **Same place when switching modes** (decided 2026-12-26, before the
-   docks): the view switched to shows the same block at its top. Cheap and
-   simple before exact: nothing runs while scrolling, only at the switch.
-   No split view: switching (and later Live mode) serves that need with
-   the whole width.
+   **Same place when switching modes**: done (`main_area/src/place.rs`),
+   by block, only at the switch. No split view: switching (and later Live
+   mode, which should keep the place too) serves that need with the whole
+   width.
    **Resizable docks** (with the outline work; proposed 2026-12-26): drag
    the edge of the left, right or bottom dock (`core/src/dock.rs`, fixed
    at 260 / 240 px today). Smallest and largest size, double-click on the

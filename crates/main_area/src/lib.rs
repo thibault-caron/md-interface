@@ -7,6 +7,7 @@ mod lint;
 mod markdown_commands;
 mod markdownlint;
 mod outline;
+mod place;
 mod preview;
 mod problem_count;
 mod problems;
@@ -48,6 +49,8 @@ pub struct TabItem {
     parse: SharedParse,
     /// Made the first time the Preview is shown.
     preview: Option<Preview>,
+    /// The line Source must have at its top once laid out (`place.rs`).
+    source_row: Option<usize>,
     lint: lint::Lint,
     outline: outline::Outline,
     _changes: Subscription,
@@ -125,6 +128,7 @@ impl MainArea {
                         document,
                         parse,
                         preview: None,
+                        source_row: None,
                         lint: lint::Lint::default(),
                         outline: outline::Outline::default(),
                         _changes: changes,
@@ -239,10 +243,13 @@ impl MainArea {
     }
 
     pub fn set_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.active_tab()
+        if let Some(tab) = self.tabs.get(self.active)
             && mode.available_for(tab.document.kind)
         {
-            tab.mode = mode;
+            if mode != tab.mode {
+                self.carry_place(window, cx);
+            }
+            self.tabs[self.active].mode = mode;
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -250,9 +257,8 @@ impl MainArea {
 
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.active_tab() {
-            tab.mode = tab.mode.next(tab.document.kind);
-            self.focus_active(window, cx);
-            cx.notify();
+            let mode = tab.mode.next(tab.document.kind);
+            self.set_mode(mode, window, cx);
         }
     }
 

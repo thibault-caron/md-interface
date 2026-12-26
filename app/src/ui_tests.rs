@@ -644,3 +644,69 @@ fn f8_shows_the_message_of_the_problem(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(popup(cx), None);
 }
+
+/// Switching modes shows the same place; back and forth, it does not move.
+#[gpui_kit::test]
+fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
+    let mut text = String::from("# Title\n\n");
+    // Lines that wrap, by different amounts.
+    for i in 0..400 {
+        let long = "word ".repeat(i % 7 * 30);
+        text.push_str(&format!("- item {i}\n- next {i}\n\npara {i} {long}\n\n"));
+    }
+    let file = TempFile::new(&text);
+    let window = open(cx, &file);
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+        // The frame that places the view, and the one after.
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, _| window.refresh())
+                .unwrap();
+        }
+        cx.run_until_parked();
+    };
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    // Source's first line on screen, and its cursor.
+    let source = |cx: &mut TestAppContext| {
+        main.read_with(cx, |main, cx| {
+            let state = main.active_editor().unwrap().read(cx);
+            (state.visible_row_range().unwrap().start, state.cursor())
+        })
+    };
+    cx.run_until_parked();
+    // Preview (never seen Source) -> Source.
+    let target = text.find("para 200").unwrap();
+    let line = text[..target].matches('\n').count();
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |m, cx| m.reveal(target, window, cx))
+    })
+    .unwrap();
+    press("ctrl-2", cx);
+    assert_eq!(source(cx), (line, 0));
+    for _ in 0..3 {
+        press("ctrl-1", cx);
+        press("ctrl-2", cx);
+        assert_eq!(source(cx), (line, 0));
+    }
+    // Bigger text, asked for in the Preview: Source's rows move.
+    press("ctrl-1", cx);
+    press("ctrl-=", cx);
+    press("ctrl-=", cx);
+    press("ctrl-2", cx);
+    let (row, cursor) = source(cx);
+    assert!(row.abs_diff(line) <= 2 && cursor == 0, "{row}, not {line}");
+    // Source -> Preview -> Source, from the end: still at the end.
+    press("ctrl-end", cx);
+    let end = source(cx);
+    assert!(end.0 > line);
+    press("ctrl-1", cx);
+    press("ctrl-2", cx);
+    assert_eq!(source(cx), end);
+    // The Preview moved: Source follows, the cursor does not.
+    press("ctrl-1", cx);
+    press("ctrl-home", cx);
+    press("ctrl-2", cx);
+    assert_eq!(source(cx), (0, end.1));
+}
