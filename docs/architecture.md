@@ -145,8 +145,8 @@ mdi_core ──► mdi_text
 - **`mdi_markdown_view`** (folder `crates/markdown_view`): the Preview,
   a GPUI entity (`MarkdownView`) fed text + edits, styled by a
   `PreviewStyle` (no theme reads), emitting `PreviewEvent`s; its actions
-  and key context are its own. Depends only on `gpui-kit` and
-  `mdi_markdown`, never on `mdi_core`/`shared` (a test enforces this).
+  and key context are its own. Depends only on `gpui-kit`,
+  `mdi_markdown` and `image`, never on `mdi_core`/`shared` (a test enforces this).
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
   dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`
   (the GPUI part).
@@ -167,6 +167,7 @@ alone use, or a second version of one, adds build time and size.
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
+| `image` | `mdi_markdown_view` | decodes the Preview's images at the size shown | yes |
 | `serde_json` | `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |

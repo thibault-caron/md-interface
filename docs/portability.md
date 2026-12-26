@@ -31,8 +31,8 @@ Dual licensing only works while we own every line of these four crates:
   Zed, not from anywhere). Write it ourselves, or take MIT/Apache/BSD code
   and keep its notice. Ports from Zed go in the GPL-only crates.
 - **Dependencies: permissive only** (MIT, Apache-2.0, BSD, Zlib, ISC);
-  today `pulldown-cmark` (MIT), `rayon`, `gpui_sum_tree`, `gpui-kit`
-  (Apache-2.0). The dependency tests below must stay on purpose.
+  today `pulldown-cmark` (MIT), `rayon`, `image`, `gpui_sum_tree`,
+  `gpui-kit` (Apache-2.0). The dependency tests below must stay on purpose.
 - **Outside contributions** to these crates need a contributor licence
   agreement (or copyright assignment) first; without one, merge nothing.
 - AI-assisted code: what we design, choose and edit is ours; purely
@@ -54,7 +54,7 @@ Dual licensing only works while we own every line of these four crates:
    `Change`), never our `Document` or the editor. Zed's buffer is a rope
    with its own edit type: it can produce offset changes, not our types.
 4. **No app state in the model**: settings, theme, paths, and file I/O stay
-   in the app crates. Pass what is needed as arguments (e.g. `Extensions`).
+   in the app crates. Pass what is needed as arguments (e.g. `mdi_lint::Config`).
 
 Checked by the test `only_ui_free_dependencies` (`crates/markdown/src/lib.rs`).
 By hand: `cargo tree -q -p mdi_markdown -e normal | grep -E 'gpui-kit|gpui v|mdi_core'`

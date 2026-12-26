@@ -5,14 +5,16 @@ UI framework behind Zed.
 
 - **Tabs**, each with three view modes switched in place:
   **Preview**, **Source** and **Live** (rendered and editable, Obsidian-style).
-- **Toggleable panels**, Zed-style: folder tree and git on the left, terminal
-  at the bottom.
+- **Toggleable panels**, Zed-style: folder tree on the left, outline and git
+  on the right, terminal at the bottom.
+- **Markdown linting** with markdownlint's rules, and fixes.
 - **Dark theme** by default, light or system as options in `settings.json`.
 - Opens other text formats too (txt, yaml, json, toml, ...) in Source mode.
 
 > Early stage. What works today: the window, docks and panel switching, the
-> folder tree, tabs, the mode switcher, editing and saving in Source mode (with
-> a prompt before losing unsaved changes), and a temporary markdown Preview.
+> folder tree, the outline, tabs, the mode switcher, editing, linting and
+> saving in Source mode (with a prompt before losing unsaved changes), and
+> the Preview (images and footnotes included).
 > Live mode, the git panel and the terminal are placeholders. See
 > [docs/status.md](docs/status.md) for the current state,
 > [docs/architecture.md](docs/architecture.md) for the design and
@@ -39,7 +41,7 @@ cargo build --no-default-features                      # core + main area only
 cargo build --no-default-features -F file-tree,git     # without the terminal
 ```
 
-Features: `file-tree`, `git`, `terminal`.
+Features: `file-tree`, `outline`, `git`, `terminal`.
 
 ## Settings
 
@@ -54,10 +56,16 @@ are allowed; every key is optional. Read at startup.
   // Linux: "display" (default) loads only the screen GPU's driver;
   // "all" loads every driver (GPUI's default)
   "gpu_drivers": "display",
+  // Sizes in px: the interface, and the documents
+  "ui_font_size": 16,
+  "content_font_size": 16,
+  // false turns linting off
+  "lint": { "fix_on_save": false, "rules": { "MD013": false } },
 }
 ```
 
 Unknown keys and invalid values are reported in the terminal and ignored.
+More: [docs/features.md](docs/features.md).
 
 ## Keybindings
 
@@ -67,6 +75,7 @@ Unknown keys and invalid values are reported in the terminal and ignored.
 | `Ctrl+J`                                                | Toggle bottom dock          |
 | `Ctrl+Shift+E`                                          | Toggle file tree            |
 | `Ctrl+Shift+G`                                          | Toggle git panel            |
+| `Ctrl+Shift+O`                                          | Toggle outline              |
 | `` Ctrl+` ``                                            | Toggle terminal             |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3`                          | Preview / Source / Live     |
 | `Ctrl+Shift+V`                                          | Cycle view mode             |
@@ -74,6 +83,9 @@ Unknown keys and invalid values are reported in the terminal and ignored.
 | `Ctrl+S`                                                | Save                        |
 | `Ctrl+W`                                                | Close tab (asks if unsaved) |
 | `Ctrl+Q`                                                | Quit (asks if unsaved)      |
+| `F8`                                                    | Next lint problem           |
+| `Alt+Shift+L`                                           | Fix all lint problems       |
+| `F1`                                                    | All commands and keys       |
 
 ## Project layout
 
@@ -82,7 +94,12 @@ app/                  binary `mdi`: entry point, keymap, wiring
 crates/shared/        app-agnostic helpers (file kinds, UI helpers)
 crates/core/          app contracts: actions, Dock/Panel, Document, ViewMode
 crates/main_area/     tabs, mode switcher, views
+crates/text/          edits and transactions
+crates/markdown/      parser, model, markdown commands
+crates/lint/          lint rules and fixes
+crates/markdown_view/ the Preview
 crates/panel_tree/    folder tree
+crates/panel_outline/ outline
 crates/panel_git/     git panel
 crates/panel_terminal/ terminal panel
 docs/                 current state (status.md), design (architecture.md,
@@ -99,6 +116,6 @@ in [docs/architecture.md](docs/architecture.md).
 ## License
 
 GPL-3.0-or-later, see [LICENSE.md](LICENSE.md). The markdown core
-(`crates/text`, `crates/markdown`, `crates/markdown_view`) is also
+(`crates/text`, `crates/markdown`, `crates/lint`, `crates/markdown_view`) is also
 available under a commercial licence for closed-source use; ask the
 author.

@@ -24,7 +24,7 @@ Lint: the roadmap's first rules, rule options, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
 ([roadmap.md](roadmap.md) step 5):
 
-1. Fixes from the 2026-12-26 review, steps 1-3 done (its plan:
+1. Fixes from the 2026-12-26 review, steps 1-4 done, image memory left (its plan:
    `history/checkpoint-report-2026-12-26.md`).
 2. The HTML allowlist (before Live mode).
 3. More rules toward rumdl's coverage, in-file `markdownlint-disable`

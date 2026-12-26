@@ -15,7 +15,8 @@ would end up duplicating code.
 ### Crate (`crates/markdown`, crate name `mdi_markdown`)
 
 Has `commands/`, `model.rs`, `parse.rs` (pulldown-cmark),
-`incremental.rs`, `selection.rs`, `anchor.rs` and `lint/`; `extensions/` is planned. The crate name
+`incremental.rs`, `selection.rs`, `anchor.rs` and `footnotes.rs`; `extensions/` is planned (lint is its own
+crate, `mdi_lint`). The crate name
 avoids a clash with the `markdown` crate already in the dependency tree.
 Dependencies: only `mdi_text` (edits), `pulldown-cmark`, `sum_tree`
 (the parse's storage) and `rayon` (big files parsed on all cores), no GPUI, so
@@ -23,7 +24,7 @@ other editors can reuse it ([portability.md](portability.md)).
 
 ```
 crates/markdown/src/
-├── lib.rs            # Flavor, Extensions, public API
+├── lib.rs            # public API
 ├── model.rs          # flat blocks & inline spans, each block with its source range
 ├── parse.rs          # pulldown-cmark -> model (`Parsed`: blocks + link ref definitions)
 ├── parallel.rs       # big texts: parse parts on all cores, join their chunks
@@ -33,6 +34,7 @@ crates/markdown/src/
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
+├── footnotes.rs      # find notes and references, next number
 ├── commands/         # bold, lists, tables, TOC: (text, selections) -> Transaction
 └── extensions/
     ├── gfm/          # GitHub group (see below)
@@ -106,7 +108,7 @@ blocks.
 Rendering arbitrary HTML needs a browser engine: out of scope. GitHub also
 keeps only an allowlist, so READMEs use few tags. Without the `html` group
 (today), HTML blocks are drawn like code blocks and inline HTML like inline
-code: nothing is lost, nothing is rendered.
+code (but `<br>` breaks the line): nothing is lost, nothing is rendered.
 
 With the `html` group, a small tag scanner of our own (no HTML parser
 crate: disk) recognizes these tags inside pulldown-cmark's `Html` /

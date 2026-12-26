@@ -55,7 +55,7 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
 
 **Updated 2026-12-19:** rumdl is the yardstick, not a dependency. Our
 linter aims to handle, in time, every case rumdl does (markdownlint's
-rules plus rumdl's own) and their fixes. It moves to its own crate,
+rules plus rumdl's own) and their fixes. It is its own crate,
 `mdi_lint` ([core-redesign.md](core-redesign.md#stage-3-lint-on-the-shared-parse-in-its-own-crate)).
 We keep markdownlint's IDs, aliases and config files (rumdl reads them
 too), but drop compatibility with rumdl wherever it would constrain our
@@ -119,8 +119,9 @@ edit). A later edit cancels a pending run, so results always match the
 text. Config keys come from `main_area/src/markdownlint.rs` (nearest
 `.markdownlint.jsonc`/`.json`, keys in file order: serde_json
 `preserve_order`). Fix one captures the editor's `ToggleCodeActions`
-(`Ctrl+.`); its code-action menu needs `lsp_types::CodeAction`, which
-gpui-component does not re-export.
+(`Ctrl+.`); the editor's code-action menu is not used (it takes
+`lsp_types::CodeAction`; `main_area` depends on `lsp-types` since the footnote
+hover, so it could be).
 
 **Done 2026-12-25** (`core/src/settings.rs` `LintSettings`,
 `main_area/src/lint.rs` `ConfigCache::get`, `fix_and_save`):

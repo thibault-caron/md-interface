@@ -13,7 +13,7 @@ code after the agent's report; the others are as reported.
 1. [x] Crashes: C1, C2, C7, C10.
 2. [x] Fixes that damage text: C3, C4, C5, C6, with S2 (same code as C3-C4).
 3. [x] Parser: C8 with S1 (both in the re-parse window), C9.
-4. [ ] Docs, names, less code: D1-D6, L1-L4.
+4. [x] Docs, names, less code: D1-D6, L1-L4.
 5. [ ] Image memory: S3.
 
 ## Correctness
@@ -50,7 +50,7 @@ code after the agent's report; the others are as reported.
   4294967296 panics (dev), 100000000 inserts 100 MB of newlines.
 - **C11** [ ] (v) Fix-all may need a second run (`text\n#x`: MD018, then
   MD022), and MD022 `lines_above: 2` fights MD012's default forever.
-- Lower: MD051 reports percent-encoded fragments (v); `F8` from the
+- Lower: MD051 reports percent-encoded fragments (v, fixed); `F8` from the
   Preview skips a problem at byte 0; MD012 takes a line with only a
   no-break space as blank; `image_loaded` remeasures a stale row after an
   edit (suspected).
@@ -104,28 +104,28 @@ No regression on ordinary text.
 
 Dependency and licence rules hold.
 
-- **D1** [ ] (v) Footnote card and image title use gpui-component's
+- **D1** [x] (v) Footnote card and image title use gpui-component's
   `Tooltip`, which reads the app theme: against `portability.md` rule 6.
   Draw our own card from `PreviewStyle`, or list it in "Left to do".
-- **D2** [ ] (v) MD025 lacks the `single-title` alias, MD032 the `ul` tag:
+- **D2** [x] (v) MD025 lacks the `single-title` alias, MD032 the `ul` tag:
   config entries using them do nothing.
-- **D3** [ ] (v) README's licence section omits `crates/lint`.
-- **D4** [ ] README stale: panels, Preview "temporary", settings, keys, layout.
-- **D5** [ ] `image` missing from `architecture.md` and one list of
+- **D3** [x] (v) README's licence section omits `crates/lint`.
+- **D4** [x] README stale: panels, Preview "temporary", settings, keys, layout.
+- **D5** [x] `image` missing from `architecture.md` and one list of
   `portability.md`.
-- **D6** [ ] Stale: `parser.md` (`lint/` (v), `Flavor`/`Extensions` (v),
+- **D6** [x] Stale: `parser.md` (`lint/` (v), `Flavor`/`Extensions` (v),
   `<br>`), `commands-and-lint.md` (lint's "own crate", code-action menu).
 
 ## Less code (~100 lines in all)
 
-- **L1** [ ] (v) `fix_all_lint` and `fix_and_save` (`main_area/src/lint.rs`)
+- **L1** [x] (v) `fix_all_lint` and `fix_and_save` (`main_area/src/lint.rs`)
   share lint-then-fix (~20 lines). They cancel differently: keep that.
-- **L2** [ ] `percent_decode` in `main_area/src/links.rs` and
+- **L2** [x] `percent_decode` in `main_area/src/links.rs` and
   `markdown_view/src/images.rs` (~20): one in `mdi_markdown`; the MD051
   case needs it too.
-- **L3** [ ] `impl Default for Settings` equals the derive (~12).
-- **L4** [ ] UI tests bypass their `workspace()` helper (~12).
-- Smaller: chunk walks in `blocks.rs`, parallel lists in lint's `Doc`, two
+- **L3** [x] `impl Default for Settings` equals the derive (~12).
+- **L4** [x] UI tests bypass their `workspace()` helper (~12).
+- Smaller (open, but rule lookup by name and L9's rest are done): chunk walks in `blocks.rs`, parallel lists in lint's `Doc`, two
   image-shrinking paths, rule lookup by name, `main_area`'s `anyhow`.
 - Still open from 2026-12-25: L6 (~10-15 lines, not 30), L9's rest,
   one-user items.
