@@ -255,6 +255,10 @@ impl MainArea {
             return false;
         };
         let tx = live.replace_selection(text).or_else(|| {
+            let missing = live.parsed.write_missing_cell(live.pos, text, &live.source);
+            if let Some((at, text, cursor)) = missing {
+                return Some(insert(at, text, cursor));
+            }
             let place = (live.pos, live.cursor);
             let written = live
                 .parsed

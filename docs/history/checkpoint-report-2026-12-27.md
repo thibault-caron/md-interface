@@ -13,7 +13,7 @@ One commit each, in this order:
 
 1. The crash and the edits that damage text: E1-E10, with the tests T1.
    *(done)*
-2. Speed on big tables: P1, P2.
+2. Speed on big tables: P1, P2, and E11. *(done)*
 3. Live view: V1-V9, T2.
 4. Search: S1-S7.
 5. Less code and docs: L1-L6, D1, D2.
@@ -49,7 +49,7 @@ One commit each, in this order:
   definitions and comments between them. `Backspace` refuses to: keep them.
 - **E10** [x] (r) A copy starting at the end of bold, code or a link takes
   the closing markup: `**\n\nnext` (`copy.rs:143`).
-- **E11** [ ] (r, found while fixing) Typing in a cell its row does not have
+- **E11** [x] (r, found while fixing) Typing in a cell its row does not have
   (`| x |` under two columns, not the last line): the text goes to the start
   of the next line.
 - Left by the fixes: a selection from an underlined heading into a paragraph
@@ -61,12 +61,18 @@ One commit each, in this order:
 
 ## Speed
 
-- **P1** [ ] (R) `reveal_at`, at every cursor move, is quadratic in a table
+- **P1** [x] (R) `reveal_at`, at every cursor move, is quadratic in a table
   with links: 3 ms at 1,000 rows, 27 ms at 3,000, **275 ms at 10,000**. It
   reads every mark of the block before asking which touch the cursor
   (`reveal.rs:236`).
-- **P2** [ ] (R) `delete_between` over a table: 49 ms at 1,000 rows,
+- **P2** [x] (R) `delete_between` over a table: 49 ms at 1,000 rows,
   **442 ms at 3,000**: `marks_in` scans the table for each cell.
+
+After (release): cells and marks are looked up by row. `reveal_at` 0.01 ms at
+10,000 rows; `delete_between` 8 ms at 3,000 rows, 31 ms at 10,000; over a
+55 KB paragraph 1 ms (was 80). Showing markup copies the table: 2 ms at
+3,000 rows, 9 ms at 10,000, only when the markup shown changes. Same fuzz
+results as before on 4,500 random documents.
 
 ## Live view
 

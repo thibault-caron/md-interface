@@ -12,7 +12,7 @@ use std::ops::Range;
 use crate::{
     Parsed,
     blocks::small,
-    model::{Inlines, InlinesBuf},
+    model::{BlockKind, Inlines, InlinesBuf},
     selection::TextPos,
 };
 
@@ -248,6 +248,19 @@ impl Inlines {
             })
     }
 
+    /// Whether byte `source`, from the block's start, is in the text as it is.
+    pub(crate) fn copies(&self, source: usize) -> bool {
+        let pieces = self.pieces();
+        let after = pieces.partition_point(|p| p.source as usize <= source);
+        let end = pieces
+            .get(after)
+            .map_or(self.text.len(), |n| n.text as usize);
+        after.checked_sub(1).is_some_and(|ix| {
+            let p = pieces[ix];
+            p.replaced == 0 && source - (p.source as usize) < end - p.text as usize
+        })
+    }
+
     /// Where byte `at` of the text is in the source, from the block's start.
     /// In a text written another way (`&amp;`): its start.
     pub fn source_at(&self, at: usize, side: Side) -> usize {
@@ -286,7 +299,7 @@ impl Parsed {
     /// block or cell.
     pub fn source_of(&self, pos: TextPos, side: Side) -> Option<usize> {
         let block = self.block(pos.block)?;
-        let text = block.texts().nth(pos.cell)?;
+        let text = block.text(pos.cell)?;
         Some(block.range.start + text.source_at(pos.offset, side))
     }
 
@@ -306,9 +319,24 @@ impl Parsed {
             },
         };
         let inside = offset.saturating_sub(block.range.start);
-        // The last text that starts before it.
-        let mut found = (0, block.texts().next()?);
-        for (cell, text) in block.texts().enumerate().skip(1) {
+        // The last text that starts before it: in a table, of the row there.
+        let (first, cells) = match &block.kind {
+            BlockKind::Table(table) => {
+                let starts = |row: &Vec<Inlines>| {
+                    let first = row.first();
+                    first.is_none_or(|t| t.source_at(0, Side::After) <= inside)
+                };
+                let row = table.rows.partition_point(starts).saturating_sub(1);
+                let columns = table.rows.first()?.len();
+                (row * columns, columns)
+            }
+            _ => (0, 1),
+        };
+        let mut found = (first, block.text(first)?);
+        for cell in first + 1..first + cells {
+            let Some(text) = block.text(cell) else {
+                break;
+            };
             let start = text.source_at(0, Side::After);
             // A cell the row does not have is at the row's end: the text
             // that ends there is the one before.
@@ -449,7 +477,8 @@ mod tests {
     /// Pieces are in order, inside their block, and copied ones are copies.
     fn check(source: &str) {
         for b in parse(source).blocks() {
-            for t in b.texts() {
+            for (cell, t) in b.texts().enumerate() {
+                assert_eq!(b.text(cell), Some(t), "{source:?}");
                 let pieces = t.pieces();
                 assert_eq!(pieces[0].text, 0, "{source:?}");
                 let mut before = 0;

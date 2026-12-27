@@ -88,7 +88,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   joins it to the one above. `Enter` starts a paragraph or a list item (on an
   empty item or quote line: out of it), in a table goes a row down;
   `Shift+Enter` breaks the line; `Tab` as in Source for lists and tables,
-  four spaces in code. `|` typed in a cell is escaped.
+  four spaces in code. `|` typed in a cell is escaped; a cell its row does not have is added.
   Limits: a heading's underline (`===`), list bullets and quote marks never show
   as text; a text being composed by an input method is not underlined; the cursor skips rules, images without a caption
   and closed sections.

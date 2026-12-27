@@ -129,7 +129,7 @@ impl Parsed {
     pub fn word_at(&self, pos: TextPos) -> (TextPos, TextPos) {
         let Some(text) = self
             .block(pos.block)
-            .and_then(|b| b.block.texts().nth(pos.cell))
+            .and_then(|b| b.block.text(pos.cell))
             .map(|i| &*i.text)
         else {
             return (pos, pos);
@@ -156,7 +156,7 @@ impl Parsed {
     pub fn text_around(&self, pos: TextPos) -> (TextPos, TextPos) {
         let len = self
             .block(pos.block)
-            .and_then(|b| b.block.texts().nth(pos.cell))
+            .and_then(|b| b.block.text(pos.cell))
             .map_or(0, |i| i.text.len());
         (
             TextPos::new(pos.block, pos.cell, 0),
@@ -179,7 +179,7 @@ impl Parsed {
         shown: impl Fn(usize) -> bool,
     ) -> Option<TextPos> {
         let block = self.block(pos.block)?;
-        let text = &*block.block.texts().nth(pos.cell)?.text;
+        let text = &*block.block.text(pos.cell)?.text;
         let at = floor_char_boundary(text, pos.offset.min(text.len()));
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let offset = match (forward, word) {

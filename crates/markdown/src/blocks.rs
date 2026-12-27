@@ -532,15 +532,28 @@ impl Parsed {
     /// The marks that overlap `range`, sorted by start, outer first, with
     /// their source ranges.
     pub fn marks_in(&self, range: Range<usize>) -> impl Iterator<Item = Mark> {
-        let (from, to) = (range.start, range.end);
+        self.marks_from(self.marks_begin(range.start), range)
+    }
+
+    /// Where the first mark that holds `from` may start.
+    pub(crate) fn marks_begin(&self, from: usize) -> usize {
         // Marks stay in their block's item, except a few that run on into
         // the next one (`- *a*`: a tight item's block is only `a`): start
         // from the item before the one holding `from`.
-        let begin = self
-            .block_ix_before(from)
+        self.block_ix_before(from)
             .and_then(|ix| ix.checked_sub(1))
             .and_then(|ix| self.block(ix))
-            .map_or(0, |b| b.range.start);
+            .map_or(0, |b| b.range.start)
+    }
+
+    /// The marks that overlap `range` and start at `begin` or after: faster
+    /// in a big block, where it is known that none starts before.
+    pub(crate) fn marks_from(
+        &self,
+        begin: usize,
+        range: Range<usize>,
+    ) -> impl Iterator<Item = Mark> {
+        let (from, to) = (range.start, range.end);
         let mut c = self.cursor();
         c.seek(&Offset(begin), Bias::Right);
         let mut skip = c.item().map_or(0, |chunk| {

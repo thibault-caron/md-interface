@@ -58,5 +58,5 @@ branch.
 ## Next review
 
 At ~35,800 lines of Rust ([code-review.md](code-review.md)).
-Last: 2026-12-27, **fixes to do** from step 2 (big tables):
+Last: 2026-12-27, **fixes to do** from step 3 (Live view):
 `history/checkpoint-report-2026-12-27.md`.

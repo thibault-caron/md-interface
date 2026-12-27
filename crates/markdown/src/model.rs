@@ -324,6 +324,16 @@ impl Block {
         };
         own.into_iter().chain(rows.iter().flatten())
     }
+
+    /// Text `cell` of [`Self::texts`], without going over those before: all
+    /// the rows of a table have as many cells as its header.
+    pub fn text(&self, cell: usize) -> Option<&Inlines> {
+        let BlockKind::Table(table) = &self.kind else {
+            return (cell == 0).then_some(&self.inlines);
+        };
+        let columns = table.rows.first()?.len().max(1);
+        table.rows.get(cell / columns)?.get(cell % columns)
+    }
 }
 
 impl InlinesBuf {

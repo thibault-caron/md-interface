@@ -140,7 +140,7 @@ impl Parsed {
             (BlockKind::Table(_), Some(end)) => self.text_pos_at(end - 1)?.cell,
             _ => pos.cell,
         };
-        let text = block.texts().nth(cell)?;
+        let text = block.text(cell)?;
         let mut ranges = Vec::new();
         for h in text.hidden(range.len()) {
             for w in &wanted {
@@ -209,7 +209,16 @@ impl Parsed {
         let mut inside = None;
         // HTML tags still open: name, place.
         let mut open: Vec<(String, Range<usize>)> = Vec::new();
-        for m in self.marks_in(block.clone()) {
+        // In a table, only the row there: marks stay in their cell.
+        let row = self
+            .row_at(self.block_ix_at(block.start), cursor, source)
+            .unwrap_or(block.clone());
+        // Where the url the cursor is at starts: its link ends there.
+        let url = self
+            .marks_from(row.start, row.clone())
+            .find(|m| m.kind == MarkKind::LinkUrl && touches(&m.range))
+            .map(|m| m.range.start);
+        for m in self.marks_from(row.start, row) {
             if m.range.start < block.start || m.range.end > block.end {
                 continue;
             }
@@ -232,6 +241,14 @@ impl Parsed {
                     None => {}
                 }
                 continue;
+            }
+            let near = touches(&m.range)
+                || url == Some(m.range.end)
+                || inside
+                    .as_ref()
+                    .is_some_and(|i: &Range<usize>| i.start == m.range.start);
+            if !near {
+                continue; // Most of a long text.
             }
             let Some((whole, content)) = self.mark_text(&m, source) else {
                 continue;
@@ -273,12 +290,9 @@ impl Parsed {
         let find = || {
             let pos = self.text_pos_at(at)?;
             let block = self.block(pos.block)?;
-            let text = block.texts().nth(pos.cell)?;
+            let text = block.text(pos.cell)?;
             let at = at.checked_sub(block.range.start)?;
-            Some(
-                text.stretches()
-                    .any(|(t, s)| t.len() == s.len() && s.contains(&at)),
-            )
+            Some(text.copies(at))
         };
         find().unwrap_or(false)
     }
@@ -304,7 +318,7 @@ mod tests {
         assert_eq!(ranges(&new), ranges(&parsed));
         let pos = new.text_pos_at(cursor).unwrap();
         let block = new.block(pos.block).unwrap();
-        let text = block.texts().nth(pos.cell).unwrap();
+        let text = block.text(pos.cell).unwrap();
         for (i, c) in text.text.char_indices() {
             let at = TextPos { offset: i, ..pos };
             let from = new.source_of(at, Side::After).unwrap();

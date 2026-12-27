@@ -1010,6 +1010,17 @@ fn live_deletes_from_a_short_row(cx: &mut TestAppContext) {
     }
 }
 
+/// Typed in a cell its row does not have: the row gets it.
+#[gpui_kit::test]
+fn live_types_in_a_missing_cell(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("| a | b |\n|---|---|\n| x |\n| y | z |\n", cx);
+    live.keys("down end right");
+    let row = |text: String| text.lines().nth(2).unwrap().to_string();
+    assert_eq!(row(live.typed("cd")), "| x | cd| |");
+    assert_eq!(row(live.keys("backspace")), "| x | c| |");
+    assert!(live.text().ends_with("\n| y | z |\n"));
+}
+
 /// What closes a heading stays with it, or goes when a text joins.
 #[gpui_kit::test]
 fn live_closed_headings(cx: &mut TestAppContext) {

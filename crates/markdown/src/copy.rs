@@ -254,7 +254,7 @@ fn marked(before: &str, text: &str, after: &str) -> String {
     )
 }
 
-fn line_start(source: &(impl TextSource + ?Sized), at: usize) -> usize {
+pub(crate) fn line_start(source: &(impl TextSource + ?Sized), at: usize) -> usize {
     (0..at)
         .rev()
         .find(|&i| source.byte(i) == Some(b'\n'))

@@ -653,7 +653,7 @@ impl MarkdownView {
     fn end_of_markup(&self, pos: TextPos, hidden: &Range<usize>) -> Option<usize> {
         let source = self.live_source()?;
         let at_end = self.read(|p| {
-            let text = p.block(pos.block)?.block.texts().nth(pos.cell)?;
+            let text = p.block(pos.block)?.block.text(pos.cell)?;
             Some(pos.offset == text.text.len())
         })?;
         let near = if at_end { hidden.start } else { hidden.end };
@@ -661,7 +661,7 @@ impl MarkdownView {
             let new = p.revealed(&p.reveal_at(near, &*source)?, &*source);
             let mut to = new.text_pos_at(near)?;
             if at_end {
-                to.offset = new.block(to.block)?.block.texts().nth(to.cell)?.text.len();
+                to.offset = new.block(to.block)?.block.text(to.cell)?.text.len();
             }
             let end = new.source_of(to, Side::Before)?;
             // Not to a code block's last fence: another line.

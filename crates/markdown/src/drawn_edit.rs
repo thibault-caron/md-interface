@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use crate::{
     Parsed, Side, TextSource,
+    copy::line_start,
     model::{Block, BlockKind, Mark, MarkKind},
     reveal::tag_name,
     selection::{TextPos, selected_range},
@@ -89,6 +90,22 @@ fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
         overlap
     });
     ranges
+}
+
+/// `text` as written in a table's cell; `escaped`: after a backslash.
+fn cell_text(text: &str, mut escaped: bool) -> String {
+    let mut out = String::with_capacity(text.len() + 1);
+    for c in text.trim_end_matches(['\n', '\r']).chars() {
+        match c {
+            // As typed if already escaped.
+            '|' if !escaped => out.push_str("\\|"),
+            '\n' => out.push(' '),
+            '\r' => {}
+            c => out.push(c),
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    out
 }
 
 /// Empty, or only quote markers.
@@ -421,11 +438,27 @@ impl Parsed {
         let mut whole = m.range.clone();
         if m.kind == MarkKind::Link {
             let url = self
-                .marks_in(whole.end..whole.end + 1)
+                .marks_from(m.range.start, whole.end..whole.end + 1)
                 .find(|u| u.kind == MarkKind::LinkUrl && u.range.start == whole.end);
             whole.end = url.map_or(whole.end, |u| u.range.end);
         }
         Some((whole, content))
+    }
+
+    /// The line of byte `at`, if block `ix` is a table with it: a row, which
+    /// markup does not go out of.
+    pub(crate) fn row_at(
+        &self,
+        ix: usize,
+        at: usize,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<Range<usize>> {
+        let block = self.block(ix)?;
+        let inside = (block.range.start..=block.range.end).contains(&at);
+        if !inside || !matches!(block.kind, BlockKind::Table(_)) {
+            return None;
+        }
+        Some(line_start(source, at)..line_end(source, at))
     }
 
     /// The hidden markup that overlaps `range`, HTML tags too: its source,
@@ -437,18 +470,29 @@ impl Parsed {
     ) -> Vec<(Range<usize>, Range<usize>)> {
         let mut out = Vec::new();
         let mut html = false;
-        for m in self.marks_in(range.clone()) {
+        // In a table, those of the rows there.
+        let first = self.block_ix_at(range.start);
+        let row = self.row_at(first, range.start, source).map(|r| r.start);
+        let begin = row.unwrap_or_else(|| self.marks_begin(range.start));
+        for m in self.marks_from(begin, range.clone()) {
             html |= m.kind == MarkKind::Html;
             out.extend(self.mark_text(&m, source));
         }
         if html {
             // The other tag may be out of `range`.
-            let first = self.block_ix_at(range.start);
-            let start = self.block(first).map_or(range.start, |b| b.range.start);
-            let last = self.block(self.block_ix_at(range.end));
-            let end = last.map_or(range.end, |b| b.range.end).max(range.end);
+            let (start, end) = match row {
+                Some(row) => (row, line_end(source, range.end)),
+                None => {
+                    let start = self.block(first).map_or(range.start, |b| b.range.start);
+                    let last = self.block(self.block_ix_at(range.end));
+                    (
+                        start,
+                        last.map_or(range.end, |b| b.range.end).max(range.end),
+                    )
+                }
+            };
             let mut open: Vec<(String, Range<usize>)> = Vec::new();
-            for m in self.marks_in(start.min(range.start)..end) {
+            for m in self.marks_from(start, start.min(range.start)..end) {
                 if m.kind != MarkKind::Html {
                     continue;
                 }
@@ -660,6 +704,52 @@ impl Parsed {
         })
     }
 
+    /// What to write for `text` typed at `pos`, a cell that its row does not
+    /// have: where, with the pipes missing, and where the cursor goes in it.
+    /// `None`: the row has it.
+    pub fn write_missing_cell(
+        &self,
+        pos: TextPos,
+        text: &str,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<(usize, String, usize)> {
+        let block = self.block(pos.block)?;
+        let BlockKind::Table(table) = &block.kind else {
+            return None;
+        };
+        let columns = table.rows.first()?.len().max(1);
+        let first = pos.cell - pos.cell % columns;
+        let place = |cell| self.source_of(TextPos::new(pos.block, cell, 0), Side::After);
+        let start = place(first)?;
+        let end = line_end(source, start);
+        // The parser puts it after the row.
+        let missing = |cell: usize| {
+            cell > first
+                && block.text(cell).is_some_and(|t| t.text.is_empty())
+                && place(cell).is_some_and(|at| at >= end)
+        };
+        if !missing(pos.cell) {
+            return None;
+        }
+        let from = (first..pos.cell).find(|&cell| missing(cell));
+        let from = from.unwrap_or(pos.cell);
+        let row = source.slice(line_start(source, start)..end);
+        let written = row.trim_end();
+        let closed = written.ends_with('|') && !written.ends_with("\\|");
+        let mut out = String::from(if closed { "" } else { " |" });
+        out.push_str(&"  |".repeat(pos.cell - from));
+        out.push(' ');
+        out.push_str(&cell_text(text, false));
+        let cursor = out.len();
+        let opened = written
+            .trim_start_matches([' ', '\t', '>'])
+            .starts_with('|');
+        if closed || opened {
+            out.push_str(" |");
+        }
+        Some((end - (row.len() - written.len()), out, cursor))
+    }
+
     /// What to write for `text` typed or pasted at byte `cursor`, and where
     /// the cursor goes in it; `None`: just `text`. On an empty line it must
     /// not join the lines around, in a table's cell not end it.
@@ -705,18 +795,8 @@ impl Parsed {
         if !matches!(block.kind, BlockKind::Table(_)) || !text.contains(['|', '\n', '\r']) {
             return None;
         }
-        // As typed if already escaped.
-        let mut out = String::with_capacity(text.len() + 1);
-        let mut escaped = cursor > 0 && source.byte(cursor - 1) == Some(b'\\');
-        for c in text.trim_end_matches(['\n', '\r']).chars() {
-            match c {
-                '|' if !escaped => out.push_str("\\|"),
-                '\n' => out.push(' '),
-                '\r' => {}
-                c => out.push(c),
-            }
-            escaped = c == '\\' && !escaped;
-        }
+        let escaped = cursor > 0 && source.byte(cursor - 1) == Some(b'\\');
+        let out = cell_text(text, escaped);
         let at = out.len();
         Some((out, at))
     }
@@ -1490,6 +1570,32 @@ mod tests {
         assert_eq!(cell("x"), "| ax| | b |\n|---|---|\n");
         assert_eq!(cell("x|y\nz\n"), "| ax\\|y z| | b |\n|---|---|\n");
         assert_eq!(cell("\\|"), "| a\\|| | b |\n|---|---|\n");
+    }
+
+    #[test]
+    #[cfg(feature = "gfm")]
+    fn typing_in_a_cell_the_row_does_not_have() {
+        let typed = |row: &str, cell: usize, text: &str| {
+            let head = "| a | b | c |\n|---|---|---|\n";
+            let mut source = format!("{head}{row}");
+            let parsed = parse(&source);
+            let pos = TextPos::new(0, 3 + cell, 0);
+            let written = parsed.write_missing_cell(pos, text, source.as_str());
+            written.map(|(at, new, cursor)| {
+                source.insert_str(at, &new);
+                source.insert(at + cursor, '^');
+                source[head.len()..].to_string()
+            })
+        };
+        let typed = |row, cell, text| typed(row, cell, text).unwrap_or("there".into());
+        assert_eq!(typed("| x |\n| y |\n", 1, "z"), "| x | z^ |\n| y |\n");
+        assert_eq!(typed("| x |\n| y |\n", 2, "z"), "| x |  | z^ |\n| y |\n");
+        assert_eq!(typed("| x |  \n", 1, "p|q"), "| x | p\\|q^ |  \n");
+        assert_eq!(typed("x", 1, "z"), "x | z^");
+        assert_eq!(typed("| **x**", 1, "z"), "| **x** | z^ |");
+        assert_eq!(typed("| x | |\n", 1, "z"), "there");
+        assert_eq!(typed("| x | |\n", 2, "z"), "| x | | z^ |\n");
+        assert_eq!(typed("| x |\n", 0, "z"), "there");
     }
 
     /// The rows drawn after a block, by the lines they are in the source.
