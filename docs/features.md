@@ -14,15 +14,16 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Commands that don't apply to that view are grayed out. `Escape`, the same
   shortcut again, or a click outside closes it. Only commands that have a
   shortcut are listed.
-- **Docks:** the left dock (Files), the right dock (Outline and Git) and
+- **Docks:** the left dock (Files and Search), the right dock (Outline and Git) and
   the bottom dock (Terminal) open and close on their own, so the file tree
   and the outline can be shown together, like Zed.
   - `Ctrl+B`: left dock. `Ctrl+Alt+B`: right dock. `Ctrl+J`: bottom dock.
-  - `Ctrl+Shift+E` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
-    tree / outline / git / terminal.
-    Pressing the shortcut of the panel already shown hides its dock, like Zed.
+  - `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
+    tree / search / outline / git / terminal.
+    Pressing the shortcut of the panel already shown hides its dock, like Zed (Search: only if it has the keyboard,
+    else it gets it).
   - **Status bar** (bottom of the window): one small icon button per panel,
-    Files on the left; Terminal, then Outline / Git on the right. Click shows or
+    Files and Search on the left; Terminal, then Outline / Git on the right. Click shows or
     hides the panel; the button is highlighted while its panel is shown,
     and its tooltip gives the shortcut.
   - **Resize:** drag the edge of a dock that touches the main area; a
@@ -33,6 +34,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Folder tree:** expands folders when clicked, reading each folder from disk
   only when opened. Clicking a file opens it in a tab, or switches to its tab if
   it's already open. Hides `.git`, `target` and `node_modules`.
+- **Search in the folder** (`Ctrl+Shift+F`): [Search](#search).
 - **Outline:** the headings of the active markdown file (also those in
   lists and quotes), indented by level, one line each (long ones end in
   `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, or scrolls the
@@ -57,7 +59,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `<details>` stays closed.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
-  search, soft wrap, line numbers; only the visible lines are laid out.
+  soft wrap, line numbers; only the visible lines are laid out.
+  `Ctrl+F` finds in the file, `Ctrl+H` also replaces (one or all), with
+  match case and whole word buttons; no regex, accented letters don't
+  ignore case (`é` misses `É`), and the cursor stays where it was.
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
   refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
   the file had them (the editor works on `\n` text internally).
@@ -275,6 +280,30 @@ lists or code inside a note work. A reference whose note isn't written
 yet still shows as one (its card says so). Notes in another file (a
 book split by chapter) aren't found: footnotes belong to their file. Try it: `samples/footnotes/test.md`.
 
+## Search
+
+`Ctrl+Shift+F`, left dock: the files
+that have every word typed, in any order, in their text or their path,
+with the matching lines. Ignores case and accents (`ete` finds `Été`,
+`coeur` finds `cœur`). `"a phrase"` stays whole, `-word` leaves files
+out, `path:notes` / `-path:old` filter on the path (`path:.md`: by
+extension). From 2 characters.
+
+- Order: file name, then headings, then lines with all the words, then
+  the number of lines. A file shows only its lines with the most of the
+  words. At most 200 files, 20 lines each (the counts are complete, up
+  to 10,000 matches of a word per file).
+- `Up`/`Down` + `Enter`, or a click, opens the file at the match:
+  selected in Source, scrolled to (not highlighted) in the Preview.
+  `Escape` hides the panel.
+- Skips what `.gitignore` lists, hidden files, `target`,
+  `node_modules`, binary files, files not in UTF-8 or over 64 MB. Unsaved
+  changes of open files are searched.
+- No index: files are read at each search, 150 ms after typing stops,
+  and again when the field gets the keyboard; results don't follow
+  edits made since. 10,000 notes (79 MB): 40-70 ms.
+- Not yet: replace, regex, match case, typing mistakes.
+
 ## Limits
 
 - **Preview limits:** images inside a sentence, web (`https://`) and
@@ -310,7 +339,7 @@ book split by chapter) aren't found: footnotes belong to their file. Try it: `sa
 
 ## Build options
 
-- **Panels are optional at build time:** features `file-tree`, `outline`,
+- **Panels are optional at build time:** features `file-tree`, `search`, `outline`,
   `git`, `terminal` (all on by default). `cargo build --no-default-features` builds
   core + main area only. A panel left out also leaves out its shortcut,
   its help palette row and its work (no heading list without the outline).

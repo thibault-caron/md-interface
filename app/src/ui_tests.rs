@@ -17,6 +17,7 @@ use mdi_core::Settings;
 
 use crate::workspace::Workspace;
 
+#[derive(Clone, Copy)]
 /// One step: press a key (GPUI syntax, e.g. `"ctrl-b"`), or type text.
 enum Step<'a> {
     Key(&'a str),
@@ -959,4 +960,124 @@ fn preview_colors_follow_the_setting(cx: &mut TestAppContext) {
     assert_eq!(headings.heading, all.heading);
     assert_eq!((headings.bold, headings.link), (None, None));
     assert_eq!(shown(PreviewColors::None, cx), Default::default());
+}
+
+/// Opens `test.md` next to a second file, for the folder search.
+#[cfg(feature = "search")]
+fn open_with_second(
+    cx: &mut TestAppContext,
+    file: &TempFile,
+    name: &str,
+    text: &str,
+) -> (WindowHandle<Root>, PathBuf) {
+    let second = file.0.with_file_name(name);
+    std::fs::write(&second, text).unwrap();
+    (open(cx, file), second)
+}
+
+/// Presses keys and types text in `window`, letting timers and background
+/// work finish after each step.
+#[cfg(feature = "search")]
+fn steps(window: WindowHandle<Root>, cx: &mut TestAppContext, steps: &[Step]) {
+    for step in steps {
+        cx.update_window(window.into(), |_, window, cx| match step {
+            Key(key) => window.press(key, cx),
+            Type(text) => window.input(text, cx),
+            _ => {}
+        })
+        .unwrap();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
+    }
+}
+
+/// `Ctrl+Shift+F`, words, `Enter`: the file opens with the match selected,
+/// scrolled into view, and the editor has the keyboard.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_search_opens_the_match(cx: &mut TestAppContext) {
+    let file = TempFile::new("# Title\n");
+    let text = format!("{}a Needle b\r\n", "line\r\n".repeat(500));
+    let (window, second) = open_with_second(cx, &file, "second.txt", &text);
+    let keys = [Key("ctrl-shift-f"), Type("needle"), Key("enter")];
+    steps(window, cx, &keys);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let rows = main.read_with(cx, |m, cx| {
+        m.active_editor().unwrap().read(cx).visible_row_range()
+    });
+    assert!(rows.as_ref().unwrap().contains(&500), "{rows:?}");
+    steps(window, cx, &[Type("^"), Key("ctrl-s")]);
+    let saved = std::fs::read_to_string(second).unwrap();
+    assert_eq!(saved, text.replace("Needle", "^"));
+}
+
+/// The open file's unsaved text is searched, not what is on disk.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_search_reads_unsaved_text(cx: &mut TestAppContext) {
+    let file = TempFile::new("old\n");
+    let (window, second) = open_with_second(cx, &file, "second.txt", "none\n");
+    let find = [
+        Key("ctrl-2"),
+        Key("ctrl-home"),
+        Type("needle "),
+        Key("ctrl-shift-f"),
+        Type("needle"),
+        Key("enter"),
+        Type("^"),
+        Key("ctrl-s"),
+    ];
+    steps(window, cx, &find);
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "^ old\n");
+    assert_eq!(std::fs::read_to_string(second).unwrap(), "none\n");
+}
+
+/// The key gives the panel the keyboard, then hides it; `Escape` and
+/// `Ctrl+B` hide it too. The editor gets the keyboard back each time.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_search_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    for hide in ["ctrl-shift-f", "escape", "ctrl-b"] {
+        let file = TempFile::new("a\n");
+        let window = open(cx, &file);
+        let keys = [
+            Key("ctrl-2"),
+            Key("ctrl-home"),
+            Key("ctrl-shift-f"),
+            Type("zz"),
+            Key(hide),
+            Type("^"),
+            Key("ctrl-s"),
+        ];
+        steps(window, cx, &keys);
+        assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "^a\n", "{hide}");
+    }
+}
+
+/// gpui-kit's own search in the Source: `Ctrl+F` finds, `Ctrl+H` shows the
+/// replace field, and what is typed goes to the search, not the file.
+#[gpui_kit::test]
+fn find_and_replace_in_the_file(cx: &mut TestAppContext) {
+    let file = TempFile::new("one two Two\n");
+    let window = open(cx, &file);
+    for (key, replace) in [("ctrl-f", false), ("ctrl-h", true)] {
+        for step in [Key("ctrl-2"), Key(key), Type("two")] {
+            cx.update_window(window.into(), |_, window, cx| match step {
+                Key(key) => window.press(key, cx),
+                Type(text) => window.input(text, cx),
+                _ => {}
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+        main.read_with(cx, |m, cx| {
+            let editor = m.active_editor().unwrap().read(cx);
+            let session = editor.search_session();
+            assert_eq!(session.matcher.matched_ranges().len(), 2, "{key}");
+            assert_eq!(session.replace_mode, replace, "{key}");
+            assert_eq!(editor.text().to_string(), "one two Two\n");
+        });
+    }
 }

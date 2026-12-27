@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
 
 ## State of the build
 
@@ -31,9 +31,10 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
 Then Live mode, first step: the parser keeps where drawn text comes from
-in the source (review below, L1); terminal and git panel later
+in the source (review below, L1). Replace in the folder: after background
+load/save. Terminal and git panel later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
-resizable docks, Preview colors: done ([features.md](features.md)).
+resizable docks, Preview colors, folder search: done ([features.md](features.md)).
 
 On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 (#4859) ([gpui-kit-upstream.md](gpui-kit-upstream.md)).

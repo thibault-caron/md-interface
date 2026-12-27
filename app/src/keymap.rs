@@ -18,6 +18,9 @@ const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
 const VIEWER: &str = main_area::markdown_view::VIEWER_KEY_CONTEXT;
 /// The help palette's filter field.
 const HELP: &str = crate::help::INPUT_CONTEXT;
+/// The folder search's field.
+#[cfg(feature = "search")]
+const SEARCH: &str = panel_search::INPUT_CONTEXT;
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
@@ -29,6 +32,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-j", ToggleBottomDock, Some(WORKSPACE)),
         #[cfg(feature = "file-tree")]
         KeyBinding::new("ctrl-shift-e", ToggleFileTree, Some(WORKSPACE)),
+        #[cfg(feature = "search")]
+        KeyBinding::new("ctrl-shift-f", ToggleSearch, Some(WORKSPACE)),
         #[cfg(feature = "git")]
         KeyBinding::new("ctrl-shift-g", ToggleGitPanel, Some(WORKSPACE)),
         #[cfg(feature = "outline")]
@@ -72,6 +77,15 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("down", help::SelectNext, Some(HELP)),
         KeyBinding::new("enter", help::Confirm, Some(HELP)),
         KeyBinding::new("escape", help::Dismiss, Some(HELP)),
+        // Folder search: beats its field's own keys, as above.
+        #[cfg(feature = "search")]
+        KeyBinding::new("up", panel_search::SelectPrev, Some(SEARCH)),
+        #[cfg(feature = "search")]
+        KeyBinding::new("down", panel_search::SelectNext, Some(SEARCH)),
+        #[cfg(feature = "search")]
+        KeyBinding::new("enter", panel_search::Confirm, Some(SEARCH)),
+        #[cfg(feature = "search")]
+        KeyBinding::new("escape", panel_search::Dismiss, Some(SEARCH)),
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),

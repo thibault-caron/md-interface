@@ -53,6 +53,11 @@ pub trait Panel: Render {
     fn icon(&self) -> IconName;
     /// The action that shows or hides it (bound to a key in the app).
     fn toggle_action(&self) -> Box<dyn Action>;
+    /// What gets the keyboard when the panel's key shows it (a field to type
+    /// in). The key then hides the panel only when it has the keyboard.
+    fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
+        None
+    }
 }
 
 /// Type-erased handle so a `Dock` can store panels of different types.
@@ -61,6 +66,7 @@ pub trait PanelHandle: 'static {
     fn title(&self, cx: &App) -> SharedString;
     fn icon(&self, cx: &App) -> IconName;
     fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
+    fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle>;
     fn view(&self) -> AnyView;
 }
 
@@ -76,6 +82,9 @@ impl<T: Panel> PanelHandle for Entity<T> {
     }
     fn toggle_action(&self, cx: &App) -> Box<dyn Action> {
         self.read(cx).toggle_action()
+    }
+    fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
+        self.read(cx).keyboard_focus(cx)
     }
     fn view(&self) -> AnyView {
         self.clone().into()
@@ -222,7 +231,9 @@ impl Dock {
                         &*panel.toggle_action(cx),
                         Some(key_context),
                     )
-                    .on_click(move |_, _, cx| dock.update(cx, |d, cx| d.toggle_panel(id, cx)))
+                    .on_click(move |_, window, cx| {
+                        dock.update(cx, |d, cx| d.toggle_panel(id, window, cx))
+                    })
             })
             .collect()
     }
@@ -235,8 +246,8 @@ impl Dock {
     ) -> E {
         for panel in &dock.read(cx).panels {
             let (id, dock) = (panel.panel_id(cx), dock.clone());
-            element = element.on_boxed_action(&*panel.toggle_action(cx), move |_, _, cx| {
-                dock.update(cx, |d, cx| d.toggle_panel(id, cx))
+            element = element.on_boxed_action(&*panel.toggle_action(cx), move |_, window, cx| {
+                dock.update(cx, |d, cx| d.toggle_panel(id, window, cx))
             });
         }
         element
@@ -247,16 +258,22 @@ impl Dock {
     }
 
     /// Zed-like behaviour: if the panel is already visible, hide the dock;
-    /// otherwise open the dock on that panel.
-    pub fn toggle_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
+    /// otherwise open the dock on that panel. A panel with a
+    /// [`Panel::keyboard_focus`] first gets the keyboard.
+    pub fn toggle_panel(&mut self, panel_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.index_of(panel_id, cx) else {
             return;
         };
-        if self.open && self.active == ix {
+        let focus = self.panels[ix].keyboard_focus(cx);
+        let ready = focus.as_ref().is_none_or(|f| f.is_focused(window));
+        if self.open && self.active == ix && ready {
             self.open = false;
         } else {
             self.open = true;
             self.active = ix;
+            if let Some(focus) = focus {
+                window.focus(&focus, cx);
+            }
         }
         cx.notify();
     }

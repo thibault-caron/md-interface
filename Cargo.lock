@@ -4322,6 +4322,7 @@ dependencies = [
  "mdi_core",
  "panel_git",
  "panel_outline",
+ "panel_search",
  "panel_terminal",
  "panel_tree",
  "shared",
@@ -4364,6 +4365,15 @@ dependencies = [
  "gpui-kit",
  "image",
  "mdi_markdown",
+]
+
+[[package]]
+name = "mdi_search"
+version = "0.1.0"
+dependencies = [
+ "ignore",
+ "memchr",
+ "regex",
 ]
 
 [[package]]
@@ -5188,6 +5198,15 @@ dependencies = [
  "gpui-kit",
  "mdi_core",
  "shared",
+]
+
+[[package]]
+name = "panel_search"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "mdi_core",
+ "mdi_search",
 ]
 
 [[package]]

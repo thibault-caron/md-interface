@@ -18,7 +18,7 @@ mod views;
 
 use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
-use gpui_kit::component::input::{EditorState, RopeExt as _};
+use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -26,7 +26,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
-use mdi_core::{Document, Transaction, TransactionExt as _, ViewMode};
+use mdi_core::{Document, OpenMatch, Transaction, TransactionExt as _, ViewMode};
 use mdi_markdown::commands;
 use mdi_markdown_view::{MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse};
 use shared::FileKind;
@@ -167,6 +167,39 @@ impl MainArea {
         cx.notify();
     }
 
+    /// Opens a search result: selects it in Source, scrolls the Preview to
+    /// it.
+    pub fn open_match(&mut self, found: OpenMatch, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(found.path.clone(), window, cx);
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        // Another file is still the active one if this one failed to open.
+        if !shared::path::same_file(&tab.document.path, &found.path) {
+            return;
+        }
+        let Some((line, range)) = found.place else {
+            return;
+        };
+        let editor = tab.document.editor.clone();
+        let start = editor.read(cx).text().line_start_offset(line);
+        self.reveal(start + range.start, window, cx);
+        if self.tabs[self.active].mode == ViewMode::Source {
+            let range = start + range.start..start + range.end;
+            editor.update(cx, |state, cx| state.set_selected_range(range, cx));
+        }
+    }
+
+    /// The texts of the files with unsaved changes (cloning a rope is cheap).
+    pub fn unsaved_texts(&self, cx: &App) -> Vec<(PathBuf, Rope)> {
+        let tabs = self.tabs.iter().filter(|t| t.document.dirty);
+        tabs.map(|t| {
+            let text = t.document.editor.read(cx).text().clone();
+            (t.document.path.clone(), text)
+        })
+        .collect()
+    }
+
     /// The index of the tab whose editor is `editor`.
     pub(crate) fn tab_of(&self, editor: &Entity<EditorState>) -> Option<usize> {
         self.tabs.iter().position(|t| t.document.editor == *editor)
@@ -249,7 +282,7 @@ impl MainArea {
     /// Gives keyboard focus to the active tab's editor when it is shown,
     /// else to the main area itself: a hidden editor keeping the focus would
     /// leave no element to dispatch keys from.
-    fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.tabs.get(self.active) {
             Some(tab) if tab.mode == ViewMode::Source => {
                 let editor = tab.document.editor.clone();

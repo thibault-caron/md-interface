@@ -1,0 +1,12 @@
+[package]
+name = "panel_search"
+description = "Search in the open folder."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+mdi_core.workspace = true
+mdi_search.workspace = true

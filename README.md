@@ -41,7 +41,7 @@ cargo build --no-default-features                      # core + main area only
 cargo build --no-default-features -F file-tree,git     # without the terminal
 ```
 
-Features: `file-tree`, `outline`, `git`, `terminal`.
+Features: `file-tree`, `search`, `outline`, `git`, `terminal`.
 
 ## Settings
 
@@ -78,6 +78,8 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+B`                                                | Toggle left dock            |
 | `Ctrl+J`                                                | Toggle bottom dock          |
 | `Ctrl+Shift+E`                                          | Toggle file tree            |
+| `Ctrl+Shift+F`                                          | Search in the folder        |
+| `Ctrl+F` / `Ctrl+H`                                     | Find / replace in the file  |
 | `Ctrl+Shift+G`                                          | Toggle git panel            |
 | `Ctrl+Shift+O`                                          | Toggle outline              |
 | `` Ctrl+` ``                                            | Toggle terminal             |
@@ -102,7 +104,9 @@ crates/text/          edits and transactions
 crates/markdown/      parser, model, markdown commands
 crates/lint/          lint rules and fixes
 crates/markdown_view/ the Preview
+crates/search/        folder search engine
 crates/panel_tree/    folder tree
+crates/panel_search/  folder search panel
 crates/panel_outline/ outline
 crates/panel_git/     git panel
 crates/panel_terminal/ terminal panel

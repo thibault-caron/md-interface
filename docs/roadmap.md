@@ -86,6 +86,22 @@
    the whole row's layout and rescales every panel with the window.
    **Markup colors in the Preview** (`"preview_colors"`) *(done)*: Live
    mode must use them too (`PreviewStyle::colors`).
+   **Search and replace** (decided 2026-12-27; Zed's is tied to its
+   workspace, so not ported):
+   1. In the file: gpui-kit's own panel in Source, `Ctrl+F` / `Ctrl+H`
+      *(done)*. To propose upstream: regex, and case ignored on accented
+      letters (`é`/`É`; ASCII only today).
+   2. In the folder, read-only: engine `crates/search` (`mdi_search`, no
+      GPUI), `panel_search` in the left dock, `Ctrl+Shift+F` *(done:
+      [features.md](features.md#search))*. No index, unlike Obsidian's
+      Omnisearch (its whole index is in memory and reloaded at startup).
+   3. Replace in the folder: after "Background file load and save" below.
+      Open files change through the editor (undo works); closed ones with
+      our safe save, after a preview of the changes, as they have no undo.
+   4. In the Preview: with Live mode, which needs the same map from drawn
+      text to the source.
+   5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
+      a file's results folded, the selected text as the search.
 6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
    palette) and the dock keys through instead of sending them to the shell.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
@@ -136,7 +152,7 @@ All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
 context menus on the panels (file tree, git, terminal), the tab bar and
 the editor/preview (cut/copy/paste, markdown commands, ...);
 file watching (size+mtime first, then an
-xxh3 hash of the content to ignore same-content changes and our own saves), settings reload on save, multiple cursors, find/replace,
+xxh3 hash of the content to ignore same-content changes and our own saves), settings reload on save, multiple cursors,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
 list commands without a shortcut (a hand-written list, the step to a
 full command palette).

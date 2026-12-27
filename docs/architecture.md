@@ -110,6 +110,8 @@ md-interface/
     │                       # incremental re-parse, commands
     ├── lint/               # crate `mdi_lint`: lint rules + fixes on the parse
     ├── markdown_view/      # crate `mdi_markdown_view`: the Preview (GPUI)
+    ├── search/             # crate `mdi_search`: folder search, no index (no UI)
+    ├── panel_search/       # its panel
     ├── panel_tree/         # folder tree
     ├── panel_outline/      # headings of the active file
     ├── panel_git/          # git panel
@@ -124,6 +126,7 @@ main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
 main_area ──► mdi_markdown   └──► gpui-kit
 main_area ──► mdi_lint ──► mdi_markdown, mdi_text
 mdi_core ──► mdi_text
+panel_search ──► mdi_search
 ```
 
 - **`shared`** knows nothing about the app. Generic, reusable code only: pure
@@ -146,6 +149,9 @@ mdi_core ──► mdi_text
   `PreviewStyle` (no theme reads), emitting `PreviewEvent`s; its actions
   and key context are its own. Depends only on `gpui-kit`,
   `mdi_markdown` and `image`, never on `mdi_core`/`shared` (a test enforces this).
+- **`mdi_search`** (folder `crates/search`): searches a folder's files
+  (query, walk, ranking, excerpts). Depends only on `ignore`, `regex` and
+  `memchr`, never on GPUI. Time it with its example `time`.
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
   dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`
   (the GPUI part).
@@ -162,11 +168,12 @@ alone use, or a second version of one, adds build time and size.
 
 | Crate | Used by | Why | Also in gpui-kit's tree |
 |---|---|---|---|
-| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text` | UI | - |
+| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search` | UI | - |
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `image` | `mdi_markdown_view` | decodes the Preview's images at the size shown | yes |
+| `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
 | `serde_json` | `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
@@ -203,7 +210,7 @@ Later: reload when the file changes, a command to open the file.
 
 ### Optional panels (Cargo features)
 
-Each panel is a Cargo feature of the `app` crate: `file-tree`, `outline`,
+Each panel is a Cargo feature of the `app` crate: `file-tree`, `search`, `outline`,
 `git`, `terminal` (all on by default). `cargo build --no-default-features` builds core,
 shared and the main area only. The panels' `#[cfg(feature = ...)]` lines
 live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`

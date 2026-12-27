@@ -35,6 +35,10 @@ rayon = "1.12"
 # Decodes the Preview's images ourselves, to keep them at the size shown
 # (GPUI's `img(path)` keeps full size); same crate and formats GPUI builds.
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+# Folder search: ripgrep's file walker (`.gitignore`) and regex engine.
+ignore = "0.4"
+memchr = "2"
+regex = "1"
 # Embeds the app icon into mdi.exe (app/build.rs); already pulled in by GPUI.
 embed-resource = "3"
 
@@ -50,6 +54,8 @@ mdi_markdown = { path = "crates/markdown" }
 mdi_lint = { path = "crates/lint" }
 # Folder is `markdown_view`, crate is `mdi_markdown_view` (matches `mdi_markdown`).
 mdi_markdown_view = { path = "crates/markdown_view" }
+mdi_search = { path = "crates/search" }
+panel_search = { path = "crates/panel_search" }
 panel_tree = { path = "crates/panel_tree" }
 panel_git = { path = "crates/panel_git" }
 panel_outline = { path = "crates/panel_outline" }

@@ -11,6 +11,7 @@ gpui_kit::actions!(
         ToggleRightDock,
         ToggleBottomDock,
         ToggleFileTree,
+        ToggleSearch,
         ToggleGitPanel,
         ToggleOutline,
         ToggleTerminal,

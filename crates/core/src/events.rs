@@ -1,4 +1,4 @@
-use std::{path::PathBuf, rc::Rc};
+use std::{ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::SharedString;
 
@@ -6,6 +6,15 @@ use gpui_kit::SharedString;
 /// (file tree, git panel, ...). The `app` crate routes it.
 #[derive(Debug, Clone)]
 pub struct OpenFile(pub PathBuf);
+
+/// Emitted by the search panel to open a file at a match.
+#[derive(Debug, Clone)]
+pub struct OpenMatch {
+    pub path: PathBuf,
+    /// The line (from 0) and the bytes to select in it: unlike an offset in
+    /// the file, the same with `\r\n` or `\n`. `None`: just the file.
+    pub place: Option<(usize, Range<usize>)>,
+}
 
 /// One heading of a document, for the outline panel.
 #[derive(Debug, Clone, PartialEq, Eq)]

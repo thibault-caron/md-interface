@@ -17,6 +17,7 @@ shared.workspace = true
 mdi_core.workspace = true
 main_area.workspace = true
 panel_tree = { workspace = true, optional = true }
+panel_search = { workspace = true, optional = true }
 panel_git = { workspace = true, optional = true }
 panel_outline = { workspace = true, optional = true }
 panel_terminal = { workspace = true, optional = true }
@@ -29,8 +30,9 @@ libc.workspace = true
 #   cargo build --no-default-features                  # core + main area only
 #   cargo build --no-default-features -F file-tree     # ... plus the file tree
 [features]
-default = ["file-tree", "outline", "git", "terminal"]
+default = ["file-tree", "search", "outline", "git", "terminal"]
 file-tree = ["dep:panel_tree"]
+search = ["dep:panel_search"]
 git = ["dep:panel_git"]
 outline = ["dep:panel_outline"]
 terminal = ["dep:panel_terminal"]

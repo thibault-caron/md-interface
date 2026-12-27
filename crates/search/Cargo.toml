@@ -1,0 +1,12 @@
+[package]
+name = "mdi_search"
+description = "Text search in a folder, without an index. No UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ignore.workspace = true
+memchr.workspace = true
+regex.workspace = true

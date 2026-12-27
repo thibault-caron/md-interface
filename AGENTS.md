@@ -30,17 +30,17 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 ## Layout & rules
 
 - `app/` = binary `mdi` and the only place crates are wired together.
-- `crates/{shared,text,core,markdown,lint,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
-  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`.
+- `crates/{shared,text,core,markdown,lint,search,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
+  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`, `search` = `mdi_search`.
 - Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
   `mdi_markdown`, `mdi_core` -> `mdi_text` (no deps). Feature crates never
   depend on each other. `shared` knows nothing of the app.
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
-- `mdi_markdown`, `mdi_lint` and `mdi_text` never depend on GPUI or `mdi_core`;
+- `mdi_markdown`, `mdi_lint`, `mdi_text` and `mdi_search` never depend on GPUI or `mdi_core`;
   `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown` (+ `image`)
   (reusable outside the app; `docs/portability.md`).
-- Panels are Cargo features of `app` (`file-tree`, `outline`, `git`, `terminal`);
+- Panels are Cargo features of `app` (`file-tree`, `search`, `outline`, `git`, `terminal`);
   `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`
   (and the panels' UI tests in `ui_tests.rs`).
 

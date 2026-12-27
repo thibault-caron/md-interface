@@ -47,6 +47,33 @@ impl Workspace {
             subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open_file));
             left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
         }
+        #[cfg(feature = "search")]
+        {
+            let texts = main.clone();
+            let unsaved = move |cx: &App| texts.read(cx).unsaved_texts(cx);
+            let search =
+                cx.new(|cx| panel_search::SearchPanel::new(root.clone(), unsaved, window, cx));
+            subscriptions.push(cx.subscribe_in(
+                &search,
+                window,
+                |this, _, event: &mdi_core::OpenMatch, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.open_match(event.clone(), window, cx)
+                    })
+                },
+            ));
+            // Hidden by any means, the field gives the keyboard back.
+            let panel = search.clone();
+            subscriptions.push(cx.observe_in(&left, window, move |this, left, window, cx| {
+                let focus = mdi_core::Panel::keyboard_focus(panel.read(cx), cx);
+                if focus.is_some_and(|f| f.is_focused(window))
+                    && !left.read(cx).is_panel_visible(panel_search::PANEL_ID, cx)
+                {
+                    this.with_main(window, cx, |m, window, cx| m.focus_active(window, cx));
+                }
+            }));
+            left.update(cx, |dock, cx| dock.add_panel(Box::new(search), cx));
+        }
         #[cfg(feature = "outline")]
         {
             main.update(cx, |main, _| main.enable_outline());
