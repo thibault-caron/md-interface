@@ -30,8 +30,8 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-Live mode shows the editor's cursor, placed by a click
-([editor.md](editor.md)). Next: move it with the arrow keys, then typing. Replace in the folder: after background
+Live mode shows the editor's cursor, moved by clicks and keys
+([editor.md](editor.md)). Next: typing, on the selection too. Replace in the folder: after background
 load/save. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,

@@ -58,9 +58,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   a very long one, its start), and leaves the cursor where it was; a closed
   `<details>` stays closed.
 - **Live mode (started):** the Preview with the editor's cursor: a click
-  puts it in the text, and Source then goes on from there. `Ctrl`+click
-  opens a link. The rest is as in the Preview: no typing yet, the arrows
-  scroll, markup stays hidden, no cursor is drawn on a rule or an image.
+  puts it in the text, and Source then goes on from there. The keys move it
+  as in Source: arrows, `Ctrl`+left/right (words), `Home`/`End` (of the row),
+  `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select (to
+  copy: Source does not get the selection). `Ctrl`+up/down scroll.
+  `Ctrl`+click opens a link. No typing yet, markup stays hidden; the cursor
+  skips rules, images without a caption and closed sections.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.

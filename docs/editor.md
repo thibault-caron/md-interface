@@ -188,7 +188,15 @@ Done so far:
   `> ` or indent), `MainArea::move_cursor` moves the editor's, and the next
   render draws it.
 
-Next: the arrow keys, typing, then the markup shown near the cursor.
+- The keys (`markdown_view/src/cursor.rs`). The cursor moves through the
+  drawn text (`TextPos`; steps in `mdi_markdown`'s `selection.rs`), then is
+  mapped to the source. `placed` remembers the drawn place, as two may share
+  a source byte. `Caret::row_end` tells the end of a wrapped row from the
+  start of the next (GPUI only knows the first). Up, down and pages read the
+  text layouts of the rows on screen (`rows`); what is not on screen is
+  scrolled there and the move finished after that frame (`finish_move`).
+
+Next: typing, then the markup shown near the cursor.
 
 Live mode is a different element from the Source editor, but works on the
 same `EditorState` text, so undo and the dirty flag stay shared.

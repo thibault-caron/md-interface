@@ -1,0 +1,467 @@
+//! Live mode's cursor: where it is drawn, and moving it with the keys. Its
+//! place is the host's, in source bytes; here it is a [`TextPos`], as it
+//! moves through the drawn text. Up, down and pages need to know where the
+//! texts are on screen: from the last frame's rows ([`Rows`]), or after the
+//! next one if they first have to scroll into view.
+
+use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
+
+use gpui_kit::*;
+use mdi_markdown::{Side, selection::TextPos};
+
+use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
+
+/// The texts of the rows on screen, by block; only those prepainted, so
+/// they know where they are.
+pub(crate) type Rows = Rc<RefCell<BTreeMap<usize, Rc<Vec<TextLayout>>>>>;
+
+/// Where typing goes in the `hidden` markup of a
+/// [`PreviewEvent::CursorPlaced`]: on with the style of the text before, but
+/// after what starts a line (`> `, an indent). `before`: the source byte
+/// before it, if any.
+pub fn cursor_in(hidden: Range<usize>, before: Option<u8>) -> usize {
+    match before {
+        Some(b'\n' | b'\r') => hidden.end,
+        _ => hidden.start,
+    }
+}
+
+/// A cursor in the drawn text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Caret {
+    pub(crate) pos: TextPos,
+    /// Where a long line wraps, its place is both the end of a row and the
+    /// start of the next: the end.
+    pub(crate) row_end: bool,
+}
+
+impl Caret {
+    pub(crate) fn at(pos: TextPos) -> Self {
+        Self {
+            pos,
+            row_end: false,
+        }
+    }
+
+    /// Its top on screen.
+    pub(crate) fn origin(&self, layout: &TextLayout) -> Option<Point<Pixels>> {
+        // Where a line wraps, GPUI gives the end of the row.
+        let end = layout.position_for_index(self.pos.offset)?;
+        let below = point(layout.bounds().left(), end.y + layout.line_height());
+        let wraps = below.y < layout.bounds().bottom() - px(1.)
+            && end.x > below.x
+            && offset_at(layout, below + point(px(0.), px(1.))) == self.pos.offset;
+        Some(if wraps && !self.row_end { below } else { end })
+    }
+}
+
+/// The byte of the text closest to `at`: before or after the character
+/// there, by its middle.
+fn offset_at(layout: &TextLayout, at: Point<Pixels>) -> usize {
+    let ix = match layout.index_for_position(at) {
+        Ok(ix) => ix,
+        Err(closest) => return closest,
+    };
+    let x_of = |ix| {
+        let place = layout.position_for_index(ix)?;
+        // The start of a wrapped row: given as the end of the one before.
+        let above = place.y + layout.line_height() <= at.y;
+        Some(if above {
+            layout.bounds().left()
+        } else {
+            place.x
+        })
+    };
+    match (x_of(ix), x_of(ix + 1)) {
+        (Some(start), Some(end)) if end - at.x < at.x - start => layout
+            .index_for_position(point(end + px(0.01), at.y))
+            .unwrap_or_else(|closest| closest),
+        _ => ix,
+    }
+}
+
+/// The caret in text `cell` of `block` closest to `at`, in the row at its
+/// height.
+fn caret_at(block: usize, cell: usize, layout: &TextLayout, at: Point<Pixels>) -> Caret {
+    let mut caret = Caret::at(TextPos::new(block, cell, offset_at(layout, at)));
+    caret.row_end = caret.origin(layout).is_some_and(|o| o.y > at.y);
+    caret
+}
+
+/// The caret closest to `at` in some texts (block, cell, layout): by height
+/// first (the rows of a table), then sideways.
+pub(crate) fn closest<'a>(
+    texts: impl Iterator<Item = (usize, usize, &'a TextLayout)>,
+    at: Point<Pixels>,
+) -> Option<Caret> {
+    let away = |bounds: Bounds<Pixels>| {
+        let y = (bounds.top() - at.y).max(at.y - bounds.bottom());
+        let x = (bounds.left() - at.x).max(at.x - bounds.right());
+        (y.max(px(0.)), x.max(px(0.)))
+    };
+    let (block, cell, layout) = texts.min_by(|(_, _, a), (_, _, b)| {
+        let order = away(a.bounds()).partial_cmp(&away(b.bounds()));
+        order.unwrap_or(std::cmp::Ordering::Equal)
+    })?;
+    Some(caret_at(block, cell, layout, at))
+}
+
+/// The texts of `rows`, one by one.
+fn texts(
+    rows: &BTreeMap<usize, Rc<Vec<TextLayout>>>,
+) -> impl Iterator<Item = (usize, usize, &TextLayout)> {
+    rows.iter().flat_map(|(block, layouts)| {
+        let cells = layouts.iter().enumerate();
+        cells.map(move |(cell, layout)| (*block, cell, layout))
+    })
+}
+
+/// The caret last placed here.
+pub(crate) struct Placed {
+    /// The source bytes it stands for: the host's cursor is one of them.
+    hidden: Range<usize>,
+    caret: Caret,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Motion {
+    Char(bool),
+    Word(bool),
+    /// Up or down a row (`true`: down).
+    Row(bool),
+    Page(bool),
+    /// The start or end (`true`) of the row.
+    RowEdge(bool),
+    /// The start or end (`true`) of the document.
+    DocEdge(bool),
+}
+
+/// A move to finish once the rows it needs are laid out.
+#[derive(Clone, Copy)]
+pub(crate) enum Unfinished {
+    Row {
+        down: bool,
+        extend: bool,
+    },
+    /// The document scrolled: to the text now at this place on screen.
+    Page {
+        at: Point<Pixels>,
+        down: bool,
+        extend: bool,
+    },
+}
+
+/// Frames to wait for the cursor's row to show.
+const TRIES: u8 = 3;
+
+impl MarkdownView {
+    /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
+    /// no cursor, read-only.
+    pub fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
+        if self.cursor != cursor {
+            self.cursor = cursor;
+            cx.notify();
+        }
+    }
+
+    /// Where the cursor is drawn: in hidden markup or between two blocks,
+    /// the closest place; the end if past the last block.
+    pub(crate) fn caret(&self) -> Option<Caret> {
+        let cursor = self.cursor?;
+        if let Some(Placed { hidden, caret }) = &self.placed
+            && (hidden.start..=hidden.end).contains(&cursor)
+        {
+            return Some(*caret);
+        }
+        let pos = self
+            .doc
+            .read(|p| p.text_pos_at(cursor).unwrap_or_else(|| p.end_pos()));
+        Some(Caret::at(pos))
+    }
+
+    /// Puts the cursor there, and asks the host to do the same.
+    pub(crate) fn put_cursor(&mut self, caret: Caret, cx: &mut Context<Self>) {
+        if self.cursor.is_none() {
+            return;
+        }
+        let hidden = self.doc.read(|p| {
+            let start = p.source_of(caret.pos, Side::Before)?;
+            Some(start..p.source_of(caret.pos, Side::After)?.max(start))
+        });
+        if let Some(hidden) = hidden {
+            // Right away: another key may come before the host's answer.
+            self.cursor = Some(hidden.start);
+            self.placed = Some(Placed {
+                hidden: hidden.clone(),
+                caret,
+            });
+            cx.emit(PreviewEvent::CursorPlaced(hidden));
+            cx.notify();
+        }
+    }
+
+    /// The cursor goes to the moving end of the selection the mouse made:
+    /// `caret`, or the end of the word there.
+    pub(crate) fn cursor_to_selection(&mut self, caret: Caret, cx: &mut Context<Self>) {
+        if let Some((_, head)) = self.selection {
+            let same = head == caret.pos;
+            self.put_cursor(if same { caret } else { Caret::at(head) }, cx);
+        }
+    }
+
+    pub(crate) fn move_cursor(&mut self, motion: Motion, extend: bool, cx: &mut Context<Self>) {
+        // An image covers the document.
+        let Some(caret) = self.caret().filter(|_| self.viewer.is_none()) else {
+            return;
+        };
+        self.unfinished = None;
+        if !matches!(motion, Motion::Row(_) | Motion::Page(_)) {
+            self.goal_x = None;
+        }
+        let selected = self.ordered_selection().filter(|_| !extend);
+        let folds = self.folds.clone();
+        let shown = |ix| folds.is_shown(ix);
+        let parsed = self.parsed();
+        let step = |forward, word| parsed.step(caret.pos, forward, word, shown);
+        let to = match (motion, selected) {
+            // Out of the selection, by its side.
+            (Motion::Char(false), Some((start, _))) => Some(start),
+            (Motion::Char(true), Some((_, end))) => Some(end),
+            (Motion::Char(forward), None) => step(forward, false),
+            (Motion::Word(forward), _) => step(forward, true),
+            (Motion::DocEdge(end), _) => parsed.first_or_last(!end, shown),
+            (Motion::RowEdge(end), _) => return self.go_to_row_edge(caret, end, extend, cx),
+            (Motion::Row(down), _) => return self.go_to_next_row(down, extend, false, cx),
+            (Motion::Page(down), _) => return self.go_to_next_page(caret, down, extend, cx),
+        };
+        self.moved(to.map_or(caret, Caret::at), extend, cx);
+    }
+
+    /// The cursor goes to `caret`, which is scrolled into view.
+    fn moved(&mut self, caret: Caret, extend: bool, cx: &mut Context<Self>) {
+        let from = self.caret().map_or(caret.pos, |c| c.pos);
+        let anchor = match self.selection {
+            _ if !extend => caret.pos,
+            Some((anchor, head)) if head == from => anchor,
+            _ => from,
+        };
+        self.selection = Some((anchor, caret.pos));
+        self.went_to = None;
+        self.reveal = TRIES;
+        self.put_cursor(caret, cx);
+        cx.notify();
+    }
+
+    fn layout_of(&self, pos: TextPos) -> Option<TextLayout> {
+        self.rows.borrow().get(&pos.block)?.get(pos.cell).cloned()
+    }
+
+    fn go_to_row_edge(&mut self, caret: Caret, end: bool, extend: bool, cx: &mut Context<Self>) {
+        let pos = caret.pos;
+        let to = self.layout_of(pos).and_then(|layout| {
+            let y = caret.origin(&layout)?.y + layout.line_height() / 2.;
+            let bounds = layout.bounds();
+            let x = if end {
+                bounds.right() + px(1.)
+            } else {
+                bounds.left()
+            };
+            Some(caret_at(pos.block, pos.cell, &layout, point(x, y)))
+        });
+        // Out of view: it comes back, for the next key.
+        self.moved(to.unwrap_or(caret), extend, cx);
+    }
+
+    /// The caret a row further, at the x the moves started from; `None` if
+    /// the rows on screen do not tell.
+    fn next_row(&mut self, caret: Caret, down: bool) -> Option<Caret> {
+        let layout = self.layout_of(caret.pos)?;
+        let origin = caret.origin(&layout)?;
+        let x = *self.goal_x.get_or_insert(origin.x);
+        let (height, bounds) = (layout.line_height(), layout.bounds());
+        let y = origin.y + height * if down { 1.5 } else { -0.5 };
+        if (bounds.top()..bounds.bottom()).contains(&y) {
+            let TextPos { block, cell, .. } = caret.pos;
+            return Some(caret_at(block, cell, &layout, point(x, y)));
+        }
+        let rows = self.rows.borrow();
+        // The next texts that way, all at the same height in a table's row;
+        // then the closest one sideways.
+        let key = |bounds: Bounds<Pixels>| {
+            let away = if down {
+                bounds.top() - origin.y
+            } else {
+                origin.y - bounds.top()
+            };
+            let aside = (bounds.left() - x).max(x - bounds.right()).max(px(0.));
+            (away.round(), aside)
+        };
+        let (block, cell, layout) = texts(&rows)
+            .filter(|(_, _, l)| match down {
+                true => l.bounds().top() >= bounds.bottom() - px(1.),
+                false => l.bounds().top() < bounds.top() - px(1.),
+            })
+            .min_by(|(_, _, a), (_, _, b)| {
+                key(a.bounds())
+                    .partial_cmp(&key(b.bounds()))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })?;
+        let to = layout.bounds();
+        let half = layout.line_height() / 2.;
+        let y = if down {
+            to.top() + half
+        } else {
+            to.bottom() - half
+        };
+        Some(caret_at(block, cell, layout, point(x, y)))
+    }
+
+    /// `laid_out`: what it needs was scrolled into view, if it could be.
+    fn go_to_next_row(&mut self, down: bool, extend: bool, laid_out: bool, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret() else {
+            return;
+        };
+        if let Some(to) = self.next_row(caret, down) {
+            return self.moved(to, extend, cx);
+        }
+        let folds = self.folds.clone();
+        let shown = |ix| folds.is_shown(ix);
+        let parsed = self.parsed();
+        // A block is laid out whole (a table too): the next row is in
+        // another one.
+        let next = parsed.next_block(caret.pos.block, down, shown);
+        let on_screen = self.layout_of(caret.pos).is_some();
+        match next {
+            Some(next) if laid_out => self.moved(Caret::at(next), extend, cx),
+            // No row that way: the start or the end of this one.
+            None if on_screen || laid_out => {
+                let (start, end) = parsed.text_around(caret.pos);
+                self.moved(Caret::at(if down { end } else { start }), extend, cx)
+            }
+            next => {
+                let block = match next {
+                    Some(next) if on_screen => next.block,
+                    _ => caret.pos.block,
+                };
+                self.list.scroll_to_reveal_item(self.folds.row_of(block));
+                self.unfinished = Some(Unfinished::Row { down, extend });
+                cx.notify();
+            }
+        }
+    }
+
+    fn go_to_next_page(&mut self, caret: Caret, down: bool, extend: bool, cx: &mut Context<Self>) {
+        let layout = self.layout_of(caret.pos);
+        let Some((layout, origin)) = layout.and_then(|l| Some((l.clone(), caret.origin(&l)?)))
+        else {
+            // Out of view: it comes back first.
+            return self.moved(caret, extend, cx);
+        };
+        let x = *self.goal_x.get_or_insert(origin.x);
+        let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
+        self.list.scroll_by(if down { page } else { -page });
+        self.unfinished = Some(Unfinished::Page {
+            at: point(x, origin.y + layout.line_height() / 2.),
+            down,
+            extend,
+        });
+        cx.notify();
+    }
+
+    /// Whether [`Self::finish_move`] has something to do.
+    pub(crate) fn is_moving(&self) -> bool {
+        self.unfinished.is_some() || self.reveal > 0
+    }
+
+    /// After a frame: finishes the move that waited for it, and scrolls the
+    /// cursor into view.
+    pub(crate) fn finish_move(&mut self, cx: &mut Context<Self>) {
+        match self.unfinished.take() {
+            Some(Unfinished::Row { down, extend }) => {
+                return self.go_to_next_row(down, extend, true, cx);
+            }
+            Some(Unfinished::Page { at, down, extend }) => {
+                let from = self.caret();
+                let folds = self.folds.clone();
+                let to = closest(texts(&self.rows.borrow()), at);
+                let further = |to: &Caret| {
+                    from.is_none_or(|from| match down {
+                        true => to.pos > from.pos,
+                        false => to.pos < from.pos,
+                    })
+                };
+                let to = to.filter(further).or_else(|| {
+                    // It did not scroll: to the very end.
+                    let shown = |ix| folds.is_shown(ix);
+                    self.parsed().first_or_last(!down, shown).map(Caret::at)
+                });
+                if let Some(to) = to {
+                    self.moved(to, extend, cx);
+                }
+                return;
+            }
+            None => {}
+        }
+        let Some(caret) = self.caret().filter(|_| self.reveal > 0) else {
+            self.reveal = 0;
+            return;
+        };
+        let view = self.list.viewport_bounds();
+        let placed = self
+            .layout_of(caret.pos)
+            .and_then(|l| Some((caret.origin(&l)?.y, l.line_height())));
+        if let Some((top, height)) = placed {
+            self.reveal = 0;
+            let above = view.top() - top;
+            let below = top + height - view.bottom();
+            if above > px(0.) {
+                self.list.scroll_by(-above);
+            } else if below > px(0.) {
+                self.list.scroll_by(below);
+            } else {
+                return;
+            }
+        } else {
+            let row = self.folds.row_of(caret.pos.block);
+            match self.reveal {
+                TRIES => self.list.scroll_to_reveal_item(row),
+                _ => self.list.scroll_to(ListOffset {
+                    item_ix: row,
+                    offset_in_item: px(0.),
+                }),
+            }
+            self.reveal -= 1;
+        }
+        cx.notify();
+    }
+
+    /// Listens to the actions that move the cursor.
+    pub(crate) fn on_moves(el: Div, cx: &mut Context<Self>) -> Div {
+        macro_rules! on {
+            ($el:expr, $($motion:expr => $move:ident, $select:ident;)*) => {
+                $el$(
+                    .on_action(cx.listener(|this, _: &$move, _, cx| {
+                        this.move_cursor($motion, false, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &$select, _, cx| {
+                        this.move_cursor($motion, true, cx)
+                    }))
+                )*
+            };
+        }
+        on!(el,
+            Motion::Char(false) => MoveLeft, SelectLeft;
+            Motion::Char(true) => MoveRight, SelectRight;
+            Motion::Word(false) => MoveWordLeft, SelectWordLeft;
+            Motion::Word(true) => MoveWordRight, SelectWordRight;
+            Motion::Row(false) => MoveUp, SelectUp;
+            Motion::Row(true) => MoveDown, SelectDown;
+            Motion::Page(false) => MovePageUp, SelectPageUp;
+            Motion::Page(true) => MovePageDown, SelectPageDown;
+            Motion::RowEdge(false) => MoveToLineStart, SelectToLineStart;
+            Motion::RowEdge(true) => MoveToLineEnd, SelectToLineEnd;
+            Motion::DocEdge(false) => MoveToStart, SelectToStart;
+            Motion::DocEdge(true) => MoveToEnd, SelectToEnd;
+        )
+    }
+}

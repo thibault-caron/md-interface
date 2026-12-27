@@ -13,8 +13,9 @@ use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
     SelectAll,
 };
+use crate::cursor::{Caret, closest};
 use crate::images::{self, Shown};
-use crate::{KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
+use crate::{KEY_CONTEXT, LIVE_KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
 
 /// Max width of the text column, like a book page.
 const COLUMN_WIDTH: f32 = 820.;
@@ -30,7 +31,9 @@ impl Render for MarkdownView {
         let parsed = self.parsed();
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
-        let cursor = self.cursor_pos();
+        let cursor = self.caret();
+        self.rows.borrow_mut().clear();
+        let rows = self.rows.clone();
         let this = cx.entity().downgrade();
         let folds = self.folds.clone();
         let count = folds.rows();
@@ -61,8 +64,9 @@ impl Render for MarkdownView {
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
+            let row_layouts = layouts.clone();
             let cursor = cursor
-                .filter(|c| c.block == ix)
+                .filter(|c| c.pos.block == ix)
                 .map(|c| cursor_element(c, layouts.clone(), style.cursor));
             div()
                 .id(ix)
@@ -98,15 +102,27 @@ impl Render for MarkdownView {
                 })
                 .child(div().w_full().max_w(px(COLUMN_WIDTH)).child(body))
                 .children(cursor)
+                // Prepaints after the texts, which then know where they are.
+                .child({
+                    let (rows, layouts) = (rows.clone(), row_layouts);
+                    canvas(
+                        move |_, _, _| _ = rows.borrow_mut().insert(ix, layouts),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_0()
+                })
                 .into_any_element()
         })
         .size_full();
 
+        let live = self.cursor.is_some();
         div()
             .relative()
             .size_full()
+            .when(live, |d| Self::on_moves(d, cx))
             .track_focus(&self.focus)
-            .key_context(KEY_CONTEXT)
+            .key_context(if live { LIVE_KEY_CONTEXT } else { KEY_CONTEXT })
             .font_family(self.style.font_family.clone())
             .text_size(self.style.font_size)
             .text_color(self.style.text)
@@ -163,15 +179,15 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// The cursor at `pos`, a place in the row whose texts `layouts` are of;
+/// The cursor at `caret`, a place in the row whose texts `layouts` are of;
 /// painted after them, once they know where they are.
-fn cursor_element(pos: TextPos, layouts: Rc<Vec<TextLayout>>, color: Hsla) -> impl IntoElement {
+fn cursor_element(caret: Caret, layouts: Rc<Vec<TextLayout>>, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |_, _, window, _| {
             // None: a rule or an image, which has no text.
-            if let Some(layout) = layouts.get(pos.cell)
-                && let Some(at) = layout.position_for_index(pos.offset)
+            if let Some(layout) = layouts.get(caret.pos.cell)
+                && let Some(at) = caret.origin(layout)
             {
                 let bounds = Bounds::new(at, size(px(CURSOR_WIDTH), layout.line_height()));
                 window.paint_quad(fill(bounds, color));
@@ -185,32 +201,11 @@ fn cursor_element(pos: TextPos, layouts: Rc<Vec<TextLayout>>, color: Hsla) -> im
 }
 
 /// Which place of block `block` a mouse position points to: the closest
-/// text of the row (`layouts`, one per cell), and the closest byte in it.
-fn hit(block: usize, layouts: &[TextLayout], position: Point<Pixels>) -> TextPos {
-    let distance = |bounds: Bounds<Pixels>| {
-        let dx = (bounds.left() - position.x)
-            .max(position.x - bounds.right())
-            .max(px(0.));
-        let dy = (bounds.top() - position.y)
-            .max(position.y - bounds.bottom())
-            .max(px(0.));
-        // Rows of a table first, then the column.
-        (dy, dx)
-    };
-    let closest = layouts.iter().enumerate().min_by(|(_, a), (_, b)| {
-        distance(a.bounds())
-            .partial_cmp(&distance(b.bounds()))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    match closest {
-        Some((cell, layout)) => {
-            let offset = layout
-                .index_for_position(position)
-                .unwrap_or_else(|closest| closest);
-            TextPos::new(block, cell, offset)
-        }
-        None => TextPos::new(block, 0, 0),
-    }
+/// text of the row (`layouts`, one per cell), and the closest place in it.
+fn hit(block: usize, layouts: &[TextLayout], position: Point<Pixels>) -> Caret {
+    let texts = layouts.iter().enumerate();
+    closest(texts.map(|(cell, l)| (block, cell, l)), position)
+        .unwrap_or_else(|| Caret::at(TextPos::new(block, 0, 0)))
 }
 
 /// Builds the texts of one block, in the order of `Block::texts()`, and

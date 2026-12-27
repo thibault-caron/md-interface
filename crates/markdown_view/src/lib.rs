@@ -25,6 +25,7 @@
 //! [`actions`] in the [`KEY_CONTEXT`] context, and handles the events.
 //! See docs/portability.md.
 
+mod cursor;
 mod doc;
 mod folds;
 mod images;
@@ -34,20 +35,26 @@ mod viewer;
 use std::{cell::RefCell, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Parsed, Side, Splice};
+use mdi_markdown::{Parsed, Splice};
 use mdi_markdown::{model::BlockKind, selection::TextPos};
 
+pub use cursor::cursor_in;
 pub use doc::SharedParse;
 pub use viewer::VIEWER_KEY_CONTEXT;
 
+use cursor::Caret;
+
 /// Key context of the preview: bind [`actions`] in it.
 pub const KEY_CONTEXT: &str = "MarkdownPreview";
+/// The same with a cursor ([`MarkdownView::set_cursor`]), instead.
+pub const LIVE_KEY_CONTEXT: &str = "MarkdownLive";
 /// Scroll step of the arrow keys.
 const LINE_SCROLL: f32 = 40.;
 
 pub mod actions {
     //! What the preview does on keys; the host binds keys to them in
-    //! [`KEY_CONTEXT`](crate::KEY_CONTEXT); from `CloseImage` on, in
+    //! [`KEY_CONTEXT`](crate::KEY_CONTEXT); from `MoveLeft` on, in
+    //! [`LIVE_KEY_CONTEXT`](crate::LIVE_KEY_CONTEXT); from `CloseImage` on, in
     //! [`VIEWER_KEY_CONTEXT`](crate::VIEWER_KEY_CONTEXT).
     gpui_kit::actions!(
         markdown_view,
@@ -60,6 +67,30 @@ pub mod actions {
             PageDown,
             ScrollToTop,
             ScrollToBottom,
+            MoveLeft,
+            MoveRight,
+            MoveWordLeft,
+            MoveWordRight,
+            MoveUp,
+            MoveDown,
+            MovePageUp,
+            MovePageDown,
+            MoveToLineStart,
+            MoveToLineEnd,
+            MoveToStart,
+            MoveToEnd,
+            SelectLeft,
+            SelectRight,
+            SelectWordLeft,
+            SelectWordRight,
+            SelectUp,
+            SelectDown,
+            SelectPageUp,
+            SelectPageDown,
+            SelectToLineStart,
+            SelectToLineEnd,
+            SelectToStart,
+            SelectToEnd,
             CloseImage,
             NextImage,
             PreviousImage,
@@ -125,17 +156,6 @@ pub enum PreviewEvent {
     CursorPlaced(Range<usize>),
 }
 
-/// Where typing goes in the `hidden` markup of a
-/// [`PreviewEvent::CursorPlaced`]: on with the style of the text before, but
-/// after what starts a line (`> `, an indent). `before`: the source byte
-/// before it, if any.
-pub fn cursor_in(hidden: Range<usize>, before: Option<u8>) -> usize {
-    match before {
-        Some(b'\n' | b'\r') => hidden.end,
-        _ => hidden.start,
-    }
-}
-
 /// The preview of one document: parsed blocks, scroll and selection.
 pub struct MarkdownView {
     focus: FocusHandle,
@@ -150,6 +170,13 @@ pub struct MarkdownView {
     selection: Option<(TextPos, TextPos)>,
     /// The cursor, in source bytes. `None`: read-only.
     cursor: Option<usize>,
+    placed: Option<cursor::Placed>,
+    /// The x that moves up and down keep to.
+    goal_x: Option<Pixels>,
+    unfinished: Option<cursor::Unfinished>,
+    /// Frames left to scroll the cursor into view; 0: no need.
+    reveal: u8,
+    rows: cursor::Rows,
     /// The left button went down in the text and is still down.
     dragging: bool,
     /// Where to scroll once the first parse is done (a link from another
@@ -192,6 +219,11 @@ impl MarkdownView {
             folds: Rc::default(),
             selection: None,
             cursor: None,
+            placed: None,
+            goal_x: None,
+            unfinished: None,
+            reveal: 0,
+            rows: Default::default(),
             dragging: false,
             pending_scroll: None,
             went_to: None,
@@ -222,36 +254,6 @@ impl MarkdownView {
         }
     }
 
-    /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
-    /// no cursor, read-only.
-    pub fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
-        if self.cursor != cursor {
-            self.cursor = cursor;
-            cx.notify();
-        }
-    }
-
-    /// Where the cursor is drawn: in hidden markup or between two blocks,
-    /// the closest place; the end if past the last block.
-    fn cursor_pos(&self) -> Option<TextPos> {
-        let cursor = self.cursor?;
-        self.doc
-            .read(|p| Some(p.text_pos_at(cursor).unwrap_or_else(|| p.end_pos())))
-    }
-
-    /// Asks the host to put the cursor at the selection's moving end.
-    fn place_cursor(&self, cx: &mut Context<Self>) {
-        if self.cursor.is_some()
-            && let Some((_, head)) = self.selection
-            && let Some(hidden) = self.doc.read(|p| {
-                let start = p.source_of(head, Side::Before)?;
-                Some(start..p.source_of(head, Side::After)?.max(start))
-            })
-        {
-            cx.emit(PreviewEvent::CursorPlaced(hidden));
-        }
-    }
-
     /// Whether a click follows the link under it: with a cursor, it only
     /// places it, unless Ctrl (Cmd) is down.
     fn follows_links(&self, window: &Window, cx: &App) -> bool {
@@ -272,6 +274,9 @@ impl MarkdownView {
         }
         // Positions are in the old blocks.
         self.selection = None;
+        self.placed = None;
+        self.unfinished = None;
+        self.rows.borrow_mut().clear();
         self.went_to = None;
         self.dragging = false;
         let splices = self.doc.splices_from(self.shown);
@@ -397,6 +402,11 @@ impl MarkdownView {
         if !self.went_to.is_some_and(there) {
             self.went_to = None;
         }
+        if self.is_moving() {
+            // Once the frame is drawn: what it changes needs another.
+            let this = cx.entity();
+            cx.defer(move |cx| this.update(cx, |this, cx| this.finish_move(cx)));
+        }
         let offset = self.current_offset();
         if self.told != offset {
             self.told = offset;
@@ -480,13 +490,15 @@ impl MarkdownView {
 
     fn mouse_down(
         &mut self,
-        pos: TextPos,
+        caret: Caret,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus, cx);
         self.dragging = true;
+        self.goal_x = None;
+        let pos = caret.pos;
         let extend = event.modifiers.shift;
         self.selection = Some(match (event.click_count, self.selection) {
             (1, Some((anchor, _))) if extend => (anchor, pos),
@@ -494,18 +506,19 @@ impl MarkdownView {
             (2, _) => self.parsed().word_at(pos),
             _ => self.parsed().text_around(pos),
         });
-        self.place_cursor(cx);
+        self.cursor_to_selection(caret, cx);
         cx.notify();
     }
 
     /// Mouse moved over the text.
-    fn mouse_drag(&mut self, pos: TextPos, pressed: bool, cx: &mut Context<Self>) {
+    fn mouse_drag(&mut self, caret: Caret, pressed: bool, cx: &mut Context<Self>) {
         if !pressed {
             self.dragging = false;
         }
         match self.selection.as_mut() {
-            Some((_, head)) if self.dragging && *head != pos => {
-                *head = pos;
+            Some((_, head)) if self.dragging && *head != caret.pos => {
+                *head = caret.pos;
+                self.cursor_to_selection(caret, cx);
                 cx.notify();
             }
             _ => {}
@@ -519,9 +532,7 @@ impl MarkdownView {
         allow(unused_variables)
     )]
     fn mouse_up(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.dragging) {
-            self.place_cursor(cx);
-        }
+        self.dragging = false;
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if let Some(text) = self.selected_text() {
             cx.write_to_primary(ClipboardItem::new_string(text));
@@ -973,6 +984,7 @@ mod cursor_tests {
 
     use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 
+    use crate::cursor::Motion;
     use crate::render::PAINTED_CURSOR;
     use crate::{MarkdownView, PreviewEvent, SharedParse, cursor_in, test_style};
 
@@ -1069,5 +1081,164 @@ mod cursor_tests {
         cx.simulate_modifiers_change(ctrl);
         cx.simulate_click(link, ctrl);
         assert_eq!(followed.take(), ["u"]);
+    }
+
+    const LONG: &str = "# Title that is long enough to wrap in a narrow window, *twice* maybe\n\n---\n\nSome **bold** words, `code` and a [link](u) that go on for a good while, so that this wraps over a few rows.\nA soft break.  \nA hard one.\n\n![](a.png)\n\n- \n- one\n  - two &amp; three\n\n> quoted\n> more\n\n| a | bb | |\n|---|---|---|\n| cccc | `d` | e |\n\n```\nfn x() {\n\n    y\n}\n```\n\n<!-- c -->\n\n<details>\n<summary>More</summary>\n\nhidden\n\n</details>\n\n";
+
+    fn long() -> String {
+        LONG.repeat(6) + "The end.\n"
+    }
+
+    /// Moves; the caret, which must be drawn in view.
+    fn moved(
+        view: &Entity<MarkdownView>,
+        motion: Motion,
+        extend: bool,
+        cx: &mut VisualTestContext,
+    ) -> (crate::cursor::Caret, gpui_kit::Bounds<gpui_kit::Pixels>) {
+        view.update(cx, |view, cx| view.move_cursor(motion, extend, cx));
+        // A move out of view takes a few frames.
+        for _ in 0..5 {
+            painted(cx);
+        }
+        let bounds = painted(cx);
+        view.read_with(cx, |view, _| {
+            assert!(!view.is_moving(), "{motion:?} not done");
+            let caret = view.caret().unwrap();
+            let bounds = bounds.unwrap_or_else(|| panic!("{motion:?}: {caret:?} not drawn"));
+            let screen = view.list.viewport_bounds();
+            let inside = bounds.top() >= screen.top() - px(0.5)
+                && bounds.bottom() <= screen.bottom() + px(0.5);
+            assert!(inside, "{motion:?}: {caret:?} at {bounds:?}");
+            (caret, bounds)
+        })
+    }
+
+    /// Goes to the end with `motion`, then back; each move goes further.
+    /// The number of moves each way.
+    fn there_and_back(motion: fn(bool) -> Motion, cx: &mut TestAppContext) -> (usize, usize) {
+        let (view, _, cx) = live(&long(), cx);
+        cx.simulate_resize(size(px(420.), px(300.)));
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+        painted(cx);
+        let mut counts = [0, 0];
+        for (count, forward) in counts.iter_mut().zip([true, false]) {
+            let doc = view.read_with(cx, |view, _| view.parsed());
+            let folds = view.read_with(cx, |view, _| view.folds.clone());
+            let last = doc
+                .first_or_last(!forward, |ix| folds.is_shown(ix))
+                .unwrap();
+            let mut at = view.read_with(cx, |view, _| view.caret().unwrap());
+            loop {
+                let (to, _) = moved(&view, motion(forward), false, cx);
+                if to.pos == at.pos && to.row_end == at.row_end {
+                    break;
+                }
+                // The end of a row and the start of the next: one place.
+                let further = if forward {
+                    to.pos >= at.pos
+                } else {
+                    to.pos <= at.pos
+                };
+                assert!(further, "{at:?} -> {to:?}");
+                (at, *count) = (to, *count + 1);
+                assert!(*count < 5000, "stuck near {at:?}");
+            }
+            assert_eq!(at.pos, last, "forward: {forward}");
+        }
+        (counts[0], counts[1])
+    }
+
+    #[gpui_kit::test]
+    fn char_by_char_and_back(cx: &mut TestAppContext) {
+        let (there, back) = there_and_back(Motion::Char, cx);
+        assert!(there > 1000 && there == back, "{there}, {back}");
+    }
+
+    #[gpui_kit::test]
+    fn row_by_row_and_back(cx: &mut TestAppContext) {
+        let (there, back) = there_and_back(Motion::Row, cx);
+        // The very start and end may each take one more.
+        assert!(there > 90 && there.abs_diff(back) <= 1, "{there}, {back}");
+    }
+
+    #[gpui_kit::test]
+    fn page_by_page_and_back(cx: &mut TestAppContext) {
+        let (there, back) = there_and_back(Motion::Page, cx);
+        assert!(
+            (5..60).contains(&there) && there.abs_diff(back) <= 3,
+            "{there}, {back}"
+        );
+    }
+
+    /// The ends of each row of a wrapped line; up and down keep the column.
+    #[gpui_kit::test]
+    fn rows_of_a_wrapped_line(cx: &mut TestAppContext) {
+        let text = "wide words ".repeat(20) + "\n\nab\n\n" + &"wide words ".repeat(20) + "\n";
+        let (view, _, cx) = live(&text, cx);
+        cx.simulate_resize(size(px(420.), px(600.)));
+        view.update(cx, |view, cx| view.set_cursor(Some(3), cx));
+        painted(cx);
+        let mut go = |motion| moved(&view, motion, false, cx);
+        let (_, start) = go(Motion::RowEdge(false));
+        let (first_end, end) = go(Motion::RowEdge(true));
+        assert!(end.top() == start.top() && end.left() > start.left() + px(200.));
+        // Again: it stays on its row.
+        assert_eq!(go(Motion::RowEdge(true)).1, end);
+        assert_eq!(go(Motion::RowEdge(false)).1, start);
+        let (below, second) = go(Motion::Row(true));
+        assert_eq!(second.left(), start.left());
+        assert_eq!(second.top(), start.top() + start.size.height);
+        assert_eq!(below.pos, first_end.pos, "one place, two rows");
+        assert_eq!(go(Motion::RowEdge(false)).1, second);
+        // Over a short line, back to the same column.
+        for _ in 0..4 {
+            go(Motion::Char(true));
+        }
+        let column = go(Motion::Char(true)).1.left();
+        let mut seen = Vec::new();
+        loop {
+            let (caret, bounds) = go(Motion::Row(true));
+            seen.push(bounds.left());
+            if caret.pos.block == 2 {
+                break;
+            }
+        }
+        assert!(seen[seen.len() - 2] < column, "the short line");
+        assert!((*seen.last().unwrap() - column).abs() < px(0.1));
+    }
+
+    #[gpui_kit::test]
+    fn shift_selects(cx: &mut TestAppContext) {
+        let (view, _, cx) = live("one **two** three\n\nfour\n", cx);
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+        painted(cx);
+        let selected = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, _| view.selected_text().unwrap_or_default())
+        };
+        moved(&view, Motion::Word(true), false, cx);
+        moved(&view, Motion::Word(true), true, cx);
+        assert_eq!(selected(cx), " two");
+        moved(&view, Motion::Row(true), true, cx);
+        assert_eq!(selected(cx), " two three\n\nfour");
+        moved(&view, Motion::Char(false), true, cx);
+        assert_eq!(selected(cx), " two three\n\nfou");
+        // Left: to its start, nothing selected.
+        let (caret, _) = moved(&view, Motion::Char(false), false, cx);
+        assert_eq!((caret.pos.block, caret.pos.offset), (0, 3));
+        assert_eq!(selected(cx), "");
+    }
+
+    /// Two keys before the host answers: two moves.
+    #[gpui_kit::test]
+    fn quick_keys_all_count(cx: &mut TestAppContext) {
+        let (view, _, cx) = live("a **b** c\n", cx);
+        view.update(cx, |view, cx| {
+            view.set_cursor(Some(0), cx);
+            for _ in 0..4 {
+                view.move_cursor(Motion::Char(true), false, cx);
+            }
+            assert_eq!(view.caret().unwrap().pos.offset, 4);
+        });
     }
 }

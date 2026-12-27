@@ -859,6 +859,36 @@ fn live_click_moves_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a **b^**");
 }
 
+/// The arrow keys move Live mode's cursor, and Source's with it; in the
+/// Preview they only scroll.
+#[gpui_kit::test]
+fn live_keys_move_the_cursor(cx: &mut TestAppContext) {
+    let file = TempFile::new("one **two**\n\n> a\n> b\n");
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+        cx.run_until_parked();
+        main.read_with(cx, |m, cx| m.active_editor().unwrap().read(cx).cursor())
+    };
+    press("ctrl-1", cx);
+    assert_eq!(press("right", cx), 0);
+    press("ctrl-3", cx);
+    assert_eq!(press("right", cx), 1);
+    assert_eq!(press("ctrl-right", cx), 3);
+    // Inside the `**`.
+    assert_eq!(press("end", cx), 9);
+    // After the `> ` of the second line.
+    press("ctrl-end", cx);
+    assert_eq!(press("left", cx), 19);
+    // The quote is indented: a character further.
+    assert_eq!(press("up", cx), 3);
+    assert_eq!(press("home", cx), 0);
+    press("shift-end", cx);
+    assert_eq!(press("ctrl-home", cx), 0);
+}
+
 /// The sections the main area tells the outline, the last one told first.
 #[cfg(feature = "outline")]
 fn watch_section(

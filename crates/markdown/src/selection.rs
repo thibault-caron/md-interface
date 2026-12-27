@@ -165,6 +165,126 @@ impl Parsed {
     }
 }
 
+/// Moving a cursor through the drawn text. `shown` tells the blocks (by
+/// index) not in a folded section.
+impl Parsed {
+    /// The next place after `pos`, or before it: a character away, or a
+    /// `word`; at the end of a text, the next one. `None` at the document's
+    /// end.
+    pub fn step(
+        &self,
+        pos: TextPos,
+        forward: bool,
+        word: bool,
+        shown: impl Fn(usize) -> bool,
+    ) -> Option<TextPos> {
+        let block = self.block(pos.block)?;
+        let text = &*block.block.texts().nth(pos.cell)?.text;
+        let at = floor_char_boundary(text, pos.offset.min(text.len()));
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let offset = match (forward, word) {
+            (true, _) if at == text.len() => return self.next_text(pos, true, shown),
+            (false, _) if at == 0 => return self.next_text(pos, false, shown),
+            (true, false) => next_char(text, at),
+            (false, false) => previous_char(text, at),
+            (true, true) => word_end(text, word_end(text, at, |c| !is_word(c)), is_word),
+            (false, true) => word_start(text, word_start(text, at, |c| !is_word(c)), is_word),
+        };
+        Some(TextPos { offset, ..pos })
+    }
+
+    /// The start of the text after the one `pos` is in, or the end of the
+    /// one before.
+    fn next_text(
+        &self,
+        pos: TextPos,
+        forward: bool,
+        shown: impl Fn(usize) -> bool,
+    ) -> Option<TextPos> {
+        let cells = self.block(pos.block)?.block.texts().count();
+        if forward && pos.cell + 1 < cells {
+            return Some(TextPos::new(pos.block, pos.cell + 1, 0));
+        }
+        if !forward && pos.cell > 0 {
+            return Some(self.text_around(TextPos::new(pos.block, pos.cell - 1, 0)).1);
+        }
+        self.next_block(pos.block, forward, shown)
+    }
+
+    /// The start of the text of the block after `block`, or the end of the
+    /// one before's.
+    pub fn next_block(
+        &self,
+        block: usize,
+        forward: bool,
+        shown: impl Fn(usize) -> bool,
+    ) -> Option<TextPos> {
+        match forward {
+            true => self.edge(block + 1, true, shown),
+            false => self.edge(block.checked_sub(1)?, false, shown),
+        }
+    }
+
+    /// The first place in the document, or the last.
+    pub fn first_or_last(&self, first: bool, shown: impl Fn(usize) -> bool) -> Option<TextPos> {
+        let from = if first {
+            0
+        } else {
+            self.block_count().checked_sub(1)?
+        };
+        self.edge(from, first, shown)
+    }
+
+    /// The first place from block `ix` on; or the last one up to its end.
+    fn edge(&self, mut ix: usize, first: bool, shown: impl Fn(usize) -> bool) -> Option<TextPos> {
+        loop {
+            let block = self.block(ix)?.block;
+            let cells = block.texts().count();
+            if shown(ix) && block.takes_cursor() && cells > 0 {
+                return Some(match first {
+                    true => TextPos::new(ix, 0, 0),
+                    false => self.text_around(TextPos::new(ix, cells - 1, 0)).1,
+                });
+            }
+            ix = if first { ix + 1 } else { ix.checked_sub(1)? };
+        }
+    }
+}
+
+/// Drawn on top of the character before it: an accent, part of an emoji.
+fn joins(before: char, c: char) -> bool {
+    const JOINER: char = '\u{200d}';
+    before == JOINER
+        || matches!(c, JOINER | '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}'
+            | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')
+}
+
+/// After the character at `at`, with all that joins it.
+fn next_char(text: &str, at: usize) -> usize {
+    let mut chars = text[at..].char_indices();
+    let Some((_, mut before)) = chars.next() else {
+        return at;
+    };
+    for (i, c) in chars {
+        if !joins(before, c) {
+            return at + i;
+        }
+        before = c;
+    }
+    text.len()
+}
+
+/// Before the character that ends at `at`, with all that joins it.
+fn previous_char(text: &str, at: usize) -> usize {
+    let mut chars = text[..at].char_indices().rev().peekable();
+    while let Some((i, c)) = chars.next() {
+        if !chars.peek().is_some_and(|&(_, before)| joins(before, c)) {
+            return i;
+        }
+    }
+    0
+}
+
 fn is_item(block: &Block) -> bool {
     matches!(block.kind, BlockKind::ListItem(_))
 }
@@ -210,6 +330,62 @@ mod tests {
 
     fn p(block: usize, cell: usize, offset: usize) -> TextPos {
         TextPos::new(block, cell, offset)
+    }
+
+    /// Every place a cursor stops at, one way and the other.
+    fn stops(doc: &Parsed, word: bool, shown: impl Fn(usize) -> bool) -> Vec<TextPos> {
+        let mut all = vec![doc.first_or_last(true, &shown).unwrap()];
+        while let Some(next) = doc.step(all[all.len() - 1], true, word, &shown) {
+            all.push(next);
+        }
+        assert_eq!(all.last(), doc.first_or_last(false, &shown).as_ref());
+        if !word {
+            let mut back = vec![all[all.len() - 1]];
+            while let Some(next) = doc.step(back[back.len() - 1], false, word, &shown) {
+                back.push(next);
+            }
+            back.reverse();
+            assert_eq!(back, all);
+        }
+        all
+    }
+
+    #[test]
+    #[cfg(feature = "gfm")]
+    fn a_cursor_steps_through_the_texts() {
+        // No stop on the rule, the image and the comment.
+        let doc = parse("---\n\né\n\n![](a.png)\n\n<!-- c -->\n\n- \n- b\n");
+        let blocks: Vec<_> = stops(&doc, false, |_| true)
+            .iter()
+            .map(|p| (p.block, p.offset))
+            .collect();
+        assert_eq!(blocks, [(1, 0), (1, 2), (4, 0), (5, 0), (5, 1)]);
+        let table = parse("| a | |\n|---|---|\n| c | d |\n");
+        let cells: Vec<_> = stops(&table, false, |_| true)
+            .iter()
+            .map(|p| (p.cell, p.offset))
+            .collect();
+        assert_eq!(
+            cells,
+            [(0, 0), (0, 1), (1, 0), (2, 0), (2, 1), (3, 0), (3, 1)]
+        );
+        let folded = parse("a\n\nb\n\nc\n");
+        assert_eq!(stops(&folded, false, |ix| ix != 1).len(), 4);
+        assert_eq!(parse("---\n").first_or_last(true, |_| true), None);
+    }
+
+    #[test]
+    fn a_cursor_steps_by_words_and_whole_emoji() {
+        let doc = parse("one, *two*  é.\n");
+        let words: Vec<_> = stops(&doc, true, |_| true)
+            .iter()
+            .map(|p| p.offset)
+            .collect();
+        let text = doc.block(0).unwrap().inlines.text.clone();
+        assert_eq!(words, [0, 3, 8, text.len() - 1, text.len()]);
+        // An accent apart, a family, a skin tone.
+        let doc = parse("e\u{301}👨\u{200d}👩👍\u{1f3fd}\n");
+        assert_eq!(stops(&doc, false, |_| true).len(), 4);
     }
 
     #[test]

@@ -14,6 +14,8 @@ pub(crate) const WORKSPACE: &str = "Workspace";
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
 /// Set by the Preview (`mdi_markdown_view`).
 const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
+/// The same in Live mode.
+const LIVE: &str = main_area::markdown_view::LIVE_KEY_CONTEXT;
 /// An image opened from the Preview.
 const VIEWER: &str = main_area::markdown_view::VIEWER_KEY_CONTEXT;
 /// The help palette's filter field.
@@ -100,6 +102,36 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-home", preview::ScrollToTop, Some(PREVIEW)),
         KeyBinding::new("end", preview::ScrollToBottom, Some(PREVIEW)),
         KeyBinding::new("ctrl-end", preview::ScrollToBottom, Some(PREVIEW)),
+        // Live mode
+        KeyBinding::new("ctrl-c", preview::Copy, Some(LIVE)),
+        KeyBinding::new("ctrl-insert", preview::Copy, Some(LIVE)),
+        KeyBinding::new("ctrl-a", preview::SelectAll, Some(LIVE)),
+        KeyBinding::new("ctrl-up", preview::ScrollUp, Some(LIVE)),
+        KeyBinding::new("ctrl-down", preview::ScrollDown, Some(LIVE)),
+        KeyBinding::new("left", preview::MoveLeft, Some(LIVE)),
+        KeyBinding::new("shift-left", preview::SelectLeft, Some(LIVE)),
+        KeyBinding::new("right", preview::MoveRight, Some(LIVE)),
+        KeyBinding::new("shift-right", preview::SelectRight, Some(LIVE)),
+        KeyBinding::new("ctrl-left", preview::MoveWordLeft, Some(LIVE)),
+        KeyBinding::new("ctrl-shift-left", preview::SelectWordLeft, Some(LIVE)),
+        KeyBinding::new("ctrl-right", preview::MoveWordRight, Some(LIVE)),
+        KeyBinding::new("ctrl-shift-right", preview::SelectWordRight, Some(LIVE)),
+        KeyBinding::new("up", preview::MoveUp, Some(LIVE)),
+        KeyBinding::new("shift-up", preview::SelectUp, Some(LIVE)),
+        KeyBinding::new("down", preview::MoveDown, Some(LIVE)),
+        KeyBinding::new("shift-down", preview::SelectDown, Some(LIVE)),
+        KeyBinding::new("pageup", preview::MovePageUp, Some(LIVE)),
+        KeyBinding::new("shift-pageup", preview::SelectPageUp, Some(LIVE)),
+        KeyBinding::new("pagedown", preview::MovePageDown, Some(LIVE)),
+        KeyBinding::new("shift-pagedown", preview::SelectPageDown, Some(LIVE)),
+        KeyBinding::new("home", preview::MoveToLineStart, Some(LIVE)),
+        KeyBinding::new("shift-home", preview::SelectToLineStart, Some(LIVE)),
+        KeyBinding::new("end", preview::MoveToLineEnd, Some(LIVE)),
+        KeyBinding::new("shift-end", preview::SelectToLineEnd, Some(LIVE)),
+        KeyBinding::new("ctrl-home", preview::MoveToStart, Some(LIVE)),
+        KeyBinding::new("ctrl-shift-home", preview::SelectToStart, Some(LIVE)),
+        KeyBinding::new("ctrl-end", preview::MoveToEnd, Some(LIVE)),
+        KeyBinding::new("ctrl-shift-end", preview::SelectToEnd, Some(LIVE)),
         KeyBinding::new("escape", preview::CloseImage, Some(VIEWER)),
         KeyBinding::new("right", preview::NextImage, Some(VIEWER)),
         KeyBinding::new("left", preview::PreviousImage, Some(VIEWER)),

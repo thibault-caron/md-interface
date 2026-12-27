@@ -302,6 +302,15 @@ impl Block {
         }
     }
 
+    /// Whether a cursor can be in it: it draws text.
+    pub fn takes_cursor(&self) -> bool {
+        match self.kind {
+            BlockKind::Rule => false,
+            BlockKind::Image(_) => !self.inlines.text.is_empty(),
+            _ => !self.is_blank(),
+        }
+    }
+
     /// The texts shown for this block, in reading order: a table's cells row
     /// by row, or else the block's own inlines (empty for a rule).
     pub fn texts(&self) -> impl Iterator<Item = &Inlines> {
