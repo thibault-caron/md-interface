@@ -503,6 +503,15 @@ impl MarkdownView {
         Some(self.parsed().text_between(a, b, shown))
     }
 
+    /// What copying the selection gives: in Live mode, its markdown.
+    pub fn text_to_copy(&self) -> Option<String> {
+        let Some(source) = self.live_source() else {
+            return self.selected_text();
+        };
+        let (a, b) = self.ordered_selection()?;
+        Some(self.parsed().copy_between(a, b, &*source))
+    }
+
     fn mouse_down(
         &mut self,
         caret: Caret,
@@ -552,7 +561,7 @@ impl MarkdownView {
             cx.notify();
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        if let Some(text) = self.selected_text() {
+        if let Some(text) = self.text_to_copy() {
             cx.write_to_primary(ClipboardItem::new_string(text));
         }
     }
@@ -640,7 +649,7 @@ impl MarkdownView {
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = self.selected_text() {
+        if let Some(text) = self.text_to_copy() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }

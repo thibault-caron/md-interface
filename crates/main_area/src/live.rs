@@ -215,6 +215,12 @@ impl MainArea {
             return;
         }
         let text = text.replace("\r\n", "\n");
+        let text = match self.live(cx) {
+            Some(live) if live.selection.is_none() => {
+                mdi_markdown::pasted(&text, live.cursor, &live.source).to_string()
+            }
+            _ => text,
+        };
         if !self.live_type(&text, window, cx)
             && let Some(editor) = self.active_editor().cloned()
         {
@@ -227,7 +233,7 @@ impl MainArea {
         let Some(view) = self.live_view(cx) else {
             return;
         };
-        if let Some(text) = view.read(cx).selected_text()
+        if let Some(text) = view.read(cx).text_to_copy()
             && self.live_delete_selection(window, cx)
         {
             cx.write_to_clipboard(ClipboardItem::new_string(text));

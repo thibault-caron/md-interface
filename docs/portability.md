@@ -20,7 +20,7 @@ know each other.
 | Switching modes at the same place in the file | Preview half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
 | Lint shown in the editor (underlines, `F8`, `Ctrl+.`) | `main_area` (`lint.rs`, `problems.rs`) | No: tied to gpui-component's editor. The host has its own diagnostics. |
 | Source mode | gpui-component's editor | Not needed: the host has an editor. |
-| Live mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Live mode](#live-mode-decide-before-building). |
+| Live mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Live mode](#live-mode-decide-before-building). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
 ## Licence: these four crates are dual-licensed

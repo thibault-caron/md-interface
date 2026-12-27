@@ -1092,6 +1092,23 @@ fn live_shows_the_markup_at_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(live.typed(" y"), "- **x** y|\n- c\n");
 }
 
+/// Copied and cut as markdown; the Preview copies plain text.
+#[gpui_kit::test]
+fn live_copies_markdown(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a **b** c\n\nd\n", cx);
+    live.keys("shift-end ctrl-c down down end");
+    assert_eq!(live.keys("ctrl-v"), "a **b** c\n\nda **b** c|\n");
+    // A list, cut and put back.
+    let list = "- one *i*\n- two\n\nx\n";
+    let mut live = LiveMode::new(list, live.cx);
+    live.keys("shift-down shift-end ctrl-x");
+    assert_eq!(live.keys("ctrl-v").replace('|', ""), list);
+    let mut live = LiveMode::new("a **b** c\n", live.cx);
+    live.keys("ctrl-1 ctrl-a ctrl-c");
+    let copied = live.cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("a b c"));
+}
+
 /// `Alt+T`, then a key: the table's rows and columns, in Live and in Source.
 #[gpui_kit::test]
 fn table_rows_and_columns(cx: &mut TestAppContext) {

@@ -234,6 +234,10 @@ Done so far:
   - Moves stop at the outer side of markup they come to (`Outer`), except a
     code block's fences: another line, reached once in the block.
 
+- Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
+  of a selection, with the delimiters, fence or table header it cuts off;
+  `pasted` drops a marker the line already has.
+
 Next: the limits listed in [features.md](features.md), then a lock against
 accidental edits ([roadmap.md](roadmap.md) step 8).
 

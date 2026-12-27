@@ -62,6 +62,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   as in Source: arrows, `Ctrl`+left/right (words), `Home`/`End` (of the row),
   `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select.
   `Ctrl`+up/down scroll. `Ctrl`+click opens a link.
+  Copy and cut give markdown: bold stays bold, even half of it; over several
+  blocks each keeps its marker, a part of a code block its fences, rows their
+  table's header. A part of one text is copied without its marker, code
+  as it is, cells of one table with tabs between. What is pasted is read as
+  markdown (a list cut and put back does not get its first bullet twice).
   The markup at the cursor shows, dimmed, and is edited like the rest: `**`,
   `*`, `~~`, backticks, a link with its url and inline HTML tags when the cursor is in
   or against them, a heading's `#`s, the fences of a code block or front matter. It
@@ -82,7 +87,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+Enter` breaks the line; `Tab` as in Source for lists and tables,
   four spaces in code. `|` typed in a cell is escaped.
   Limits: a heading's underline (`===`), list bullets and quote marks never show
-  as text; copy, cut and paste carry plain text (what is pasted is read as markdown);
+  as text;
   each `Backspace` is its own undo step; a text being composed by an input
   method is not underlined; the cursor skips rules, images without a caption
   and closed sections.

@@ -54,7 +54,7 @@ struct GapLine {
 const MAX_GAP: usize = 1000;
 
 /// The `\n` that ends the line of byte `at`, or the end of the text.
-fn line_end(source: &(impl TextSource + ?Sized), at: usize) -> usize {
+pub(crate) fn line_end(source: &(impl TextSource + ?Sized), at: usize) -> usize {
     (at..source.len())
         .find(|&i| source.byte(i) == Some(b'\n'))
         .unwrap_or(source.len())
@@ -83,7 +83,7 @@ fn line_before(source: &(impl TextSource + ?Sized), at: usize) -> Option<(usize,
 
 /// The markers a line starts with (`>`, `-`, `1.`, `#`, `[ ]`, `[^1]:`),
 /// each with the spaces after it.
-fn markers(line: &str) -> Vec<Range<usize>> {
+pub(crate) fn markers(line: &str) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     let mut at = line.len() - line.trim_start().len();
     loop {
@@ -120,7 +120,7 @@ fn markers(line: &str) -> Vec<Range<usize>> {
 }
 
 /// Text that can be joined with the paragraph next to it.
-fn is_prose(block: &Block) -> bool {
+pub(crate) fn is_prose(block: &Block) -> bool {
     use BlockKind::*;
     matches!(
         block.kind,
@@ -130,7 +130,11 @@ fn is_prose(block: &Block) -> bool {
 
 impl Parsed {
     /// Where the source of block `ix` ends, without line breaks and spaces.
-    fn written_end(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> Option<usize> {
+    pub(crate) fn written_end(
+        &self,
+        ix: usize,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<usize> {
         let range = self.block(ix)?.range;
         let mut end = range.end.min(source.len());
         while end > range.start
@@ -316,7 +320,7 @@ impl Parsed {
     /// `range` with the markup whose whole text it covers (`**`, a link's
     /// url): deleting it leaves no `****`. `typed`: a text comes in its
     /// place, which stays in the markup the range is inside of.
-    fn with_emptied_marks(
+    pub(crate) fn with_emptied_marks(
         &self,
         mut range: Range<usize>,
         typed: bool,
@@ -591,7 +595,7 @@ impl Parsed {
     }
 
     /// The source of the text between two places of one text.
-    fn drawn_range(
+    pub(crate) fn drawn_range(
         &self,
         from: TextPos,
         to: TextPos,
