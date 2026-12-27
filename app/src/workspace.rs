@@ -299,6 +299,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CycleViewMode, window, cx| {
                 this.with_main(window, cx, |m, window, cx| m.cycle_mode(window, cx))
             }))
+            .on_action(cx.listener(|this, _: &ToggleLiveLock, window, cx| {
+                this.with_main(window, cx, |m, _, cx| m.toggle_live_lock(cx))
+            }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.with_main(window, cx, |m, window, cx| m.activate_offset(1, window, cx))
             }))

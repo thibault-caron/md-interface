@@ -1275,6 +1275,31 @@ fn preview_takes_no_text(cx: &mut TestAppContext) {
     assert_eq!(live.typed("x"), "|one\n");
 }
 
+/// Locked, Live takes no edit, by any way; unlocked, it goes on where it was.
+#[gpui_kit::test]
+fn live_lock(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one **b**\n\n| a |\n|---|\n", cx);
+    live.keys("end left left backspace");
+    let text = live.text();
+    live.keys("ctrl-shift-l");
+    live.keys("backspace delete enter tab ctrl-z ctrl-y ctrl-x ctrl-v ctrl-b alt-t down");
+    live.keys("alt-shift-f alt-shift-l ctrl-shift-] right");
+    assert_eq!(live.typed("x"), text);
+    // Of this tab's Live mode: the lock stays, Source is edited.
+    live.keys("ctrl-2 ctrl-shift-l");
+    let edited = live.typed("y");
+    assert_ne!(edited, text);
+    live.keys("ctrl-3");
+    assert_eq!(live.typed("x"), edited);
+    live.keys("ctrl-shift-l");
+    assert_ne!(live.typed("x"), edited);
+    // Typed at one place, in Source then here: one step.
+    assert_eq!(live.keys("ctrl-z").replace('|', ""), text.replace('|', ""));
+    // The edit from before the lock.
+    let first = live.keys("ctrl-z").replace('|', "");
+    assert_eq!(first, "one **b**\n\n a \n---\n");
+}
+
 /// The sections the main area tells the outline, the last one told first.
 #[cfg(feature = "outline")]
 fn watch_section(

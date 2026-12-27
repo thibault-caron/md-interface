@@ -19,14 +19,16 @@ mod views;
 
 use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     input::InputEditsEvent,
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
+use mdi_core::actions::ToggleLiveLock;
 use mdi_core::{Document, OpenMatch, Transaction, TransactionExt as _, ViewMode};
 use mdi_markdown::commands;
 use mdi_markdown_view::{
@@ -50,6 +52,8 @@ type Command = fn(&str, Range<usize>) -> Transaction;
 pub struct TabItem {
     pub document: Document,
     pub mode: ViewMode,
+    /// Live mode takes no edit: it is as the Preview, until unlocked.
+    locked: bool,
     /// The markdown parse of the text (never synced for other files): the
     /// Source colors, the Preview and the outline all read it.
     parse: SharedParse,
@@ -69,6 +73,11 @@ impl TabItem {
     /// In Preview or Live mode: the same view.
     fn shows_preview(&self) -> bool {
         matches!(self.mode, ViewMode::Preview | ViewMode::LivePreview)
+    }
+
+    /// In Live mode, not locked: has a cursor and takes the keys.
+    fn edits_live(&self) -> bool {
+        self.mode == ViewMode::LivePreview && !self.locked
     }
 }
 
@@ -162,6 +171,7 @@ impl MainArea {
                     });
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
+                        locked: false,
                         document,
                         parse,
                         preview: None,
@@ -330,6 +340,21 @@ impl MainArea {
         }
     }
 
+    /// Locks the active tab's Live mode against edits, or unlocks it; does
+    /// nothing in another mode.
+    pub fn toggle_live_lock(&mut self, cx: &mut Context<Self>) {
+        self.end_deletes(cx);
+        // An undo asked for just before must not wait for the unlocking.
+        self.replays.clear();
+        let live = |tab: &&mut TabItem| tab.mode == ViewMode::LivePreview;
+        if let Some(tab) = self.active_tab().filter(live) {
+            tab.locked = !tab.locked;
+            self.update_live_cursor(self.active, cx);
+            self.update_section(cx);
+            cx.notify();
+        }
+    }
+
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.active_tab() {
             let mode = tab.mode.next(tab.document.kind);
@@ -363,12 +388,27 @@ impl MainArea {
                 .text_color(cx.theme().muted_foreground)
                 .child("Saved")
         });
+        let live = tab.filter(|tab| tab.mode == ViewMode::LivePreview);
+        let lock = live.map(|tab| {
+            let (icon, tooltip) = match tab.locked {
+                true => (IconName::Lock, "Locked: click to edit"),
+                false => (IconName::LockOpen, "Lock against edits"),
+            };
+            Button::new("live-lock")
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(icon))
+                .selected(tab.locked)
+                .tooltip_with_action(tooltip, &ToggleLiveLock, None)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_live_lock(cx)))
+        });
         div()
             .flex()
             .items_center()
             .gap_1()
             .px_2()
             .children(saved)
+            .children(lock)
             .children(ViewMode::ALL.into_iter().map(|mode| {
                 let available = tab.is_some_and(|t| mode.available_for(t.document.kind));
                 Button::new(mode.label())

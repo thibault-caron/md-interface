@@ -20,6 +20,7 @@ gpui_kit::actions!(
         ShowSource,
         ShowLivePreview,
         CycleViewMode,
+        ToggleLiveLock,
         NextTab,
         PreviousTab,
         CloseTab,

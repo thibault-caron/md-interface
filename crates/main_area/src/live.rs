@@ -68,7 +68,7 @@ impl MainArea {
     fn live_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
         let tab = self.tabs.get(self.active)?;
         let view = &tab.preview.as_ref()?.view;
-        let live = tab.mode == ViewMode::LivePreview && view.read(cx).takes_text();
+        let live = tab.edits_live() && view.read(cx).takes_text();
         live.then(|| view.clone())
     }
 
@@ -115,13 +115,13 @@ impl MainArea {
     }
 
     /// Gives tab `ix`'s Live view the editor's cursor; no cursor in the
-    /// Preview.
+    /// Preview, nor locked.
     pub(crate) fn update_live_cursor(&self, ix: usize, cx: &mut Context<Self>) {
         let tab = &self.tabs[ix];
         let Some(preview) = &tab.preview else {
             return;
         };
-        let live = tab.mode == ViewMode::LivePreview;
+        let live = tab.edits_live();
         let cursor = live.then(|| tab.document.editor.read(cx).cursor());
         preview
             .view

@@ -14,7 +14,7 @@ what Zed does best as an app:
   - **Live**: rendered markdown you edit in place. The markup (`**`, `#`,
     `[]()`, ...) appears only when the cursor is next to it or while you
     edit it, like Obsidian. A lock (shortcut + small button) makes it
-    read-only against accidental edits. Live and Preview are planned as
+    read-only against accidental edits. Live and Preview are
     one view ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
 - **From Zed:** snappy, low RAM, small disk footprint, with toggleable side and
   bottom panels for the folder tree, git and terminals.

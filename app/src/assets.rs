@@ -14,7 +14,9 @@ gpui_kit::assets::icon_assets!(
         GitBranch,
         SquareTerminal,
         ListChevronsDownUp,
-        ListChevronsUpDown
+        ListChevronsUpDown,
+        Lock,
+        LockOpen
     ]
 );
 
@@ -51,6 +53,8 @@ mod tests {
             IconName::SquareTerminal,
             IconName::ListChevronsDownUp,
             IconName::ListChevronsUpDown,
+            IconName::Lock,
+            IconName::LockOpen,
             IconName::Search,
             IconName::Check,
         ] {

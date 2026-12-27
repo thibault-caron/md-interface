@@ -164,7 +164,7 @@ of GPUI: see [portability.md](portability.md)), re-exported by `mdi_core`:
   (`crates/core/src/edit.rs`, the only part that needs GPUI), selects the covering span and calls
   `EditorState::replace`, an atomic edit, so it is one undo step.
 
-## Live mode (the hard part, started)
+## Live mode
 
 Obsidian gets this from CodeMirror 6 decorations, inside a browser engine.
 Natively it needs a custom text element that:
@@ -241,7 +241,10 @@ Done so far:
   of a selection, with the delimiters, fence or table header it cuts off;
   `pasted` drops a marker the line already has.
 
-Next: the limits listed in [features.md](features.md), then a lock against
-accidental edits ([roadmap.md](roadmap.md) step 8).
+- The lock (`TabItem::locked`): the view gets no cursor and no editing keys,
+  so it is the Preview. Ask `TabItem::edits_live`, not the mode, for what
+  needs a cursor. Not the editor's own read-only mode: that clears its undo.
+
+Next: the limits listed in [features.md](features.md).
 
 Live mode works on the same `EditorState` text as Source, so undo and the dirty flag stay shared.

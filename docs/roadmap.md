@@ -127,7 +127,7 @@
    cursor is next to it or it is being edited, a lock (shortcut + button)
    for read-only ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
    Built on the block model from step 3 ([portability.md](portability.md)).
-   First: code review checkpoint.
+   *(done, limits in [features.md](features.md))*
 
 9. **Speech** (optional, asked 2026-12-27): read aloud, then dictation,
    with local engines run as separate programs (Calibre's voice works,

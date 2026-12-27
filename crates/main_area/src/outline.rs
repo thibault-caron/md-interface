@@ -174,7 +174,7 @@ impl MainArea {
                 });
             }
             ViewMode::Preview | ViewMode::LivePreview => {
-                if tab.mode == ViewMode::LivePreview {
+                if tab.edits_live() {
                     self.move_cursor(offset, cx);
                 }
                 let view = self.preview(self.active, window, cx);

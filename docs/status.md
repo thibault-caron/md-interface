@@ -32,7 +32,7 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
 
 Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)). Next: its limits
-([features.md](features.md)), then the read-only lock. Replace in the folder: after background
+([features.md](features.md)). Read-only lock: done. Replace in the folder: after background
 load/save. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
@@ -57,6 +57,7 @@ branch.
 
 ## Next review
 
-At ~27,800 lines of Rust ([code-review.md](code-review.md)).
+**Due now**: was set at ~27,800 lines of Rust, now ~32,800
+([code-review.md](code-review.md)).
 Last: 2026-12-26, all done:
 `history/checkpoint-report-2026-12-26-live.md`.

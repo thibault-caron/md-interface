@@ -57,7 +57,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   only offer Source. Switching keeps the place in the file, by block (inside
   a very long one, its start), and leaves the cursor where it was; a closed
   `<details>` stays closed.
-- **Live mode (started):** edits the text as the Preview draws it, with
+- **Live mode:** edits the text as the Preview draws it, with
   Source's cursor and undo. A click puts the cursor in the text. The keys move it
   as in Source: arrows, `Ctrl`+left/right (words), `Home`/`End` (of the row),
   `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select.
@@ -89,6 +89,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Limits: a heading's underline (`===`), list bullets and quote marks never show
   as text; a text being composed by an input method is not underlined; the cursor skips rules, images without a caption
   and closed sections.
+  **Lock** (`Ctrl+Shift+L`, or the padlock next to the mode switcher): this
+  tab's Live mode takes no edit and behaves as the Preview, until unlocked.
+  Source stays editable; a tab opens unlocked.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.
