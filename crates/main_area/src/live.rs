@@ -26,6 +26,15 @@ struct Live {
     selection: Option<(TextPos, TextPos)>,
 }
 
+/// A run of `Backspace` (or `Delete`), as its last one left the text.
+#[derive(PartialEq)]
+pub(crate) struct Deletes {
+    editor: EntityId,
+    forward: bool,
+    cursor: usize,
+    len: usize,
+}
+
 impl Live {
     /// Deletes the selection, `text` in its place.
     fn replace_selection(&self, text: &str) -> Option<Transaction> {
@@ -185,7 +194,53 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.end_deletes(cx);
         tx.apply(&live.editor, window, cx);
+        self.live_edited(cx);
+    }
+
+    /// Before an edit that is not one more delete: it is another undo step.
+    pub(crate) fn end_deletes(&mut self, cx: &mut Context<Self>) {
+        let Some(run) = self.deletes.take() else {
+            return;
+        };
+        let mut editors = self.tabs.iter().map(|tab| &tab.document.editor);
+        if let Some(editor) = editors.find(|e| e.entity_id() == run.editor).cloned() {
+            editor.update(cx, |state, _| state.end_undo_group());
+        }
+    }
+
+    /// One key's delete; those of characters, one after the other, are
+    /// undone together, as in Source.
+    fn apply_delete(
+        &mut self,
+        live: &Live,
+        range: Range<usize>,
+        text: String,
+        (forward, word): (bool, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = range.start + text.len();
+        let run = |cursor, len| Deletes {
+            editor: live.editor.entity_id(),
+            forward,
+            cursor,
+            len,
+        };
+        let len = live.source.0.len();
+        let joins = self.deletes == Some(run(live.cursor, len));
+        let after = run(at, len - range.len() + text.len());
+        if word || !joins {
+            self.end_deletes(cx);
+        }
+        let tx = Transaction::new(vec![Edit::new(range, text)]).with_selection(at..at);
+        if word {
+            tx.apply(&live.editor, window, cx);
+        } else {
+            tx.apply_open(joins, &live.editor, window, cx);
+            self.deletes = Some(after);
+        }
         self.live_edited(cx);
     }
 
@@ -214,6 +269,7 @@ impl MainArea {
         if text.is_empty() || self.live_view(cx).is_none() {
             return;
         }
+        self.end_deletes(cx);
         let text = text.replace("\r\n", "\n");
         let text = match self.live(cx) {
             Some(live) if live.selection.is_none() => {
@@ -276,9 +332,7 @@ impl MainArea {
                 return self.live_edited(cx);
             }
             DrawnEdit::Replace(range, text) => {
-                let at = range.start + text.len();
-                let tx = Transaction::new(vec![Edit::new(range, text)]).with_selection(at..at);
-                return self.live_apply(&live, &tx, window, cx);
+                return self.apply_delete(&live, range, text, (forward, word), window, cx);
             }
             // A space or a line break.
             DrawnEdit::AsSource if forward => {
@@ -288,9 +342,7 @@ impl MainArea {
             DrawnEdit::Nothing | DrawnEdit::RowDown => return,
         };
         if !range.is_empty() {
-            let at = range.start;
-            let tx = Transaction::new(vec![Edit::new(range, "")]).with_selection(at..at);
-            self.live_apply(&live, &tx, window, cx);
+            self.apply_delete(&live, range, String::new(), (forward, word), window, cx);
         }
     }
 
@@ -371,7 +423,8 @@ impl MainArea {
 
     /// The editor is in the frame drawn: undo and redo what was asked.
     pub(crate) fn run_replays(this: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let (replays, editor) = this.update(cx, |this, _| {
+        let (replays, editor) = this.update(cx, |this, cx| {
+            this.end_deletes(cx);
             (
                 std::mem::take(&mut this.replays),
                 this.active_editor().cloned(),
@@ -444,6 +497,7 @@ impl InputHandler for LiveInput {
     ) {
         let plain = range.is_none() && !text.is_empty() && !self.composing(cx);
         let main = self.main.clone();
+        main.update(cx, |main, cx| main.end_deletes(cx));
         if plain && main.update(cx, |main, cx| main.live_type(text, window, cx)) {
             return;
         }
@@ -459,6 +513,7 @@ impl InputHandler for LiveInput {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.main.update(cx, |main, cx| main.end_deletes(cx));
         if range.is_none() && !text.is_empty() && !self.composing(cx) {
             // Room for it first.
             self.main.update(cx, |main, cx| {

@@ -88,6 +88,7 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.end_deletes(cx);
         if !self.live_selection_to_editor(cx) {
             return false;
         }

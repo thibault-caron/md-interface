@@ -85,6 +85,8 @@ pub struct MainArea {
     active: usize,
     /// Undo (`true`) and redo asked in Live mode, for the next frame.
     replays: Vec<bool>,
+    /// The `Backspace`s or `Delete`s going on in Live mode: one undo step.
+    deletes: Option<live::Deletes>,
     /// Last open/save error, shown above the content until the next success.
     error: Option<SharedString>,
     /// A save/discard prompt is open: ignore requests that would open another.
@@ -118,6 +120,7 @@ impl MainArea {
             tabs: Vec::new(),
             active: 0,
             replays: Vec::new(),
+            deletes: None,
             error: None,
             prompting: false,
             saved_flash: None,
@@ -313,6 +316,7 @@ impl MainArea {
     }
 
     pub fn set_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_deletes(cx);
         if let Some(tab) = self.tabs.get(self.active)
             && mode.available_for(tab.document.kind)
         {

@@ -209,6 +209,9 @@ Done so far:
     listens to them. `live_replay` has it laid out for one frame, unseen and
     as large as in Source (else every line wraps again), then sends it the
     action.
+  - A run of `Backspace` is one undo group of the editor, left open
+    (`apply_open`, `Deletes`). `Transaction::apply` closes it; an edit made
+    another way must call `end_deletes` first, or it is undone with it.
   - The parse has no trailing spaces nor empty lines (nor code's last ones).
     `SharedParse` keeps the text its parse is of (`source`), so the two
     always match. `Parsed::undrawn_at` tells

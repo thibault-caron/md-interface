@@ -1092,6 +1092,40 @@ fn live_shows_the_markup_at_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(live.typed(" y"), "- **x** y|\n- c\n");
 }
 
+/// A run of `Backspace` or of `Delete` is undone in one go, and nothing else
+/// with it.
+#[gpui_kit::test]
+fn live_undoes_deletes_together(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("abcdef **g** hi\n", cx);
+    live.keys("end backspace backspace backspace");
+    assert_eq!(live.keys("backspace backspace"), "abcdef **g|\n");
+    assert_eq!(live.keys("ctrl-z"), "abcdef **g** hi|\n");
+    assert_eq!(live.keys("ctrl-y"), "abcdef **g|\n");
+    assert_eq!(live.keys("ctrl-z"), "abcdef **g** hi|\n");
+    // Typing after, then deleting: three steps.
+    live.keys("backspace backspace");
+    live.typed("xyz");
+    assert_eq!(live.keys("backspace backspace"), "abcdef **g** x|\n");
+    assert_eq!(live.keys("ctrl-z"), "abcdef **g** xyz|\n");
+    assert_eq!(live.keys("ctrl-z"), "abcdef **g** |\n");
+    assert_eq!(live.keys("ctrl-z"), "abcdef **g** hi|\n");
+    // Elsewhere, or the other way: another step.
+    live.keys("home delete delete");
+    assert_eq!(live.keys("right backspace backspace"), "|def **g** hi\n");
+    assert_eq!(live.keys("ctrl-z"), "c|def **g** hi\n");
+    assert_eq!(live.keys("ctrl-z"), "|abcdef **g** hi\n");
+    // A command after, a word, a paste.
+    live.keys("delete ctrl-shift-]");
+    assert_eq!(live.keys("ctrl-z").replace('|', ""), "bcdef **g** hi\n");
+    live.keys("ctrl-z end backspace ctrl-backspace");
+    assert_eq!(live.keys("ctrl-z").replace('|', ""), "abcdef **g** h\n");
+    // Edited in Source after.
+    live.keys("ctrl-z end backspace ctrl-2 end");
+    live.typed("s");
+    assert_eq!(live.keys("ctrl-z").replace('|', ""), "abcdef **g** h\n");
+    assert_eq!(live.keys("ctrl-z").replace('|', ""), "abcdef **g** hi\n");
+}
+
 /// Copied and cut as markdown; the Preview copies plain text.
 #[gpui_kit::test]
 fn live_copies_markdown(cx: &mut TestAppContext) {

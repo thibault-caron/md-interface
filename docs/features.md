@@ -73,7 +73,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   hides again when the cursor leaves, and stays as it is during a selection.
   Markdown typed becomes what it means (`# `, `- `, `**b**`), and the keys of
   the markdown commands (`Ctrl+B`, `Alt+C`...) work.
-  `Backspace`/`Delete` (with `Ctrl`: a word) and typing over a selection act on
+  `Backspace`/`Delete` (one undo step for a run of them; with `Ctrl`: a word) and typing over a selection act on
   what is drawn: hidden bold around stays, or goes with its last letter;
   shown `**` are characters like others.
   Blank lines: the first one between two texts is only the space there, each
@@ -87,9 +87,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+Enter` breaks the line; `Tab` as in Source for lists and tables,
   four spaces in code. `|` typed in a cell is escaped.
   Limits: a heading's underline (`===`), list bullets and quote marks never show
-  as text;
-  each `Backspace` is its own undo step; a text being composed by an input
-  method is not underlined; the cursor skips rules, images without a caption
+  as text; a text being composed by an input method is not underlined; the cursor skips rules, images without a caption
   and closed sections.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
