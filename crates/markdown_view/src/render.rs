@@ -33,6 +33,13 @@ impl Render for MarkdownView {
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
         let undrawn = self.undrawn;
+        let live = self.cursor.is_some();
+        let composed = self.composed.as_ref().and_then(|range| {
+            Some((
+                parsed.text_pos_at(range.start)?,
+                parsed.text_pos_at(range.end)?,
+            ))
+        });
         let painted = self.painted_cursor.clone();
         painted.set(None);
         // On an empty line, that is drawn for it.
@@ -88,6 +95,8 @@ impl Render for MarkdownView {
                     _ => (0, 0),
                 },
                 images: shown,
+                live,
+                composed,
                 section: folds.is_open(ix),
             };
             let body = block_element(&block, &mut texts);
@@ -156,7 +165,6 @@ impl Render for MarkdownView {
         })
         .size_full();
 
-        let live = self.cursor.is_some();
         div()
             .relative()
             .size_full()
@@ -337,9 +345,35 @@ struct Texts<'a> {
     section: Option<bool>,
     /// For an image block: what to show for each of its images.
     images: Vec<Shown>,
+    /// With a cursor (Live mode).
+    live: bool,
+    /// The text an input method is composing: underlined.
+    composed: Option<(TextPos, TextPos)>,
 }
 
 impl Texts<'_> {
+    /// `drawn`, a block with no text (a rule, images). In Live mode: with a
+    /// place for the cursor, and colored when a selection goes over it.
+    fn textless(&mut self, drawn: impl IntoElement) -> Div {
+        let d = div().relative().child(drawn);
+        if !self.live {
+            return d;
+        }
+        let selected = self
+            .selection
+            .is_some_and(|(a, b)| a.block != b.block && (a.block..=b.block).contains(&self.block));
+        // It takes no room: where clicks and arrows find the row.
+        let place = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .child(self.styled(&Inlines::default()));
+        d.child(place).when(selected, |d| {
+            d.child(div().absolute().inset_0().bg(self.p.selection.opacity(0.4)))
+        })
+    }
+
     /// Text with its inline styles (bold, italic, code, links...), the
     /// selection, and clickable links.
     fn styled(&mut self, inlines: &Inlines) -> AnyElement {
@@ -358,6 +392,22 @@ impl Texts<'_> {
         };
         let highlights = with_selection(spans, selected, selected_style, |mut s| {
             s.background_color = Some(p.selection);
+            s
+        });
+        let composed = self.composed.map_or(0..0, |(a, b)| {
+            selected_range(a, b, self.block, self.cell, inlines.text.len())
+        });
+        let underline = Some(UnderlineStyle {
+            thickness: px(1.),
+            color: Some(p.text),
+            wavy: false,
+        });
+        let plain = HighlightStyle {
+            underline,
+            ..Default::default()
+        };
+        let highlights = with_selection(highlights, composed, plain, |mut s| {
+            s.underline = underline;
             s
         });
         self.cell += 1;
@@ -503,6 +553,8 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         align: TextAlign::Left,
         tail: (0, 0),
         images: Vec::new(),
+        live: false,
+        composed: None,
         section: None,
     };
     card.children(blocks.iter().map(|b| block_element(b, &mut texts)))
@@ -643,7 +695,17 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .text_size(p.font_size * 0.875)
             .child(t.styled(&block.inlines))
             .into_any_element(),
-        BlockKind::Rule => div().my_4().h(px(1.)).bg(p.border).into_any_element(),
+        // As high with its markup shown: what is below does not move.
+        BlockKind::Rule if !block.inlines.text.is_empty() => div()
+            .min_h(rems(2.0625))
+            .flex()
+            .items_center()
+            .child(t.styled(&block.inlines))
+            .into_any_element(),
+        BlockKind::Rule => {
+            let line = div().py_4().child(div().h(px(1.)).bg(p.border));
+            t.textless(line).into_any_element()
+        }
         BlockKind::Table(table) => table_element(table, t),
     };
 
@@ -697,7 +759,16 @@ fn section_title(body: AnyElement, open: bool, block: &Block, t: &Texts) -> AnyE
 
 /// A lone image with its alt text as caption below, centered on it; or a
 /// row of images (badges), wrapped. Never wider than the column.
+/// Images, their markup below when it shows and they have no caption.
 fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
+    if block.inlines.text.is_empty() {
+        let drawn = images_only(images, block, t);
+        return t.textless(drawn).into_any_element();
+    }
+    images_only(images, block, t)
+}
+
+fn images_only(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
     let p = t.p;
     let shown = std::mem::take(&mut t.images);
     if let ([image], [shown]) = (images, shown.as_slice()) {
@@ -723,7 +794,7 @@ fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement 
             .children(caption)
             .into_any_element();
     }
-    div()
+    let row = div()
         .pb_3()
         .flex()
         .flex_wrap()
@@ -735,8 +806,15 @@ fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement 
                 .zip(&shown)
                 .enumerate()
                 .map(|(k, (image, shown))| image_element(image, shown, k, false, t)),
-        )
-        .into_any_element()
+        );
+    if block.inlines.text.is_empty() {
+        return row.into_any_element();
+    }
+    let markup = div()
+        .pb_3()
+        .text_size(p.font_size * 0.875)
+        .child(t.styled(&block.inlines));
+    div().child(row).child(markup).into_any_element()
 }
 
 /// One image at its size (shrunk to the column, proportions kept), its

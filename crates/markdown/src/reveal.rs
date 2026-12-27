@@ -123,6 +123,16 @@ impl Parsed {
                     last.end -= 1;
                 }
             }
+            // All of it: nothing else to put the cursor in.
+            _ if block.is_textless() => {
+                let mut lines = self.lines_of(block.block, range.clone(), source);
+                if let Some(last) = lines.last_mut()
+                    && source.byte(last.end - 1) == Some(b'\n')
+                {
+                    last.end -= 1;
+                }
+                wanted = lines;
+            }
             BlockKind::CodeBlock { .. } | BlockKind::Html => return None,
             _ => {
                 if let BlockKind::Heading(_) = block.kind {
@@ -394,6 +404,21 @@ mod tests {
         assert_eq!(shown("> ```\n> x|\n> ```\n"), "‹```\n›x‹\n```›");
         assert_eq!(shown("- a\n\n  ```\n  x|\n  ```\n"), "‹```\n›x‹\n```›");
         assert_eq!(shown("---\na: b|\n---\n\nx\n"), "‹---\n›a: b‹\n---›");
+    }
+
+    #[test]
+    fn a_rule_and_images() {
+        assert_eq!(shown("a\n\n|---\n\nb\n"), "‹---›");
+        assert_eq!(shown("a\n\n- -| -\n"), "‹- - -›");
+        assert_eq!(shown("> ***|\n> b\n"), "‹***›");
+        assert_eq!(shown("a|\n\n---\n"), "nothing");
+        assert_eq!(shown("![](a.p|ng)\n"), "‹![](a.png)›");
+        assert_eq!(shown("![c|](a.png)\n"), "‹![›c‹](a.png)›");
+        assert_eq!(shown("[![](a.png)](u)|\n"), "‹[![](a.png)](u)›");
+        assert_eq!(
+            shown("> |![](a.png)\n> ![](b.png)\n"),
+            "‹![](a.png)\n![](b.png)›"
+        );
     }
 
     #[test]

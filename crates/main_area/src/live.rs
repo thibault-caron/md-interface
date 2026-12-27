@@ -123,9 +123,13 @@ impl MainArea {
         };
         let live = tab.edits_live();
         let cursor = live.then(|| tab.document.editor.read(cx).cursor());
-        preview
-            .view
-            .update(cx, |view, cx| view.set_cursor(cursor, cx));
+        let composing = tab.document.editor.read(cx).is_composing();
+        preview.view.update(cx, |view, cx| {
+            view.set_cursor(cursor, cx);
+            if !composing {
+                view.set_composed(None, cx);
+            }
+        });
     }
 
     /// Before an edit of the editor's own: no selection but Live's, which
@@ -455,6 +459,17 @@ impl MainArea {
         }
     }
 
+    /// What was asked is not done; a save that waited for it is.
+    pub(crate) fn drop_replays(&mut self, cx: &mut Context<Self>) {
+        self.replays.clear();
+        if let Some(editor) = self.save_after.take() {
+            let mut tabs = self.tabs.iter();
+            if let Some(ix) = tabs.position(|t| t.document.editor.entity_id() == editor) {
+                self.save_tab(ix, cx);
+            }
+        }
+    }
+
     pub(crate) fn has_replays(&self) -> bool {
         !self.replays.is_empty()
     }
@@ -480,7 +495,12 @@ impl MainArea {
                 false => focus.dispatch_action(&Redo, window, cx),
             }
         }
-        this.update(cx, |this, cx| this.live_edited(cx));
+        this.update(cx, |this, cx| {
+            this.live_edited(cx);
+            if this.save_after.take() == Some(editor.entity_id()) {
+                this.save_active(window, cx);
+            }
+        });
     }
 }
 
@@ -580,11 +600,18 @@ impl InputHandler for LiveInput {
                 main.follow_composed(ix, cx);
             }
         });
+        let marked = self.inner.marked_text_range(window, cx).map(|r| {
+            let text = self.editor.read(cx).text();
+            text.offset_utf16_to_offset(r.start)..text.offset_utf16_to_offset(r.end)
+        });
+        self.view
+            .update(cx, |view, cx| view.set_composed(marked, cx));
         self.edited(cx);
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut App) {
-        self.inner.unmark_text(window, cx)
+        self.inner.unmark_text(window, cx);
+        self.view.update(cx, |view, cx| view.set_composed(None, cx));
     }
 
     fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut App) {

@@ -261,6 +261,20 @@ impl MarkdownView {
         self.show_markup();
     }
 
+    /// The source bytes of the text an input method is composing, to
+    /// underline.
+    pub fn set_composed(&mut self, range: Option<Range<usize>>, cx: &mut Context<Self>) {
+        if self.composed != range {
+            self.composed = range;
+            cx.notify();
+        }
+    }
+
+    /// The text being composed, if any.
+    pub fn composed(&self) -> Option<Range<usize>> {
+        self.composed.clone()
+    }
+
     /// The cursor and the text it is in; `None` while the cursor is that of a
     /// newer text than the parse's.
     fn cursor_in_source(&self) -> Option<(usize, Source)> {

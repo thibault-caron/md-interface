@@ -346,13 +346,16 @@ mod tests {
     #[test]
     #[cfg(feature = "gfm")]
     fn a_cursor_steps_through_the_texts() {
-        // No stop on the rule, the image and the comment.
+        // One on the rule and the image, none on the comment.
         let doc = parse("---\n\né\n\n![](a.png)\n\n<!-- c -->\n\n- \n- b\n");
         let blocks: Vec<_> = stops(&doc, false, |_| true)
             .iter()
             .map(|p| (p.block, p.offset))
             .collect();
-        assert_eq!(blocks, [(1, 0), (1, 2), (4, 0), (5, 0), (5, 1)]);
+        assert_eq!(
+            blocks,
+            [(0, 0), (1, 0), (1, 2), (2, 0), (4, 0), (5, 0), (5, 1)]
+        );
         let table = parse("| a | |\n|---|---|\n| c | d |\n");
         let cells: Vec<_> = stops(&table, false, |_| true)
             .iter()
@@ -364,7 +367,7 @@ mod tests {
         );
         let folded = parse("a\n\nb\n\nc\n");
         assert_eq!(stops(&folded, false, |ix| ix != 1).len(), 4);
-        assert_eq!(parse("---\n").first_or_last(true, |_| true), None);
+        assert_eq!(parse("<!-- c -->\n").first_or_last(true, |_| true), None);
     }
 
     #[test]

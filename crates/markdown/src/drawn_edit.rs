@@ -385,6 +385,9 @@ impl Parsed {
                 let text_end = prose.and_then(|ix| self.content_end(ix, source));
                 let end = text_end.or_else(|| {
                     let block = self.block(below?).filter(|b| b.takes_cursor())?;
+                    if let BlockKind::Rule | BlockKind::Image(_) = block.kind {
+                        return self.written_end(block.ix, source);
+                    }
                     let cell = block.texts().count().checked_sub(1)?;
                     let end = self.text_around(TextPos::new(block.ix, cell, 0)).1;
                     self.source_of(end, Side::Before)
@@ -854,6 +857,13 @@ impl Parsed {
                 Some(range) => Some(range),
                 None if pos.cell > 0 => None,
                 None => match to {
+                    // Nothing to join with a rule or an image: into it.
+                    Some(to) if self.is_ruled(to.block) => {
+                        let end = self.written_end(to.block, source);
+                        return end.map_or(DrawnEdit::Nothing, |end| {
+                            DrawnEdit::Replace(end..end, String::new())
+                        });
+                    }
                     Some(to) => return self.join(to, pos, source),
                     None => None,
                 },
@@ -863,6 +873,12 @@ impl Parsed {
             Some(range) => DrawnEdit::Replace(range, String::new()),
             None => DrawnEdit::Nothing,
         }
+    }
+
+    /// Block `ix` is a rule or images.
+    fn is_ruled(&self, ix: usize) -> bool {
+        self.block(ix)
+            .is_some_and(|b| matches!(b.kind, BlockKind::Rule | BlockKind::Image(_)))
     }
 
     /// At the end of a block that has empty lines below, or the start of one
@@ -1057,6 +1073,9 @@ impl Parsed {
             BlockKind::Table(_) => return DrawnEdit::RowDown,
             BlockKind::ListItem(_) if !shift => return DrawnEdit::AsSource,
             BlockKind::Heading(_) if shift => return DrawnEdit::Nothing,
+            BlockKind::Rule | BlockKind::Image(_) => {
+                return self.enter_beside(pos.block, cursor, source);
+            }
             _ if !is_prose(block.block) => return DrawnEdit::AsSource,
             _ => {}
         }
@@ -1123,6 +1142,36 @@ impl Parsed {
             return DrawnEdit::Replace(line_start + from..cursor, text);
         }
         DrawnEdit::Replace(cursor..cursor, text)
+    }
+
+    /// `Enter` in block `ix`, a rule or images: a line above or below, which
+    /// stays apart from it. In its markup: the closest side.
+    fn enter_beside(
+        &self,
+        ix: usize,
+        cursor: usize,
+        source: &(impl TextSource + ?Sized),
+    ) -> DrawnEdit {
+        let (Some(block), Some(end)) = (self.block(ix), self.written_end(ix, source)) else {
+            return DrawnEdit::Nothing;
+        };
+        let start = block.range.start;
+        // In the same quote or list item.
+        let prefix: String = match line_before(source, start) {
+            Some((_, line)) => line
+                .chars()
+                .map(|c| if c == '>' { '>' } else { ' ' })
+                .collect(),
+            None => String::new(),
+        };
+        if cursor <= start {
+            return DrawnEdit::Replace(start..start, format!("\n{prefix}"));
+        }
+        let text = format!("\n{}\n{prefix}", prefix.trim_end());
+        let end = self
+            .blank_below(end, &prefix, source)
+            .map_or(end..end, |to| end..to);
+        DrawnEdit::Replace(end, text)
     }
 
     /// With `Enter` at `at`, the end of a text: the end of the blank line
@@ -1293,6 +1342,24 @@ mod tests {
         assert_eq!(back("a\n\n[r]: u\n\n|b\n"), "Nothing");
         assert_eq!(back("```\n|x\n```\n"), "Nothing");
         assert_eq!(back("|a\n"), "Nothing");
+    }
+
+    #[test]
+    fn rules_and_images() {
+        // Into them, then their markup is text.
+        assert_eq!(back("a\n\n---\n\n|b\n"), "a\n\n---|\n\nb\n");
+        assert_eq!(back("![](a)\n\n|b\n"), "![](a)|\n\nb\n");
+        assert_eq!(back("![c](a)\n\n|b\n"), "![c](a)|\n\nb\n");
+        assert_eq!(back("a\n\n---\n\n\n|\n"), "a\n\n---\n\n|\n");
+        assert_eq!(back("a\n\n---\n|\n"), "a\n\n---|\n\n");
+        assert_eq!(del("a|\n\n---\n"), "Nothing");
+        // Nothing typed next to them joins them.
+        assert_eq!(enter("a\n\n---|\n\nb\n", false), "a\n\n---\n\n|\nb\n");
+        assert_eq!(enter("a\n\n|---\n", false), "a\n\n\n|---\n");
+        assert_eq!(enter("> - - -|\n> b\n", false), "> - - -\n>\n> |\n> b\n");
+        assert_eq!(enter("![](a)|\n", false), "![](a)\n\n|");
+        assert_eq!(enter("![c](a)|\n", true), "![c](a)\n\n|");
+        assert_eq!(cut("a|\n\n---|\n\nb\n", ""), "a\n\n\nb\n");
     }
 
     #[test]
@@ -1494,6 +1561,7 @@ mod tests {
         for source in [
             "a|b\n-|-\nx **y**",
             "a|b\n-|-\n[l](u)",
+            "a\n\n---\n\n> ![](a)\n> ![](b)\n\n![c](d)\n\n- - -\n",
             "- [ ] </details>\n",
             "T *i*\n===\n\n- a **b c** \\*\n\n[r]: u\n\n> é <kbd>k</kbd>\n> `r`\n\n## x ##\n",
             "a\n\n| a | `b` |\n|---|---|\n| **c** |\n\n```\nx\n\n y\n```\n\nend [l](u)",

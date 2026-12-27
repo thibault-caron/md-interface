@@ -135,6 +135,10 @@ impl MainArea {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
+        if self.has_replays() {
+            self.save_after = Some(tab.document.editor.entity_id());
+            return;
+        }
         if crate::lint::fixes_on_save(tab, cx) && !tab.is_locked() {
             self.fix_and_save(window, cx);
         } else {

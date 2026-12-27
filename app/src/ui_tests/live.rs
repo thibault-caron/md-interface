@@ -529,6 +529,9 @@ fn live_input_method(cx: &mut TestAppContext) {
     for (text, last) in [("k", false), ("ka", false), ("か", true)] {
         live.compose(text, last);
         assert_eq!(live.drawn(), format!("on{text}"), "drawn while composed");
+        let view = live.view();
+        let composed = view.read_with(live.cx, |v, _| v.composed());
+        assert_eq!(composed, (!last).then(|| 4..4 + text.len()), "underlined");
     }
     let editor = live
         .main()
@@ -765,4 +768,75 @@ fn a_match_is_not_taken_for_an_old_heading(cx: &mut TestAppContext) {
     };
     assert_eq!(go(false), "som|e words a\n\n# B\n\nend\n");
     assert_eq!(go(true), "some words a\n\n|# B\n\nend\n");
+}
+
+/// A rule and an image without a caption: the cursor goes in, their markup
+/// shows there and is edited like a text.
+#[gpui_kit::test]
+fn live_edits_rules_and_images(cx: &mut TestAppContext) {
+    let text = "a\n\n---\n\n![](x.png)\n\nb\n";
+    let mut live = LiveMode::new(text, cx);
+    assert_eq!(live.keys("end right"), text.replace("---", "|---"));
+    assert_eq!(live.keys("end"), text.replace("---", "---|"));
+    assert_eq!(live.keys("right"), text.replace("![]", "|![]"));
+    assert_eq!(live.keys("left"), text.replace("---", "---|"));
+    assert_eq!(live.keys("down down"), text.replace("b\n", "b|\n"));
+    // `Backspace` after one goes into it, then deletes.
+    let image = text.replace(".png)", ".png)|");
+    assert_eq!(live.keys("home backspace"), image);
+    assert_eq!(
+        live.keys("left backspace"),
+        text.replace(".png)", ".pn|)"),
+        "the url is a text"
+    );
+    live.keys("up home");
+    assert_eq!(live.typed("x"), "a\n\nx|---\n\n![](x.pn)\n\nb\n");
+}
+
+/// Selected with the keys, a rule goes whole; in one undo step.
+#[gpui_kit::test]
+fn live_deletes_a_selected_rule(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a\n\n---\n\nb\n", cx);
+    live.keys("end shift-right");
+    let left = live.keys("backspace").replace('|', "");
+    assert!(!left.contains('-'), "{left:?}");
+    assert!(left.starts_with("a\n") && left.ends_with("\nb\n"));
+    assert_eq!(live.keys("ctrl-z").replace('|', ""), "a\n\n---\n\nb\n");
+}
+
+/// Typed, a rule is one from its third dash; the cursor stays in it, and
+/// `Enter` goes on below.
+#[gpui_kit::test]
+fn live_types_a_rule(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a\n", cx);
+    live.keys("end enter");
+    for _ in 0..3 {
+        live.typed("-");
+    }
+    live.keys("enter");
+    let text = live.typed("b");
+    assert_eq!(text.trim_end(), "a\n\n---\n\nb|");
+}
+
+/// `Ctrl+S` right after `Ctrl+Z`, before the undo is done: what is saved is
+/// the text after it. Saved too if another mode comes first.
+#[gpui_kit::test]
+fn live_saves_after_the_undo(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one\n", cx);
+    for (keys, saved) in [
+        (&["ctrl-z", "ctrl-s"][..], "one\n"),
+        (&["ctrl-z", "ctrl-s", "ctrl-2"], "xone\n"),
+    ] {
+        live.keys("ctrl-home");
+        live.typed("x");
+        let window = live.window;
+        live.cx
+            .update_window(window.into(), |_, window, cx| {
+                keys.iter().for_each(|key| window.press(key, cx))
+            })
+            .unwrap();
+        live.draw();
+        assert_eq!(std::fs::read_to_string(&live._file.0).unwrap(), saved);
+        assert_eq!(live.text().replace('|', ""), saved);
+    }
 }

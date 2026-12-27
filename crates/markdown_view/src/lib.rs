@@ -188,6 +188,8 @@ pub struct MarkdownView {
     unfinished: Option<cursor::Unfinished>,
     /// Frames left to scroll the cursor into view; 0: no need.
     reveal: u8,
+    /// See [`Self::set_composed`].
+    composed: Option<Range<usize>>,
     /// Where the word last clicked starts in the source (Live mode).
     clicked: Option<usize>,
     rows: cursor::Rows,
@@ -241,6 +243,7 @@ impl MarkdownView {
             goal_x: None,
             unfinished: None,
             reveal: 0,
+            composed: None,
             clicked: None,
             rows: Default::default(),
             dragging: false,

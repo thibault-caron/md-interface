@@ -306,13 +306,18 @@ impl Block {
         }
     }
 
-    /// Whether a cursor can be in it: it draws text.
+    /// Whether a cursor can be in it: it is drawn.
     pub fn takes_cursor(&self) -> bool {
         match self.kind {
-            BlockKind::Rule => false,
-            BlockKind::Image(_) => !self.inlines.text.is_empty(),
+            BlockKind::Rule | BlockKind::Image(_) => true,
             _ => !self.is_blank(),
         }
+    }
+
+    /// Drawn, but with no text (a rule, images without a caption): a cursor
+    /// there shows its markup.
+    pub fn is_textless(&self) -> bool {
+        matches!(self.kind, BlockKind::Rule | BlockKind::Image(_)) && self.inlines.text.is_empty()
     }
 
     /// The texts shown for this block, in reading order: a table's cells row

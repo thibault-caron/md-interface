@@ -469,3 +469,27 @@ fn aligned_cells(cx: &mut TestAppContext) {
         view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
     }
 }
+
+/// A click on a rule or an image shows its markup; around a rule, nothing
+/// moves.
+#[gpui_kit::test]
+fn a_click_on_a_rule_or_an_image(cx: &mut TestAppContext) {
+    let (view, _, cx) = live("a\n\n---\n\nb\n\n![](x.png)\n\nc\n", cx);
+    view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
+    painted(cx);
+    let top = |block: usize, cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| v.rows.borrow()[&block][0].layout.bounds())
+    };
+    let (rule, below) = (top(1, cx), top(2, cx));
+    cx.simulate_click(rule.center() + point(px(100.), px(0.)), Modifiers::none());
+    let cursor = painted(cx).unwrap();
+    assert_eq!(view.read_with(cx, |v, _| v.cursor), Some(3));
+    assert_eq!(drawn_text(&view, 1, cx), "---");
+    assert!((cursor.center().y - rule.center().y).abs() < px(1.));
+    assert_eq!(top(2, cx), below);
+    let image = top(3, cx).center();
+    cx.simulate_click(image, Modifiers::none());
+    assert!(painted(cx).is_some());
+    assert_eq!(drawn_text(&view, 1, cx), "");
+    assert_eq!(drawn_text(&view, 3, cx), "![](x.png)");
+}

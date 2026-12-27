@@ -102,6 +102,9 @@ pub struct MainArea {
     /// Undo (`true`) and redo asked in Live mode of this editor, for the
     /// next frame.
     replays: Vec<(EntityId, bool)>,
+    /// `Ctrl+S` came before they were done: the tab of this editor is saved
+    /// after them.
+    save_after: Option<EntityId>,
     /// The `Backspace`s or `Delete`s going on in Live mode: one undo step.
     deletes: Option<live::Deletes>,
     /// Last open/save error, shown above the content until the next success.
@@ -137,6 +140,7 @@ impl MainArea {
             tabs: Vec::new(),
             active: 0,
             replays: Vec::new(),
+            save_after: None,
             deletes: None,
             error: None,
             prompting: false,
@@ -377,7 +381,7 @@ impl MainArea {
         {
             if mode != tab.mode {
                 self.carry_place(window, cx);
-                self.replays.clear();
+                self.drop_replays(cx);
                 // Selected before: the cursor may be elsewhere now.
                 self.live_unselect(cx);
             }
@@ -393,7 +397,7 @@ impl MainArea {
     pub fn toggle_live_lock(&mut self, cx: &mut Context<Self>) {
         self.end_deletes(cx);
         // An undo asked for just before must not wait for the unlocking.
-        self.replays.clear();
+        self.drop_replays(cx);
         let live = |tab: &&mut TabItem| tab.mode == ViewMode::LivePreview;
         if let Some(tab) = self.active_tab().filter(live) {
             tab.locked = !tab.locked;
@@ -413,7 +417,7 @@ impl MainArea {
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() {
             self.active = ix;
-            self.replays.clear();
+            self.drop_replays(cx);
             self.saved_flash = None;
             self.focus_active(window, cx);
             self.emit_outline(cx);
