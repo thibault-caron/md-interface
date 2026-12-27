@@ -4,8 +4,10 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline, ToggleCodeActions};
 use gpui_kit::*;
 use mdi_core::actions::{
-    FixAllLint, FormatTable, HeadingDown, HeadingUp, InsertFootnote, InsertToc, ToggleBold,
-    ToggleCode, ToggleItalic, ToggleStrikethrough, ToggleTask,
+    DeleteTableColumn, DeleteTableRow, FixAllLint, FormatTable, HeadingDown, HeadingUp,
+    InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
+    InsertTableRowBelow, InsertToc, ToggleBold, ToggleCode, ToggleItalic, ToggleStrikethrough,
+    ToggleTask,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -84,6 +86,24 @@ pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
         this.run_command(commands::heading_down, window, cx)
     }))
     .on_action(cx.listener(|this, _: &FormatTable, window, cx| this.format_table(window, cx)))
+    .on_action(cx.listener(|this, _: &InsertTableRowAbove, window, cx| {
+        this.edit_table(commands::TableEdit::RowAbove, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &InsertTableRowBelow, window, cx| {
+        this.edit_table(commands::TableEdit::RowBelow, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &InsertTableColumnLeft, window, cx| {
+        this.edit_table(commands::TableEdit::ColumnLeft, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &InsertTableColumnRight, window, cx| {
+        this.edit_table(commands::TableEdit::ColumnRight, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &DeleteTableRow, window, cx| {
+        this.edit_table(commands::TableEdit::DeleteRow, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &DeleteTableColumn, window, cx| {
+        this.edit_table(commands::TableEdit::DeleteColumn, window, cx)
+    }))
     .on_action(cx.listener(|this, _: &InsertToc, window, cx| this.insert_toc(window, cx)))
     .on_action(cx.listener(|this, _: &InsertFootnote, window, cx| this.insert_footnote(window, cx)))
     .on_action(cx.listener(|this, _: &FixAllLint, window, cx| this.fix_all_lint(window, cx)))

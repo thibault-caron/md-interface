@@ -135,7 +135,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   first number). **Tables:** `Alt+Shift+F` formats the GFM table at the
   cursor (pipes aligned, cells padded, `:---:` alignment kept, cursor
   stays in its cell); `Tab` / `Shift+Tab` in a table format it and move
-  to the next/previous cell, `Tab` in the last cell adds a row. **Table of
+  to the next/previous cell, `Tab` in the last cell adds a row. `Alt+T` then
+  an arrow adds a row or a column on that side of the cursor's cell;
+  `Alt+T` then `Backspace` deletes the row, `Shift+Backspace` the column.
+  Nothing goes above the header, and neither it nor the only column can be
+  deleted. Not for tables in block quotes. **Table of
   contents:** `Alt+Shift+T` inserts a linked list of the headings between
   `<!-- toc -->` and `<!-- tocstop -->` at the cursor's line, or updates
   it where those markers already are (`<!-- omit from toc -->` on a heading

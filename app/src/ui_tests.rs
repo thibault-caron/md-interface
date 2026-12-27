@@ -1092,6 +1092,47 @@ fn live_shows_the_markup_at_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(live.typed(" y"), "- **x** y|\n- c\n");
 }
 
+/// `Alt+T`, then a key: the table's rows and columns, in Live and in Source.
+#[gpui_kit::test]
+fn table_rows_and_columns(cx: &mut TestAppContext) {
+    let text = "| a | b |\n| - | - |\n| c | d |\n\nx\n";
+    for mode in ["ctrl-3", "ctrl-2"] {
+        let mut live = LiveMode::new(text, cx);
+        let head = "| a   | b   |\n| --- | --- |\n";
+        live.keys(mode);
+        live.keys("alt-t down");
+        assert_eq!(
+            live.typed("e"),
+            format!("{head}| e|    |     |\n| c   | d   |\n\nx\n"),
+            "{mode}"
+        );
+        live.keys("alt-t backspace");
+        assert_eq!(live.typed("f"), format!("{head}| cf|   | d   |\n\nx\n"));
+        live.keys("backspace alt-t right");
+        assert_eq!(
+            live.typed("g"),
+            "| a   |     | b   |\n| --- | --- | --- |\n| c   | g|    | d   |\n\nx\n"
+        );
+        live.keys("alt-t shift-backspace");
+        assert_eq!(live.text(), format!("{head}| c   | d|   |\n\nx\n"));
+        // One undo step each.
+        assert!(live.keys("ctrl-z").contains("g"));
+    }
+}
+
+/// More rows than the other commands look at: all of them change.
+#[gpui_kit::test]
+fn a_column_in_a_long_table(cx: &mut TestAppContext) {
+    let text = "| a |\n| - |\n".to_string() + &"| b |\n".repeat(600);
+    let mut live = LiveMode::new(&text, cx);
+    let text = live.keys("alt-t right");
+    let cells = |line: &str| line.matches('|').count();
+    // The cursor is a `|` too, in the first line.
+    assert_eq!(text.lines().map(cells).max(), Some(4));
+    assert!(text.lines().skip(1).all(|line| cells(line) == 3));
+    assert_eq!(text.lines().count(), 602);
+}
+
 /// Before a cell's markup is in that cell, not at the end of the one before.
 #[gpui_kit::test]
 fn live_types_before_the_markup_of_a_cell(cx: &mut TestAppContext) {

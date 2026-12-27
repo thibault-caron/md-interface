@@ -1,12 +1,13 @@
-//! GFM tables: format (align the pipes, pad the cells), and move between
-//! cells with `Tab` / `Shift+Tab`.
+//! GFM tables: format (align the pipes, pad the cells), move between cells
+//! with `Tab` / `Shift+Tab`, add and delete rows and columns.
 //!
 //! A table is the run of non-blank lines containing `|` around the cursor
 //! whose second line is a delimiter row (`| --- | :-: |`). Cells are split
 //! on unescaped `|` (as GFM does, even inside code spans). CJK characters
 //! and emoji count as two columns, as in the lint (MD060). Rows get
 //! empty cells up to the header's count; extra cells are kept.
-//! Tables inside block quotes or list items are not handled yet.
+//! An indented table (in a list item) keeps its indent; one in a block quote
+//! or on the line of a list marker is not handled yet.
 
 use crate::{lines, tables};
 use std::ops::Range;
@@ -30,6 +31,75 @@ pub fn next_cell(text: &str, selection: Range<usize>, back: bool) -> Option<Tran
     let table = Table::find(text, selection.start)?;
     let at = table.cell_at(text, selection.start);
     Some(table.write(at, if back { Target::Prev } else { Target::Next }))
+}
+
+/// A change to the table's shape, from the cell at the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableEdit {
+    /// Not above the header, which has to stay first.
+    RowAbove,
+    RowBelow,
+    ColumnLeft,
+    ColumnRight,
+    /// Not the header.
+    DeleteRow,
+    /// Not the only one.
+    DeleteColumn,
+}
+
+/// Changes the table at the cursor, and formats it. The cursor goes to the
+/// new cell, or to the one that takes the place of the deleted one. `text`
+/// must hold the whole table: a column changes in all its rows. `None`
+/// outside a table, or if the edit can't be done there.
+pub fn edit_table(text: &str, selection: Range<usize>, edit: TableEdit) -> Option<Transaction> {
+    let mut table = Table::find(text, selection.start)?;
+    let mut at = table.cell_at(text, selection.start);
+    let columns = table.aligns.len();
+    // A cell past the header's is in no column.
+    let col = at.col.min(columns - 1);
+    match edit {
+        TableEdit::RowAbove | TableEdit::RowBelow => {
+            let row = match edit {
+                TableEdit::RowAbove if at.row < 2 => return None,
+                TableEdit::RowAbove => at.row,
+                _ => (at.row + 1).max(2),
+            };
+            table.rows.insert(row, Vec::new());
+            at.row = row;
+            at.col = col;
+        }
+        TableEdit::ColumnLeft | TableEdit::ColumnRight => {
+            let new = col + usize::from(edit == TableEdit::ColumnRight);
+            table.aligns.insert(new, Align::None);
+            for row in table.rows.iter_mut().filter(|row| row.len() >= new) {
+                row.insert(new, String::new());
+            }
+            at.col = new;
+        }
+        TableEdit::DeleteRow => {
+            if at.row < 2 {
+                return None;
+            }
+            table.rows.remove(at.row);
+            at.row = at.row.min(table.rows.len() - 1);
+            at.col = col;
+        }
+        TableEdit::DeleteColumn => {
+            if columns == 1 || at.col >= columns {
+                return None;
+            }
+            table.aligns.remove(col);
+            for row in table.rows.iter_mut().filter(|row| row.len() > col) {
+                row.remove(col);
+            }
+            at.col = col.min(columns - 2);
+        }
+    }
+    if at.row == 1 {
+        at.row = 0; // From the delimiter row to the header.
+    }
+    at.offset = usize::MAX;
+    Some(table.write(at, Target::Same))
 }
 
 /// Where the cursor goes after formatting.
@@ -57,6 +127,8 @@ struct Table {
     aligns: Vec<Align>,
     /// For each line: its start, and the byte ranges of its cells (trimmed).
     cells: Vec<(usize, Vec<Range<usize>>)>,
+    /// The spaces before the first row, for all.
+    indent: String,
     /// The line break between rows: `\r\n` if the first row has one.
     eol: &'static str,
 }
@@ -104,6 +176,8 @@ impl Table {
         if rows[0].len() != aligns.len() {
             return None;
         }
+        let first = lines::at(text, start);
+        let indent = first[..first.len() - first.trim_start().len()].to_string();
         // The cursor must be in the table (a later run of `|` lines that is
         // not a table, e.g. a paragraph after it, is not formatted).
         (pos <= end).then_some(Table {
@@ -111,6 +185,7 @@ impl Table {
             rows,
             aligns,
             cells,
+            indent,
             eol,
         })
     }
@@ -183,6 +258,7 @@ impl Table {
             if r > 0 {
                 out.push_str(self.eol);
             }
+            out.push_str(&self.indent);
             out.push('|');
             for (c, &width) in widths.iter().enumerate() {
                 if c >= header_cols && c >= row.len() {
@@ -378,6 +454,93 @@ mod tests {
         assert_eq!(
             tab(&table(37)),
             "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| ^    |     |"
+        );
+    }
+
+    #[test]
+    fn adds_rows() {
+        use TableEdit::*;
+        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let head = "| a   | b   |\n| --- | --- |\n";
+        let text = "|a|b|\n|-|-|\n|1|2^|\n|3|4|\n\nx\n";
+        assert_eq!(
+            edit(RowAbove, text),
+            format!("{head}|     | ^    |\n| 1   | 2   |\n| 3   | 4   |\n\nx\n")
+        );
+        assert_eq!(
+            edit(RowBelow, text),
+            format!("{head}| 1   | 2   |\n|     | ^    |\n| 3   | 4   |\n\nx\n")
+        );
+        // From the header: the first row under it, nothing above.
+        let first = format!("{head}| ^    |     |\n| 1   | 2   |");
+        assert_eq!(edit(RowBelow, "|a^|b|\n|-|-|\n|1|2|"), first);
+        assert_eq!(edit(RowBelow, "|a|b|\n|-^|-|\n|1|2|"), first);
+        assert_eq!(edit(RowAbove, "|a^|b|\n|-|-|\n|1|2|"), "none");
+        assert_eq!(edit(RowAbove, "|a|b|\n|-^|-|\n|1|2|"), "none");
+        // From a cell too many.
+        assert_eq!(
+            edit(RowBelow, "|a|\n|-|\n|1|2^|"),
+            "| a   |\n| --- |\n| 1   | 2   |\n| ^    |"
+        );
+    }
+
+    #[test]
+    fn adds_columns() {
+        use TableEdit::*;
+        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        // The short row and the alignments follow.
+        let text = "|a|b|\n|:-|-:|\n|1|2^|\n|3|";
+        assert_eq!(
+            edit(ColumnLeft, text),
+            "| a   |     |   b |\n| :-- | --- | --: |\n| 1   | ^    |   2 |\n| 3   |     |     |"
+        );
+        assert_eq!(
+            edit(ColumnRight, text),
+            "| a   |   b |     |\n| :-- | --: | --- |\n| 1   |   2 | ^    |\n| 3   |     |     |"
+        );
+        assert_eq!(
+            edit(ColumnLeft, "|a^|\r\n|-|\r\n|\\|1|"),
+            "| ^    | a   |\r\n| --- | --- |\r\n|     | \\|1 |"
+        );
+    }
+
+    #[test]
+    fn deletes_rows_and_columns() {
+        use TableEdit::*;
+        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let head = "| a   | b   |\n| --- | --- |\n";
+        assert_eq!(
+            edit(DeleteRow, "|a|b|\n|-|-|\n|1^|2|\n|3|4|"),
+            format!("{head}| 3^   | 4   |")
+        );
+        assert_eq!(
+            edit(DeleteRow, "|a|b|\n|-|-|\n|1|2|\n|3|4^|"),
+            format!("{head}| 1   | 2^   |")
+        );
+        // The last one: to the header, which stays.
+        assert_eq!(
+            edit(DeleteRow, "|a|b|\n|-|-|\n|1^|2|\n\nx"),
+            "| a^   | b   |\n| --- | --- |\n\nx"
+        );
+        assert_eq!(edit(DeleteRow, "|a^|b|\n|-|-|\n|1|2|"), "none");
+        assert_eq!(
+            edit(DeleteColumn, "|a|b|c|\n|-|:-:|-:|\n|1|2^|3|\n|4|"),
+            "| a   |   c |\n| --- | --: |\n| 1   |   3^ |\n| 4   |     |"
+        );
+        assert_eq!(
+            edit(DeleteColumn, "|a|b^|\n|-|-|\n|1|2|"),
+            "| a^   |\n| --- |\n| 1   |"
+        );
+        assert_eq!(edit(DeleteColumn, "|a^|\n|-|\n|1|"), "none");
+        assert_eq!(edit(DeleteColumn, "a^ b"), "none");
+    }
+
+    /// In a list item, the table stays in it.
+    #[test]
+    fn keeps_the_indent() {
+        assert_eq!(
+            format("- x\n\n  |a^|b|\n  |-|-|\n  |1|2|"),
+            "- x\n\n  | a^   | b   |\n  | --- | --- |\n  | 1   | 2   |"
         );
     }
 

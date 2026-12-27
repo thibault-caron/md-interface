@@ -77,6 +77,14 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-}", HeadingUp, Some(MARKDOWN)),
         KeyBinding::new("ctrl-{", HeadingDown, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-f", FormatTable, Some(MARKDOWN)),
+        // `Alt+T`, then the side of the new row or column (`Alt+Shift` and
+        // `Ctrl+Alt` with the arrows are the editor's).
+        KeyBinding::new("alt-t up", InsertTableRowAbove, Some(MARKDOWN)),
+        KeyBinding::new("alt-t down", InsertTableRowBelow, Some(MARKDOWN)),
+        KeyBinding::new("alt-t left", InsertTableColumnLeft, Some(MARKDOWN)),
+        KeyBinding::new("alt-t right", InsertTableColumnRight, Some(MARKDOWN)),
+        KeyBinding::new("alt-t backspace", DeleteTableRow, Some(MARKDOWN)),
+        KeyBinding::new("alt-t shift-backspace", DeleteTableColumn, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
         KeyBinding::new("ctrl-alt-f", InsertFootnote, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),

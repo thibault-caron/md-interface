@@ -38,6 +38,12 @@ gpui_kit::actions!(
         HeadingUp,
         HeadingDown,
         FormatTable,
+        InsertTableRowAbove,
+        InsertTableRowBelow,
+        InsertTableColumnLeft,
+        InsertTableColumnRight,
+        DeleteTableRow,
+        DeleteTableColumn,
         InsertToc,
         InsertFootnote,
         // Lint (key context `MarkdownEditor`)

@@ -3,6 +3,7 @@
 //! `Transaction`.
 
 use super::*;
+use mdi_markdown::commands::TableEdit;
 
 /// Lines above and below the cursor that list and table commands see:
 /// enough to find a nested item's parent, renumber an ordered list or
@@ -51,6 +52,18 @@ impl MainArea {
 
     pub(crate) fn format_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command_with(CONTEXT_LINES, commands::format_table, window, cx);
+    }
+
+    /// Adds or deletes a row or a column. Sees the whole document: a column
+    /// changed in a part of a long table would break the rest.
+    pub(crate) fn edit_table(
+        &mut self,
+        edit: TableEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = |text: &str, sel| commands::edit_table(text, sel, edit);
+        self.run_command_with(usize::MAX, command, window, cx);
     }
 
     /// Needs every heading: sees the whole document.
