@@ -188,6 +188,8 @@ pub struct MarkdownView {
     unfinished: Option<cursor::Unfinished>,
     /// Frames left to scroll the cursor into view; 0: no need.
     reveal: u8,
+    /// Where the word last clicked starts in the source (Live mode).
+    clicked: Option<usize>,
     rows: cursor::Rows,
     /// The left button went down in the text and is still down.
     dragging: bool,
@@ -239,6 +241,7 @@ impl MarkdownView {
             goal_x: None,
             unfinished: None,
             reveal: 0,
+            clicked: None,
             rows: Default::default(),
             dragging: false,
             pending_scroll: None,
@@ -522,10 +525,24 @@ impl MarkdownView {
         window.focus(&self.focus, cx);
         self.dragging = true;
         self.goal_x = None;
-        let pos = caret.pos;
+        let mut pos = caret.pos;
         let extend = event.modifiers.shift;
+        let cursor = self.caret().map(|c| c.pos);
+        // In Live mode, the first click of several may have shown markup,
+        // which moved the text under the mouse.
+        if event.click_count == 1 {
+            self.clicked = cursor.and_then(|_| {
+                let parsed = self.parsed();
+                parsed.source_of(parsed.word_at(pos).0, mdi_markdown::Side::After)
+            });
+        } else if let Some(at) = self.clicked {
+            pos = self.parsed().text_pos_at(at).unwrap_or(pos);
+        }
         self.selection = Some(match (event.click_count, self.selection) {
-            (1, Some((anchor, _))) if extend => (anchor, pos),
+            (1, Some((anchor, head))) if extend && cursor.is_none_or(|c| c == head) => {
+                (anchor, pos)
+            }
+            (1, _) if extend => (cursor.unwrap_or(pos), pos),
             (1, _) => (pos, pos),
             (2, _) => self.parsed().word_at(pos),
             _ => self.parsed().text_around(pos),
@@ -655,7 +672,10 @@ impl MarkdownView {
     }
 
     fn select_all(&mut self, cx: &mut Context<Self>) {
-        self.selection = Some((TextPos::default(), self.parsed().end_pos()));
+        let end = self.parsed().end_pos();
+        self.selection = Some((TextPos::default(), end));
+        // `Shift` and an arrow go on from its end.
+        self.put_cursor(Caret::at(end), cx);
         cx.notify();
     }
 

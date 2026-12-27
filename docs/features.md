@@ -93,7 +93,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   as text; a text being composed by an input method is not underlined; the cursor skips rules, images without a caption
   and closed sections.
   **Lock** (`Ctrl+Shift+L`, or the padlock next to the mode switcher): this
-  tab's Live mode takes no edit and behaves as the Preview, until unlocked.
+  tab's Live mode takes no edit and behaves as the Preview, until unlocked;
+  `Ctrl+S` saves it without the fixes of `"fix_on_save"`.
   Source stays editable; a tab opens unlocked.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,

@@ -176,6 +176,7 @@ impl MainArea {
             ViewMode::Preview | ViewMode::LivePreview => {
                 if tab.edits_live() {
                     self.move_cursor(offset, cx);
+                    self.live_unselect(cx);
                 }
                 let view = self.preview(self.active, window, cx);
                 view.update(cx, |view, cx| {

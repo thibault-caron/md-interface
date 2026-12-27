@@ -57,6 +57,8 @@ pub struct TabItem {
     /// The markdown parse of the text (never synced for other files): the
     /// Source colors, the Preview and the outline all read it.
     parse: SharedParse,
+    /// The text the parse, the lint and `document` were last told of.
+    seen: Rope,
     /// Made the first time the Preview is shown.
     preview: Option<Preview>,
     /// The line Source must have at its top once laid out (`place.rs`).
@@ -73,6 +75,11 @@ impl TabItem {
     /// In Preview or Live mode: the same view.
     fn shows_preview(&self) -> bool {
         matches!(self.mode, ViewMode::Preview | ViewMode::LivePreview)
+    }
+
+    /// In Live mode, locked: only looked at.
+    fn is_locked(&self) -> bool {
+        self.mode == ViewMode::LivePreview && self.locked
     }
 
     /// In Live mode, not locked: has a cursor and takes the keys.
@@ -92,8 +99,9 @@ pub struct MainArea {
     focus: FocusHandle,
     tabs: Vec<TabItem>,
     active: usize,
-    /// Undo (`true`) and redo asked in Live mode, for the next frame.
-    replays: Vec<bool>,
+    /// Undo (`true`) and redo asked in Live mode of this editor, for the
+    /// next frame.
+    replays: Vec<(EntityId, bool)>,
     /// The `Backspace`s or `Delete`s going on in Live mode: one undo step.
     deletes: Option<live::Deletes>,
     /// Last open/save error, shown above the content until the next success.
@@ -172,6 +180,7 @@ impl MainArea {
                     self.tabs.push(TabItem {
                         mode: ViewMode::default_for(document.kind),
                         locked: false,
+                        seen: document.editor.read(cx).text().clone(),
                         document,
                         parse,
                         preview: None,
@@ -239,25 +248,59 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) {
         if let Some(ix) = self.tab_of(&editor) {
-            let tab = &mut self.tabs[ix];
-            tab.document.note_edits(event.edits());
             for (edit, after) in event.edits() {
-                tab.parse
-                    .note_edit(edit.start_byte, edit.new_end_byte, after.len());
+                let (start, old_end) = (edit.start_byte, edit.old_end_byte);
+                // Composed text, once done, comes as an edit of the whole
+                // text.
+                let whole = start == 0 && edit.new_end_byte == after.len();
+                let edit = match whole {
+                    true => rope_text::changed(&self.tabs[ix].seen, after),
+                    false => Some((start, old_end, edit.new_end_byte)),
+                };
+                self.note_edit(ix, edit, after, cx);
             }
-            self.saved_flash = None;
-            let edits = event
-                .edits()
-                .iter()
-                .map(|(e, _)| (e.start_byte, e.old_end_byte, e.new_end_byte));
-            self.lint_follow_edits(ix, edits, cx);
-            self.schedule_lint(ix, true, cx);
-            // Before the next frame, which asks the parse for the colors.
-            self.sync_parse(ix, true, cx);
-            // The next key may come before that frame.
-            self.update_live_cursor(ix, cx);
-            cx.notify();
+            self.edited(ix, cx);
         }
+    }
+
+    /// The editor of tab `ix` says nothing of a text being composed: follows
+    /// it, for Live mode to draw it.
+    pub(crate) fn follow_composed(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let text = self.tabs[ix].document.editor.read(cx).text().clone();
+        let edit = rope_text::changed(&self.tabs[ix].seen, &text);
+        if edit.is_some() {
+            self.note_edit(ix, edit, &text, cx);
+            self.edited(ix, cx);
+        }
+    }
+
+    /// Tells what follows tab `ix`'s text of an edit: start, old end, new
+    /// end; `after` is the text then.
+    fn note_edit(
+        &mut self,
+        ix: usize,
+        edit: Option<(usize, usize, usize)>,
+        after: &Rope,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = &mut self.tabs[ix];
+        tab.seen = after.clone();
+        if let Some((start, old_end, new_end)) = edit {
+            tab.document.note_edit(start, new_end, after);
+            tab.parse.note_edit(start, new_end, after.len());
+            self.lint_follow_edits(ix, [(start, old_end, new_end)], cx);
+        }
+    }
+
+    /// After the edits noted.
+    fn edited(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.saved_flash = None;
+        self.schedule_lint(ix, true, cx);
+        // Before the next frame, which asks the parse for the colors.
+        self.sync_parse(ix, true, cx);
+        // The next key may come before that frame.
+        self.update_live_cursor(ix, cx);
+        cx.notify();
     }
 
     /// Brings tab `ix`'s parse up to date with its text (markdown only):
@@ -332,6 +375,9 @@ impl MainArea {
         {
             if mode != tab.mode {
                 self.carry_place(window, cx);
+                self.replays.clear();
+                // Selected before: the cursor may be elsewhere now.
+                self.live_unselect(cx);
             }
             self.tabs[self.active].mode = mode;
             self.focus_active(window, cx);
@@ -365,6 +411,7 @@ impl MainArea {
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() {
             self.active = ix;
+            self.replays.clear();
             self.saved_flash = None;
             self.focus_active(window, cx);
             self.emit_outline(cx);

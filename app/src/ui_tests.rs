@@ -1272,29 +1272,252 @@ fn live_keys_between_two_frames(cx: &mut TestAppContext) {
 
 /// An input method's text, first marked then final, replaces the selection
 /// once.
-#[gpui_kit::test]
-fn live_input_method(cx: &mut TestAppContext) {
-    use gpui_kit::InputHandler as _;
-    let mut live = LiveMode::new("- one\n", cx);
-    live.keys("end shift-left");
-    let main = workspace(live.window, live.cx).read_with(live.cx, |ws, _| ws.main.clone());
-    let editor = main.read_with(live.cx, |m, _| m.active_editor().unwrap().clone());
-    for (text, last) in [("k", false), ("ka", false), ("か", true)] {
-        live.cx
-            .update_window(live.window.into(), |_, window, cx| {
+impl LiveMode<'_> {
+    fn main(&mut self) -> gpui_kit::Entity<main_area::MainArea> {
+        workspace(self.window, self.cx).read_with(self.cx, |ws, _| ws.main.clone())
+    }
+
+    /// What an input method does: `text` being composed, or `done`.
+    fn compose(&mut self, text: &str, done: bool) {
+        use gpui_kit::InputHandler as _;
+        let main = self.main();
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
                 let input = main.update(cx, |main, cx| main.live_input(Default::default(), cx));
                 let mut input = input.expect("Live takes text");
                 assert!(input.bounds_for_range(0..0, window, cx).is_some());
-                match last {
+                match done {
                     false => input.replace_and_mark_text_in_range(None, text, None, window, cx),
                     true => input.replace_text_in_range(None, text, window, cx),
                 }
             })
             .unwrap();
-        live.draw();
+        self.draw();
     }
+
+    fn view(&mut self) -> gpui_kit::Entity<main_area::markdown_view::MarkdownView> {
+        let main = self.main();
+        main.read_with(self.cx, |m, _| m.shown_view().expect("Live is shown"))
+    }
+
+    /// The text drawn, all of it.
+    fn drawn(&mut self) -> String {
+        self.view().update(self.cx, |view, _| {
+            let parsed = view.drawn();
+            parsed.text_between(Default::default(), parsed.end_pos(), |_| true)
+        })
+    }
+
+    /// `count` clicks at `x` px from the cursor drawn.
+    fn clicks(&mut self, x: f32, count: usize, shift: bool) -> String {
+        use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px};
+        let bounds = self.view().read_with(self.cx, |v, _| v.cursor_bounds());
+        let position = bounds.expect("a cursor").center() + point(px(x), px(0.));
+        let modifiers = match shift {
+            true => Modifiers::shift(),
+            false => Modifiers::none(),
+        };
+        for click_count in 1..=count {
+            let mut cx = gpui_kit::VisualTestContext::from_window(self.window.into(), self.cx);
+            cx.simulate_event(MouseDownEvent {
+                position,
+                click_count,
+                modifiers,
+                button: MouseButton::Left,
+                ..Default::default()
+            });
+            cx.simulate_event(MouseUpEvent {
+                position,
+                click_count,
+                modifiers,
+                button: MouseButton::Left,
+            });
+            self.draw();
+        }
+        let view = self.view();
+        view.read_with(self.cx, |v, _| v.selected_text())
+            .unwrap_or_default()
+    }
+}
+
+#[gpui_kit::test]
+fn live_input_method(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("- one\n", cx);
+    live.keys("end shift-left");
+    for (text, last) in [("k", false), ("ka", false), ("か", true)] {
+        live.compose(text, last);
+        assert_eq!(live.drawn(), format!("on{text}"), "drawn while composed");
+    }
+    let editor = live
+        .main()
+        .read_with(live.cx, |m, _| m.active_editor().unwrap().clone());
     assert!(!editor.read_with(live.cx, |e, _| e.is_composing()));
     assert_eq!(live.text(), "- onか|\n");
+    // Given up: nothing is left of it.
+    live.compose("k", false);
+    live.compose("", false);
+    assert_eq!(live.text(), "- onか|\n");
+    assert_eq!(live.drawn(), "onか");
+    assert_eq!(live.typed("x"), "- onかx|\n");
+    assert_eq!(live.drawn(), "onかx");
+}
+
+/// A dead key (`^`, then `e`) far down: the view stays there.
+#[gpui_kit::test]
+fn live_composing_does_not_scroll(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new(&"text\n\n".repeat(300), cx);
+    live.keys("ctrl-end left");
+    live.draw();
+    let bounds = |live: &mut LiveMode| {
+        let view = live.view();
+        let offset = view.read_with(live.cx, |v, _| v.current_offset());
+        (
+            offset,
+            view.read_with(live.cx, |v, _| v.cursor_bounds().map(|b| b.top())),
+        )
+    };
+    let before = bounds(&mut live);
+    assert!(before.0 > Some(500));
+    live.compose("^", false);
+    assert_eq!(bounds(&mut live), before);
+    live.compose("ê", true);
+    assert_eq!(bounds(&mut live), before);
+    assert!(live.text().contains("ê|"));
+}
+
+/// Selected, then the cursor moved from elsewhere: the selection is not
+/// what the next key replaces.
+#[gpui_kit::test]
+fn live_forgets_an_old_selection(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one two\n", cx);
+    live.keys("ctrl-shift-right ctrl-2 end ctrl-3");
+    assert_eq!(live.typed("x"), "one twox|\n");
+    live.keys("home ctrl-shift-right");
+    let (main, window) = (live.main(), live.window);
+    live.cx
+        .update_window(window.into(), |_, window, cx| {
+            main.update(cx, |m, cx| m.reveal(4, window, cx))
+        })
+        .unwrap();
+    live.draw();
+    assert_eq!(live.typed("y"), "one y|twox\n");
+    // Selected in the Preview.
+    live.keys("ctrl-1 ctrl-a ctrl-3");
+    assert_eq!(live.typed("z"), "one yz|twox\n");
+}
+
+#[gpui_kit::test]
+fn live_shift_click_selects(cx: &mut TestAppContext) {
+    // `Shift`: from the cursor, also right after an edit.
+    let mut live = LiveMode::new("one two three\n", cx);
+    live.typed("x");
+    assert_eq!(live.clicks(900., 1, true), "one two three");
+}
+
+#[gpui_kit::test]
+fn live_double_click_where_markup_shows(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one **bold** two\n", cx);
+    live.keys("end");
+    // On `bold`, whose `**` the first click shows.
+    let words: Vec<String> = (-100..-20)
+        .step_by(4)
+        .map(|x| {
+            live.keys("end");
+            live.clicks(x as f32, 2, false)
+        })
+        .collect();
+    assert!(words.contains(&"bold".to_string()), "{words:?}");
+    assert!(!words.iter().any(|w| w.contains('*')), "{words:?}");
+}
+
+#[gpui_kit::test]
+fn live_select_all_goes_on(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one\n\ntwo\n", cx);
+    live.keys("ctrl-a shift-left delete");
+    assert_eq!(live.text(), "|o\n");
+}
+
+/// One undo step.
+#[gpui_kit::test]
+fn live_enter_over_a_selection(cx: &mut TestAppContext) {
+    for (text, after) in [("one two\n", "\n|two\n"), ("- one two\n", "- \n- |two\n")] {
+        let mut live = LiveMode::new(text, &mut *cx);
+        live.keys("home ctrl-shift-right");
+        let entered = live.keys("enter");
+        assert_eq!(
+            entered.replace('|', "").lines().count(),
+            after.lines().count()
+        );
+        assert_eq!(live.keys("ctrl-z").replace('|', ""), text);
+        assert_eq!(live.keys("ctrl-y"), entered);
+    }
+}
+
+/// `Ctrl+Z`, then another tab or mode before the next frame: the undo does
+/// not wait to be done there.
+#[gpui_kit::test]
+fn live_undo_does_not_wait(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one\n", cx);
+    live.typed("x");
+    let window = live.window;
+    live.cx
+        .update_window(window.into(), |_, window, cx| {
+            window.press("ctrl-z", cx);
+            window.press("ctrl-2", cx);
+        })
+        .unwrap();
+    live.draw();
+    assert_eq!(live.keys("ctrl-3"), "x|one\n");
+}
+
+/// The lock holds when saving with `"fix_on_save"`.
+#[gpui_kit::test]
+fn live_lock_and_fix_on_save(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("# Title\nSome text   \n", cx);
+    live.cx
+        .update(|cx| cx.global_mut::<Settings>().lint.fix_on_save = true);
+    live.typed("x");
+    live.keys("ctrl-shift-l");
+    let text = live.text();
+    assert_eq!(live.keys("ctrl-s"), text);
+    let saved = std::fs::read_to_string(&live._file.0).unwrap();
+    assert_eq!(saved, text.replace('|', ""), "saved all the same");
+}
+
+/// Typed right after the lock: the input is still that of the last frame.
+#[gpui_kit::test]
+fn live_lock_before_a_frame(cx: &mut TestAppContext) {
+    use gpui_kit::InputHandler as _;
+    let mut live = LiveMode::new("one\n", cx);
+    let (main, window) = (live.main(), live.window);
+    live.cx
+        .update_window(window.into(), |_, window, cx| {
+            let input = main.update(cx, |main, cx| main.live_input(Default::default(), cx));
+            let mut input = input.expect("Live takes text");
+            main.update(cx, |main, cx| main.toggle_live_lock(cx));
+            input.replace_text_in_range(None, "y", window, cx);
+            input.replace_and_mark_text_in_range(None, "z", None, window, cx);
+        })
+        .unwrap();
+    live.draw();
+    assert_eq!(live.text(), "|one\n");
+}
+
+/// The lint that "fix all" waits for ends after the lock.
+#[gpui_kit::test]
+fn live_lock_while_fixing(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("# Title\nSome text   \n", cx);
+    let window = live.window;
+    for key in ["x", "alt-shift-l", "ctrl-shift-l"] {
+        live.cx
+            .update_window(window.into(), |_, window, cx| match key {
+                "x" => window.input(key, cx),
+                _ => window.press(key, cx),
+            })
+            .unwrap();
+    }
+    live.draw();
+    assert_eq!(live.text(), "x|# Title\nSome text   \n");
 }
 
 /// What Source selects is not what Live's typing replaces.

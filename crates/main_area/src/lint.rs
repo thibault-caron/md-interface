@@ -374,7 +374,9 @@ impl MainArea {
             let outcome = cx.background_spawn(job).await;
             this.update_in(cx, |this, window, cx| {
                 this.show_lint(editor.clone(), outcome, cx);
-                if let Some(tab) = this.tabs.iter().find(|t| t.document.editor == editor) {
+                let tab = this.tabs.iter().find(|t| t.document.editor == editor);
+                // It may have been locked meanwhile.
+                if let Some(tab) = tab.filter(|t| !t.is_locked()) {
                     apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
                 }
             })
@@ -404,7 +406,10 @@ impl MainArea {
             this.update_in(cx, |this, window, cx| {
                 if *editor.read(cx).text() == rope {
                     this.show_lint(editor.clone(), outcome, cx);
-                    if let Some(ix) = this.tab_of(&editor) {
+                    if let Some(ix) = this
+                        .tab_of(&editor)
+                        .filter(|&ix| !this.tabs[ix].is_locked())
+                    {
                         apply_fix_all(&this.tabs[ix].lint.diagnostics, &editor, window, cx);
                     }
                 }

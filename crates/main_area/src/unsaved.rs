@@ -135,7 +135,7 @@ impl MainArea {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        if crate::lint::fixes_on_save(tab, cx) {
+        if crate::lint::fixes_on_save(tab, cx) && !tab.is_locked() {
             self.fix_and_save(window, cx);
         } else {
             self.save_and_flash(self.active, cx);

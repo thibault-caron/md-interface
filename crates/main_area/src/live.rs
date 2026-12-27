@@ -166,6 +166,15 @@ impl MainArea {
         true
     }
 
+    /// The cursor was moved from elsewhere: the next key must not replace
+    /// what was selected.
+    pub(crate) fn live_unselect(&self, cx: &mut Context<Self>) {
+        let tab = self.tabs.get(self.active);
+        if let Some(preview) = tab.and_then(|tab| tab.preview.as_ref()) {
+            preview.view.update(cx, |view, cx| view.unselect(cx));
+        }
+    }
+
     /// After an edit, Live shows the cursor, and what the editor selects.
     pub(crate) fn live_edited(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.live_view(cx) else {
@@ -358,11 +367,22 @@ impl MainArea {
     }
 
     pub(crate) fn live_enter(&mut self, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live_delete_selection(window, cx) {
+        if let Some(live) = self.live(cx).filter(|l| l.selection.is_some()) {
+            // One undo step for both edits, each of which ends a group.
+            const GROUPS: usize = 3;
+            self.end_deletes(cx);
+            let editor = live.editor;
+            editor.update(cx, |state, _| {
+                (0..GROUPS).for_each(|_| state.begin_undo_group())
+            });
+            self.live_delete_selection(window, cx);
             // Once the parse has followed.
             let this = cx.entity();
             window.defer(cx, move |window, cx| {
-                this.update(cx, |this, cx| this.live_enter(shift, window, cx))
+                this.update(cx, |this, cx| this.live_enter(shift, window, cx));
+                editor.update(cx, |state, _| {
+                    (0..GROUPS).for_each(|_| state.end_undo_group())
+                });
             });
             return;
         }
@@ -427,8 +447,10 @@ impl MainArea {
     /// (`views/live.rs`), as large as in Source so that it wraps no line
     /// again.
     pub(crate) fn live_replay(&mut self, undo: bool, cx: &mut Context<Self>) {
-        if self.live_view(cx).is_some() {
-            self.replays.push(undo);
+        if self.live_view(cx).is_some()
+            && let Some(editor) = self.active_editor()
+        {
+            self.replays.push((editor.entity_id(), undo));
             cx.notify();
         }
     }
@@ -450,7 +472,9 @@ impl MainArea {
             return;
         };
         let focus = editor.read(cx).focus_handle(cx);
-        for undo in replays {
+        // Another tab may have come before the frame.
+        let replays = replays.into_iter().filter(|r| r.0 == editor.entity_id());
+        for (_, undo) in replays {
             match undo {
                 true => focus.dispatch_action(&Undo, window, cx),
                 false => focus.dispatch_action(&Redo, window, cx),
@@ -476,6 +500,13 @@ impl LiveInput {
 
     fn edited(&self, cx: &mut App) {
         self.main.update(cx, |main, cx| main.live_edited(cx));
+    }
+
+    /// Not once the tab is locked, or another one or mode shown: this is of
+    /// the last frame.
+    fn takes_text(&self, cx: &App) -> bool {
+        let main = self.main.read(cx);
+        main.live_view(cx).is_some() && main.active_editor() == Some(&self.editor)
     }
 }
 
@@ -511,6 +542,9 @@ impl InputHandler for LiveInput {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if !self.takes_text(cx) {
+            return;
+        }
         let plain = range.is_none() && !text.is_empty() && !self.composing(cx);
         let main = self.main.clone();
         main.update(cx, |main, cx| main.end_deletes(cx));
@@ -529,6 +563,9 @@ impl InputHandler for LiveInput {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if !self.takes_text(cx) {
+            return;
+        }
         self.main.update(cx, |main, cx| main.end_deletes(cx));
         if range.is_none() && !text.is_empty() && !self.composing(cx) {
             // Room for it first.
@@ -538,6 +575,11 @@ impl InputHandler for LiveInput {
         }
         self.inner
             .replace_and_mark_text_in_range(range, text, selected, window, cx);
+        self.main.update(cx, |main, cx| {
+            if let Some(ix) = main.tab_of(&self.editor) {
+                main.follow_composed(ix, cx);
+            }
+        });
         self.edited(cx);
     }
 

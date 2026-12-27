@@ -5,7 +5,7 @@
 - `mdi_core::Document` (`crates/core/src/document.rs`): `path`, `kind`
   (`shared::FileKind`), `editor: Entity<EditorState>`, `dirty`, and a private
   `SavedText` (a cheap rope clone of the saved text, plus how many bytes at
-  each end are untouched since). `note_edits` updates `dirty` from the
+  each end are untouched since). `note_edit` updates `dirty` from the
   editor's `InputEditsEvent`: different lengths means dirty; same length
   compares only the edited window. Undoing back to the saved text clears it.
   The editor's undo   manager is private, so there is no version number to
@@ -32,13 +32,16 @@
   `mdi_markdown_view::SharedParse` (markdown only) + the Preview, an
   `Entity<MarkdownView>` (list scroll state, selection; made the first
   time the Preview is shown) + the subscription to the editor's
-  `InputEditsEvent`. On each edit `MainArea` calls `note_edits`, notes the
+  `InputEditsEvent`. On each edit `MainArea` calls `note_edit`, notes the
   edit in the parse and syncs it (`MainArea::sync_parse`): re-parse a
   window around it on the UI thread, or the whole text off it (then sync
   again for the edits made meanwhile). The Source colors, the Preview and
   the outline all read that one parse; the Preview catches up on render
   (splices the changed blocks, or starts over after a whole parse).
   `MainArea` opens the links the Preview emits (`PreviewEvent::LinkClicked`).
+  Text being composed (input methods, dead keys) sends no event until it is
+  done, then one edit of the whole text: `rope_text::changed` finds what
+  really changed, and `follow_composed` does it at each key in Live mode.
 - Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
   (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
   through `window.prompt`. On Linux GPUI draws that dialog itself.

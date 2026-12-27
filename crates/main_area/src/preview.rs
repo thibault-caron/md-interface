@@ -22,6 +22,12 @@ impl MainArea {
         self.update_live_cursor(self.active, cx);
     }
 
+    /// The view of the active tab in Preview or Live mode.
+    pub fn shown_view(&self) -> Option<Entity<MarkdownView>> {
+        let tab = self.tabs.get(self.active).filter(|t| t.shows_preview())?;
+        Some(tab.preview.as_ref()?.view.clone())
+    }
+
     /// The Preview of tab `ix`, made on first use.
     pub(crate) fn preview(
         &mut self,

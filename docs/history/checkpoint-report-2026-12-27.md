@@ -14,7 +14,7 @@ One commit each, in this order:
 1. The crash and the edits that damage text: E1-E10, with the tests T1.
    *(done)*
 2. Speed on big tables: P1, P2, and E11. *(done)*
-3. Live view: V1-V9, T2.
+3. Live view: V1-V9, T2. *(done)*
 4. Search: S1-S7.
 5. Less code and docs: L1-L6, D1, D2.
 
@@ -76,27 +76,34 @@ results as before on 4,500 random documents.
 
 ## Live view
 
-- **V1** [ ] (s) Composed text (input methods, dead keys: `^` + `e`): not
+- **V1** [x] (s) Composed text (input methods, dead keys: `^` + `e`): not
   drawn while composing; then the editor reports one edit of the whole file
   (gpui-base `emit_change`), so all of it is re-parsed, and by reading the
   view loses its scroll place and the lint its problems. Trim the common
   start and end before `note_edits`; follow marked text too.
-- **V2** [ ] (s) An old selection stays when the cursor is moved from
+- **V2** [x] (s) An old selection stays when the cursor is moved from
   elsewhere (outline or search click, mode switch): the next key replaces it,
   maybe off screen. `unselect` in `reveal` and on entering Live.
-- **V3** [ ] (s) `Shift`+click after markup was shown or hidden, or after an
+- **V3** [x] (s) `Shift`+click after markup was shown or hidden, or after an
   edit, moves the cursor and selects nothing (`markdown_view/src/lib.rs:527`).
-- **V4** [ ] A double click whose first click shows markup selects the wrong
+- **V4** [x] A double click whose first click shows markup selects the wrong
   text: the text moved under the mouse.
-- **V5** [ ] (s) The lock: `Ctrl+S` with `fix_on_save` still changes a
+- **V5** [x] (s) The lock: `Ctrl+S` with `fix_on_save` still changes a
   locked tab, and so does a "fix all" whose lint ends after locking.
-- **V6** [ ] A character typed after locking or a mode switch, before the
+- **V6** [x] A character typed after locking or a mode switch, before the
   next frame, is inserted.
-- **V7** [ ] (s) An undo waiting for the next frame can run on another tab.
-- **V8** [ ] `Enter` over a selection takes two undo steps.
-- **V9** [ ] (s) `Ctrl+A` then `Shift`+arrow starts a new selection.
-- **T2** [ ] UI tests for V1-V5; `live_lock` draws a frame after each key
+- **V7** [x] (s) An undo waiting for the next frame can run on another tab.
+- **V8** [x] `Enter` over a selection takes two undo steps.
+- **V9** [x] (s) `Ctrl+A` then `Shift`+arrow starts a new selection.
+- **T2** [x] UI tests for V1-V5; `live_lock` draws a frame after each key
   and never saves, so it misses V5 and V6.
+
+Done as follows. V1: what changed is found by comparing with the text last
+seen (7 ms on 8 MB in a debug build), at each key composed in Live. V5: a
+locked tab is saved without fixes; the Preview still fixes on save. V7: an
+undo not done before a tab or mode switch is dropped. Left: `Ctrl+Z` then
+`Ctrl+S` before the next frame saves the text from before the undo; `Enter`
+over a selection only deletes it when that starts a whole parse (over 256 KB).
 
 ## Folder search
 

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use gpui_kit::component::input::{EditorState, InputEdit, Rope};
+use gpui_kit::component::input::{EditorState, Rope};
 use gpui_kit::*;
 use shared::FileKind;
 
@@ -196,16 +196,12 @@ impl Document {
         self.dirty = false;
     }
 
-    /// Updates `dirty` from the editor's `InputEditsEvent`: undoing back to
-    /// the saved text makes the document clean again.
-    pub fn note_edits(&mut self, edits: &[(InputEdit, Rope)]) {
-        for (edit, after) in edits {
-            self.saved
-                .note(edit.start_byte, edit.new_end_byte, after.len());
-        }
-        if let Some((_, text)) = edits.last() {
-            self.dirty = !self.saved.matches(text);
-        }
+    /// Updates `dirty` after an edit, `start..new_end` in `text`, the text
+    /// after it: undoing back to the saved text makes the document clean
+    /// again.
+    pub fn note_edit(&mut self, start: usize, new_end: usize, text: &Rope) {
+        self.saved.note(start, new_end, text.len());
+        self.dirty = !self.saved.matches(text);
     }
 
     pub fn file_name(&self) -> String {
