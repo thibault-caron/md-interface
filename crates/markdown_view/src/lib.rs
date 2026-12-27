@@ -41,7 +41,7 @@ use std::{
 };
 
 use gpui_kit::*;
-use mdi_markdown::{Parsed, Splice, TextSource, Undrawn};
+use mdi_markdown::{Splice, Undrawn};
 use mdi_markdown::{model::BlockKind, selection::TextPos};
 
 pub use cursor::cursor_in;
@@ -176,8 +176,7 @@ pub struct MarkdownView {
     selection: Option<(TextPos, TextPos)>,
     /// The cursor, in source bytes. `None`: read-only.
     cursor: Option<usize>,
-    /// The text, and the version of the parse it goes with (Live mode).
-    source: Option<(u64, Rc<dyn TextSource>)>,
+    revealed: Option<cursor::Revealed>,
     /// What the cursor is at, if not at a text.
     undrawn: Undrawn,
     placed: Option<cursor::Placed>,
@@ -232,7 +231,7 @@ impl MarkdownView {
             folds: Rc::default(),
             selection: None,
             cursor: None,
-            source: None,
+            revealed: None,
             undrawn: Undrawn::None,
             placed: None,
             to_select: None,
@@ -277,10 +276,6 @@ impl MarkdownView {
         self.cursor.is_none() || window.modifiers().secondary(cx)
     }
 
-    fn parsed(&self) -> Rc<Parsed> {
-        self.doc.parsed()
-    }
-
     /// Brings the list rows up to the parse: splices the blocks a re-parse
     /// changed, or starts over after a whole parse. Runs on each render
     /// and before scrolling.
@@ -308,6 +303,7 @@ impl MarkdownView {
         self.update_rows(&old, one.map(|[splice]| splice));
         let first = self.shown == 0;
         self.shown = version;
+        self.show_markup();
         self.select_asked();
         if first {
             match self.pending_scroll.take() {
@@ -551,7 +547,10 @@ impl MarkdownView {
         allow(unused_variables)
     )]
     fn mouse_up(&mut self, cx: &mut Context<Self>) {
-        self.dragging = false;
+        if std::mem::take(&mut self.dragging) {
+            self.show_markup();
+            cx.notify();
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if let Some(text) = self.selected_text() {
             cx.write_to_primary(ClipboardItem::new_string(text));
@@ -1002,15 +1001,10 @@ mod cursor_tests {
     use std::{cell::RefCell, rc::Rc};
 
     use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
-    use mdi_markdown::TextSource;
 
     use crate::cursor::Motion;
     use crate::render::PAINTED_CURSOR;
     use crate::{MarkdownView, PreviewEvent, SharedParse, cursor_in, test_style};
-
-    fn source(text: &str) -> Option<Rc<dyn TextSource>> {
-        Some(Rc::new(text.to_string()))
-    }
 
     /// The view of `text`, a host that moves its cursor as asked, and the
     /// links followed.
@@ -1035,7 +1029,7 @@ mod cursor_tests {
                 PreviewEvent::CursorPlaced(hidden) => {
                     let before = hidden.start.checked_sub(1).map(|i| source.as_bytes()[i]);
                     let at = cursor_in(hidden.clone(), before);
-                    view.update(cx, |view, cx| view.set_cursor(Some(at), None, cx))
+                    view.update(cx, |view, cx| view.set_cursor(Some(at), cx))
                 }
                 PreviewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
                 PreviewEvent::Moved => {}
@@ -1063,7 +1057,7 @@ mod cursor_tests {
         let text = "# One  \n\nTwo\n\n\n";
         let (view, _, cx) = live(text, cx);
         let mut at = |cursor: usize| {
-            view.update(cx, |v, cx| v.set_cursor(Some(cursor), source(text), cx));
+            view.update(cx, |v, cx| v.set_cursor(Some(cursor), cx));
             let at = painted(cx).expect("drawn");
             assert_eq!(view.read_with(cx, |v, _| v.cursor_bounds()), Some(at));
             at
@@ -1079,7 +1073,7 @@ mod cursor_tests {
         assert_eq!((up.pos.block, up.pos.offset), (1, 0), "straight up");
         // No block at all.
         let (view, _, cx) = live("", cx);
-        view.update(cx, |v, cx| v.set_cursor(Some(0), source(""), cx));
+        view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
         assert!(painted(cx).is_some());
     }
 
@@ -1091,13 +1085,13 @@ mod cursor_tests {
         let (view, _, cx) = live(text, cx);
         painted(cx);
         assert!(cx.debug_bounds("empty-line-3").is_none());
-        view.update(cx, |v, cx| v.set_cursor(Some(0), source(text), cx));
+        view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
         painted(cx);
         assert!(cx.debug_bounds("empty-line-2").is_none(), "only a space");
         let first = cx.debug_bounds("empty-line-3").expect("drawn");
         let second = cx.debug_bounds("empty-line-4").expect("drawn");
         assert_eq!(first.bottom(), second.top());
-        view.update(cx, |v, cx| v.set_cursor(None, None, cx));
+        view.update(cx, |v, cx| v.set_cursor(None, cx));
         painted(cx);
         assert!(cx.debug_bounds("empty-line-3").is_none());
     }
@@ -1107,18 +1101,7 @@ mod cursor_tests {
     fn empty_lines_scroll_into_view(cx: &mut TestAppContext) {
         let text = format!("a{}b\n", "\n".repeat(100));
         let (view, _, cx) = live(&text, cx);
-        let (events, moves) = (view.clone(), text.clone());
-        // The host gives the text too.
-        cx.update(|_, cx| {
-            cx.subscribe(&events, move |view, event: &PreviewEvent, cx| {
-                if let PreviewEvent::CursorPlaced(at) = event {
-                    let (at, text) = (at.start, source(&moves));
-                    view.update(cx, |view, cx| view.set_cursor(Some(at), text, cx));
-                }
-            })
-            .detach();
-        });
-        view.update(cx, |v, cx| v.set_cursor(Some(0), source(&text), cx));
+        view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
         painted(cx);
         for line in 1..99 {
             view.update(cx, |v, cx| v.move_cursor(Motion::Row(true), false, cx));
@@ -1134,6 +1117,50 @@ mod cursor_tests {
         assert_eq!(view.read_with(cx, |v, _| v.cursor), Some(101));
     }
 
+    fn drawn_text(view: &Entity<MarkdownView>, block: usize, cx: &mut VisualTestContext) -> String {
+        view.update(cx, |v, _| {
+            let block = v.drawn().block(block).unwrap().block.clone();
+            block.inlines.text.to_string()
+        })
+    }
+
+    /// Shown where the cursor is, not while something is selected.
+    #[gpui_kit::test]
+    fn markup_shows_at_the_cursor(cx: &mut TestAppContext) {
+        let (view, _, cx) = live("a **b** c\n\n# T\n", cx);
+        painted(cx);
+        assert_eq!(drawn_text(&view, 0, cx), "a b c", "the Preview");
+        view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
+        painted(cx);
+        assert_eq!(drawn_text(&view, 0, cx), "a b c");
+        moved(&view, Motion::Char(true), false, cx);
+        moved(&view, Motion::Char(true), false, cx);
+        assert_eq!(drawn_text(&view, 0, cx), "a **b** c");
+        // Selecting on, the text stays as it is.
+        moved(&view, Motion::DocEdge(true), true, cx);
+        assert_eq!(drawn_text(&view, 0, cx), "a **b** c");
+        assert_eq!(drawn_text(&view, 1, cx), "T");
+        let selected = view.read_with(cx, |v, _| v.selected_text());
+        assert_eq!(selected.unwrap().lines().next(), Some("**b** c"));
+        moved(&view, Motion::Char(true), false, cx);
+        assert_eq!(drawn_text(&view, 0, cx), "a b c");
+        assert_eq!(drawn_text(&view, 1, cx), "# T");
+        view.update(cx, |v, cx| v.set_cursor(None, cx));
+        painted(cx);
+        assert_eq!(drawn_text(&view, 1, cx), "T");
+    }
+
+    /// A cursor from a newer text than the parse's: nothing is looked up in
+    /// the old one.
+    #[gpui_kit::test]
+    fn a_cursor_ahead_of_the_parse(cx: &mut TestAppContext) {
+        let (view, _, cx) = live("é **b**\n", cx);
+        for cursor in [1, 9, 500] {
+            view.update(cx, |v, cx| v.set_cursor(Some(cursor), cx));
+            painted(cx);
+        }
+    }
+
     /// A click where the cursor is drawn puts it at the same place.
     #[gpui_kit::test]
     fn a_click_on_the_cursor_leaves_it_there(cx: &mut TestAppContext) {
@@ -1144,23 +1171,20 @@ mod cursor_tests {
             "itle", "t*", "a **", "old", "** &", " c\n", "r\n", "b |", "d`", "yy", "nd",
         ] {
             let at = text.find(at).unwrap();
-            view.update(cx, |view, cx| view.set_cursor(Some(at), None, cx));
+            view.update(cx, |view, cx| view.set_cursor(Some(at), cx));
             let bounds = painted(cx).unwrap_or_else(|| panic!("not drawn at {at}"));
-            view.update(cx, |view, cx| view.set_cursor(Some(0), None, cx));
-            painted(cx);
+            // (Elsewhere, its markup would be hidden and the text not there.)
             let place = bounds.origin + point(px(0.5), bounds.size.height / 2.);
             cx.simulate_click(place, Modifiers::none());
             assert_eq!(painted(cx), Some(bounds), "at {at}");
             assert_eq!(view.read_with(cx, |v, _| v.cursor), Some(at));
         }
-        // After the last block, and in hidden markup: the closest place.
-        for (at, same) in [(text.len(), text.len() - 1), (0, 2)] {
-            view.update(cx, |view, cx| view.set_cursor(Some(at), None, cx));
-            let one = painted(cx);
-            assert!(one.is_some());
-            view.update(cx, |view, cx| view.set_cursor(Some(same), None, cx));
-            assert_eq!(painted(cx), one);
-        }
+        // After the last line break: on a row of its own.
+        let mut row = |at: usize| {
+            view.update(cx, |view, cx| view.set_cursor(Some(at), cx));
+            painted(cx).expect("drawn").top()
+        };
+        assert!(row(text.len()) > row(text.len() - 1));
     }
 
     /// With a cursor, a link needs Ctrl.
@@ -1173,7 +1197,7 @@ mod cursor_tests {
         cx.simulate_click(link, Modifiers::none());
         assert_eq!(followed.take(), ["u"], "read-only");
         assert_eq!(view.read_with(cx, |v, _| v.cursor), None);
-        view.update(cx, |view, cx| view.set_cursor(Some(0), None, cx));
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
         painted(cx);
         cx.simulate_click(link, Modifiers::none());
         assert!(followed.take().is_empty());
@@ -1221,7 +1245,7 @@ mod cursor_tests {
     fn there_and_back(motion: fn(bool) -> Motion, cx: &mut TestAppContext) -> (usize, usize) {
         let (view, _, cx) = live(&long(), cx);
         cx.simulate_resize(size(px(420.), px(300.)));
-        view.update(cx, |view, cx| view.set_cursor(Some(0), None, cx));
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
         painted(cx);
         let mut counts = [0, 0];
         for (count, forward) in counts.iter_mut().zip([true, false]) {
@@ -1230,23 +1254,24 @@ mod cursor_tests {
             let last = doc
                 .first_or_last(!forward, |ix| folds.is_shown(ix))
                 .unwrap();
-            let mut at = view.read_with(cx, |view, _| view.caret().unwrap());
+            // By source bytes: the markup comes and goes in the text.
+            let place = |cx: &mut VisualTestContext| {
+                view.read_with(cx, |view, _| (view.cursor.unwrap(), view.caret().unwrap()))
+            };
+            let mut at = place(cx);
             loop {
-                let (to, _) = moved(&view, motion(forward), false, cx);
-                if to.pos == at.pos && to.row_end == at.row_end {
+                moved(&view, motion(forward), false, cx);
+                let to = place(cx);
+                if to.0 == at.0 && to.1.row_end == at.1.row_end {
                     break;
                 }
                 // The end of a row and the start of the next: one place.
-                let further = if forward {
-                    to.pos >= at.pos
-                } else {
-                    to.pos <= at.pos
-                };
+                let further = if forward { to.0 >= at.0 } else { to.0 <= at.0 };
                 assert!(further, "{at:?} -> {to:?}");
                 (at, *count) = (to, *count + 1);
                 assert!(*count < 5000, "stuck near {at:?}");
             }
-            assert_eq!(at.pos, last, "forward: {forward}");
+            assert_eq!(at.1.pos, last, "forward: {forward}");
         }
         (counts[0], counts[1])
     }
@@ -1254,14 +1279,40 @@ mod cursor_tests {
     #[gpui_kit::test]
     fn char_by_char_and_back(cx: &mut TestAppContext) {
         let (there, back) = there_and_back(Motion::Char, cx);
-        assert!(there > 1000 && there == back, "{there}, {back}");
+        assert!(there > 1000 && back > 1000, "{there}, {back}");
+    }
+
+    /// Left stops where Right does, but for the fences and tags around a
+    /// text: a move into it goes to the text itself.
+    #[gpui_kit::test]
+    fn the_same_places_both_ways(cx: &mut TestAppContext) {
+        let text = LONG.to_string() + "The end.\n";
+        let (view, _, cx) = live(&text, cx);
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+        painted(cx);
+        let mut seen = [true, false].map(|forward| {
+            let mut seen = std::collections::BTreeSet::new();
+            while seen.insert(view.read_with(cx, |v, _| v.cursor.unwrap())) {
+                moved(&view, Motion::Char(forward), false, cx);
+            }
+            seen
+        });
+        // Where the cursor was put, not come to: before the `# `.
+        seen[0].remove(&0);
+        seen[1].remove(&0);
+        for &at in seen[0].symmetric_difference(&seen[1]) {
+            let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+            let skipped = ["```", "<details>", "<summary>"];
+            let known = skipped.iter().any(|m| text[line..].starts_with(m));
+            assert!(known, "at {at}: {:?}", &text[line..at]);
+        }
     }
 
     #[gpui_kit::test]
     fn row_by_row_and_back(cx: &mut TestAppContext) {
         let (there, back) = there_and_back(Motion::Row, cx);
-        // The very start and end may each take one more.
-        assert!(there > 90 && there.abs_diff(back) <= 1, "{there}, {back}");
+        // A row can wrap or not with the markup of the place it is reached by.
+        assert!(there > 90 && there.abs_diff(back) <= 6, "{there}, {back}");
     }
 
     #[gpui_kit::test]
@@ -1279,7 +1330,7 @@ mod cursor_tests {
         let text = "wide words ".repeat(20) + "\n\nab\n\n" + &"wide words ".repeat(20) + "\n";
         let (view, _, cx) = live(&text, cx);
         cx.simulate_resize(size(px(420.), px(600.)));
-        view.update(cx, |view, cx| view.set_cursor(Some(3), None, cx));
+        view.update(cx, |view, cx| view.set_cursor(Some(3), cx));
         painted(cx);
         let mut go = |motion| moved(&view, motion, false, cx);
         let (_, start) = go(Motion::RowEdge(false));
@@ -1313,7 +1364,7 @@ mod cursor_tests {
     #[gpui_kit::test]
     fn shift_selects(cx: &mut TestAppContext) {
         let (view, _, cx) = live("one **two** three\n\nfour\n", cx);
-        view.update(cx, |view, cx| view.set_cursor(Some(0), None, cx));
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
         painted(cx);
         let selected = |cx: &mut VisualTestContext| {
             view.read_with(cx, |view, _| view.selected_text().unwrap_or_default())
@@ -1336,7 +1387,7 @@ mod cursor_tests {
     fn quick_keys_all_count(cx: &mut TestAppContext) {
         let (view, _, cx) = live("a **b** c\n", cx);
         view.update(cx, |view, cx| {
-            view.set_cursor(Some(0), None, cx);
+            view.set_cursor(Some(0), cx);
             for _ in 0..4 {
                 view.move_cursor(Motion::Char(true), false, cx);
             }
@@ -1353,7 +1404,7 @@ mod cursor_tests {
             "|test|yolo|help|\n|:---:|---:|---|\n|hello|testy|hehe|\n|{long}|{long}|x|\n|[wwww](u)|[wwww](v)||\n"
         );
         let (view, followed, cx) = live(&text, cx);
-        view.update(cx, |view, cx| view.set_cursor(Some(0), None, cx));
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
         painted(cx);
         let at = |cell: usize, offset: usize, cx: &mut VisualTestContext| {
             let source = view.read_with(cx, |view, _| {
@@ -1364,7 +1415,7 @@ mod cursor_tests {
             });
             view.update(cx, |view, cx| {
                 view.placed = None;
-                view.set_cursor(Some(source), None, cx);
+                view.set_cursor(Some(source), cx);
                 cx.notify();
             });
             painted(cx).expect("drawn")
@@ -1396,15 +1447,24 @@ mod cursor_tests {
         }
         // Links, clicked near both ends of their text.
         for (cell, url) in [(9, "u"), (10, "v")] {
-            let (start, end) = (at(cell, 0, cx), at(cell, 4, cx));
-            view.update(cx, |view, cx| view.set_cursor(None, None, cx));
+            view.update(cx, |view, cx| view.set_cursor(None, cx));
             painted(cx);
-            for x in [start.left() + px(3.), end.left() - px(3.)] {
+            let place = |offset: usize, cx: &mut VisualTestContext| {
+                view.read_with(cx, |view, _| {
+                    let pos = mdi_markdown::selection::TextPos::new(0, cell, offset);
+                    let rows = view.rows.borrow();
+                    crate::cursor::Caret::at(pos)
+                        .origin(&rows[&0][cell])
+                        .unwrap()
+                })
+            };
+            let (start, end) = (place(0, cx), place(4, cx));
+            for x in [start.x + px(3.), end.x - px(3.)] {
                 view.update(cx, |view, _| view.selection = None);
-                cx.simulate_click(point(x, start.center().y), Modifiers::none());
+                cx.simulate_click(point(x, start.y + px(8.)), Modifiers::none());
                 assert_eq!(followed.take(), [url]);
             }
-            view.update(cx, |view, cx| view.set_cursor(Some(0), None, cx));
+            view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
         }
     }
 }

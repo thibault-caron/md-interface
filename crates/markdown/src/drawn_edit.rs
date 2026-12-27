@@ -145,7 +145,7 @@ impl Parsed {
 
     /// Block `ix` is fenced code whose closing fence is not written (yet): it
     /// goes on to the end.
-    fn is_open_code(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
+    pub(crate) fn is_open_code(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
         let Some(block) = self.block(ix) else {
             return false;
         };
@@ -272,7 +272,7 @@ impl Parsed {
 
     /// The source of mark `m`, its url included, and of the text in it;
     /// `None` if it is not markup around a text.
-    fn mark_text(
+    pub(crate) fn mark_text(
         &self,
         m: &Mark,
         source: &(impl TextSource + ?Sized),
@@ -332,6 +332,9 @@ impl Parsed {
                 let Some((whole, content)) = self.mark_text(&m, source) else {
                     continue;
                 };
+                if self.draws(whole.start) {
+                    continue; // Shown: a text like another.
+                }
                 let text = source.slice(content.clone());
                 let from = content.end - text.trim_start().len();
                 let to = (content.start + text.trim_end().len()).max(from);
@@ -359,7 +362,7 @@ impl Parsed {
             let Some((whole, content)) = self.mark_text(&m, source) else {
                 continue;
             };
-            if range.start <= whole.start && whole.end <= range.end {
+            if (range.start <= whole.start && whole.end <= range.end) || self.draws(whole.start) {
                 continue;
             }
             for part in [whole.start..content.start, content.end..whole.end] {
@@ -639,7 +642,13 @@ impl Parsed {
         let start = self.written_end(from.block, source)?;
         let (line_start, line) = line_before(source, self.source_of(to, Side::After)?)?;
         let indent = line.len() - line.trim_start().len();
-        let end = line_start + markers(&line).last().map_or(indent, |m| m.end);
+        let mut end = line_start + markers(&line).last().map_or(indent, |m| m.end);
+        if let BlockKind::Heading(_) = self.block(to.block)?.kind {
+            // Its `# ` if that is drawn.
+            while matches!(source.byte(end), Some(b'#' | b' ')) {
+                end += 1;
+            }
+        }
         // Nothing else in between: link definitions, comments.
         let between = source.slice(start..line_start.max(start));
         let empty = between.chars().all(|c| c.is_whitespace() || c == '>');
@@ -716,7 +725,11 @@ impl Parsed {
                 return DrawnEdit::Replace(cursor..next.end, text);
             }
         }
-        if pos.offset == 0 && len > 0 {
+        let in_marker = matches!(block.kind, BlockKind::Heading(_))
+            && markers(&line)
+                .last()
+                .is_some_and(|m| m.end == line.len() && line[m.clone()].starts_with('#'));
+        if (pos.offset == 0 || in_marker) && len > 0 {
             // At the start: one more line above, its marker stays with it.
             let heading = markers(&line)
                 .pop()
@@ -1123,6 +1136,40 @@ mod tests {
         assert_eq!(write("```\nx\n|", "y"), "```\nx\ny|");
         assert_eq!(back("```\nx\n|\n```\n"), "AsSource");
         assert_eq!(back("> ```\n> x\n> |\n> ```\n"), "> ```\n> x|\n> ```\n");
+    }
+
+    /// Shown markup is deleted like another text.
+    #[test]
+    fn editing_shown_markup() {
+        let act = |text: &str, forward| {
+            let cursor = text.find('|').unwrap();
+            let source = text.replacen('|', "", 1);
+            let source = source.as_str();
+            let parsed = parse(source);
+            let reveal = parsed.reveal_at(cursor, source).expect("markup there");
+            let parsed = parsed.revealed(&reveal, source);
+            let pos = parsed.text_pos_at(cursor).unwrap();
+            let undrawn = parsed.undrawn_at(cursor, source);
+            let place = (pos, cursor);
+            match parsed.delete_drawn(place, undrawn, forward, false, source, |_| true) {
+                DrawnEdit::Replace(r, new) => {
+                    format!("{}{new}|{}", &source[..r.start], &source[r.end..])
+                }
+                other => format!("{other:?}"),
+            }
+        };
+        assert_eq!(act("a **b|** c\n", false), "a **|** c\n");
+        assert_eq!(act("a **b**| c\n", false), "a **b*| c\n");
+        assert_eq!(act("a |**b** c\n", true), "a |*b** c\n");
+        assert_eq!(act("a [b](u|) c\n", false), "a [b](|) c\n");
+        assert_eq!(act("## |T\n", false), "##|T\n");
+        assert_eq!(act("a\n\n|## T\n", false), "a|T\n");
+        assert_eq!(act("```r|\nx\n```\n", false), "```|\nx\n```\n");
+        assert_eq!(
+            act("> ```\n> x\n> |\n> ```\n", false),
+            "> ```\n> x|\n> ```\n"
+        );
+        assert_eq!(act("```\nx\n|\n```\n", false), "```\nx|\n```\n");
     }
 
     #[test]

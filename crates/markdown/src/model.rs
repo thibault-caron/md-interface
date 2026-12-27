@@ -239,6 +239,9 @@ impl Style {
     /// `<sub>`, `<sup>` of text that has no such characters: as written.
     pub const SMALL: Style = Style(1 << 8);
 
+    /// Markup shown as text, at the cursor (`Parsed::revealed`).
+    pub const MARKUP: Style = Style(1 << 12);
+
     /// The flags markup can nest, in the order of [`Self::innermost`]'s
     /// guess, and where the innermost one is kept: its place here, from 1.
     const NESTING: [Style; 5] = [
@@ -249,6 +252,7 @@ impl Style {
         Self::STRIKE,
     ];
     const INNER_SHIFT: u16 = 9;
+    const INNER_MASK: u16 = 0b111;
 
     pub fn has(self, other: Style) -> bool {
         self.0 & other.0 == other.0
@@ -257,7 +261,7 @@ impl Style {
     /// The markup right around the text: `ITALIC` for `b` in `**a *b***`
     /// (`BOLD | ITALIC`). `PLAIN` if none.
     pub fn innermost(self) -> Style {
-        match usize::from(self.0 >> Self::INNER_SHIFT) {
+        match usize::from(self.0 >> Self::INNER_SHIFT & Self::INNER_MASK) {
             0 => {
                 let found = Self::NESTING.into_iter().find(|&s| self.has(s));
                 found.unwrap_or(Self::PLAIN)

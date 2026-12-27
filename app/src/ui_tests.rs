@@ -877,8 +877,8 @@ fn live_keys_move_the_cursor(cx: &mut TestAppContext) {
     press("ctrl-3", cx);
     assert_eq!(press("right", cx), 1);
     assert_eq!(press("ctrl-right", cx), 3);
-    // Inside the `**`.
-    assert_eq!(press("end", cx), 9);
+    // After the `**`, which shows there.
+    assert_eq!(press("end", cx), 11);
     // After the `> ` of the second line.
     press("ctrl-end", cx);
     assert_eq!(press("left", cx), 19);
@@ -1066,6 +1066,53 @@ fn live_typing_code(cx: &mut TestAppContext) {
     live.typed("```");
     assert_eq!(live.keys("enter"), "```\nx\ny\n```\n|");
     assert_eq!(live.typed("z"), "```\nx\ny\n```\n\nz|\n");
+}
+
+/// The markup the cursor touches is text: the arrows stop in it, the keys
+/// change it. Away from it, it is hidden again.
+#[gpui_kit::test]
+fn live_shows_the_markup_at_the_cursor(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a **b** c\n\n[d](u)\n", cx);
+    assert_eq!(live.keys("right right"), "a |**b** c\n\n[d](u)\n");
+    assert_eq!(live.keys("right"), "a *|*b** c\n\n[d](u)\n");
+    assert_eq!(live.keys("end left left"), "a **b**| c\n\n[d](u)\n");
+    // Bold to italic, by hand.
+    live.keys("backspace");
+    assert_eq!(live.keys("home right right delete"), "a |*b* c\n\n[d](u)\n");
+    // A link's url.
+    live.keys("down end");
+    assert_eq!(live.keys("left"), "a *b* c\n\n[d](u|)\n");
+    assert_eq!(live.typed("rl"), "a *b* c\n\n[d](url|)\n");
+    // Emptied, a word can be typed again in the same markup.
+    let mut live = LiveMode::new("- **b**\n- c\n", live.cx);
+    live.keys("end left left");
+    assert_eq!(live.keys("backspace"), "- **|**\n- c\n");
+    assert_eq!(live.typed("x"), "- **x|**\n- c\n");
+    assert_eq!(live.keys("end"), "- **x**|\n- c\n");
+    assert_eq!(live.typed(" y"), "- **x** y|\n- c\n");
+}
+
+/// Before a cell's markup is in that cell, not at the end of the one before.
+#[gpui_kit::test]
+fn live_types_before_the_markup_of_a_cell(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("| a | `d` |\n|---|---|\n", cx);
+    // The cursor is a `|` too: here, before the backtick.
+    assert_eq!(live.keys("end right"), "| a | |`d` |\n|---|---|\n");
+    assert_eq!(live.keys("right left"), "| a | |`d` |\n|---|---|\n");
+    assert_eq!(live.typed("x"), "| a | x|`d` |\n|---|---|\n");
+}
+
+#[gpui_kit::test]
+fn live_shows_heading_marks_and_fences(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("## a\n\n```\nx\n```\n", cx);
+    // `##` to `###`.
+    assert_eq!(live.keys("home"), "|## a\n\n```\nx\n```\n");
+    assert_eq!(live.typed("#"), "#|## a\n\n```\nx\n```\n");
+    // Into the code, then up to its fence, for its language.
+    live.keys("down up end");
+    let text = live.keys("down home up end");
+    assert_eq!(text, "### a\n\n```|\nx\n```\n");
+    assert_eq!(live.typed("rs"), "### a\n\n```rs|\nx\n```\n");
 }
 
 /// Keys faster than frames: each acts on the text the one before left.

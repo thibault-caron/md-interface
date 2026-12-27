@@ -210,8 +210,8 @@ Done so far:
     as large as in Source (else every line wraps again), then sends it the
     action.
   - The parse has no trailing spaces nor empty lines (nor code's last ones).
-    The host gives the view the text with the cursor (`set_cursor`), used
-    only at the version of the parse it goes with. `Parsed::undrawn_at` tells
+    `SharedParse` keeps the text its parse is of (`source`), so the two
+    always match. `Parsed::undrawn_at` tells
     the cursor is at such a place (`Undrawn`).
   - Empty lines: `Parsed::empty_lines` reads those of one gap between blocks
     from the text, for the rows on screen only: kept in the parse, an edit in
@@ -222,6 +222,19 @@ Done so far:
     (`live_selection_to_editor`) and taken back after the edit
     (`live_edited`, once the parse has followed).
 
-Next: the markup shown near the cursor.
+- The markup at the cursor (`mdi_markdown`'s `reveal.rs`). `reveal_at` tells
+  what to show, `revealed` gives a parse whose block at the cursor has that
+  markup as text (`Style::MARKUP`, source map included), so moves, clicks and
+  edits work on it as on any text. Each view has its own (`Revealed`);
+  `SharedParse` never does. Code that reads places of a view
+  uses its `parsed()`/`drawn()`, not the shared parse.
+  - A `TextPos` in that block changes meaning when the reveal does:
+    `show_markup` drops `placed` and the selection, and does nothing while
+    something is selected or the mouse drags. Compare source bytes instead.
+  - Moves stop at the outer side of markup they come to (`Outer`), except a
+    code block's fences: another line, reached once in the block.
+
+Next: the limits listed in [features.md](features.md), then a lock against
+accidental edits ([roadmap.md](roadmap.md) step 8).
 
 Live mode works on the same `EditorState` text as Source, so undo and the dirty flag stay shared.

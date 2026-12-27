@@ -19,6 +19,7 @@ pub mod lines;
 pub mod model;
 mod parallel;
 mod parse;
+mod reveal;
 pub mod selection;
 mod source_map;
 pub mod tables;
@@ -28,6 +29,7 @@ pub use drawn_edit::{DrawnEdit, Undrawn};
 pub use html::{Section, Tag, tags};
 pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, normalize_label, parse};
+pub use reveal::Reveal;
 pub use source_map::Side;
 
 /// Keeps this crate portable: see `docs/portability.md`.

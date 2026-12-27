@@ -62,10 +62,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   as in Source: arrows, `Ctrl`+left/right (words), `Home`/`End` (of the row),
   `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select.
   `Ctrl`+up/down scroll. `Ctrl`+click opens a link.
+  The markup at the cursor shows, dimmed, and is edited like the rest: `**`,
+  `*`, `~~`, backticks, a link with its url and inline HTML tags when the cursor is in
+  or against them, a heading's `#`s, the fences of a code block or front matter. It
+  hides again when the cursor leaves, and stays as it is during a selection.
   Markdown typed becomes what it means (`# `, `- `, `**b**`), and the keys of
   the markdown commands (`Ctrl+B`, `Alt+C`...) work.
   `Backspace`/`Delete` (with `Ctrl`: a word) and typing over a selection act on
-  what is drawn: the bold around stays, or goes with its last letter.
+  what is drawn: hidden bold around stays, or goes with its last letter;
+  shown `**` are characters like others.
   Blank lines: the first one between two texts is only the space there, each
   one more is an empty row (not in the Preview: markdown ignores them, and
   the MD012 fix removes them). The arrows and clicks reach them, `Enter` adds
@@ -76,8 +81,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   empty item or quote line: out of it), in a table goes a row down;
   `Shift+Enter` breaks the line; `Tab` as in Source for lists and tables,
   four spaces in code. `|` typed in a cell is escaped.
-  Limits: markup stays hidden, so it is changed in Source or by the commands;
-  copy, cut and paste carry plain text (what is pasted is read as markdown);
+  Limits: a heading's underline (`===`), list bullets and quote marks never show
+  as text; copy, cut and paste carry plain text (what is pasted is read as markdown);
   each `Backspace` is its own undo step; a text being composed by an input
   method is not underlined; the cursor skips rules, images without a caption
   and closed sections.

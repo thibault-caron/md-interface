@@ -5,7 +5,7 @@
 
 use gpui_kit::component::input::{Redo, Undo};
 use mdi_core::Edit;
-use mdi_markdown::{DrawnEdit, Parsed, Side, TextSource, Undrawn, selection::TextPos};
+use mdi_markdown::{DrawnEdit, Parsed, Side, Undrawn, selection::TextPos};
 
 use super::*;
 use crate::rope_text::RopeText;
@@ -17,7 +17,7 @@ const CODE_INDENT: &str = "    ";
 struct Live {
     editor: Entity<EditorState>,
     source: RopeText,
-    parsed: Parsed,
+    parsed: Rc<Parsed>,
     /// The editor's cursor, and its place in the drawn text.
     cursor: usize,
     pos: TextPos,
@@ -81,7 +81,12 @@ impl MainArea {
     fn live(&self, cx: &mut Context<Self>) -> Option<Live> {
         let view = self.live_view(cx)?;
         let tab = self.tabs.get(self.active)?;
-        let parsed = tab.parse.current()?;
+        if !tab.parse.is_current() {
+            return None;
+        }
+        // The markup at the cursor is text there: as drawn.
+        self.update_live_cursor(self.active, cx);
+        let parsed = view.update(cx, |view, _| view.drawn());
         let editor = tab.document.editor.clone();
         let (cursor, source) = {
             let state = editor.read(cx);
@@ -108,13 +113,10 @@ impl MainArea {
             return;
         };
         let live = tab.mode == ViewMode::LivePreview;
-        let state = tab.document.editor.read(cx);
-        let cursor = live.then(|| state.cursor());
-        let text = || Rc::new(RopeText(state.text().clone())) as Rc<dyn TextSource>;
-        let source = (live && tab.parse.is_current()).then(text);
+        let cursor = live.then(|| tab.document.editor.read(cx).cursor());
         preview
             .view
-            .update(cx, |view, cx| view.set_cursor(cursor, source, cx));
+            .update(cx, |view, cx| view.set_cursor(cursor, cx));
     }
 
     /// Before an edit of the editor's own: no selection but Live's, which

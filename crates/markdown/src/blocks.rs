@@ -68,7 +68,7 @@ impl Deref for BlockRef<'_> {
 #[derive(Clone, Debug)]
 pub(crate) struct Chunk(Arc<Content>);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Content {
     /// Bytes covered.
     len: u32,
@@ -612,6 +612,25 @@ impl Parsed {
     pub(crate) fn all_marks(&self) -> impl Iterator<Item = Mark> {
         self.chunks(|_| true)
             .flat_map(|(start, chunk)| chunk.marks.iter().map(move |m| m.mark(start)))
+    }
+
+    /// A copy with `block` in place of block `ix`, from the same source.
+    pub(crate) fn with_block(&self, ix: usize, block: Block) -> Self {
+        let mut c = self.cursor();
+        let mut tree = c.slice(&Index(ix), Bias::Right);
+        let Some(chunk) = c.item() else {
+            return self.clone();
+        };
+        let mut content = Content::clone(&chunk.0);
+        let first = c.start().blocks;
+        if let Some(old) = content.blocks.get_mut(ix - first) {
+            *old = block;
+        }
+        tree.push(Chunk(Arc::new(content)), ());
+        c.next();
+        tree.append(c.suffix(), ());
+        drop(c);
+        Self { tree }
     }
 
     /// The tree with blocks `first..end` replaced by `window`, the new text

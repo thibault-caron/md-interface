@@ -3,7 +3,7 @@
 //! app colors its Source editor and builds its outline from the same
 //! parse), so the text is parsed once, not once per view.
 
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::Arc};
 
 use gpui_kit::*;
 use mdi_markdown::{Change, Parsed, Splice, TextSource};
@@ -23,8 +23,13 @@ const MAX_SPLICES: usize = 1024;
 #[derive(Clone, Default)]
 pub struct SharedParse(Rc<RefCell<State>>);
 
+/// The text of a parse.
+pub(crate) type Source = Arc<dyn TextSource + Send + Sync>;
+
 struct State {
     parsed: Rc<Parsed>,
+    /// The text it is of; the host may have a newer one.
+    source: Source,
     /// Bumped each time `parsed` changes; 0 until the first parse is done.
     version: u64,
     /// The last version whose headings (levels, texts, ids) may differ
@@ -54,6 +59,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             parsed: Rc::default(),
+            source: Arc::new(String::new()),
             version: 0,
             headings_version: 0,
             splices: VecDeque::new(),
@@ -66,8 +72,9 @@ impl Default for State {
 
 impl State {
     /// A whole parse is in: it replaces the old one.
-    fn replace(&mut self, parsed: Parsed) {
+    fn replace(&mut self, parsed: Parsed, source: Source) {
         self.parsed = Rc::new(parsed);
+        self.source = source;
         self.version += 1;
         self.headings_version = self.version;
         self.splices.clear();
@@ -131,6 +138,11 @@ impl SharedParse {
         s.version > 0 && s.parsing.is_none() && s.change.is_none()
     }
 
+    /// The text [`Self::parsed`] is of.
+    pub(crate) fn source(&self) -> Source {
+        self.0.borrow().source.clone()
+    }
+
     /// Reads the latest parse without cloning it.
     pub fn read<R>(&self, f: impl FnOnce(&Parsed) -> R) -> R {
         f(&self.0.borrow().parsed)
@@ -162,10 +174,10 @@ impl SharedParse {
     ///
     /// `text` can be a cheap snapshot (a rope): a re-parse reads only the
     /// window around the edits, and a whole parse copies it to a string off
-    /// the UI thread.
+    /// the UI thread. It is kept as long as its parse.
     pub fn sync(
         &self,
-        text: impl TextSource + Send + 'static,
+        text: impl TextSource + Send + Sync + 'static,
         cx: &mut App,
         done: impl FnOnce(&mut App) + 'static,
     ) -> bool {
@@ -175,11 +187,14 @@ impl SharedParse {
             return false;
         }
         let len = text.len();
+        let text: Source = Arc::new(text);
         if ready {
             let change = std::mem::replace(&mut s.change, Change::NONE);
-            if let Some(splice) = Rc::make_mut(&mut s.parsed).reparse(&text, change, MAX_SYNC_PARSE)
+            if let Some(splice) =
+                Rc::make_mut(&mut s.parsed).reparse(&*text, change, MAX_SYNC_PARSE)
             {
                 s.version += 1;
+                s.source = text;
                 if splice.headings {
                     s.headings_version = s.version;
                 }
@@ -187,21 +202,25 @@ impl SharedParse {
                 return true;
             }
         } else if len <= MAX_SYNC_PARSE {
-            s.replace(mdi_markdown::parse(&text.slice(0..len)));
+            let parsed = mdi_markdown::parse(&text.slice(0..len));
+            s.replace(parsed, text);
             s.change = Change::NONE;
             return true;
         }
         s.change = Change::NONE;
-        let parsed = cx.background_spawn(async move { mdi_markdown::parse(&text.slice(0..len)) });
+        let parsed = cx.background_spawn(async move {
+            let parsed = mdi_markdown::parse(&text.slice(0..len));
+            (parsed, text)
+        });
         let weak = Rc::downgrade(&self.0);
         s.parsing = Some(cx.spawn(async move |cx| {
-            let parsed = parsed.await;
+            let (parsed, text) = parsed.await;
             let Some(state) = weak.upgrade() else {
                 return;
             };
             {
                 let mut s = state.borrow_mut();
-                s.replace(parsed);
+                s.replace(parsed, text);
                 s.parsing = None;
             }
             cx.update(done);

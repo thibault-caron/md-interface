@@ -30,8 +30,9 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-Live mode edits the text ([editor.md](editor.md)). Next: markup shown near
-the cursor. Replace in the folder: after background
+Live mode edits the text and shows the markup at the cursor
+([editor.md](editor.md)). Next: its limits
+([features.md](features.md)), then the read-only lock. Replace in the folder: after background
 load/save. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,

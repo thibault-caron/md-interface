@@ -168,8 +168,7 @@ first. `<a id>` without `href` is not shown.
 **Comments** stay `Html` blocks (`Block::is_blank`: lint and the TOC read
 them), drawn with no height; in a text they are dropped.
 
-**Live mode** shows the raw tags near the cursor, like other markup, and
-renders the section elsewhere.
+**Live mode** shows the raw inline tags near the cursor, like other markup.
 
 ### Compile-time options
 

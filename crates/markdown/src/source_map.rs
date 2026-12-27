@@ -230,6 +230,24 @@ impl Inlines {
         }
     }
 
+    /// The stretches of the text, each with its source from the block's
+    /// start: of the same length if copied.
+    pub(crate) fn stretches(&self) -> impl Iterator<Item = (Range<usize>, Range<usize>)> {
+        let pieces = self.pieces();
+        let ends = pieces.iter().skip(1).map(|p| p.text as usize);
+        pieces
+            .iter()
+            .zip(ends.chain([self.text.len()]))
+            .map(|(p, end)| {
+                let (text, source) = (p.text as usize..end, p.source as usize);
+                let len = match p.replaced {
+                    0 => text.len(),
+                    n => n as usize,
+                };
+                (text, source..source + len)
+            })
+    }
+
     /// Where byte `at` of the text is in the source, from the block's start.
     /// In a text written another way (`&amp;`): its start.
     pub fn source_at(&self, at: usize, side: Side) -> usize {

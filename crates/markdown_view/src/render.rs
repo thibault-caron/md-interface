@@ -943,7 +943,7 @@ fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
         h.background_color = Some(p.border);
         h.font_weight = Some(FontWeight::BOLD);
     }
-    if style.has(Style::SMALL) {
+    if style.has(Style::SMALL) || style.has(Style::MARKUP) {
         h.color = Some(p.muted_text);
     }
     if style.has(Style::LINK) {

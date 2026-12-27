@@ -211,6 +211,13 @@ struct Open {
     inlines: InlinesBuf,
 }
 
+impl Open {
+    fn cover(&mut self, range: Range<usize>) {
+        self.range.start = self.range.start.min(range.start);
+        self.range.end = self.range.end.max(range.end);
+    }
+}
+
 /// An image of the open block: its alt text is `alt` in the block's inlines.
 struct ImageAt {
     alt: Range<usize>,
@@ -242,6 +249,8 @@ struct Builder<'a> {
     quote: u8,
     /// Marker of a list item whose first block has not started yet.
     marker: Option<ListMarker>,
+    /// The inline markup before the block's first text: part of the block.
+    around: Option<Range<usize>>,
     /// Range of the item `marker` belongs to (for an empty item).
     marker_range: Range<usize>,
     /// Open inline styles (emphasis, links...), innermost last.
@@ -366,6 +375,7 @@ impl<'a> Builder<'a> {
     }
 
     fn flush(&mut self) {
+        self.around = None;
         let images = std::mem::take(&mut self.images);
         if let Some(mut open) = self.open.take() {
             if matches!(open.kind, BlockKind::CodeBlock { .. } | BlockKind::Html) {
@@ -515,6 +525,21 @@ impl<'a> Builder<'a> {
         self.text_from(s, style, range, from);
     }
 
+    /// Inline markup over `range`: the block goes up to its end, in a tight
+    /// list item too, whose range is that of its texts.
+    fn cover(&mut self, range: &Range<usize>) {
+        if self.table.is_some() {
+            return;
+        }
+        match &mut self.open {
+            Some(open) => open.cover(range.clone()),
+            None => {
+                let around = self.around.get_or_insert(range.clone());
+                around.end = around.end.max(range.end);
+            }
+        }
+    }
+
     /// The same, when `range` holds more than the text's source.
     fn text_from(&mut self, s: &str, style: Style, range: Range<usize>, from: Origin) {
         let inlines = if let Some(cell) = self.table.as_mut().and_then(|t| t.cell.as_mut()) {
@@ -522,8 +547,10 @@ impl<'a> Builder<'a> {
         } else {
             self.start(BlockKind::Paragraph, range.clone());
             let open = self.open.as_mut().expect("just started");
-            open.range.start = open.range.start.min(range.start);
-            open.range.end = open.range.end.max(range.end);
+            open.cover(range.clone());
+            if let Some(around) = self.around.take() {
+                open.cover(around);
+            }
             &mut open.inlines
         };
         if let Some((start @ None, _)) = self.link.as_mut() {
@@ -642,7 +669,8 @@ impl<'a> Builder<'a> {
         let content = (open + 1).min(close)..close;
         let text = self.src(&content).trim_end_matches(['\n', '\r']);
         self.start(BlockKind::FrontMatter, 0..end);
-        self.text(text, Style::PLAIN, 0..end);
+        let from = Origin::Copied(content.start);
+        self.text_from(text, Style::PLAIN, 0..end, from);
         self.flush();
     }
 
@@ -761,6 +789,7 @@ impl<'a> Builder<'a> {
             }
             Event::InlineHtml(s) => {
                 self.mark(range.clone(), MarkKind::Html);
+                self.cover(&range);
                 if crate::html::is_line_break(&s) {
                     return self.text("\n", Style::PLAIN, range);
                 }
@@ -912,14 +941,17 @@ impl<'a> Builder<'a> {
                 }
             }
             Tag::Emphasis => {
+                self.cover(&range);
                 self.mark_delimited(range, MarkKind::Emphasis, 1);
                 self.styles.push(Style::ITALIC)
             }
             Tag::Strong => {
+                self.cover(&range);
                 self.mark_delimited(range, MarkKind::Strong, 2);
                 self.styles.push(Style::BOLD)
             }
             Tag::Strikethrough => {
+                self.cover(&range);
                 let tildes = self.src(&range).bytes().take_while(|&b| b == b'~').count();
                 self.mark_delimited(range, MarkKind::Strike, tildes);
                 self.styles.push(Style::STRIKE)
@@ -931,6 +963,7 @@ impl<'a> Builder<'a> {
             } => {
                 // `[^1](u)`, `[^1][x]`: a link only without a definition.
                 self.footnote_unsure |= self.src(&range).starts_with("[^");
+                self.cover(&range);
                 self.mark_link(range, link_type == LinkType::Inline);
                 self.styles.push(Style::LINK);
                 let url = match link_type {

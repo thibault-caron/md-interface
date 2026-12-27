@@ -7,8 +7,9 @@
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Side, TextSource, Undrawn, selection::TextPos};
+use mdi_markdown::{Parsed, Reveal, Side, Undrawn, selection::TextPos};
 
+use crate::doc::Source;
 use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
 
 /// A drawn text. GPUI's [`TextLayout`] finds places as if the text were
@@ -170,6 +171,35 @@ fn texts(rows: &BTreeMap<usize, Rc<Vec<Drawn>>>) -> impl Iterator<Item = (usize,
     })
 }
 
+/// A side of the markup the cursor comes to.
+#[derive(Clone, Copy, Debug)]
+enum Outer {
+    Start,
+    End,
+}
+
+/// The parse with the markup at the cursor shown.
+pub(crate) struct Revealed {
+    /// Of the parse it is made from.
+    version: u64,
+    what: Reveal,
+    parsed: Rc<Parsed>,
+}
+
+impl MarkdownView {
+    /// The parse drawn: with the markup at the cursor, if any.
+    pub(crate) fn parsed(&self) -> Rc<Parsed> {
+        match &self.revealed {
+            Some(r) if r.version == self.doc.version() => r.parsed.clone(),
+            _ => self.doc.parsed(),
+        }
+    }
+
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&Parsed) -> R) -> R {
+        f(&self.parsed())
+    }
+}
+
 /// Where a move goes.
 #[derive(Debug)]
 enum Place {
@@ -218,41 +248,89 @@ const TRIES: u8 = 3;
 
 impl MarkdownView {
     /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
-    /// no cursor, read-only. `source`: the text, if the parse is of it (not
-    /// while a whole parse runs), for what the parse has no place for: empty
-    /// lines, spaces at the end of a text.
-    pub fn set_cursor(
-        &mut self,
-        cursor: Option<usize>,
-        source: Option<Rc<dyn TextSource>>,
-        cx: &mut Context<Self>,
-    ) {
+    /// no cursor, read-only.
+    pub fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
         if self.cursor.is_some() != cursor.is_some() {
             // The empty lines come or go.
             self.list.remeasure();
         }
-        let undrawn = match (cursor, &source) {
-            (Some(cursor), Some(source)) => self.doc.read(|p| p.undrawn_at(cursor, &**source)),
-            _ => Undrawn::None,
-        };
-        let version = self.doc.version();
-        let same_text = self.source.as_ref().is_some_and(|(v, _)| *v == version);
-        let changed = source.is_some() && !same_text;
-        if let Some(source) = source {
-            self.source = Some((version, source));
-        }
-        if changed || self.cursor != cursor || self.undrawn != undrawn {
+        if self.cursor != cursor {
             self.cursor = cursor;
-            self.undrawn = undrawn;
             cx.notify();
         }
+        self.show_markup();
     }
 
-    /// The text, if the parse shown is of it, and there is a cursor.
-    pub(crate) fn live_source(&self) -> Option<Rc<dyn TextSource>> {
-        let (version, source) = self.source.as_ref()?;
-        let current = *version == self.doc.version() && *version == self.shown;
-        (current && self.cursor.is_some()).then(|| source.clone())
+    /// The cursor and the text it is in; `None` while the cursor is that of a
+    /// newer text than the parse's.
+    fn cursor_in_source(&self) -> Option<(usize, Source)> {
+        let (cursor, source) = (self.cursor?, self.doc.source());
+        let inside_char = source.byte(cursor).is_some_and(|b| b & 0xC0 == 0x80);
+        (cursor <= source.len() && !inside_char).then_some((cursor, source))
+    }
+
+    /// Shows the markup the cursor touches, and hides what it left; also
+    /// finds what the cursor is at. Not while something is selected or being
+    /// selected: the text would move under the mouse.
+    pub(crate) fn show_markup(&mut self) {
+        let version = self.doc.version();
+        let stale = |r: &Revealed| r.version != version;
+        if self.revealed.as_ref().is_some_and(stale) {
+            self.revealed = None;
+        } else if self.dragging || self.has_selection() {
+            return;
+        }
+        let Some((cursor, source)) = self.cursor_in_source() else {
+            self.undrawn = Undrawn::None;
+            if self.revealed.take().is_some() {
+                self.text_changed();
+            }
+            return;
+        };
+        let old = self.revealed.as_ref().map(|r| &r.what);
+        let (undrawn, new) = self.doc.read(|p| {
+            let undrawn = p.undrawn_at(cursor, &*source);
+            let new = match undrawn {
+                Undrawn::Line { .. } => None,
+                _ => p.reveal_at(cursor, &*source),
+            };
+            (undrawn, new)
+        });
+        if old != new.as_ref() {
+            let blocks = [old, new.as_ref()].map(|r| r.map(|r| r.block));
+            for block in blocks.into_iter().flatten() {
+                self.rows.borrow_mut().remove(&block);
+            }
+            self.revealed = new.map(|what| Revealed {
+                version,
+                parsed: Rc::new(self.doc.read(|p| p.revealed(&what, &*source))),
+                what,
+            });
+            self.text_changed();
+        }
+        // The end of code is drawn with its fences.
+        self.undrawn = match &self.revealed {
+            Some(r) => r.parsed.undrawn_at(cursor, &*source),
+            None => undrawn,
+        };
+    }
+
+    /// Places in the block with the cursor are not what they were.
+    fn text_changed(&mut self) {
+        self.placed = None;
+        self.selection = None;
+    }
+
+    /// The parse drawn, for the places in it ([`Self::selection`]).
+    pub fn drawn(&mut self) -> Rc<Parsed> {
+        self.catch_up();
+        self.parsed()
+    }
+
+    /// The text of the parse shown, if there is a cursor.
+    pub(crate) fn live_source(&self) -> Option<Source> {
+        let live = self.cursor.is_some() && self.shown == self.doc.version();
+        live.then(|| self.doc.source())
     }
 
     /// The empty lines drawn in gap `gap`: above block `gap`, below the one
@@ -291,7 +369,7 @@ impl MarkdownView {
             }
         }
         // The next text, and the gaps on the way to it.
-        let (text, first) = self.doc.read(|p| match (from, gap) {
+        let (text, first) = self.read(|p| match (from, gap) {
             (Some(ix), _) => {
                 let first = if forward { ix + 1 } else { ix };
                 (p.next_block(ix, forward, shown), Some(first))
@@ -303,7 +381,7 @@ impl MarkdownView {
         });
         let line = first.and_then(|first| {
             if forward {
-                let end = text.map_or_else(|| self.doc.read(|p| p.block_count()), |t| t.block);
+                let end = text.map_or_else(|| self.read(|p| p.block_count()), |t| t.block);
                 (first..=end).find_map(|gap| Some((gap, self.lines(gap).into_iter().next()?)))
             } else {
                 let end = text.map_or(0, |t| t.block + 1);
@@ -327,6 +405,8 @@ impl MarkdownView {
         };
         self.placed = None;
         self.selection = None;
+        self.dragging = false;
+        self.show_markup();
         self.went_to = None;
         self.reveal = TRIES;
         cx.emit(PreviewEvent::CursorPlaced(at..at));
@@ -346,7 +426,7 @@ impl MarkdownView {
                 let folds = self.folds.clone();
                 let word = matches!(motion, Motion::Word(_));
                 let shown = |ix| folds.is_shown(ix);
-                let to = self.doc.read(|p| p.step(caret.pos, forward, word, shown));
+                let to = self.read(|p| p.step(caret.pos, forward, word, shown));
                 if to.is_some_and(|to| to.block == caret.pos.block) {
                     return false;
                 }
@@ -357,7 +437,7 @@ impl MarkdownView {
             }
             Motion::DocEdge(end) => {
                 let gap = if end {
-                    self.doc.read(|p| p.block_count())
+                    self.read(|p| p.block_count())
                 } else {
                     0
                 };
@@ -446,13 +526,14 @@ impl MarkdownView {
     pub fn unselect(&mut self, cx: &mut Context<Self>) {
         self.selection = None;
         self.to_select = None;
+        self.show_markup();
         cx.notify();
     }
 
     /// What [`Self::select`] asked, now that the parse is current.
     pub(crate) fn select_asked(&mut self) {
         if let Some(range) = self.to_select.take() {
-            self.selection = self.doc.read(|p| {
+            self.selection = self.read(|p| {
                 let place = |at| p.text_pos_at(at).unwrap_or_else(|| p.end_pos());
                 Some((place(range.start), place(range.end)))
             });
@@ -461,7 +542,7 @@ impl MarkdownView {
 
     /// The end of the last text of `block`.
     fn end_of(&self, block: usize) -> Option<TextPos> {
-        self.doc.read(|p| {
+        self.read(|p| {
             let cells = p.block(block)?.block.texts().count();
             Some(
                 p.text_around(TextPos::new(block, cells.checked_sub(1)?, 0))
@@ -480,11 +561,9 @@ impl MarkdownView {
         let shown = |ix| folds.is_shown(ix);
         match self.undrawn {
             Undrawn::Line { below: Some(ix) } if forward => {
-                self.doc.read(|p| p.next_block(ix, true, shown))
+                self.read(|p| p.next_block(ix, true, shown))
             }
-            Undrawn::Line { below: None } if forward => {
-                self.doc.read(|p| p.first_or_last(true, shown))
-            }
+            Undrawn::Line { below: None } if forward => self.read(|p| p.first_or_last(true, shown)),
             Undrawn::Line { below: Some(ix) } => self.end_of(ix),
             Undrawn::Spaces { block, lines, .. }
                 if motion == Motion::Char(false) || (lines > 0 && motion == Motion::Row(false)) =>
@@ -513,22 +592,35 @@ impl MarkdownView {
         {
             return Some(*caret);
         }
-        let pos = self
-            .doc
-            .read(|p| p.text_pos_at(cursor).unwrap_or_else(|| p.end_pos()));
+        let pos = self.read(|p| p.text_pos_at(cursor).unwrap_or_else(|| p.end_pos()));
         Some(Caret::at(pos))
     }
 
     /// Puts the cursor there, and asks the host to do the same.
     pub(crate) fn put_cursor(&mut self, caret: Caret, cx: &mut Context<Self>) {
+        self.put_cursor_at(caret, None, cx);
+    }
+
+    /// `outer`: the markup there is not gone past, if it shows. `End`: the
+    /// cursor goes after what follows `caret` (moves back, and to the end of
+    /// a row); `Start`: before what starts its text.
+    fn put_cursor_at(&mut self, caret: Caret, outer: Option<Outer>, cx: &mut Context<Self>) {
         if self.cursor.is_none() {
             return;
         }
-        let hidden = self.doc.read(|p| {
+        let hidden = self.read(|p| {
             let start = p.source_of(caret.pos, Side::Before)?;
             Some(start..p.source_of(caret.pos, Side::After)?.max(start))
         });
-        if let Some(hidden) = hidden {
+        if let Some(mut hidden) = hidden {
+            let edge = match outer {
+                Some(Outer::End) => self.end_of_markup(caret.pos, &hidden),
+                Some(Outer::Start) => self.start_of_markup(caret.pos, &hidden),
+                None => None,
+            };
+            if let Some(at) = edge {
+                hidden = at..at;
+            }
             // Right away: another key may come before the host's answer.
             self.cursor = Some(hidden.start);
             self.undrawn = Undrawn::None;
@@ -536,9 +628,48 @@ impl MarkdownView {
                 hidden: hidden.clone(),
                 caret,
             });
+            self.show_markup();
             cx.emit(PreviewEvent::CursorPlaced(hidden));
             cx.notify();
         }
+    }
+
+    /// The start of the markup hidden before `pos`, the start of a text, on
+    /// its line, if a cursor there shows it.
+    fn start_of_markup(&self, pos: TextPos, hidden: &Range<usize>) -> Option<usize> {
+        let source = self.live_source().filter(|_| pos.offset == 0)?;
+        self.doc.read(|p| {
+            let new = p.revealed(&p.reveal_at(hidden.end, &*source)?, &*source);
+            let start = new.source_of(pos, Side::Before)?;
+            // Not to a code block's first fence: another line.
+            let on_line = start < hidden.end && !source.slice(start..hidden.end).contains('\n');
+            on_line.then_some(start)
+        })
+    }
+
+    /// The end of the markup hidden after `pos`, on its line, if a cursor
+    /// there shows it. `hidden`: what the source map knows of it, which is
+    /// nothing at the end of a text.
+    fn end_of_markup(&self, pos: TextPos, hidden: &Range<usize>) -> Option<usize> {
+        let source = self.live_source()?;
+        let at_end = self.read(|p| {
+            let text = p.block(pos.block)?.block.texts().nth(pos.cell)?;
+            Some(pos.offset == text.text.len())
+        })?;
+        let near = if at_end { hidden.start } else { hidden.end };
+        self.doc.read(|p| {
+            let new = p.revealed(&p.reveal_at(near, &*source)?, &*source);
+            let mut to = new.text_pos_at(near)?;
+            if at_end {
+                to.offset = new.block(to.block)?.block.texts().nth(to.cell)?.text.len();
+            }
+            let end = new.source_of(to, Side::Before)?;
+            // Not to a code block's last fence: another line.
+            let on_line = !source
+                .slice(hidden.start..end.max(hidden.start))
+                .contains('\n');
+            (end > hidden.start && (at_end || end == near) && on_line).then_some(end)
+        })
     }
 
     /// The cursor goes to the moving end of the selection the mouse made:
@@ -591,11 +722,27 @@ impl MarkdownView {
             (Motion::Row(down), _) => return self.go_to_next_row(down, extend, false, cx),
             (Motion::Page(down), _) => return self.go_to_next_page(caret, down, extend, cx),
         };
-        self.moved(to.map_or(caret, Caret::at), extend, cx);
+        let outer = match motion {
+            _ if selected.is_some() => None,
+            Motion::Char(false) | Motion::Word(false) | Motion::DocEdge(true) => Some(Outer::End),
+            Motion::Char(true) | Motion::DocEdge(false) => Some(Outer::Start),
+            _ => None,
+        };
+        self.moved_to(to.map_or(caret, Caret::at), extend, outer, cx);
     }
 
     /// The cursor goes to `caret`, which is scrolled into view.
     fn moved(&mut self, caret: Caret, extend: bool, cx: &mut Context<Self>) {
+        self.moved_to(caret, extend, None, cx);
+    }
+
+    fn moved_to(
+        &mut self,
+        caret: Caret,
+        extend: bool,
+        outer: Option<Outer>,
+        cx: &mut Context<Self>,
+    ) {
         let from = self.caret().map_or(caret.pos, |c| c.pos);
         let anchor = match self.selection {
             _ if !extend => caret.pos,
@@ -605,7 +752,7 @@ impl MarkdownView {
         self.selection = Some((anchor, caret.pos));
         self.went_to = None;
         self.reveal = TRIES;
-        self.put_cursor(caret, cx);
+        self.put_cursor_at(caret, outer.filter(|_| !extend), cx);
         cx.notify();
     }
 
@@ -625,8 +772,9 @@ impl MarkdownView {
             };
             Some(caret_at(pos.block, pos.cell, &layout, point(x, y)))
         });
+        let outer = if end { Outer::End } else { Outer::Start };
         // Out of view: it comes back, for the next key.
-        self.moved(to.unwrap_or(caret), extend, cx);
+        self.moved_to(to.unwrap_or(caret), extend, Some(outer), cx);
     }
 
     /// The caret a row further, at the x the moves started from; `None` if
