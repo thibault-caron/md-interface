@@ -26,13 +26,8 @@ impl Folder {
         self.search_with(query, &HashMap::new())
     }
 
-    fn search_with(&self, query: &str, unsaved: &HashMap<PathBuf, String>) -> Results {
-        search(
-            &self.0,
-            &Query::parse(query),
-            unsaved,
-            &AtomicBool::new(false),
-        )
+    fn search_with(&self, query: &str, open: &HashMap<PathBuf, String>) -> Results {
+        search(&self.0, &Query::parse(query), open, &AtomicBool::new(false))
     }
 
     /// The files found, best first.
@@ -130,12 +125,43 @@ fn skips_ignored_hidden_and_binary_files() {
     assert_eq!(folder.names("word"), ["sub/ok.md"]);
 }
 
+/// `.gitignore` above the folder: only in the same repository.
 #[test]
-fn unsaved_text_replaces_the_file() {
+fn ignore_files_above_the_folder() {
+    let home = Folder::new(&[(".gitignore", "*\n"), ("notes/a.md", "word")]);
+    let found = || {
+        let (query, none) = (Query::parse("word"), HashMap::new());
+        search(
+            &home.0.join("notes"),
+            &query,
+            &none,
+            &AtomicBool::new(false),
+        )
+        .file_count
+    };
+    assert_eq!(found(), 1);
+    std::fs::create_dir(home.0.join(".git")).unwrap();
+    assert_eq!(found(), 0);
+}
+
+/// Past the matches read of a common word, a line with all the words.
+#[test]
+fn finds_the_best_line_in_a_long_file() {
+    let text = "the x\n".repeat(10_001) + "the budget of the year\nthe end\n";
+    let folder = Folder::new(&[("a.md", &text)]);
+    for query in ["the budget", "budget the"] {
+        let file = folder.search(query).files.remove(0);
+        assert_eq!((file.line_count, file.lines[0].line), (1, 10_001));
+        assert_eq!(file.lines[0].highlights, [0..3, 4..10, 14..17]);
+    }
+}
+
+#[test]
+fn open_text_replaces_the_file() {
     let folder = Folder::new(&[("a.md", "old"), ("b.md", "old")]);
-    let unsaved = HashMap::from([(folder.0.join("a.md"), "new".to_string())]);
-    assert_eq!(folder.search_with("old", &unsaved).file_count, 1);
-    assert_eq!(folder.search_with("new", &unsaved).file_count, 1);
+    let open = HashMap::from([(folder.0.join("a.md"), "new".to_string())]);
+    assert_eq!(folder.search_with("old", &open).file_count, 1);
+    assert_eq!(folder.search_with("new", &open).file_count, 1);
 }
 
 #[test]

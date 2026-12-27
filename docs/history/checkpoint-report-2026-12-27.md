@@ -15,7 +15,7 @@ One commit each, in this order:
    *(done)*
 2. Speed on big tables: P1, P2, and E11. *(done)*
 3. Live view: V1-V9, T2. *(done)*
-4. Search: S1-S7.
+4. Search: S1-S7. *(done)*
 5. Less code and docs: L1-L6, D1, D2.
 
 ## Edits in Live mode (`crates/markdown/src`)
@@ -107,17 +107,17 @@ over a selection only deletes it when that starts a whole parse (over 256 KB).
 
 ## Folder search
 
-- **S1** [ ] (r) A `.gitignore` above the opened folder applies even outside
+- **S1** [x] (r) A `.gitignore` above the opened folder applies even outside
   a git repository: with `*` in `~/.gitignore`, nothing is found.
-- **S2** [ ] (s) An open, unchanged tab whose file changed on disk: the
+- **S2** [x] (s) An open, unchanged tab whose file changed on disk: the
   result opens at the wrong place. Search the text of every open tab.
-- **S3** [ ] (r) Past 10,000 hits of one word, the line with all the words
+- **S3** [x] (r) Past 10,000 hits of one word, the line with all the words
   is missed, and the count is of lines with only one.
-- **S4** [ ] (r) `İstanbul` does not find itself.
-- **S5** [ ] (r) A word of only combining accents matches every file.
-- **S6** [ ] A result whose offset equals an old heading's goes to that
+- **S4** [x] (r) `İstanbul` does not find itself.
+- **S5** [x] (r) A word of only combining accents matches every file.
+- **S6** [x] A result whose offset equals an old heading's goes to that
   heading (`reveal`): keep that correction for the outline only.
-- **S7** [ ] (r) Symlinked files are skipped: say so in `features.md`.
+- **S7** [x] (r) Symlinked files are skipped: say so in `features.md`.
 
 ## Less code, rules
 

@@ -48,7 +48,8 @@ pub struct FileMatch {
     pub path: PathBuf,
     /// At most [`MAX_LINES`]; empty when only the file's name matches.
     pub lines: Vec<LineMatch>,
-    /// Every line that matches, also those not kept.
+    /// Every line with the most of the words, also those not kept (up to
+    /// 10,000 matches of a word).
     pub line_count: usize,
     pub(crate) score: f32,
 }
@@ -65,13 +66,19 @@ pub struct LineMatch {
     pub highlights: Vec<Range<usize>>,
 }
 
-/// Searches the files under `root`. `unsaved`: texts to search instead of
+/// `root` or a folder above holds a git repository.
+fn in_repository(root: &Path) -> bool {
+    let root = std::path::absolute(root).unwrap_or(root.to_path_buf());
+    root.ancestors().any(|dir| dir.join(".git").exists())
+}
+
+/// Searches the files under `root`. `open`: texts to search instead of
 /// the files on disk. Blocks: call it off the UI thread. Once `cancelled`
 /// is set, returns soon, with results to throw away.
 pub fn search(
     root: &Path,
     query: &Query,
-    unsaved: &HashMap<PathBuf, String>,
+    open: &HashMap<PathBuf, String>,
     cancelled: &AtomicBool,
 ) -> Results {
     let results = Mutex::new(Results::default());
@@ -82,6 +89,9 @@ pub fn search(
     WalkBuilder::new(root)
         // Also in a folder that is not a git repository.
         .require_git(false)
+        // Above it, only those of its repository: `*` in the home folder's
+        // must not hide everything.
+        .parents(in_repository(root))
         .threads(threads)
         .filter_entry(|e| {
             let dir = e.file_type().is_some_and(|t| t.is_dir());
@@ -107,7 +117,7 @@ pub fn search(
                 if !file::path_allowed(relative, query) {
                     return WalkState::Continue;
                 }
-                let content = match unsaved.get(path) {
+                let content = match open.get(path) {
                     Some(text) => text.as_bytes(),
                     None => match read_text(path, &mut buffer) {
                         Ok(true) => &buffer,

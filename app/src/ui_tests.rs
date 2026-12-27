@@ -562,7 +562,7 @@ fn typing_in_a_paragraph_keeps_the_outline(cx: &mut TestAppContext) {
         seen.borrow()
     );
     cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |m, cx| m.reveal(b, window, cx));
+        main.update(cx, |m, cx| m.reveal_heading(b, window, cx));
         window.input("^", cx);
         window.press("ctrl-s", cx);
     })
@@ -1752,6 +1752,51 @@ fn folder_search_opens_the_match(cx: &mut TestAppContext) {
     steps(window, cx, &[Type("^"), Key("ctrl-s")]);
     let saved = std::fs::read_to_string(second).unwrap();
     assert_eq!(saved, text.replace("Needle", "^"));
+}
+
+/// Another program changed an open file: the result is found, and opens, in
+/// the text of its tab.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_search_in_a_file_changed_on_disk(cx: &mut TestAppContext) {
+    let file = TempFile::new("one\ntwo needle\n");
+    let (window, _) = open_with_second(cx, &file, "second.txt", "none\n");
+    std::fs::write(&file.0, "new\nnew\nnew\none\ntwo needle\n").unwrap();
+    let find = [
+        Key("ctrl-2"),
+        Key("ctrl-shift-f"),
+        Type("needle"),
+        Key("enter"),
+        Type("^"),
+    ];
+    steps(window, cx, &find);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let text = main.read_with(cx, |m, cx| {
+        m.active_editor().unwrap().read(cx).text().to_string()
+    });
+    assert_eq!(text, "one\ntwo ^\n");
+}
+
+/// A place that was a heading's when the outline was last made: only the
+/// outline means that heading.
+#[gpui_kit::test]
+fn a_match_is_not_taken_for_an_old_heading(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a\n\n# B\n\nend\n", cx);
+    live.typed("some words ");
+    let (main, window) = (live.main(), live.window);
+    let mut go = |heading: bool| {
+        live.cx
+            .update_window(window.into(), |_, window, cx| {
+                main.update(cx, |m, cx| match heading {
+                    true => m.reveal_heading(3, window, cx),
+                    false => m.reveal(3, window, cx),
+                })
+            })
+            .unwrap();
+        live.text()
+    };
+    assert_eq!(go(false), "som|e words a\n\n# B\n\nend\n");
+    assert_eq!(go(true), "some words a\n\n|# B\n\nend\n");
 }
 
 /// The open file's unsaved text is searched, not what is on disk.

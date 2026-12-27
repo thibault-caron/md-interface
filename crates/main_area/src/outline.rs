@@ -148,9 +148,13 @@ impl MainArea {
         tab.parse.read(|p| p.heading_ix_at(offset))
     }
 
-    /// Shows byte `offset` of the active document: Source puts the cursor
-    /// there, the Preview scrolls to its block, Live does both.
-    pub fn reveal(&mut self, mut offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Shows the heading that the outline has at `offset`.
+    pub fn reveal_heading(
+        &mut self,
+        mut offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -163,6 +167,15 @@ impl MainArea {
         {
             offset = start;
         }
+        self.reveal(offset, window, cx);
+    }
+
+    /// Shows byte `offset` of the active document: Source puts the cursor
+    /// there, the Preview scrolls to its block, Live does both.
+    pub fn reveal(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
         match tab.mode {
             ViewMode::Source => {
                 let editor = tab.document.editor.clone();

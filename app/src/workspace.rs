@@ -50,9 +50,9 @@ impl Workspace {
         #[cfg(feature = "search")]
         {
             let texts = main.clone();
-            let unsaved = move |cx: &App| texts.read(cx).unsaved_texts(cx);
+            let open = move |cx: &App| texts.read(cx).open_texts(cx);
             let search =
-                cx.new(|cx| panel_search::SearchPanel::new(root.clone(), unsaved, window, cx));
+                cx.new(|cx| panel_search::SearchPanel::new(root.clone(), open, window, cx));
             subscriptions.push(cx.subscribe_in(
                 &search,
                 window,
@@ -174,7 +174,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.main
-            .update(cx, |main, cx| main.reveal(event.0, window, cx));
+            .update(cx, |main, cx| main.reveal_heading(event.0, window, cx));
     }
 
     /// Quits the app, after asking to save unsaved files (if any).

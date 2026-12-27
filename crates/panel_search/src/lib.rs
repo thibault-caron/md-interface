@@ -34,8 +34,8 @@ const DEBOUNCE: Duration = Duration::from_millis(150);
 /// Shorter searches would list nearly every file.
 const MIN_CHARS: usize = 2;
 
-/// The texts of the open files with unsaved changes.
-type Unsaved = Box<dyn Fn(&App) -> Vec<(PathBuf, Rope)>>;
+/// The texts of the open files.
+type OpenTexts = Box<dyn Fn(&App) -> Vec<(PathBuf, Rope)>>;
 
 /// A row of the list, by index in the results.
 #[derive(Clone, Copy)]
@@ -47,7 +47,7 @@ enum Row {
 pub struct SearchPanel {
     root: PathBuf,
     input: Entity<InputState>,
-    unsaved: Unsaved,
+    open: OpenTexts,
     /// `None`: nothing searched.
     results: Option<Results>,
     rows: Vec<Row>,
@@ -74,10 +74,10 @@ impl Drop for Running {
 impl EventEmitter<OpenMatch> for SearchPanel {}
 
 impl SearchPanel {
-    /// `unsaved` gives the open files' texts that differ from the disk.
+    /// `open` gives the open files' texts: those on disk may differ.
     pub fn new(
         root: PathBuf,
-        unsaved: impl Fn(&App) -> Vec<(PathBuf, Rope)> + 'static,
+        open: impl Fn(&App) -> Vec<(PathBuf, Rope)> + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -91,7 +91,7 @@ impl SearchPanel {
         Self {
             root,
             input,
-            unsaved: Box::new(unsaved),
+            open: Box::new(open),
             results: None,
             rows: Vec::new(),
             selected: 0,
@@ -118,17 +118,17 @@ impl SearchPanel {
         let cancel = cancelled.clone();
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let Ok((root, unsaved)) =
-                this.read_with(cx, |this, cx| (this.root.clone(), (this.unsaved)(cx)))
+            let Ok((root, open)) =
+                this.read_with(cx, |this, cx| (this.root.clone(), (this.open)(cx)))
             else {
                 return;
             };
             let search = cx.background_spawn(async move {
-                let unsaved: HashMap<PathBuf, String> = unsaved
+                let open: HashMap<PathBuf, String> = open
                     .into_iter()
                     .map(|(path, text)| (path, text.to_string()))
                     .collect();
-                mdi_search::search(&root, &query, &unsaved, &cancel)
+                mdi_search::search(&root, &query, &open, &cancel)
             });
             let results = search.await;
             this.update(cx, |this, cx| {

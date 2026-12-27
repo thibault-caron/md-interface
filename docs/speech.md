@@ -13,7 +13,7 @@ the user's installed programs are reused.
 - New crate `crates/speech` (`mdi_speech`, no GPUI): finds engines, runs
   them, plays and records sound. Cargo feature `speech` of `app`.
 - `main_area` depends on no engine: `app` passes it text to insert, and
-  takes from it the text to read (as `panel_search` gets unsaved texts).
+  takes from it the text to read (as `panel_search` gets the open texts).
 - Sound: `cpal` (Apache-2.0) for speakers and microphone, on Linux and
   Windows. A new dependency; on Linux it needs ALSA's headers to build.
 - Settings: `"speech": { "tts": "auto", "stt": "auto", "voice": "",

@@ -226,9 +226,11 @@ impl MainArea {
         }
     }
 
-    /// The texts of the files with unsaved changes (cloning a rope is cheap).
-    pub fn unsaved_texts(&self, cx: &App) -> Vec<(PathBuf, Rope)> {
-        let tabs = self.tabs.iter().filter(|t| t.document.dirty);
+    /// The texts of the open files (cloning a rope is cheap). Not only those
+    /// with unsaved changes: another program may have changed the file, and a
+    /// search result opens in the text of the tab.
+    pub fn open_texts(&self, cx: &App) -> Vec<(PathBuf, Rope)> {
+        let tabs = self.tabs.iter();
         tabs.map(|t| {
             let text = t.document.editor.read(cx).text().clone();
             (t.document.path.clone(), text)

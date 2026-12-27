@@ -328,7 +328,7 @@ book split by chapter) aren't found: footnotes belong to their file. Try it: `sa
 `Ctrl+Shift+F`, left dock: the files
 that have every word typed, in any order, in their text or their path,
 with the matching lines. Ignores case and accents (`ete` finds `Été`,
-`coeur` finds `cœur`). `"a phrase"` stays whole, `-word` leaves files
+`coeur` finds `cœur`; not Vietnamese letters, nor `ss` for `ß`). `"a phrase"` stays whole, `-word` leaves files
 out, `path:notes` / `-path:old` filter on the path (`path:.md`: by
 extension). From 2 characters.
 
@@ -340,8 +340,9 @@ extension). From 2 characters.
   selected in Source, scrolled to (not highlighted) in the Preview.
   `Escape` hides the panel.
 - Skips what `.gitignore` lists, hidden files, `target`,
-  `node_modules`, binary files, files not in UTF-8 or over 64 MB. Unsaved
-  changes of open files are searched.
+  `node_modules`, symbolic links, binary files, files not in UTF-8 or over
+  64 MB. A `.gitignore` above the folder counts only in the same git
+  repository. Open files are searched as in their tab, unsaved changes too.
 - No index: files are read at each search, 150 ms after typing stops,
   and again when the field gets the keyboard; results don't follow
   edits made since. 10,000 notes (79 MB): 40-70 ms.

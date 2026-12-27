@@ -107,9 +107,15 @@ struct Line {
 fn matching_lines(text: &str, terms: &[Regex]) -> Vec<Line> {
     let bytes = text.as_bytes();
     let mut hits: Vec<(Range<usize>, usize)> = Vec::new();
+    // The words with more matches than read, and where the last one is.
+    let mut cut: Vec<(usize, usize)> = Vec::new();
     for (ix, term) in terms.iter().enumerate() {
+        let before = hits.len();
         let found = term.find_iter(bytes).take(MAX_HITS);
         hits.extend(found.map(|m| (m.range(), ix.min(63))));
+        if hits.len() - before == MAX_HITS {
+            cut.push((ix, hits[hits.len() - 1].0.end));
+        }
     }
     hits.sort_unstable_by_key(|(range, _)| (range.start, range.end));
 
@@ -133,6 +139,21 @@ fn matching_lines(text: &str, terms: &[Regex]) -> Vec<Line> {
         let line = lines.last_mut().unwrap();
         line.hits.push(hit);
         line.words |= 1 << word;
+    }
+    // Further on, those words are looked for only next to the others.
+    for (ix, end) in cut {
+        let from = lines.partition_point(|line| line.range.end <= end);
+        for line in &mut lines[from..] {
+            let start = line.range.start.max(end);
+            let found = terms[ix].find_iter(&bytes[start..line.range.end]);
+            let before = line.hits.len();
+            line.hits
+                .extend(found.map(|m| start + m.start()..start + m.end()));
+            if line.hits.len() > before {
+                line.words |= 1 << ix.min(63);
+                line.hits.sort_unstable_by_key(|hit| (hit.start, hit.end));
+            }
+        }
     }
     lines
 }

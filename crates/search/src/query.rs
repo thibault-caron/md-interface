@@ -55,10 +55,12 @@ fn strip<'a>(text: &'a str, prefix: &str) -> (bool, &'a str) {
 }
 
 fn matcher(text: &str) -> Option<Regex> {
-    if text.is_empty() {
+    let pattern = pattern(text);
+    // Also of accents alone: it would match everywhere.
+    if pattern.is_empty() {
         return None;
     }
-    RegexBuilder::new(&pattern(text))
+    RegexBuilder::new(&pattern)
         .case_insensitive(true)
         .build()
         .ok()
@@ -72,7 +74,7 @@ const FORMS: &[&str] = &[
     "dďđ",
     "eèéêëēėęě",
     "gğ",
-    "iìíîïīįı",
+    "iìíîïīįıİ",
     "lłľ",
     "nñńň",
     "oòóôõöøōő",
@@ -93,8 +95,9 @@ fn pattern(text: &str) -> String {
     let mut out = String::new();
     let mut chars = text
         .chars()
-        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        // First: `İ` gives an `i` and an accent.
         .flat_map(char::to_lowercase)
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .peekable();
     while let Some(c) = chars.next() {
         // `cœur` and `coeur` find each other.
@@ -161,6 +164,9 @@ mod tests {
             ("l'ete", "l’été"),
             ("a b", "a\u{a0} b"),
             ("c++ (x)", "C++ (x)"),
+            ("İstanbul", "İstanbul"),
+            ("istanbul", "İSTANBUL"),
+            ("İstanbul", "istanbul"),
         ] {
             assert!(finds(query, text), "{query:?} in {text:?}");
         }
@@ -173,8 +179,9 @@ mod tests {
         let q = Query::parse(r#"one "two three" -four path:notes -path:"old x" - "open"#);
         let counts = [&q.terms, &q.excluded, &q.path, &q.path_excluded].map(Vec::len);
         assert_eq!(counts, [4, 1, 1, 1]);
-        for empty in ["", "  ", "\"\"", "-word", "path:x"] {
+        for empty in ["", "  ", "\"\"", "-word", "path:x", "\u{301}"] {
             assert!(Query::parse(empty).is_empty(), "{empty:?}");
         }
+        assert!(Query::parse("a -\u{301}").excluded.is_empty());
     }
 }
