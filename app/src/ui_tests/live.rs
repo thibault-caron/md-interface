@@ -393,6 +393,93 @@ fn table_rows_and_columns(cx: &mut TestAppContext) {
     }
 }
 
+/// The `+` next to a table: a row below the one clicked, a column at the
+/// right of the one clicked, wherever the cursor was.
+#[gpui_kit::test]
+fn live_table_buttons(cx: &mut TestAppContext) {
+    /// With the mouse at this part of the table's width and height, clicks
+    /// the button, if it is there.
+    fn click(live: &mut LiveMode, at: (f32, f32), button: &'static str) -> bool {
+        let redraw = |live: &mut LiveMode| {
+            live.cx
+                .update_window(live.window.into(), |_, window, _| window.refresh())
+                .unwrap();
+            live.draw();
+        };
+        redraw(live);
+        let table = if button.contains("-0-") {
+            "table-0"
+        } else {
+            "table-1"
+        };
+        let mut cx = gpui_kit::VisualTestContext::from_window(live.window.into(), live.cx);
+        let table = cx.debug_bounds(table).unwrap();
+        let mouse =
+            table.origin + gpui_kit::point(table.size.width * at.0, table.size.height * at.1);
+        cx.simulate_mouse_move(mouse, None, gpui_kit::Modifiers::none());
+        redraw(live);
+        let mut cx = gpui_kit::VisualTestContext::from_window(live.window.into(), live.cx);
+        let Some(at) = cx.debug_bounds(button) else {
+            return false;
+        };
+        // It stays while the mouse goes to it.
+        cx.simulate_mouse_move(at.center(), None, gpui_kit::Modifiers::none());
+        redraw(live);
+        let mut cx = gpui_kit::VisualTestContext::from_window(live.window.into(), live.cx);
+        assert_eq!(cx.debug_bounds(button), Some(at));
+        cx.simulate_click(at.center(), gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+        true
+    }
+    let text = "x\n\n|     | **b** |\n| --- | ----- |\n| `c` | d     |\n| e   | f     |\n";
+    let mut live = LiveMode::new(text, cx);
+    // With something selected, which stays.
+    live.keys("shift-right");
+    assert!(click(&mut live, (0.7, 0.5), "add-row-1-2"));
+    let row = text.replace("| e ", "|     |       |\n| e ");
+    assert_eq!(live.typed("n"), row.replace("|     |  ", "| n|    |  "));
+    // Two undo steps: the letter, the row.
+    assert_eq!(live.keys("ctrl-z ctrl-z").len(), text.len() + 1);
+    // The title row's: the first one of the body.
+    assert!(click(&mut live, (0.7, 0.1), "add-row-1-0"));
+    assert!(live.typed("n").contains("-- |\n| n|    |       |\n| `c` |"));
+    live.keys("ctrl-z ctrl-z");
+    // A column after one with no title; after the last one.
+    assert!(click(&mut live, (0.2, 0.9), "add-column-1-0"));
+    let new = live.typed("n");
+    assert!(new.contains("|     | n|    | **b** |\n"), "{new:?}");
+    live.keys("ctrl-z ctrl-z");
+    assert!(click(&mut live, (0.9, 0.1), "add-column-1-1"));
+    let new = live.typed("n");
+    assert!(new.contains("| **b** | n|    |\n"), "{new:?}");
+    // Not when it can't be edited: locked, in the Preview.
+    live.keys("ctrl-shift-l");
+    assert!(!click(&mut live, (0.7, 0.1), "add-row-1-0"));
+    live.keys("ctrl-shift-l");
+    assert!(click(&mut live, (0.7, 0.1), "add-row-1-0"));
+    live.keys("ctrl-1");
+    assert!(!click(&mut live, (0.7, 0.1), "add-row-1-0"));
+
+    // Where the table commands do nothing: in a quote, after a `-`.
+    let table = |first: &str, next: &str| format!("{first}| a |\n{next}|---|\n{next}| b |\n");
+    for (text, block, there) in [
+        (table("- x\n\n  ", "  "), 1, true),
+        (table("> ", "> "), 0, false),
+        (table("- ", "  "), 1, false),
+    ] {
+        let mut live = LiveMode::new(&text, live.cx);
+        let button = if block == 1 {
+            "add-row-1-1"
+        } else {
+            "add-row-0-1"
+        };
+        assert_eq!(click(&mut live, (0.5, 0.8), button), there, "{text:?}");
+        if there {
+            assert!(live.typed("n").contains("  | b   |\n  | n|    |\n"));
+        }
+    }
+}
+
 /// More rows than the other commands look at: all of them change.
 #[gpui_kit::test]
 fn a_column_in_a_long_table(cx: &mut TestAppContext) {

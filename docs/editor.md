@@ -236,6 +236,11 @@ Its parts:
     The latter have no row before that: moves find them by block
     (`place_beside`), and a selection skips them.
 
+- The `+` buttons of a table are made only for the cell under the mouse
+  (`MarkdownView::over`): on each row, 1000 rows drew 50% slower. A click
+  places the cursor, then sends `PreviewEvent::TableEdited` for the host's
+  `edit_table`.
+
 - Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
   of a selection, with the delimiters, fence or table header it cuts off;
   `pasted` drops a marker the line already has.

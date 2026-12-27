@@ -44,6 +44,7 @@ impl MainArea {
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
             PreviewEvent::LinkClicked(url) => this.open_link(url, window, cx),
             PreviewEvent::Moved => this.update_section(cx),
+            PreviewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
             PreviewEvent::CursorPlaced(hidden) => {
                 if let Some(editor) = this.active_editor() {
                     let text = editor.read(cx).text();

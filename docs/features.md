@@ -89,6 +89,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   empty item or quote line: out of it), in a table goes a row down;
   `Shift+Enter` breaks the line; `Tab` as in Source for lists and tables,
   four spaces in code. `|` typed in a cell is escaped; a cell its row does not have is added.
+  With the mouse over a table, a `+` at the left of the row adds one below,
+  and a `+` above the column adds one at its right (`Alt+T`, then an arrow, for
+  the other sides); not for a table in a quote or on a list marker's line.
   A rule and an image without a caption show their markup (`---`,
   `![](a.png)`) when the cursor is there, by an arrow, a click or `Backspace`
   after them; a selection that goes over one deletes it whole.

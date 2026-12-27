@@ -40,7 +40,7 @@
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list
    continuation on `Enter`, `Tab`/`Shift+Tab` on list items, renumbering
-   ordered lists, table format and cell navigation, add and delete rows and columns (`+` buttons on hover in Live: not yet), TOC, insert a footnote (`Ctrl+Alt+F`) *(done)*. Then: code review checkpoint
+   ordered lists, table format and cell navigation, add and delete rows and columns (also with `+` buttons on hover in Live), TOC, insert a footnote (`Ctrl+Alt+F`) *(done)*. Then: code review checkpoint
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** own markdownlint-compatible rules by default,
    rumdl as an external program when installed and enabled

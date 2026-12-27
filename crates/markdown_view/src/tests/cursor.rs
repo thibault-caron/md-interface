@@ -34,7 +34,7 @@ fn live<'a>(
                 view.update(cx, |view, cx| view.set_cursor(Some(at), cx))
             }
             PreviewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
-            PreviewEvent::Moved => {}
+            PreviewEvent::Moved | PreviewEvent::TableEdited(_) => {}
         })
         .detach();
     });

@@ -7,7 +7,7 @@
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Parsed, Reveal, Side, Undrawn, selection::TextPos};
+use mdi_markdown::{Parsed, Reveal, Side, Undrawn, commands::TableEdit, selection::TextPos};
 
 use crate::doc::Source;
 use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
@@ -693,6 +693,21 @@ impl MarkdownView {
                 .contains('\n');
             (end > hidden.start && (at_end || end == near) && on_line).then_some(end)
         })
+    }
+
+    /// A `+` next to the table's cell at `pos` was clicked.
+    pub(crate) fn table_clicked(
+        &mut self,
+        pos: TextPos,
+        edit: TableEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        self.unselect(cx);
+        self.goal_x = None;
+        self.put_cursor(Caret::at(pos), cx);
+        cx.emit(PreviewEvent::TableEdited(edit));
     }
 
     /// The cursor goes to the moving end of the selection the mouse made:

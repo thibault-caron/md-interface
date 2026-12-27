@@ -6,9 +6,9 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_markdown::Undrawn;
 use mdi_markdown::model::{Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table};
 use mdi_markdown::selection::{TextPos, selected_range};
+use mdi_markdown::{BlockRef, TextSource, Undrawn, commands::TableEdit};
 
 use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
@@ -57,6 +57,8 @@ impl Render for MarkdownView {
                     .then(|| empty_lines(gap, lines, at, style.cursor, &painted, &this))
             }
         };
+        let source = self.live_source();
+        let over = self.over;
         let no_block = (self.folds.rows() == 0).then(|| lines(0)).flatten();
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
@@ -96,6 +98,10 @@ impl Render for MarkdownView {
                 },
                 images: shown,
                 live,
+                over: over.filter(|o| o.block == ix).map(|o| o.cell).filter(|_| {
+                    let source = source.as_ref();
+                    source.is_some_and(|s| takes_rows(&block, &**s))
+                }),
                 composed,
                 section: folds.is_open(ix),
             };
@@ -135,11 +141,16 @@ impl Render for MarkdownView {
                 })
                 .on_mouse_move({
                     let this = this.clone();
+                    let is_table = matches!(block.kind, BlockKind::Table(_));
                     move |event, _, cx| {
                         let pressed = event.pressed_button == Some(MouseButton::Left);
                         let pos = hit(ix, &layouts, event.position);
-                        this.update(cx, |this, cx| this.mouse_drag(pos, pressed, cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.mouse_drag(pos, pressed, cx);
+                            let over = is_table && live && !pressed;
+                            this.mouse_over(over.then_some(pos.pos), cx);
+                        })
+                        .ok();
                     }
                 })
                 .child(
@@ -215,6 +226,12 @@ impl Render for MarkdownView {
                     .inset_0()
                     .child(Scrollbar::vertical(&list_state)),
             )
+            .id("markdown")
+            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                if !inside {
+                    this.mouse_over(None, cx);
+                }
+            }))
     }
 }
 
@@ -347,6 +364,8 @@ struct Texts<'a> {
     images: Vec<Shown>,
     /// With a cursor (Live mode).
     live: bool,
+    /// For a table that rows can be added to: the cell under the mouse.
+    over: Option<usize>,
     /// The text an input method is composing: underlined.
     composed: Option<(TextPos, TextPos)>,
 }
@@ -554,6 +573,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         tail: (0, 0),
         images: Vec::new(),
         live: false,
+        over: None,
         composed: None,
         section: None,
     };
@@ -948,6 +968,9 @@ fn alt_or_src(image: &Image) -> String {
 
 fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
     let p = t.p;
+    // The row and column under the mouse.
+    let columns = table.rows.first().map_or(1, |row| row.len().max(1));
+    let over = t.over.map(|cell| (cell / columns, cell % columns));
     let align = |col: usize| table.aligns.get(col).copied().unwrap_or(Align::None);
     let mut rows = Vec::with_capacity(table.rows.len());
     for (row_ix, row) in table.rows.iter().enumerate() {
@@ -971,11 +994,21 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
                 TextAlign::Right => d.flex().justify_end().text_right(),
                 TextAlign::Left => d,
             };
-            cells.push(d.child(div().min_w_0().child(t.styled(cell))));
+            let add = (row_ix == 0 && over.is_some_and(|(_, c)| c == col))
+                .then(|| add_button(t.cell, TableEdit::ColumnRight, t));
+            let d = d.child(div().min_w_0().child(t.styled(cell)));
+            cells.push(match add {
+                Some(add) => d.relative().child(add),
+                None => d,
+            });
         }
+        let add = over
+            .is_some_and(|(r, _)| r == row_ix)
+            .then(|| add_button(t.cell - row.len(), TableEdit::RowBelow, t));
         rows.push(
             div()
                 .flex()
+                .when_some(add, |d, add| d.relative().child(add))
                 .when(row_ix > 0, |d| d.border_t_1().border_color(p.border))
                 .when(row_ix == 0, |d| {
                     d.font_weight(FontWeight::BOLD)
@@ -984,7 +1017,9 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
                 .children(cells),
         );
     }
+    let block = t.block;
     div()
+        .debug_selector(move || format!("table-{block}"))
         .mb_3()
         .flex()
         .flex_col()
@@ -992,6 +1027,63 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
         .border_color(p.border)
         .children(rows)
         .into_any_element()
+}
+
+/// Whether the table commands can change `block`: a table not in a quote,
+/// nor on the line of a list marker.
+fn takes_rows(block: &BlockRef, source: &dyn TextSource) -> bool {
+    let mut before = (0..block.range.start).rev().map_while(|i| source.byte(i));
+    matches!(block.kind, BlockKind::Table(_))
+        && block.quote == 0
+        && before
+            .find(|b| !matches!(b, b' ' | b'\t'))
+            .is_none_or(|b| b == b'\n')
+}
+
+/// A `+` outside the table: at the left of a row, on its lower border, or
+/// above a column, on its right border. `cell`: the first one there. Only for
+/// the row and column under the mouse: on all, a big table draws slower.
+fn add_button(cell: usize, edit: TableEdit, t: &Texts) -> impl IntoElement + use<> {
+    let (this, block, p) = (t.this.clone(), t.block, t.p);
+    let row = edit == TableEdit::RowBelow;
+    let name = if row { "add-row" } else { "add-column" };
+    let size = px(14.);
+    // It touches the table: the mouse goes from one to the other.
+    let place = match row {
+        true => div().left(px(-22.)).bottom(px(-8.)).w(px(22.)).h(px(16.)),
+        false => div().top(px(-16.)).right(px(-9.)).w(px(18.)).h(px(16.)),
+    };
+    place
+        .id((name, cell))
+        .debug_selector(move || format!("{name}-{block}-{cell}"))
+        .absolute()
+        .flex()
+        .cursor_pointer()
+        // Still on the table, not on what is beside it.
+        .on_mouse_move(|_, _, cx| cx.stop_propagation())
+        // The cursor stays where it is until the click.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            this.update(cx, |this, cx| {
+                this.table_clicked(TextPos::new(block, cell, 0), edit, window, cx)
+            })
+            .ok();
+        })
+        .child(
+            div()
+                .size(size)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(p.border)
+                .text_color(p.text)
+                .text_size(px(12.))
+                .line_height(size)
+                .font_weight(FontWeight::NORMAL)
+                .child("+"),
+        )
 }
 
 fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {

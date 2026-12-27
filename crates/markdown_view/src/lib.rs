@@ -41,7 +41,7 @@ use std::{
 };
 
 use gpui_kit::*;
-use mdi_markdown::{Splice, Undrawn};
+use mdi_markdown::{Splice, Undrawn, commands::TableEdit};
 use mdi_markdown::{model::BlockKind, selection::TextPos};
 
 pub use cursor::cursor_in;
@@ -160,6 +160,9 @@ pub enum PreviewEvent {
     /// there between them; [`cursor_in`] picks one. Only with a cursor
     /// ([`MarkdownView::set_cursor`]), which the host then moves.
     CursorPlaced(Range<usize>),
+    /// A `+` next to a table was clicked: the host makes this change to the
+    /// table at the cursor, just placed.
+    TableEdited(TableEdit),
 }
 
 /// The preview of one document: parsed blocks, scroll and selection.
@@ -190,6 +193,8 @@ pub struct MarkdownView {
     reveal: u8,
     /// See [`Self::set_composed`].
     composed: Option<Range<usize>>,
+    /// The table cell under the mouse (Live mode); its byte does not count.
+    over: Option<TextPos>,
     /// Where the word last clicked starts in the source (Live mode).
     clicked: Option<usize>,
     rows: cursor::Rows,
@@ -244,6 +249,7 @@ impl MarkdownView {
             unfinished: None,
             reveal: 0,
             composed: None,
+            over: None,
             clicked: None,
             rows: Default::default(),
             dragging: false,
@@ -552,6 +558,15 @@ impl MarkdownView {
         });
         self.cursor_to_selection(caret, cx);
         cx.notify();
+    }
+
+    /// The mouse is over this table cell, or no table: for the `+` buttons.
+    fn mouse_over(&mut self, cell: Option<TextPos>, cx: &mut Context<Self>) {
+        let cell = cell.map(|pos| TextPos { offset: 0, ..pos });
+        if self.over != cell {
+            self.over = cell;
+            cx.notify();
+        }
     }
 
     /// Mouse moved over the text.
