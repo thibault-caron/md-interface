@@ -40,10 +40,15 @@ first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   and search land right; the wrap pauses while the window is hidden.
   Work notes live in the gpui-kit clone, `docs/issue-4911/`.
 
-- **A font size change still re-wraps every line on the UI thread** (3.2 s
+- **A font size change re-wrapped every line on the UI thread** (3.2 s
   per zoom step on 1.4 MB of prose, dev build): `TextWrapper::set_font`,
-  left out of #4920 on purpose. To propose: keep the old rows as estimates
-  and mark them stale, as `begin_wrap_width` does. Not reported yet.
+  left out of #4920 on purpose. Reported by us as #5224 (2026-12-26),
+  fixed by our #5230 (merged 2026-12-27, not in a release yet: 1.1.0
+  doesn't have it). The lines on screen wrap in the same frame, the rest
+  under the per-frame budget, and the text at the top stays in place.
+  Tried in mdi (dev, 1.4 MB): 14-20 ms per zoom step instead of ~3.2 s,
+  measured before the last review fixes. Work notes:
+  `docs/issue-font-resize/` in the gpui-kit clone.
 
 ## Related issues worth knowing
 

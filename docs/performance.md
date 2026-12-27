@@ -125,6 +125,10 @@ gpui-kit's `TextWrapper::set_font` wraps the whole text in the frame; our
 ([gpui-kit-upstream.md](gpui-kit-upstream.md)). No way round it from the
 app: turning soft wrap off and on wraps at once too.
 
+Fixed upstream by our #5230 (merged 2026-12-27), after 1.1.0. Tried here
+with a local patch: 14-20 ms per zoom step, no memory peak. To do: upgrade
+to the first gpui-kit release that has it, measure again, tick this.
+
 It also shapes everything in one frame: +300 MB of small blocks, freed
 right after but kept by glibc. Now given back by `malloc_trim` once memory
 has grown by 32 MB and settled, looked at every 5 s
