@@ -13,15 +13,13 @@ impl MainArea {
             return;
         };
         let dir = tab.document.path.parent().map(Into::into);
-        let live = tab.mode == ViewMode::LivePreview;
-        let cursor = live.then(|| tab.document.editor.read(cx).cursor());
         let view = self.preview(self.active, window, cx);
         let style = preview_style(cx);
         view.update(cx, |view, cx| {
             view.set_style(style, cx);
             view.set_base_dir(dir, cx);
-            view.set_cursor(cursor, cx);
         });
+        self.update_live_cursor(self.active, cx);
     }
 
     /// The Preview of tab `ix`, made on first use.

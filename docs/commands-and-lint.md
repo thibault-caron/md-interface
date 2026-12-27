@@ -271,5 +271,5 @@ deepest matching context. App-wide bindings use the `Workspace` context, not
 `None`: GPUI counts a context-less binding as matching at the deepest level,
 so it would beat every context-specific one. Elsewhere `Ctrl+B` toggles the dock (also
 `Ctrl+Shift+E`). Check new shortcuts against `Input`'s own bindings
-(`gpui-base` `input/base/state.rs`). Preview and Live will need the same
-context once they edit.
+(`gpui-base` `input/base/state.rs`). Live is in that context too
+(`main_area/src/views/live.rs`), with its own keys in `MarkdownLive`.

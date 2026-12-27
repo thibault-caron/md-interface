@@ -1,11 +1,12 @@
 //! Builds the elements: one list row per block, styled texts with the
 //! selection and clickable links, and mouse handling per row.
 
-use std::{ops::Range, rc::Rc};
+use std::{cell::Cell, ops::Range, rc::Rc};
 
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use mdi_markdown::Undrawn;
 use mdi_markdown::model::{Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table};
 use mdi_markdown::selection::{TextPos, selected_range};
 
@@ -31,7 +32,12 @@ impl Render for MarkdownView {
         let parsed = self.parsed();
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
-        let cursor = self.caret();
+        let undrawn = self.undrawn;
+        let painted = self.painted_cursor.clone();
+        painted.set(None);
+        // On an empty line, that is drawn for it.
+        let on_line = self.cursor.is_some() && matches!(undrawn, Undrawn::Line { .. });
+        let cursor = self.caret().filter(|_| !on_line);
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
         let this = cx.entity().downgrade();
@@ -60,15 +66,26 @@ impl Render for MarkdownView {
                 selection,
                 layouts: Vec::new(),
                 align: TextAlign::Left,
+                spaces: match undrawn {
+                    Undrawn::Spaces { block, count } if block == ix => count,
+                    _ => 0,
+                },
                 images: shown,
                 section: folds.is_open(ix),
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
             let row_layouts = layouts.clone();
-            let cursor = cursor
-                .filter(|c| c.pos.block == ix)
-                .map(|c| cursor_element(c, layouts.clone(), style.cursor));
+            let cursor = cursor.filter(|c| c.pos.block == ix).map(|mut c| {
+                if let Undrawn::Spaces { count, .. } = undrawn {
+                    c.pos.offset += count;
+                }
+                cursor_element(c, layouts.clone(), style.cursor, painted.clone())
+            });
+            let line =
+                |here: bool| (on_line && here).then(|| empty_line(style.cursor, painted.clone()));
+            let above = line(row == 0 && undrawn == Undrawn::Line { below: None });
+            let below = line(undrawn == Undrawn::Line { below: Some(ix) });
             div()
                 .id(ix)
                 .w_full()
@@ -101,7 +118,14 @@ impl Render for MarkdownView {
                             .ok();
                     }
                 })
-                .child(div().w_full().max_w(px(COLUMN_WIDTH)).child(body))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(COLUMN_WIDTH))
+                        .children(above)
+                        .child(body)
+                        .children(below),
+                )
                 .children(cursor)
                 // Prepaints after the texts, which then know where they are.
                 .child({
@@ -140,6 +164,13 @@ impl Render for MarkdownView {
             .on_action(scroll::<ScrollToTop>(Scroll::Top, cx))
             .on_action(scroll::<ScrollToBottom>(Scroll::Bottom, cx))
             .child(items)
+            // No row to draw it in.
+            .when(count == 0 && live, |d| {
+                let line = empty_line(self.style.cursor, self.painted_cursor.clone());
+                let column = div().w_full().max_w(px(COLUMN_WIDTH)).child(line);
+                let row = div().flex().justify_center().px_8().pt_6().child(column);
+                d.child(row.absolute().inset_0())
+            })
             // Prepaints after the list, which then knows where it is.
             .child(
                 canvas(
@@ -182,7 +213,12 @@ thread_local! {
 
 /// The cursor at `caret`, a place in the row whose texts `layouts` are of;
 /// painted after them, once they know where they are.
-fn cursor_element(caret: Caret, layouts: Rc<Vec<Drawn>>, color: Hsla) -> impl IntoElement {
+fn cursor_element(
+    caret: Caret,
+    layouts: Rc<Vec<Drawn>>,
+    color: Hsla,
+    painted: PaintedCursor,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |_, _, window, _| {
@@ -190,15 +226,41 @@ fn cursor_element(caret: Caret, layouts: Rc<Vec<Drawn>>, color: Hsla) -> impl In
             if let Some(layout) = layouts.get(caret.pos.cell)
                 && let Some(at) = caret.origin(layout)
             {
-                let bounds = Bounds::new(at, size(px(CURSOR_WIDTH), layout.line_height()));
-                window.paint_quad(fill(bounds, color));
-                #[cfg(test)]
-                PAINTED_CURSOR.set(Some(bounds));
+                paint_cursor(at, layout.line_height(), color, &painted, window);
             }
         },
     )
     .absolute()
     .size_0()
+}
+
+/// Where the cursor was painted, for the host.
+type PaintedCursor = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+fn paint_cursor(
+    at: Point<Pixels>,
+    height: Pixels,
+    color: Hsla,
+    painted: &PaintedCursor,
+    window: &mut Window,
+) {
+    let bounds = Bounds::new(at, size(px(CURSOR_WIDTH), height));
+    window.paint_quad(fill(bounds, color));
+    painted.set(Some(bounds));
+    #[cfg(test)]
+    PAINTED_CURSOR.set(Some(bounds));
+}
+
+/// The empty line the cursor is on: there is no block for it.
+fn empty_line(color: Hsla, painted: PaintedCursor) -> impl IntoElement {
+    let cursor = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            paint_cursor(bounds.origin, bounds.size.height, color, &painted, window)
+        },
+    );
+    let line = div().relative().child(" ");
+    div().pb_3().child(line.child(cursor.absolute().inset_0()))
 }
 
 /// Which place of block `block` a mouse position points to: the closest
@@ -221,6 +283,8 @@ struct Texts<'a> {
     layouts: Vec<Drawn>,
     /// How the next texts are aligned, for their layouts.
     align: TextAlign,
+    /// Spaces typed at the end of the text, which the parse leaves out.
+    spaces: usize,
     /// For the title of a `<details>` section: whether that is open.
     section: Option<bool>,
     /// For an image block: what to show for each of its images.
@@ -249,10 +313,15 @@ impl Texts<'_> {
             s
         });
         self.cell += 1;
-        let text = StyledText::new(inlines.text.clone()).with_highlights(highlights);
+        let drawn = match self.spaces {
+            0 => inlines.text.clone(),
+            n => format!("{}{}", inlines.text, " ".repeat(n)).into(),
+        };
+        let text = StyledText::new(drawn).with_highlights(highlights);
         self.layouts.push(Drawn {
             layout: text.layout().clone(),
             align: self.align,
+            len: inlines.text.len(),
         });
         if inlines.links.is_empty() {
             return text.into_any_element();
@@ -381,6 +450,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         selection: None,
         layouts: Vec::new(),
         align: TextAlign::Left,
+        spaces: 0,
         images: Vec::new(),
         section: None,
     };

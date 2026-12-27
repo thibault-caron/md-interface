@@ -51,8 +51,7 @@ search, big files) and hooks we need later: diagnostics with hover popups,
 code actions (for "fix this"), range decorations and a highlighter
 interface. It comes with `gpui-kit`, so it costs no extra dependency.
 `Document` owns the `Entity<EditorState>`; every view of the tab reads the
-same one. Live mode still needs its own element (see below), built on the
-same text.
+same one, Live mode too (see below).
 
 Its public API has no "several edits, one undo step" call, so
 `TransactionExt::apply` composes the edits into a single replacement of the span
@@ -196,7 +195,26 @@ Done so far:
   text layouts of the rows on screen (`rows`); what is not on screen is
   scrolled there and the move finished after that frame (`finish_move`).
 
-Next: typing, then the markup shown near the cursor.
+- Typing. The view knows nothing of the editor: the host
+  (`main_area/src/live.rs`, keys in `views/live.rs`) turns keys into edits of
+  the `EditorState`. What to edit is decided by pure functions on the parse
+  (`mdi_markdown`'s `drawn_edit.rs`): `delete_drawn`, `delete_between` (a
+  selection), `enter_drawn`, `write_drawn` (an empty line, a table's cell).
+  They need a parse that matches the text (`SharedParse::current`); while a
+  whole parse runs, typed text goes in as in Source and the other keys wait.
+  - Typed text goes through `LiveInput`, an `InputHandler` that hands it to
+    the editor's own (undo groups, input methods), though the view has the
+    focus.
+  - Undo and redo are not public in gpui-kit: only the editor's element
+    listens to them. `live_replay` has it laid out for one frame, unseen and
+    as large as in Source (else every line wraps again), then sends it the
+    action.
+  - The parse has no trailing spaces nor empty lines: `Parsed::undrawn_at`
+    tells the cursor is there (`Undrawn`), and the view draws them.
+  - The view's selection is given to the editor before a command
+    (`live_selection_to_editor`) and taken back after the edit
+    (`live_edited`, once the parse has followed).
 
-Live mode is a different element from the Source editor, but works on the
-same `EditorState` text, so undo and the dirty flag stay shared.
+Next: the markup shown near the cursor.
+
+Live mode works on the same `EditorState` text as Source, so undo and the dirty flag stay shared.

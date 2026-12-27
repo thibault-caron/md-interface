@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use crate::help;
+use gpui_kit::component::input;
 use main_area::markdown_view::actions as preview;
 use mdi_core::actions::*;
 
@@ -23,6 +24,11 @@ const HELP: &str = crate::help::INPUT_CONTEXT;
 /// The folder search's field.
 #[cfg(feature = "search")]
 const SEARCH: &str = panel_search::INPUT_CONTEXT;
+
+const ENTER: input::Enter = input::Enter {
+    secondary: false,
+    shift: false,
+};
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
@@ -59,7 +65,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-+", IncreaseContentFontSize, Some(WORKSPACE)),
         KeyBinding::new("ctrl--", DecreaseContentFontSize, Some(WORKSPACE)),
         KeyBinding::new("ctrl-0", ResetContentFontSize, Some(WORKSPACE)),
-        // Only in a markdown Source editor: there `MarkdownEditor` is deeper
+        // Only in a markdown Source or Live editor: there `MarkdownEditor` is deeper
         // than `Workspace`, so it wins; elsewhere Ctrl+B toggles the dock.
         KeyBinding::new("ctrl-b", ToggleBold, Some(MARKDOWN)),
         KeyBinding::new("ctrl-i", ToggleItalic, Some(MARKDOWN)),
@@ -132,6 +138,33 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-home", preview::SelectToStart, Some(LIVE)),
         KeyBinding::new("ctrl-end", preview::MoveToEnd, Some(LIVE)),
         KeyBinding::new("ctrl-shift-end", preview::SelectToEnd, Some(LIVE)),
+        KeyBinding::new("backspace", input::Backspace, Some(LIVE)),
+        KeyBinding::new("shift-backspace", input::Backspace, Some(LIVE)),
+        KeyBinding::new("delete", input::Delete, Some(LIVE)),
+        KeyBinding::new(
+            "ctrl-backspace",
+            input::DeleteToPreviousWordStart,
+            Some(LIVE),
+        ),
+        KeyBinding::new("ctrl-delete", input::DeleteToNextWordEnd, Some(LIVE)),
+        KeyBinding::new("enter", ENTER, Some(LIVE)),
+        KeyBinding::new(
+            "shift-enter",
+            input::Enter {
+                shift: true,
+                ..ENTER
+            },
+            Some(LIVE),
+        ),
+        KeyBinding::new("tab", input::IndentInline, Some(LIVE)),
+        KeyBinding::new("shift-tab", input::OutdentInline, Some(LIVE)),
+        KeyBinding::new("ctrl-x", input::Cut, Some(LIVE)),
+        KeyBinding::new("shift-delete", input::Cut, Some(LIVE)),
+        KeyBinding::new("ctrl-v", input::Paste, Some(LIVE)),
+        KeyBinding::new("shift-insert", input::Paste, Some(LIVE)),
+        KeyBinding::new("ctrl-z", input::Undo, Some(LIVE)),
+        KeyBinding::new("ctrl-y", input::Redo, Some(LIVE)),
+        KeyBinding::new("ctrl-shift-z", input::Redo, Some(LIVE)),
         KeyBinding::new("escape", preview::CloseImage, Some(VIEWER)),
         KeyBinding::new("right", preview::NextImage, Some(VIEWER)),
         KeyBinding::new("left", preview::PreviousImage, Some(VIEWER)),

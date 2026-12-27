@@ -7,7 +7,7 @@
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Side, selection::TextPos};
+use mdi_markdown::{Side, Undrawn, selection::TextPos};
 
 use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
 
@@ -18,6 +18,8 @@ use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
 pub(crate) struct Drawn {
     pub(crate) layout: TextLayout,
     pub(crate) align: TextAlign,
+    /// Its bytes, without the spaces typed at its end.
+    pub(crate) len: usize,
 }
 
 impl Drawn {
@@ -108,6 +110,10 @@ impl Caret {
 /// The byte of the text closest to `at`: before or after the character
 /// there, by its middle.
 fn offset_at(layout: &Drawn, at: Point<Pixels>) -> usize {
+    drawn_offset_at(layout, at).min(layout.len)
+}
+
+fn drawn_offset_at(layout: &Drawn, at: Point<Pixels>) -> usize {
     let ix = match layout.index_for_position(at) {
         Ok(ix) => ix,
         Err(closest) => return closest,
@@ -204,11 +210,95 @@ const TRIES: u8 = 3;
 
 impl MarkdownView {
     /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
-    /// no cursor, read-only.
-    pub fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
-        if self.cursor != cursor {
+    /// no cursor, read-only. `undrawn`: what is there if no text is
+    /// (`Parsed::undrawn_at`).
+    pub fn set_cursor(&mut self, cursor: Option<usize>, undrawn: Undrawn, cx: &mut Context<Self>) {
+        if self.cursor != cursor || self.undrawn != undrawn {
             self.cursor = cursor;
+            self.undrawn = undrawn;
             cx.notify();
+        }
+    }
+
+    /// Scrolls the cursor into view, if it is not: after an edit.
+    pub fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
+        self.went_to = None;
+        self.goal_x = None;
+        self.reveal = TRIES;
+        cx.notify();
+    }
+
+    /// Where the cursor is on screen, if it is drawn (for an input method's
+    /// pop-up).
+    pub fn cursor_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.painted_cursor.get()
+    }
+
+    /// Whether what is typed goes in the text: there is a cursor, and no
+    /// image over it.
+    pub fn takes_text(&self) -> bool {
+        self.cursor.is_some() && self.viewer.is_none()
+    }
+
+    /// Selects the text drawn for these source bytes, once the parse of
+    /// their text is shown (after an edit of the host's).
+    pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.to_select = (!range.is_empty()).then_some(range);
+        cx.notify();
+    }
+
+    /// The selection, in reading order, if it is not empty.
+    pub fn selection(&mut self) -> Option<(TextPos, TextPos)> {
+        self.catch_up();
+        self.ordered_selection()
+    }
+
+    /// Unselects: the host deletes or replaces the selected text.
+    pub fn unselect(&mut self, cx: &mut Context<Self>) {
+        self.selection = None;
+        self.to_select = None;
+        cx.notify();
+    }
+
+    /// What [`Self::select`] asked, now that the parse is current.
+    pub(crate) fn select_asked(&mut self) {
+        if let Some(range) = self.to_select.take() {
+            self.selection = self.doc.read(|p| {
+                let place = |at| p.text_pos_at(at).unwrap_or_else(|| p.end_pos());
+                Some((place(range.start), place(range.end)))
+            });
+        }
+    }
+
+    /// The end of the last text of `block`.
+    fn end_of(&self, block: usize) -> Option<TextPos> {
+        self.doc.read(|p| {
+            let cells = p.block(block)?.block.texts().count();
+            Some(
+                p.text_around(TextPos::new(block, cells.checked_sub(1)?, 0))
+                    .1,
+            )
+        })
+    }
+
+    /// From a place with no text, the text to go to: the closest that way.
+    fn text_beside(&self, motion: Motion) -> Option<TextPos> {
+        let forward = match motion {
+            Motion::Char(forward) | Motion::Word(forward) | Motion::Row(forward) => forward,
+            _ => return None,
+        };
+        let folds = self.folds.clone();
+        let shown = |ix| folds.is_shown(ix);
+        match self.undrawn {
+            Undrawn::Line { below: Some(ix) } if forward => {
+                self.doc.read(|p| p.next_block(ix, true, shown))
+            }
+            Undrawn::Line { below: None } if forward => {
+                self.doc.read(|p| p.first_or_last(true, shown))
+            }
+            Undrawn::Line { below: Some(ix) } => self.end_of(ix),
+            Undrawn::Spaces { block, .. } if motion == Motion::Char(false) => self.end_of(block),
+            _ => None,
         }
     }
 
@@ -216,6 +306,15 @@ impl MarkdownView {
     /// the closest place; the end if past the last block.
     pub(crate) fn caret(&self) -> Option<Caret> {
         let cursor = self.cursor?;
+        // The end of the text above, or that the spaces are after.
+        let above = match self.undrawn {
+            Undrawn::Line { below } => below,
+            Undrawn::Spaces { block, .. } => Some(block),
+            Undrawn::None => None,
+        };
+        if let Some(end) = above.and_then(|block| self.end_of(block)) {
+            return Some(Caret::at(end));
+        }
         if let Some(Placed { hidden, caret }) = &self.placed
             && (hidden.start..=hidden.end).contains(&cursor)
         {
@@ -239,6 +338,7 @@ impl MarkdownView {
         if let Some(hidden) = hidden {
             // Right away: another key may come before the host's answer.
             self.cursor = Some(hidden.start);
+            self.undrawn = Undrawn::None;
             self.placed = Some(Placed {
                 hidden: hidden.clone(),
                 caret,
@@ -258,11 +358,23 @@ impl MarkdownView {
     }
 
     pub(crate) fn move_cursor(&mut self, motion: Motion, extend: bool, cx: &mut Context<Self>) {
+        // An edit may not be drawn yet.
+        self.catch_up();
         // An image covers the document.
         let Some(caret) = self.caret().filter(|_| self.viewer.is_none()) else {
             return;
         };
         self.unfinished = None;
+        if self.undrawn != Undrawn::None {
+            if let Some(to) = self.text_beside(motion) {
+                return self.moved(Caret::at(to), extend, cx);
+            }
+            // On an empty line, nothing further that way.
+            let line = matches!(self.undrawn, Undrawn::Line { .. });
+            if line && !matches!(motion, Motion::Page(_) | Motion::DocEdge(_)) {
+                return;
+            }
+        }
         if !matches!(motion, Motion::Row(_) | Motion::Page(_)) {
             self.goal_x = None;
         }
@@ -455,9 +567,15 @@ impl MarkdownView {
             return;
         };
         let view = self.list.viewport_bounds();
-        let placed = self
-            .layout_of(caret.pos)
-            .and_then(|l| Some((caret.origin(&l)?.y, l.line_height())));
+        let placed = self.layout_of(caret.pos).and_then(|l| {
+            let height = l.line_height();
+            let lines = match self.undrawn {
+                // The empty line, below the text.
+                Undrawn::Line { below: Some(_) } => 2.5,
+                _ => 1.,
+            };
+            Some((caret.origin(&l)?.y, height * lines))
+        });
         if let Some((top, height)) = placed {
             self.reveal = 0;
             let above = view.top() - top;

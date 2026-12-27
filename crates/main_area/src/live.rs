@@ -1,0 +1,487 @@
+//! Editing in Live mode. The Source editor owns the text, the cursor and
+//! undo; here the keys act on what the view draws: the edits come from
+//! `mdi_markdown` (`drawn_edit.rs`), and typed text and input methods go to
+//! the editor, as if it had the focus ([`LiveInput`]).
+
+use gpui_kit::component::input::{Redo, Undo};
+use mdi_core::Edit;
+use mdi_markdown::{DrawnEdit, Parsed, Side, Undrawn, selection::TextPos};
+
+use super::*;
+use crate::rope_text::RopeText;
+
+/// What `Tab` writes in a code block.
+const CODE_INDENT: &str = "    ";
+
+/// The active tab in Live mode, as a key finds it.
+struct Live {
+    editor: Entity<EditorState>,
+    source: RopeText,
+    parsed: Parsed,
+    /// The editor's cursor, and its place in the drawn text.
+    cursor: usize,
+    pos: TextPos,
+    undrawn: Undrawn,
+    /// In reading order, not empty.
+    selection: Option<(TextPos, TextPos)>,
+}
+
+impl Live {
+    /// Deletes the selection, `text` in its place.
+    fn replace_selection(&self, text: &str) -> Option<Transaction> {
+        let (a, b) = self.selection?;
+        let source = &self.source;
+        let ranges = self
+            .parsed
+            .delete_between(a, b, !text.is_empty(), source)
+            .into_iter();
+        let mut edits: Vec<Edit> = ranges.map(|r| Edit::new(r, "")).collect();
+        let first = edits.first_mut()?;
+        let start = first.range.start;
+        let written = self
+            .parsed
+            .write_drawn((a, start), Undrawn::None, text, source);
+        let text = written.map_or(text.to_string(), |(text, _)| text);
+        let cursor = start + text.len();
+        first.text = text;
+        Some(Transaction::new(edits).with_selection(cursor..cursor))
+    }
+}
+
+fn insert(at: usize, text: String, cursor: usize) -> Transaction {
+    let cursor = at + cursor;
+    Transaction::new(vec![Edit::new(at..at, text)]).with_selection(cursor..cursor)
+}
+
+impl MainArea {
+    /// The view of the active tab, if it is in Live mode and takes text (no
+    /// image is open over it).
+    fn live_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
+        let tab = self.tabs.get(self.active)?;
+        let view = &tab.preview.as_ref()?.view;
+        let live = tab.mode == ViewMode::LivePreview && view.read(cx).takes_text();
+        live.then(|| view.clone())
+    }
+
+    /// What takes the text typed in Live mode, which is drawn in `bounds`;
+    /// `None` if none is taken.
+    pub fn live_input(&self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) -> Option<LiveInput> {
+        let view = self.live_view(cx)?;
+        let editor = self.active_editor()?.clone();
+        Some(LiveInput {
+            inner: ElementInputHandler::new(bounds, editor.clone()),
+            main: cx.entity(),
+            view,
+            editor,
+        })
+    }
+
+    /// `None` too while the parse is behind the text (a whole parse runs):
+    /// the places drawn are not those of the text.
+    fn live(&self, cx: &mut Context<Self>) -> Option<Live> {
+        let view = self.live_view(cx)?;
+        let tab = self.tabs.get(self.active)?;
+        let parsed = tab.parse.current()?;
+        let editor = tab.document.editor.clone();
+        let (cursor, source) = {
+            let state = editor.read(cx);
+            (state.cursor(), RopeText(state.text().clone()))
+        };
+        Some(Live {
+            pos: parsed
+                .text_pos_at(cursor)
+                .unwrap_or_else(|| parsed.end_pos()),
+            undrawn: parsed.undrawn_at(cursor, &source),
+            selection: view.update(cx, |view, _| view.selection()),
+            editor,
+            source,
+            parsed,
+            cursor,
+        })
+    }
+
+    /// Gives tab `ix`'s Live view the editor's cursor; no cursor in the
+    /// Preview.
+    pub(crate) fn update_live_cursor(&self, ix: usize, cx: &mut Context<Self>) {
+        let tab = &self.tabs[ix];
+        let Some(preview) = &tab.preview else {
+            return;
+        };
+        let live = tab.mode == ViewMode::LivePreview;
+        let state = tab.document.editor.read(cx);
+        let cursor = live.then(|| state.cursor());
+        let undrawn = cursor.and_then(|cursor| {
+            let source = RopeText(state.text().clone());
+            Some(tab.parse.current()?.undrawn_at(cursor, &source))
+        });
+        preview.view.update(cx, |view, cx| {
+            view.set_cursor(cursor, undrawn.unwrap_or_default(), cx)
+        });
+    }
+
+    /// Before an edit of the editor's own: no selection but Live's, which
+    /// may differ (undo selects, Source has several cursors).
+    fn drop_editor_selection(&self, cx: &mut Context<Self>) {
+        if let Some(editor) = self.active_editor().cloned() {
+            editor.update(cx, |state, cx| {
+                let cursor = state.cursor();
+                if !state.is_composing()
+                    && (state.selections().len() > 1 || !state.selected_range().is_empty())
+                {
+                    state.set_selected_range(cursor..cursor, cx);
+                }
+            });
+        }
+    }
+
+    /// Before a command on the source (bold, lists...): the editor selects
+    /// what Live does. False: the command must not run.
+    pub(crate) fn live_selection_to_editor(&self, cx: &mut Context<Self>) -> bool {
+        let in_live = |t: &TabItem| t.mode == ViewMode::LivePreview;
+        if !self.tabs.get(self.active).is_some_and(in_live) {
+            return true;
+        }
+        if self.live_view(cx).is_none() {
+            return false;
+        }
+        self.drop_editor_selection(cx);
+        if let Some(live) = self.live(cx)
+            && let Some((a, b)) = live.selection
+            && let Some(start) = live.parsed.source_of(a, Side::After)
+            && let Some(end) = live.parsed.source_of(b, Side::Before)
+        {
+            live.editor.update(cx, |state, cx| {
+                state.set_selected_range(start..end.max(start), cx)
+            });
+        }
+        true
+    }
+
+    /// After an edit, Live shows the cursor, and what the editor selects.
+    pub(crate) fn live_edited(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.live_view(cx) else {
+            return;
+        };
+        view.update(cx, |view, cx| view.unselect(cx));
+        cx.notify();
+        let Some(editor) = self.active_editor().cloned() else {
+            return;
+        };
+        // Once the parse has followed (`on_editor_event`): the selection is
+        // in the new text.
+        cx.defer(move |cx| {
+            let selected = editor.read(cx).selected_range();
+            view.update(cx, |view, cx| {
+                view.select(selected, cx);
+                view.reveal_cursor(cx);
+            });
+        });
+    }
+
+    fn live_apply(
+        &mut self,
+        live: &Live,
+        tx: &Transaction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        tx.apply(&live.editor, window, cx);
+        self.live_edited(cx);
+    }
+
+    /// Writes `text` where the editor would not do it right: over a
+    /// selection, on an empty line, in a table. False: it should.
+    fn live_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.drop_editor_selection(cx);
+        let Some(live) = self.live(cx) else {
+            return false;
+        };
+        let tx = live.replace_selection(text).or_else(|| {
+            let place = (live.pos, live.cursor);
+            let written = live
+                .parsed
+                .write_drawn(place, live.undrawn, text, &live.source);
+            written.map(|(text, at)| insert(live.cursor, text, at))
+        });
+        let Some(tx) = tx else {
+            return false;
+        };
+        self.live_apply(&live, &tx, window, cx);
+        true
+    }
+
+    pub(crate) fn live_paste(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() || self.live_view(cx).is_none() {
+            return;
+        }
+        let text = text.replace("\r\n", "\n");
+        if !self.live_type(&text, window, cx)
+            && let Some(editor) = self.active_editor().cloned()
+        {
+            editor.update(cx, |state, cx| state.insert(text, window, cx));
+            self.live_edited(cx);
+        }
+    }
+
+    pub(crate) fn live_cut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.live_view(cx) else {
+            return;
+        };
+        if let Some(text) = view.read(cx).selected_text()
+            && self.live_delete_selection(window, cx)
+        {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    /// False if nothing is selected.
+    fn live_delete_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(live) = self.live(cx).filter(|l| l.selection.is_some()) else {
+            return false;
+        };
+        if let Some(tx) = live.replace_selection("") {
+            self.live_apply(&live, &tx, window, cx);
+        }
+        true
+    }
+
+    /// `Backspace`, or `Delete` if `forward`; `word`: with Ctrl.
+    pub(crate) fn live_delete(
+        &mut self,
+        forward: bool,
+        word: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.live_delete_selection(window, cx) {
+            return;
+        }
+        let Some(live) = self.live(cx) else {
+            return;
+        };
+        let place = (live.pos, live.cursor);
+        let edit =
+            live.parsed
+                .delete_drawn(place, live.undrawn, forward, word, &live.source, |_| true);
+        let range = match edit {
+            DrawnEdit::Replace(range, _) => range,
+            // A space or a line break.
+            DrawnEdit::AsSource if forward => {
+                live.cursor..(live.cursor + 1).min(live.source.0.len())
+            }
+            DrawnEdit::AsSource => live.cursor.saturating_sub(1)..live.cursor,
+            DrawnEdit::Nothing | DrawnEdit::RowDown => return,
+        };
+        if !range.is_empty() {
+            let at = range.start;
+            let tx = Transaction::new(vec![Edit::new(range, "")]).with_selection(at..at);
+            self.live_apply(&live, &tx, window, cx);
+        }
+    }
+
+    pub(crate) fn live_enter(&mut self, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.live_delete_selection(window, cx) {
+            // Once the parse has followed.
+            let this = cx.entity();
+            window.defer(cx, move |window, cx| {
+                this.update(cx, |this, cx| this.live_enter(shift, window, cx))
+            });
+            return;
+        }
+        self.drop_editor_selection(cx);
+        let Some(live) = self.live(cx) else {
+            return;
+        };
+        let place = (live.pos, live.cursor..live.cursor);
+        let edit = live
+            .parsed
+            .enter_drawn(place, live.undrawn, shift, &live.source);
+        let tx = match edit {
+            DrawnEdit::RowDown => {
+                let down = Box::new(markdown_view::actions::MoveDown);
+                return window.dispatch_action(down, cx);
+            }
+            DrawnEdit::Nothing => return,
+            DrawnEdit::Replace(range, text) => {
+                let at = range.start + text.len();
+                Transaction::new(vec![Edit::new(range, text)]).with_selection(at..at)
+            }
+            DrawnEdit::AsSource => {
+                if !shift && self.continue_list(window, cx) {
+                    return;
+                }
+                // Code: the next line starts the same.
+                let rope = &live.source.0;
+                let start = rope.line_start_offset(rope.offset_to_point(live.cursor).row);
+                let line = rope.slice(start..live.cursor).to_string();
+                let text = line.trim_start_matches([' ', '\t', '>']);
+                let new = format!("\n{}", &line[..line.len() - text.len()]);
+                let at = new.len();
+                insert(live.cursor, new, at)
+            }
+        };
+        self.live_apply(&live, &tx, window, cx);
+    }
+
+    /// `Tab`, or `Shift+Tab` if `back`: the next cell, the list item's
+    /// level; in code, spaces.
+    pub(crate) fn live_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.live_view(cx).is_none() || self.tab(back, window, cx) || back {
+            return;
+        }
+        let in_code = self.live(cx).is_some_and(|live| {
+            let block = live.parsed.block(live.pos.block);
+            block
+                .is_some_and(|b| matches!(b.kind, mdi_markdown::model::BlockKind::CodeBlock { .. }))
+        });
+        if in_code {
+            self.live_paste(CODE_INDENT, window, cx);
+        }
+    }
+
+    /// Undo (redo if not `undo`). Only the editor's element listens to the
+    /// actions that do it: it is laid out, unseen, for a frame
+    /// (`views/live.rs`), as large as in Source so that it wraps no line
+    /// again.
+    pub(crate) fn live_replay(&mut self, undo: bool, cx: &mut Context<Self>) {
+        if self.live_view(cx).is_some() {
+            self.replays.push(undo);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn has_replays(&self) -> bool {
+        !self.replays.is_empty()
+    }
+
+    /// The editor is in the frame drawn: undo and redo what was asked.
+    pub(crate) fn run_replays(this: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let (replays, editor) = this.update(cx, |this, _| {
+            (
+                std::mem::take(&mut this.replays),
+                this.active_editor().cloned(),
+            )
+        });
+        let Some(editor) = editor.filter(|_| !replays.is_empty()) else {
+            return;
+        };
+        let focus = editor.read(cx).focus_handle(cx);
+        for undo in replays {
+            match undo {
+                true => focus.dispatch_action(&Undo, window, cx),
+                false => focus.dispatch_action(&Redo, window, cx),
+            }
+        }
+        this.update(cx, |this, cx| this.live_edited(cx));
+    }
+}
+
+/// Gives the text typed in Live mode, input methods included, to the editor.
+pub struct LiveInput {
+    main: Entity<MainArea>,
+    view: Entity<MarkdownView>,
+    editor: Entity<EditorState>,
+    inner: ElementInputHandler<EditorState>,
+}
+
+impl LiveInput {
+    /// Whether a text is being composed already.
+    fn composing(&self, cx: &App) -> bool {
+        self.editor.read(cx).is_composing()
+    }
+
+    fn edited(&self, cx: &mut App) {
+        self.main.update(cx, |main, cx| main.live_edited(cx));
+    }
+}
+
+impl InputHandler for LiveInput {
+    fn selected_text_range(
+        &mut self,
+        ignore_disabled_input: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<UTF16Selection> {
+        self.inner
+            .selected_text_range(ignore_disabled_input, window, cx)
+    }
+
+    fn marked_text_range(&mut self, window: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        self.inner.marked_text_range(window, cx)
+    }
+
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<String> {
+        self.inner.text_for_range(range, adjusted, window, cx)
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let plain = range.is_none() && !text.is_empty() && !self.composing(cx);
+        let main = self.main.clone();
+        if plain && main.update(cx, |main, cx| main.live_type(text, window, cx)) {
+            return;
+        }
+        self.inner.replace_text_in_range(range, text, window, cx);
+        self.edited(cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if range.is_none() && !text.is_empty() && !self.composing(cx) {
+            // Room for it first.
+            self.main.update(cx, |main, cx| {
+                main.live_delete_selection(window, cx) || main.live_type("", window, cx)
+            });
+        }
+        self.inner
+            .replace_and_mark_text_in_range(range, text, selected, window, cx);
+        self.edited(cx);
+    }
+
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut App) {
+        self.inner.unmark_text(window, cx)
+    }
+
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut App) {
+        if let Some(text) = item.text() {
+            self.main
+                .update(cx, |main, cx| main.live_paste(&text, window, cx));
+        }
+    }
+
+    /// The cursor's: what is composed is next to it.
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Option<Bounds<Pixels>> {
+        self.view.read(cx).cursor_bounds()
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: Point<Pixels>,
+        _: &mut Window,
+        _: &mut App,
+    ) -> Option<usize> {
+        None
+    }
+}

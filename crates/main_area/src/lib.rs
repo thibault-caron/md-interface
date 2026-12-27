@@ -5,6 +5,7 @@
 mod colors;
 mod links;
 mod lint;
+mod live;
 mod markdown_commands;
 mod markdownlint;
 mod outline;
@@ -38,6 +39,7 @@ use shared::FileKind;
 pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
 
 pub use colors::preview_colors;
+pub use live::LiveInput;
 /// The Preview's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
@@ -81,6 +83,8 @@ pub struct MainArea {
     focus: FocusHandle,
     tabs: Vec<TabItem>,
     active: usize,
+    /// Undo (`true`) and redo asked in Live mode, for the next frame.
+    replays: Vec<bool>,
     /// Last open/save error, shown above the content until the next success.
     error: Option<SharedString>,
     /// A save/discard prompt is open: ignore requests that would open another.
@@ -113,6 +117,7 @@ impl MainArea {
             focus: cx.focus_handle(),
             tabs: Vec::new(),
             active: 0,
+            replays: Vec::new(),
             error: None,
             prompting: false,
             saved_flash: None,
@@ -236,6 +241,8 @@ impl MainArea {
             self.schedule_lint(ix, true, cx);
             // Before the next frame, which asks the parse for the colors.
             self.sync_parse(ix, true, cx);
+            // The next key may come before that frame.
+            self.update_live_cursor(ix, cx);
             cx.notify();
         }
     }
@@ -389,7 +396,7 @@ impl Render for MainArea {
                 .unwrap_or_else(|| "Open a file from the tree (Ctrl+B)".into());
             shared::ui::placeholder(msg, cx).into_any_element()
         } else {
-            views::render(&self.tabs[self.active], cx)
+            views::render(&self.tabs[self.active], self.has_replays(), cx)
         };
         let banner = (!self.tabs.is_empty())
             .then(|| self.error.clone())

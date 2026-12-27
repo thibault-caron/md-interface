@@ -30,35 +30,8 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     )
     .absolute()
     .size_0();
-    root.child(lint_check)
-        .key_context(MARKDOWN_CONTEXT)
-        .on_action(cx.listener(|this, _: &ToggleBold, window, cx| {
-            this.run_command(commands::toggle_bold, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &ToggleItalic, window, cx| {
-            this.run_command(commands::toggle_italic, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &ToggleTask, window, cx| {
-            this.run_command(commands::toggle_task, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &ToggleStrikethrough, window, cx| {
-            this.run_command(commands::toggle_strikethrough, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &ToggleCode, window, cx| {
-            this.run_command(commands::toggle_code, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &HeadingUp, window, cx| {
-            this.run_command(commands::heading_up, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &HeadingDown, window, cx| {
-            this.run_command(commands::heading_down, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &FormatTable, window, cx| this.format_table(window, cx)))
-        .on_action(cx.listener(|this, _: &InsertToc, window, cx| this.insert_toc(window, cx)))
-        .on_action(
-            cx.listener(|this, _: &InsertFootnote, window, cx| this.insert_footnote(window, cx)),
-        )
-        .on_action(cx.listener(|this, _: &FixAllLint, window, cx| this.fix_all_lint(window, cx)))
+    let root = root.child(lint_check).key_context(MARKDOWN_CONTEXT);
+    markdown_actions(root, cx)
         // `Ctrl+.` (the editor's code actions): fix the lint problem under
         // the cursor; with none, the editor gets the key.
         .capture_action(cx.listener(|this, _: &ToggleCodeActions, window, cx| {
@@ -85,4 +58,33 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
             }
         }))
         .into_any_element()
+}
+
+/// Listens to the markdown commands (in Source and in Live).
+pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
+    el.on_action(cx.listener(|this, _: &ToggleBold, window, cx| {
+        this.run_command(commands::toggle_bold, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &ToggleItalic, window, cx| {
+        this.run_command(commands::toggle_italic, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &ToggleTask, window, cx| {
+        this.run_command(commands::toggle_task, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &ToggleStrikethrough, window, cx| {
+        this.run_command(commands::toggle_strikethrough, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &ToggleCode, window, cx| {
+        this.run_command(commands::toggle_code, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &HeadingUp, window, cx| {
+        this.run_command(commands::heading_up, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &HeadingDown, window, cx| {
+        this.run_command(commands::heading_down, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &FormatTable, window, cx| this.format_table(window, cx)))
+    .on_action(cx.listener(|this, _: &InsertToc, window, cx| this.insert_toc(window, cx)))
+    .on_action(cx.listener(|this, _: &InsertFootnote, window, cx| this.insert_footnote(window, cx)))
+    .on_action(cx.listener(|this, _: &FixAllLint, window, cx| this.fix_all_lint(window, cx)))
 }

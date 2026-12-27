@@ -889,6 +889,207 @@ fn live_keys_move_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(press("ctrl-home", cx), 0);
 }
 
+/// Live mode on `text`, with keys to press and text to type; then the
+/// source, `|` where the cursor is.
+struct LiveMode<'a> {
+    window: WindowHandle<Root>,
+    _file: TempFile,
+    cx: &'a mut TestAppContext,
+}
+
+impl<'a> LiveMode<'a> {
+    fn new(text: &str, cx: &'a mut TestAppContext) -> Self {
+        let file = TempFile::new(text);
+        let window = open(cx, &file);
+        let mut live = Self {
+            window,
+            _file: file,
+            cx,
+        };
+        live.keys("ctrl-3");
+        live
+    }
+
+    fn draw(&mut self) {
+        self.cx.run_until_parked();
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx)
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    /// Each key in a frame of its own.
+    fn keys(&mut self, keys: &str) -> String {
+        for key in keys.split(' ') {
+            self.cx
+                .update_window(self.window.into(), |_, window, cx| window.press(key, cx))
+                .unwrap();
+            self.draw();
+        }
+        self.text()
+    }
+
+    fn typed(&mut self, text: &str) -> String {
+        for c in text.chars() {
+            self.cx
+                .update_window(self.window.into(), |_, window, cx| {
+                    window.input(&c.to_string(), cx)
+                })
+                .unwrap();
+            self.draw();
+        }
+        self.text()
+    }
+
+    fn text(&mut self) -> String {
+        let main = workspace(self.window, self.cx).read_with(self.cx, |ws, _| ws.main.clone());
+        main.read_with(self.cx, |m, cx| {
+            let state = m.active_editor().unwrap().read(cx);
+            let mut text = state.text().to_string();
+            text.insert(state.cursor(), '|');
+            text
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn live_typing(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a **b** c\n", cx);
+    assert_eq!(live.typed("xy"), "xy|a **b** c\n");
+    // Typed in one go: undone in one go.
+    assert_eq!(live.keys("ctrl-z"), "|a **b** c\n");
+    assert_eq!(live.keys("ctrl-y"), "xy|a **b** c\n");
+    assert_eq!(live.keys("end backspace"), "xya **b** |\n");
+    assert_eq!(live.typed("d e"), "xya **b** d e|\n");
+    assert_eq!(live.keys("ctrl-backspace"), "xya **b** d |\n");
+    // Over a selection, which is `b d` here; the bold goes with its text.
+    assert_eq!(live.keys("left"), "xya **b** d| \n");
+    live.keys("shift-left shift-left shift-left");
+    assert_eq!(live.typed("é"), "xya é| \n");
+    // The selection is back with the text, and the next key replaces it.
+    live.keys("ctrl-z");
+    assert_eq!(live.typed("z"), "xya z| \n");
+}
+
+#[gpui_kit::test]
+fn live_enter(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a\n", cx);
+    assert_eq!(live.keys("end enter"), "a\n\n|\n");
+    assert_eq!(live.typed("- b"), "a\n\n- b|\n");
+    assert_eq!(live.keys("enter"), "a\n\n- b\n- |\n");
+    assert_eq!(live.typed("c"), "a\n\n- b\n- c|\n");
+    // Out of the list; the text typed then is not the item's.
+    assert_eq!(live.keys("enter enter"), "a\n\n- b\n- c\n|\n");
+    assert_eq!(live.typed("d"), "a\n\n- b\n- c\n\nd|\n");
+    assert_eq!(live.keys("home backspace"), "a\n\n- b\n- c|d\n");
+    assert_eq!(live.keys("shift-enter"), "a\n\n- b\n- c\\\n  |d\n");
+    // Back to the text above the empty line, by one key.
+    let mut live = LiveMode::new("a\n\nb\n", live.cx);
+    live.keys("end enter");
+    assert_eq!(live.keys("up"), "a|\n\n\n\nb\n");
+    assert_eq!(live.keys("right"), "a\n\n\n\n|b\n");
+}
+
+#[gpui_kit::test]
+fn live_empty_file(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("", cx);
+    assert_eq!(live.typed("# T"), "# T|");
+    assert_eq!(live.keys("enter"), "# T\n\n|");
+    assert_eq!(live.typed("x"), "# T\n\nx|");
+    live.keys("ctrl-a");
+    assert_eq!(live.keys("delete"), "|");
+}
+
+#[gpui_kit::test]
+fn live_tables_and_commands(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("| a | b |\n| - | - |\n| c | d |\n", cx);
+    live.keys("end");
+    assert_eq!(live.typed("|"), "| a\\|| | b |\n| - | - |\n| c | d |\n");
+    // A row down.
+    let row = |text: String| text.lines().nth(2).unwrap().to_string();
+    assert_eq!(row(live.keys("enter")), "| c| | d |");
+    live.keys("tab");
+    assert_eq!(row(live.typed("e")), "| c   | de|   |");
+
+    let mut live = LiveMode::new("one two\n", live.cx);
+    live.keys("ctrl-shift-right");
+    assert_eq!(live.keys("ctrl-b").replace('|', ""), "**one** two\n");
+    assert_eq!(live.keys("ctrl-b").replace('|', ""), "one two\n");
+    live.keys("ctrl-x");
+    assert_eq!(live.text(), "| two\n");
+    assert_eq!(live.keys("ctrl-v"), "one| two\n");
+}
+
+/// Keys faster than frames: each acts on the text the one before left.
+#[gpui_kit::test]
+fn live_keys_between_two_frames(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("- one\n- two\n", cx);
+    live.keys("end shift-left");
+    live.cx
+        .update_window(live.window.into(), |_, window, cx| window.input("x", cx))
+        .unwrap();
+    live.cx.run_until_parked();
+    live.cx
+        .update_window(live.window.into(), |_, window, cx| window.input("y", cx))
+        .unwrap();
+    live.cx.run_until_parked();
+    assert_eq!(live.text(), "- onxy|\n- two\n");
+    for key in ["backspace", "left", "backspace"] {
+        live.cx
+            .update_window(live.window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+        live.cx.run_until_parked();
+    }
+    assert_eq!(live.text(), "- o|x\n- two\n");
+}
+
+/// An input method's text, first marked then final, replaces the selection
+/// once.
+#[gpui_kit::test]
+fn live_input_method(cx: &mut TestAppContext) {
+    use gpui_kit::InputHandler as _;
+    let mut live = LiveMode::new("- one\n", cx);
+    live.keys("end shift-left");
+    let main = workspace(live.window, live.cx).read_with(live.cx, |ws, _| ws.main.clone());
+    let editor = main.read_with(live.cx, |m, _| m.active_editor().unwrap().clone());
+    for (text, last) in [("k", false), ("ka", false), ("か", true)] {
+        live.cx
+            .update_window(live.window.into(), |_, window, cx| {
+                let input = main.update(cx, |main, cx| main.live_input(Default::default(), cx));
+                let mut input = input.expect("Live takes text");
+                assert!(input.bounds_for_range(0..0, window, cx).is_some());
+                match last {
+                    false => input.replace_and_mark_text_in_range(None, text, None, window, cx),
+                    true => input.replace_text_in_range(None, text, window, cx),
+                }
+            })
+            .unwrap();
+        live.draw();
+    }
+    assert!(!editor.read_with(live.cx, |e, _| e.is_composing()));
+    assert_eq!(live.text(), "- onか|\n");
+}
+
+/// What Source selects is not what Live's typing replaces.
+#[gpui_kit::test]
+fn live_ignores_the_selection_of_source(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one two\n", cx);
+    live.keys("ctrl-2 ctrl-a ctrl-3");
+    let text = live.typed("x").replace('|', "");
+    assert!(text.contains("one two"), "{text:?}");
+}
+
+/// Behind an open palette or with the Preview shown, nothing is typed.
+#[gpui_kit::test]
+fn preview_takes_no_text(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one\n", cx);
+    live.keys("ctrl-1");
+    live.keys("backspace delete enter ctrl-z");
+    assert_eq!(live.typed("x"), "|one\n");
+}
+
 /// The sections the main area tells the outline, the last one told first.
 #[cfg(feature = "outline")]
 fn watch_section(

@@ -1,4 +1,4 @@
-//! Markdown commands on the active Source editor (bold, lists, tables,
+//! Markdown commands on the active editor, in Source and in Live (bold, lists, tables,
 //! TOC): read the text and selection, run the command, apply its
 //! `Transaction`.
 
@@ -75,6 +75,9 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.live_selection_to_editor(cx) {
+            return false;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
@@ -100,6 +103,7 @@ impl MainArea {
             return false;
         };
         tx.shifted(start as isize).apply(&editor, window, cx);
+        self.live_edited(cx);
         true
     }
 }

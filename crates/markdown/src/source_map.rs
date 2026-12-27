@@ -275,7 +275,18 @@ impl Parsed {
     /// The place in the drawn text for byte `offset` of the source: in
     /// hidden markup, where it would be. `None`: nothing is drawn.
     pub fn text_pos_at(&self, offset: usize) -> Option<TextPos> {
-        let block = self.block(self.block_ix_at(offset))?;
+        let ix = self.block_ix_at(offset);
+        let block = self.block(ix).filter(|b| b.range.start <= offset);
+        // Right at the end of the one before: a list item's range stops
+        // before its line break.
+        let before = || self.block(ix.checked_sub(1)?);
+        let block = match block {
+            Some(block) => block,
+            None => match before().filter(|b| b.range.end == offset) {
+                Some(block) => block,
+                None => self.block(ix)?,
+            },
+        };
         let inside = offset.saturating_sub(block.range.start);
         // The last text that starts before it.
         let mut found = (0, block.texts().next()?);

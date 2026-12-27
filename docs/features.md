@@ -57,13 +57,25 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   only offer Source. Switching keeps the place in the file, by block (inside
   a very long one, its start), and leaves the cursor where it was; a closed
   `<details>` stays closed.
-- **Live mode (started):** the Preview with the editor's cursor: a click
-  puts it in the text, and Source then goes on from there. The keys move it
+- **Live mode (started):** edits the text as the Preview draws it, with
+  Source's cursor and undo. A click puts the cursor in the text. The keys move it
   as in Source: arrows, `Ctrl`+left/right (words), `Home`/`End` (of the row),
-  `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select (to
-  copy: Source does not get the selection). `Ctrl`+up/down scroll.
-  `Ctrl`+click opens a link. No typing yet, markup stays hidden; the cursor
-  skips rules, images without a caption and closed sections.
+  `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select.
+  `Ctrl`+up/down scroll. `Ctrl`+click opens a link.
+  Markdown typed becomes what it means (`# `, `- `, `**b**`), and the keys of
+  the markdown commands (`Ctrl+B`, `Alt+C`...) work.
+  `Backspace`/`Delete` (with `Ctrl`: a word) and typing over a selection act on
+  what is drawn: the bold around stays, or goes with its last letter.
+  `Backspace` at the start of a text takes its marker (`# `, `- `, `> `), then
+  joins it to the one above. `Enter` starts a paragraph or a list item (on an
+  empty item or quote line: out of it), in a table goes a row down;
+  `Shift+Enter` breaks the line; `Tab` as in Source for lists and tables,
+  four spaces in code. `|` typed in a cell is escaped.
+  Limits: markup stays hidden, so it is changed in Source or by the commands;
+  copy, cut and paste carry plain text (what is pasted is read as markdown);
+  each `Backspace` is its own undo step; a text being composed by an input
+  method is not underlined; the cursor skips rules, images without a caption
+  and closed sections.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.

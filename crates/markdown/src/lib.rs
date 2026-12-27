@@ -9,6 +9,7 @@
 pub mod anchor;
 mod blocks;
 pub mod commands;
+mod drawn_edit;
 pub mod footnotes;
 pub mod front_matter;
 mod html;
@@ -23,6 +24,7 @@ mod source_map;
 pub mod tables;
 
 pub use blocks::{BlockRef, Definition};
+pub use drawn_edit::{DrawnEdit, Undrawn};
 pub use html::{Section, Tag, tags};
 pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, normalize_label, parse};
