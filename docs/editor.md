@@ -19,7 +19,7 @@
   check and future commands only ever see `\n`. `save` writes the file's
   style back (the first line break decides; mixed files get unified). Text
   pasted with `\r\n` is normalized at save time, not in the buffer.
-- `Document::save` writes through a temporary file `.<name>.mdi-tmp` renamed
+- `Document::save` writes through a temporary file `.<name>.<process id>-<n>.mdi-tmp` renamed
   over the original; follows symlinks and keeps permissions. Refuses
   read-only files. On Windows the rename is retried for ~150 ms, since
   antivirus/indexers briefly lock files, and uses `ReplaceFileW` (keeps the
@@ -169,17 +169,9 @@ of GPUI: see [portability.md](portability.md)), re-exported by `mdi_core`:
 
 ## Live mode
 
-Obsidian gets this from CodeMirror 6 decorations, inside a browser engine.
-Natively it needs a custom text element that:
-
-- draws headings, code blocks and quotes with their own fonts and sizes;
-- hides markdown symbols except on the line or node where the cursor is;
-- maps cursor and selection positions between the source text and the rendered
-  layout.
-
-It is built on the same block model as the Preview, so the Preview comes first.
-
-Done so far:
+The Preview's view with a cursor: it draws the blocks, hides the markup
+except at the cursor, and maps places between the source and the drawn text.
+Its parts:
 
 - The parser's part of the mapping: `Parsed::source_of` and `text_pos_at`
   ([parser.md](parser.md#crate-cratesmarkdown-crate-name-mdi_markdown)).

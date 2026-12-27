@@ -14,8 +14,9 @@ UI framework behind Zed.
 > Early stage. What works today: the window, docks and panel switching, the
 > folder tree, the outline, tabs, the mode switcher, editing, linting and
 > saving in Source mode (with a prompt before losing unsaved changes), and
-> the Preview (images, footnotes and a few HTML tags included).
-> Live mode, the git panel and the terminal are placeholders. See
+> the Preview (images, footnotes and a few HTML tags included), Live mode
+> and the folder search.
+> The git panel and the terminal are placeholders. See
 > [docs/status.md](docs/status.md) for the current state,
 > [docs/architecture.md](docs/architecture.md) for the design and
 > [docs/roadmap.md](docs/roadmap.md) for what comes next.

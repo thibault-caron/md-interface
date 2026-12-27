@@ -206,6 +206,10 @@ Zed-style, deliberately minimal until the core features exist:
 - The `app` crate applies settings (`app/src/theme.rs` maps `theme` to
   gpui-component's light/dark themes).
 
+What the app remembers by itself (the docks' sizes) is not a setting:
+`mdi_core::UiState` (`ui_state.rs`) keeps it in `state.json`, next to the
+user's `settings.json`. Without that global (tests), nothing is remembered.
+
 Later: reload when the file changes, a command to open the file.
 
 ### Optional panels (Cargo features)

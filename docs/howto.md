@@ -11,7 +11,9 @@ in this code base. Commands and build setup:
 3. Implement `Render` and `mdi_core::Panel`: `panel_id`, `title` (also the
    button's tooltip), `icon` (its status bar button; must be in
    `app/src/assets.rs` `icon_assets!` unless it is one of gpui-kit's default
-   icons) and `toggle_action` (`Box::new(ToggleXxx)`).
+   icons) and `toggle_action` (`Box::new(ToggleXxx)`). With a field to type
+   in, also `keyboard_focus`: its key then gives it the keyboard, and hides
+   the panel only when it has it.
 4. In `app/Cargo.toml`, add it as an **optional** dependency with a feature
    (`xxx = ["dep:panel_xxx"]`), and add the feature to `default`.
 5. In `app/src/workspace.rs`, inside one `#[cfg(feature = "xxx")]` block,

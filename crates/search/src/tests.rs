@@ -51,13 +51,13 @@ impl Drop for Folder {
 fn ranks_names_then_headings_then_text() {
     let folder = Folder::new(&[
         ("a.md", "some budget here\nbudget\nbudget"),
-        ("b.md", "# The budget\n"),
+        ("b.mkd", "# The budget\n"),
         ("budget.md", "nothing"),
         ("c.txt", "# budget"),
     ]);
     assert_eq!(
         folder.names("budget"),
-        ["budget.md", "b.md", "a.md", "c.txt"]
+        ["budget.md", "b.mkd", "a.md", "c.txt"]
     );
 }
 
@@ -184,4 +184,25 @@ fn stops_when_cancelled() {
     let query = Query::parse("word");
     let results = search(&folder.0, &query, &HashMap::new(), &AtomicBool::new(true));
     assert_eq!(results.file_count, 0);
+}
+
+/// Usable without a window (docs/architecture.md).
+#[test]
+fn only_ui_free_dependencies() {
+    let manifest = include_str!("../Cargo.toml");
+    let deps = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .unwrap();
+    for line in deps.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let name = line.split(['.', ' ', '=']).next().unwrap();
+        assert!(
+            ["ignore", "memchr", "regex"].contains(&name),
+            "`{name}`: mdi_search must stay free of UI crates"
+        );
+    }
 }

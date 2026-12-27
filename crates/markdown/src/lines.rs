@@ -6,6 +6,8 @@
 //! One place for this: each command used to find `\n` itself and kept
 //! the `\r` of a CRLF line in the line's content (B14).
 
+use crate::TextSource;
+
 /// Start of the line holding byte `pos`.
 pub fn start(text: &str, pos: usize) -> usize {
     text[..pos].rfind('\n').map_or(0, |i| i + 1)
@@ -34,6 +36,21 @@ pub fn next(text: &str, pos: usize) -> Option<usize> {
 /// Start of the line before the one starting at `start`.
 pub fn prev(text: &str, start: usize) -> Option<usize> {
     Some(self::start(text, start.checked_sub(1)?))
+}
+
+/// [`start`] in any [`TextSource`].
+pub(crate) fn line_start(source: &(impl TextSource + ?Sized), at: usize) -> usize {
+    (0..at)
+        .rev()
+        .find(|&i| source.byte(i) == Some(b'\n'))
+        .map_or(0, |i| i + 1)
+}
+
+/// The `\n` that ends the line of byte `at`, or the end of the text.
+pub(crate) fn line_end(source: &(impl TextSource + ?Sized), at: usize) -> usize {
+    (at..source.len())
+        .find(|&i| source.byte(i) == Some(b'\n'))
+        .unwrap_or(source.len())
 }
 
 #[cfg(test)]

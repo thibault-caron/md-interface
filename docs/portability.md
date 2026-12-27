@@ -20,7 +20,7 @@ know each other.
 | Switching modes at the same place in the file | Preview half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
 | Lint shown in the editor (underlines, `F8`, `Ctrl+.`) | `main_area` (`lint.rs`, `problems.rs`) | No: tied to gpui-component's editor. The host has its own diagnostics. |
 | Source mode | gpui-component's editor | Not needed: the host has an editor. |
-| Live mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Live mode](#live-mode-decide-before-building). |
+| Live mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Live mode](#live-mode). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
 ## Licence: these four crates are dual-licensed
@@ -29,7 +29,7 @@ Decided 2026-12-21. `mdi_text`, `mdi_markdown`, `mdi_lint` (split out of
 `mdi_markdown` on 2026-12-25) and `mdi_markdown_view`:
 **GPL-3.0-or-later, or a paid commercial licence** from the copyright
 holder (for closed-source users). Everything else (app, `mdi_core`,
-`shared`, `main_area`, `panel_*`) is GPL-3.0-or-later only, so it may
+`mdi_search`, `shared`, `main_area`, `panel_*`) is GPL-3.0-or-later only, so it may
 reuse Zed's GPL code. The whole app is usable by anyone under GPL-3.0.
 `Cargo.toml` keeps `GPL-3.0-or-later` for all crates: the commercial
 licence is granted separately, not through crates.io.
@@ -119,14 +119,14 @@ per-language code colors.
 Before proposing it: the constants above into `PreviewStyle`, our own
 scrollbar, and an example app using only `mdi_markdown_view`, as a proof.
 
-## Live mode: decide before building
+## Live mode
 
 It edits, so unlike the Preview it can't be a view apart from the host's
 editor: in Zed it would have to be built on `Editor`'s own folds and blocks.
-What can be shared is the decision of what to hide, reveal and draw for a
-given parse and cursor. If Live mode should be portable, put that in a crate
-with no UI (plain ranges in, plain ranges out) and keep the part tied to
-gpui-component's editor thin.
+What can be shared is the decision of what to show, edit and copy for a
+given parse and cursor: it is in `mdi_markdown`, with no UI (plain ranges
+in, plain ranges out). Keep the part tied to gpui-component's editor
+(`main_area/src/live.rs`) thin.
 
 ## The lint elsewhere: a language server
 

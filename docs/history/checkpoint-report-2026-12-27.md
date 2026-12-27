@@ -16,7 +16,7 @@ One commit each, in this order:
 2. Speed on big tables: P1, P2, and E11. *(done)*
 3. Live view: V1-V9, T2. *(done)*
 4. Search: S1-S7. *(done)*
-5. Less code and docs: L1-L6, D1, D2.
+5. Less code and docs: L1-L6, D1, D2. *(done)*
 
 ## Edits in Live mode (`crates/markdown/src`)
 
@@ -121,22 +121,22 @@ over a selection only deletes it when that starts a whole parse (over 256 KB).
 
 ## Less code, rules
 
-- **L1** [ ] `markdown_view/src/lib.rs`: over half is tests, to `src/tests/`.
-- **L2** [ ] `ui_tests.rs`: the Live tests to `ui_tests/live.rs`.
-- **L3** [ ] `selection.rs:308` rewrites std's `floor_char_boundary`.
-- **L4** [ ] `line_start` (`copy.rs`) and `line_end` (`drawn_edit.rs`): both
+- **L1** [x] `markdown_view/src/lib.rs`: over half is tests, to `src/tests/`.
+- **L2** [x] `ui_tests.rs`: the Live tests to `ui_tests/live.rs`.
+- **L3** [x] `selection.rs:308` rewrites std's `floor_char_boundary`.
+- **L4** [x] `line_start` (`copy.rs`) and `line_end` (`drawn_edit.rs`): both
   to `lines.rs`.
-- **L5** [ ] `mdi_search` ranks headings only in `.md` and `.markdown`: add
+- **L5** [x] `mdi_search` ranks headings only in `.md` and `.markdown`: add
   `.mdown` and `.mkd`.
-- **L6** [ ] No test checks that `mdi_search` is free of GPUI.
+- **L6** [x] No test checks that `mdi_search` is free of GPUI.
 
 ## Docs
 
-- **D1** [ ] (s for README, features, editor:170, portability) False now:
+- **D1** [x] (s for README, features, editor:170, portability) False now:
   `README.md:18`; `features.md:49,202,370`; `development.md:107`;
   `editor.md:22,170`; `portability.md:122`; `parser.md:94`;
   `roadmap.md:18,80`.
-- **D2** [ ] Missing: `copy.rs`, `drawn_edit.rs`, `reveal.rs` in `parser.md`;
+- **D2** [x] Missing: `copy.rs`, `drawn_edit.rs`, `reveal.rs` in `parser.md`;
   `UiState` in `architecture.md`; `Panel::keyboard_focus` in `howto.md`; a
   search result in Live in `features.md`; the licence of `mdi_search` in
   `portability.md`.

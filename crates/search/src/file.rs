@@ -11,6 +11,8 @@ const MAX_HITS: usize = 10_000;
 /// Longest excerpt, in bytes, and how much of it comes before the match.
 const EXCERPT: usize = 240;
 const BEFORE: usize = 30;
+/// The extensions of markdown files, as `shared::FileKind`.
+const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd"];
 
 pub(crate) fn path_allowed(relative: &Path, query: &Query) -> bool {
     if query.path.is_empty() && query.path_excluded.is_empty() {
@@ -49,7 +51,8 @@ pub(crate) fn search(
 
     let markdown = path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MARKDOWN.iter().any(|m| e.eq_ignore_ascii_case(m)));
     let heading = markdown && lines.iter().any(|l| is_heading(&text[l.range.clone()]));
     Some(FileMatch {
         path: path.to_path_buf(),

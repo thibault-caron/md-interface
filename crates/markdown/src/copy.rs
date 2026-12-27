@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use crate::{
     Parsed, Side, TextSource,
-    drawn_edit::{is_prose, line_end, markers},
+    drawn_edit::{is_prose, markers},
+    lines::{line_end, line_start},
     model::BlockKind,
     selection::TextPos,
 };
@@ -252,13 +253,6 @@ fn marked(before: &str, text: &str, after: &str) -> String {
         &text[start..end],
         &text[end..]
     )
-}
-
-pub(crate) fn line_start(source: &(impl TextSource + ?Sized), at: usize) -> usize {
-    (0..at)
-        .rev()
-        .find(|&i| source.byte(i) == Some(b'\n'))
-        .map_or(0, |i| i + 1)
 }
 
 /// `text` moved left by the indent of its first line, down to a line with

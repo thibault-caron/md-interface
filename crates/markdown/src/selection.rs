@@ -134,7 +134,7 @@ impl Parsed {
         else {
             return (pos, pos);
         };
-        let at = floor_char_boundary(text, pos.offset.min(text.len()));
+        let at = text.floor_char_boundary(pos.offset);
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let after = text[at..].chars().next();
         let before = text[..at].chars().next_back();
@@ -180,7 +180,7 @@ impl Parsed {
     ) -> Option<TextPos> {
         let block = self.block(pos.block)?;
         let text = &*block.block.text(pos.cell)?.text;
-        let at = floor_char_boundary(text, pos.offset.min(text.len()));
+        let at = text.floor_char_boundary(pos.offset);
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let offset = match (forward, word) {
             (true, _) if at == text.len() => return self.next_text(pos, true, shown),
@@ -305,17 +305,10 @@ fn word_end(text: &str, at: usize, is_word: impl Fn(char) -> bool) -> usize {
         .map_or(text.len(), |(i, _)| at + i)
 }
 
-fn floor_char_boundary(text: &str, mut at: usize) -> usize {
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
-}
-
 /// `text[range]`, with the ends moved back onto char boundaries.
 fn slice(text: &str, range: Range<usize>) -> &str {
-    let start = floor_char_boundary(text, range.start.min(text.len()));
-    let end = floor_char_boundary(text, range.end.min(text.len()));
+    let start = text.floor_char_boundary(range.start);
+    let end = text.floor_char_boundary(range.end);
     &text[start..end.max(start)]
 }
 

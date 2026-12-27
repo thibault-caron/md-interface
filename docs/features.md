@@ -37,8 +37,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Search in the folder** (`Ctrl+Shift+F`): [Search](#search).
 - **Outline:** the headings of the active markdown file (also those in
   lists and quotes), indented by level, one line each (long ones end in
-  `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, or scrolls the
-  Preview to it. A heading with subheadings has a chevron (`▾`/`▸`) that
+  `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, scrolls the
+  Preview to it, or does both in Live. A heading with subheadings has a chevron (`▾`/`▸`) that
   folds them, like folders in the file tree; folds belong to their file
   (the same heading in another file stays open) and last across edits and
   tab switches while the heading's text, and those of same-named headings
@@ -46,7 +46,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   tab's parse (no parse of its own) 300 ms after typing stops, only if
   the edits touched a heading (typing in prose costs nothing); a click
   right after typing still lands on the heading. The heading of the section
-  the cursor (Source) or the top of the view (Preview) is in is highlighted
+  the cursor (Source) or the top of the view (Preview, Live) is in is highlighted
   and kept in view; inside a folded heading, that one is. Two buttons at
   the top fold and unfold all (a lone top heading, the title, stays open).
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
@@ -202,8 +202,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   has six keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
-  `"content_font_size"` (px): the document's text in Source and Preview
-  (later Live); unset, Source keeps 13 px monospace and Preview the UI
+  `"content_font_size"` (px): the document's text in Source, Preview
+  and Live; unset, Source keeps 13 px monospace, Preview and Live the UI
   size. Headings and code blocks in Preview scale from it. Font sizes
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
@@ -337,7 +337,8 @@ extension). From 2 characters.
   words. At most 200 files, 20 lines each (the counts are complete, up
   to 10,000 matches of a word per file).
 - `Up`/`Down` + `Enter`, or a click, opens the file at the match:
-  selected in Source, scrolled to (not highlighted) in the Preview.
+  selected in Source, the cursor before it in Live, scrolled to (not
+  highlighted) in the Preview.
   `Escape` hides the panel.
 - Skips what `.gitignore` lists, hidden files, `target`,
   `node_modules`, symbolic links, binary files, files not in UTF-8 or over
@@ -372,8 +373,7 @@ extension). From 2 characters.
   (no per-language colors), headings keep the editor's font size, other
   file types (JSON, TOML...) have no colors, and no folding yet
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
-- **Outline limits:** no filter or keyboard navigation, does nothing in
-  Live mode. Source puts the cursor
+- **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
 - **Settings are read at startup only**: restart after editing the file.
 - **Docks:** resizing needs the mouse; which panels are open is not kept

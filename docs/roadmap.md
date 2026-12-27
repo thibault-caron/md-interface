@@ -15,7 +15,7 @@
    links and keyboard scrolling *(done)*. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
    Then **images** (`![alt](src)`, local paths first, then URLs) in
-   Preview, later Live (decided 2026-12-25) *(done:
+   Preview and Live (decided 2026-12-25) *(done:
    [features.md](features.md#images-preview))*: size from the file header
    first (the row gets its height before decoding), width capped at the
    text column, decoded off the UI thread at no more than the column
@@ -77,15 +77,15 @@
    4. Later: drag a heading to move its section, promote/demote a section
       (`HeadingUp`/`HeadingDown` on the whole section), Live mode.
    **Same place when switching modes**: done (`main_area/src/place.rs`),
-   by block, only at the switch. No split view: switching (and later Live
-   mode, which should keep the place too) serves that need with the whole
+   by block, only at the switch. No split view: switching (and Live
+   mode, which keeps the place too) serves that need with the whole
    width.
    **Resizable docks:** drag an edge, sizes kept between launches
    (`core/src/dock.rs`, `ui_state.rs`) *(done)*; per folder once sessions
    exist. Our own handle, not gpui-component's `resizable`: that one owns
    the whole row's layout and rescales every panel with the window.
-   **Markup colors in the Preview** (`"preview_colors"`) *(done)*: Live
-   mode must use them too (`PreviewStyle::colors`).
+   **Markup colors in the Preview** (`"preview_colors"`) *(done)*, in
+   Live mode too (`PreviewStyle::colors`).
    **Search and replace** (decided 2026-12-27; Zed's is tied to its
    workspace, so not ported):
    1. In the file: gpui-kit's own panel in Source, `Ctrl+F` / `Ctrl+H`

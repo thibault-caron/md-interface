@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use crate::{
     Parsed, Side, TextSource,
-    copy::line_start,
+    lines::{line_end, line_start},
     model::{Block, BlockKind, Mark, MarkKind},
     reveal::tag_name,
     selection::{TextPos, selected_range},
@@ -56,13 +56,6 @@ struct GapLine {
 
 /// Lines looked at between two blocks.
 const MAX_GAP: usize = 1000;
-
-/// The `\n` that ends the line of byte `at`, or the end of the text.
-pub(crate) fn line_end(source: &(impl TextSource + ?Sized), at: usize) -> usize {
-    (at..source.len())
-        .find(|&i| source.byte(i) == Some(b'\n'))
-        .unwrap_or(source.len())
-}
 
 /// Only spaces, line breaks and quote markers.
 fn is_blank(text: &str) -> bool {

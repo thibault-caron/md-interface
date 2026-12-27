@@ -36,6 +36,9 @@ crates/markdown/src/
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── source_map.rs     # drawn text <-> source: `Parsed::source_of`, `text_pos_at`
+├── reveal.rs         # Live mode: the markup shown at the cursor
+├── drawn_edit.rs     # Live mode: what `Backspace`, `Enter` and typing edit in the source
+├── copy.rs           # Live mode: the markdown of a selection
 ├── tables.rs         # pipes and widths (CJK: 2) of table lines, for the format command and lint
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── footnotes.rs      # find notes and references, next number
@@ -91,7 +94,7 @@ crates/markdown/src/
   goes through `InlinesBuf::push` with its `Origin`.
 - **An extension** is a parser option, its node types in the model, and a
   module of its own if it needs one (`footnotes.rs`, `html.rs`). The views
-  (`mdi_markdown_view`, later Live) know how to draw the node types; they
+  (`mdi_markdown_view`, for the Preview and Live) know how to draw the node types; they
   never ask which extensions are on.
 
 ### Extension groups
