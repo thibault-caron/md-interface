@@ -51,6 +51,7 @@ mod tests {
             IconName::SquareTerminal,
             IconName::ListChevronsDownUp,
             IconName::ListChevronsUpDown,
+            IconName::Search,
             IconName::Check,
         ] {
             let path = icon.path();

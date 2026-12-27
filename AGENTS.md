@@ -14,6 +14,7 @@ depth. Don't re-read docs unless needed:
 | Commands (bold, lists, tables...), lint rules and fixes, key contexts | `docs/commands-and-lint.md` |
 | Add a panel/setting/action, styling, gotchas | `docs/howto.md` |
 | Toolchain, build/test commands, disk space, samples | `docs/development.md` |
+| Read aloud, dictation (plan, engines tested) | `docs/speech.md` |
 | What comes after the next step | `docs/roadmap.md` |
 | App logo, `.desktop` launcher, desktop icon, dual-GPU drivers | `docs/desktop-integration.md` |
 | Touching `crates/markdown`/`text`/`lint`/`markdown_view` deps, API or licence | `docs/portability.md` |

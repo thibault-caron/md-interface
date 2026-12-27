@@ -104,12 +104,35 @@
       a file's results folded, the selected text as the search.
 6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
    palette) and the dock keys through instead of sending them to the shell.
+   **Bottom or right** (asked 2026-12-27; for AI agents such as Claude
+   Code or OpenCode, which want height):
+   - "Move terminal" action, also in its right-click menu: takes the
+     panel out of one `Dock` and adds it to the other (`remove_panel`, new;
+     `add_panel` exists). The view is the same entity, so the shell keeps
+     running. The status bar button and toggle key follow by themselves:
+     they are built from each dock's panels. Place kept in `state.json`.
+   - The right dock's size becomes one per panel: 260 px suits the outline,
+     an agent needs ~80 columns (~640 px). Its 40% limit (`fit`) must be
+     raised for the terminal.
+   - One panel shows per dock: a terminal on the right hides the outline.
+     Accepted at first; two stacked panels if it is missed.
+   - What agents need from the terminal itself: resize sent to the shell,
+     full-screen mode, 24-bit colors, mouse, bracketed paste, links,
+     `Shift+Enter` (kitty keyboard protocol), several terminals as tabs.
+   - **File watching first or together** (below): an agent edits the open
+     files, and today the tab would keep the old text and save over it.
+   About 100-150 lines for the move, once the terminal exists.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)
    for read-only ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
    Built on the block model from step 3 ([portability.md](portability.md)).
    First: code review checkpoint.
+
+9. **Speech** (optional, asked 2026-12-27): read aloud, then dictation,
+   with local engines run as separate programs (Calibre's voice works,
+   tested): [speech.md](speech.md). After Live mode; dictating to an agent
+   needs the terminal.
 
 **Background file load and save** (before file watching and saved
 tabs below; decided 2026-12-19). Today `Document::load`/`save` read,

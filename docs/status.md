@@ -32,7 +32,8 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
 
 Then Live mode, first step: the parser keeps where drawn text comes from
 in the source (review below, L1). Replace in the folder: after background
-load/save. Terminal and git panel later
+load/save. Terminal (bottom or right), git panel, speech
+([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors, folder search: done ([features.md](features.md)).
 
