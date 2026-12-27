@@ -84,13 +84,7 @@ impl Parsed {
         source: &(impl TextSource + ?Sized),
     ) -> (String, String) {
         let (mut before, mut after) = (String::new(), String::new());
-        for m in self.marks_in(range.clone()) {
-            let Some((whole, content)) = self.mark_text(&m, source) else {
-                continue;
-            };
-            if self.draws(whole.start) {
-                continue; // Shown: copied as selected.
-            }
+        for (whole, content) in self.hidden_marks(range, source) {
             let starts = range.start <= whole.start;
             let ends = whole.end <= range.end;
             if ends && !starts && range.start < content.end {
@@ -141,8 +135,12 @@ impl Parsed {
                 })
             }
             _ if is_prose(block.block) => {
-                let at = self.source_of(a, Side::After)?;
                 let end = self.written_end(a.block, source)?;
+                // At the end of the text, after what closes its markup.
+                let at = match a.offset == block.inlines.text.len() {
+                    true => end,
+                    false => self.source_of(a, Side::After)?,
+                };
                 let (added, _) = self.cut_marks(&(at..end.max(at)), source);
                 // `** b**` is not bold.
                 let spaces = (at..end)
@@ -317,6 +315,11 @@ mod tests {
         assert_eq!(copied("# ^T^\n"), "T");
         assert_eq!(copied("> ^a\n> b^\n"), "a\nb");
         assert_eq!(copied("a &amp; ^&lt;^ b\n"), "&lt;");
+        assert_eq!(copied("a ^\\*b^ c\n"), "\\*b");
+        assert_eq!(copied("^a\n^**b** c\n"), "a\n");
+        for text in ["**b^**", "`b^`", "[b^](u)", "\\*b\\*^"] {
+            assert_eq!(copied(&format!("a {text}\n\nnext^\n")), "\n\nnext");
+        }
     }
 
     #[test]

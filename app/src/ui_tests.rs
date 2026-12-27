@@ -993,6 +993,35 @@ fn live_enter(cx: &mut TestAppContext) {
     assert_eq!(live.keys("right right"), "a\n\n\n|b\n");
 }
 
+/// A last row without its cells: the markup shown is in the one it has.
+#[gpui_kit::test]
+fn live_deletes_from_a_short_row(cx: &mut TestAppContext) {
+    let text = "a|b\n-|-\nx **y**";
+    let mut live = LiveMode::new(text, cx);
+    for select in ["shift-up", "shift-left shift-left shift-left shift-left"] {
+        live = LiveMode::new(text, live.cx);
+        live.keys("ctrl-end");
+        live.keys(select);
+        let left = live.keys("delete");
+        assert!(
+            left.starts_with("a|") && left.len() < text.len(),
+            "{left:?}"
+        );
+    }
+}
+
+/// What closes a heading stays with it, or goes when a text joins.
+#[gpui_kit::test]
+fn live_closed_headings(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("Tit\n===\n\nb\n", cx);
+    assert_eq!(live.keys("end left enter"), "Ti\n===\n\n|t\n\nb\n");
+    assert_eq!(live.keys("backspace"), "# Ti|t\n\nb\n");
+    let mut live = LiveMode::new("a\n\n## T ##\n", live.cx);
+    assert_eq!(live.keys("end delete"), "a|T\n");
+    let undone = live.keys("ctrl-z");
+    assert_eq!(undone.replace('|', ""), "a\n\n## T ##\n");
+}
+
 #[gpui_kit::test]
 fn live_empty_file(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("", cx);

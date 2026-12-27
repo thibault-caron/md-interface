@@ -309,7 +309,14 @@ impl Parsed {
         // The last text that starts before it.
         let mut found = (0, block.texts().next()?);
         for (cell, text) in block.texts().enumerate().skip(1) {
-            if text.source_at(0, Side::After) > inside {
+            let start = text.source_at(0, Side::After);
+            // A cell the row does not have is at the row's end: the text
+            // that ends there is the one before.
+            let before: &Inlines = found.1;
+            let missing = text.text.is_empty()
+                && !before.text.is_empty()
+                && before.source_at(before.text.len(), Side::Before) == start;
+            if start > inside || missing {
                 break;
             }
             found = (cell, text);
@@ -368,7 +375,7 @@ mod tests {
         assert_eq!(pieces("# Title #\n"), ["Title"]);
         assert_eq!(pieces("a **b *c*** d\n"), ["a |b |c| d"]);
         assert_eq!(pieces("[a](u) <http://x>\n"), ["a| |http://x"]);
-        assert_eq!(pieces("a\\*b\n"), ["a|*b"]);
+        assert_eq!(pieces("a\\*b\n"), ["a|*<-\\*|b"]);
         assert_eq!(pieces("a  \nb\\\nc\n"), ["a|\n<-  \n|b|\n<-\\\n|c"]);
         assert_eq!(pieces("> a\n> b\n"), ["a <-a\n|b"]);
         assert_eq!(pieces("a ![i *j*](p.png)\n"), ["a |i |j"]);

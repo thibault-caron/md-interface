@@ -275,6 +275,8 @@ struct Builder<'a> {
     spare: Vec<Piece>,
     /// Image tags open: an image's alt text may hold another.
     image_depth: u8,
+    /// Where the source of the last text ends.
+    text_end: usize,
 }
 
 impl<'a> Builder<'a> {
@@ -523,6 +525,17 @@ impl<'a> Builder<'a> {
     fn text(&mut self, s: &str, style: Style, range: Range<usize>) {
         let from = Origin::range(range.clone(), s.len());
         self.text_from(s, style, range, from);
+    }
+
+    /// The source of the first character of text `s`, if it is escaped: the
+    /// parser's `range` starts after the backslash. `before`: where the text
+    /// before ends (`\\*`: an escaped backslash, then a `*`).
+    fn escape(&self, s: &str, range: &Range<usize>, before: usize) -> Option<Range<usize>> {
+        let at = range.start.checked_sub(1).filter(|&at| at >= before)?;
+        let escaped = s.len() == range.len()
+            && s.starts_with(|c: char| c.is_ascii_punctuation())
+            && self.src.as_bytes().get(at) == Some(&b'\\');
+        escaped.then_some(at..range.start + 1)
     }
 
     /// Inline markup over `range`: the block goes up to its end, in a tight
@@ -775,7 +788,18 @@ impl<'a> Builder<'a> {
             Event::End(tag) => self.end_tag(tag),
             Event::Text(s) => {
                 let style = self.style();
-                self.text(&s, style, range)
+                let end = std::mem::replace(&mut self.text_end, range.end);
+                match self.escape(&s, &range, end) {
+                    // `\*` is one character, with its backslash.
+                    Some(escaped) => {
+                        let from = Origin::Replaced(escaped.clone());
+                        self.text_from(&s[..1], style, escaped.clone(), from);
+                        if s.len() > 1 {
+                            self.text(&s[1..], style, escaped.end..range.end);
+                        }
+                    }
+                    None => self.text(&s, style, range),
+                }
             }
             Event::Code(s) => {
                 let ticks = self.src(&range).bytes().take_while(|&b| b == b'`').count();

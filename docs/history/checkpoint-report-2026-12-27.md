@@ -12,6 +12,7 @@ or the two ends of a selection.
 One commit each, in this order:
 
 1. The crash and the edits that damage text: E1-E10, with the tests T1.
+   *(done)*
 2. Speed on big tables: P1, P2.
 3. Live view: V1-V9, T2.
 4. Search: S1-S7.
@@ -19,36 +20,42 @@ One commit each, in this order:
 
 ## Edits in Live mode (`crates/markdown/src`)
 
-- **E1** [ ] (R) **Crash**: selecting to the end and deleting or typing,
+- **E1** [x] (R) **Crash**: selecting to the end and deleting or typing,
   when a table's last row is short and ends the file with no newline
   (`a|b\n-|-\nx **y**`, cursor at byte 10). The markup is shown in the
   missing cell (`reveal.rs:140`), `delete_between` gives `8..13` and
   `10..15`, and `Transaction::compose` asserts, in release too. Skip cells
   the source does not have; merge the ranges. `- [ ] </details>\n` also
   gives overlapping block ranges.
-- **E2** [ ] (R) `Delete` at a soft line break eats the next line's opening
+- **E2** [x] (R) `Delete` at a soft line break eats the next line's opening
   markup: `a¦\n**bold** c` -> `abold** c` (`drawn_edit.rs:598`). After the
   line break, skip only spaces and `>`. Copying has the same fault.
-- **E3** [ ] (R) `Delete` before a block starting with `*it*` eats its `*`,
+- **E3** [x] (R) `Delete` before a block starting with `*it*` eats its `*`,
   read as a bullet: `x¦\n\n*it* w` -> `xit* w` (`drawn_edit.rs:648`).
   `Enter` after that `*` adds a space, same cause.
-- **E4** [ ] (r) Joining lines in code over a blank line drops the indent:
+- **E4** [x] (r) Joining lines in code over a blank line drops the indent:
   the code block breaks in two (`drawn_edit.rs:606`).
-- **E5** [ ] (r; first case R) Underlined headings and closing `#`s:
+- **E5** [x] (r; first case R) Underlined headings and closing `#`s:
   `Title\n===\n\n¦next` + `Backspace` -> `Title\n===next`; `Enter` after
   `Title` loses the heading; `## T ##` leaves its `##` behind.
-- **E6** [ ] (R) Deleting an escaped character leaves the backslash:
+- **E6** [x] (R) Deleting an escaped character leaves the backslash:
   `a\*¦b` -> `a\b`. Copying from it loses the escape.
-- **E7** [ ] (r) A selection over part of inline HTML leaves half a tag:
+- **E7** [x] (r) A selection over part of inline HTML leaves half a tag:
   `x¦ <kbd>Ctrl</kbd>¦ z` -> `x</kbd> z` (`mark_text` leaves HTML out).
-- **E8** [ ] (r) Deleting the first or last word of hidden bold leaves
+- **E8** [x] (r) Deleting the first or last word of hidden bold leaves
   literal asterisks: `**foo ¦bar¦**` -> `**foo **`. `marked()` in `copy.rs`
   already handles it for copies.
-- **E9** [ ] (r) A selection across paragraphs deletes the unseen link
+- **E9** [x] (r) A selection across paragraphs deletes the unseen link
   definitions and comments between them. `Backspace` refuses to: keep them.
-- **E10** [ ] (r) A copy starting at the end of bold, code or a link takes
+- **E10** [x] (r) A copy starting at the end of bold, code or a link takes
   the closing markup: `**\n\nnext` (`copy.rs:143`).
-- **T1** [ ] Tests: soft breaks followed by each markup; underlined
+- **E11** [ ] (r, found while fixing) Typing in a cell its row does not have
+  (`| x |` under two columns, not the last line): the text goes to the start
+  of the next line.
+- Left by the fixes: a selection from an underlined heading into a paragraph
+  loses the underline (a paragraph is left); one that joins two lines of
+  code over a blank line still drops the indent (E4 is fixed for the keys).
+- **T1** [x] Tests: soft breaks followed by each markup; underlined
   headings; random: `delete_between` ranges sorted, without overlap, markup
   shown; random: delete one drawn character, re-parse, compare the text.
 

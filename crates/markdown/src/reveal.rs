@@ -90,7 +90,7 @@ impl Inlines {
 }
 
 /// The name of an HTML tag, and whether it closes one.
-fn tag_name(tag: &str) -> Option<(bool, String)> {
+pub(crate) fn tag_name(tag: &str) -> Option<(bool, String)> {
     let rest = tag.strip_prefix('<')?;
     let (closes, rest) = match rest.strip_prefix('/') {
         Some(rest) => (true, rest),
@@ -135,9 +135,9 @@ impl Parsed {
             }
         }
         // Before a cell's first markup, the closest text is the cell before's;
-        // after its last, its own.
+        // in its last, its own. (After it may be a cell the row does not have.)
         let cell = match (&block.kind, wanted.iter().map(|w| w.end).max()) {
-            (BlockKind::Table(_), Some(end)) => self.text_pos_at(end)?.cell,
+            (BlockKind::Table(_), Some(end)) => self.text_pos_at(end - 1)?.cell,
             _ => pos.cell,
         };
         let text = block.texts().nth(cell)?;

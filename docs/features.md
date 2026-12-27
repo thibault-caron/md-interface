@@ -75,6 +75,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the markdown commands (`Ctrl+B`, `Alt+C`...) work.
   `Backspace`/`Delete` (one undo step for a run of them; with `Ctrl`: a word) and typing over a selection act on
   what is drawn: hidden bold around stays, or goes with its last letter;
+  an escaped `\*` goes whole; what closes a heading (`===`, a last `##`) stays
+  with it or goes, and an underlined heading joined with the text below gets a
+  `#`; link definitions and comments in a selection are kept;
   shown `**` are characters like others.
   Blank lines: the first one between two texts is only the space there, each
   one more is an empty row (not in the Preview: markdown ignores them, and

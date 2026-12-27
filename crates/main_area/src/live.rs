@@ -215,8 +215,8 @@ impl MainArea {
     fn apply_delete(
         &mut self,
         live: &Live,
-        range: Range<usize>,
-        text: String,
+        (range, text): (Range<usize>, String),
+        cut: Option<Range<usize>>,
         (forward, word): (bool, bool),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -230,11 +230,14 @@ impl MainArea {
         };
         let len = live.source.0.len();
         let joins = self.deletes == Some(run(live.cursor, len));
-        let after = run(at, len - range.len() + text.len());
+        let removed = range.len() + cut.as_ref().map_or(0, |cut| cut.len());
+        let after = run(at, len - removed + text.len());
         if word || !joins {
             self.end_deletes(cx);
         }
-        let tx = Transaction::new(vec![Edit::new(range, text)]).with_selection(at..at);
+        let mut edits = vec![Edit::new(range, text)];
+        edits.extend(cut.map(|cut| Edit::new(cut, "")));
+        let tx = Transaction::new(edits).with_selection(at..at);
         if word {
             tx.apply(&live.editor, window, cx);
         } else {
@@ -322,6 +325,7 @@ impl MainArea {
             return;
         };
         let place = (live.pos, live.cursor);
+        let how = (forward, word);
         let edit =
             live.parsed
                 .delete_drawn(place, live.undrawn, forward, word, &live.source, |_| true);
@@ -332,7 +336,10 @@ impl MainArea {
                 return self.live_edited(cx);
             }
             DrawnEdit::Replace(range, text) => {
-                return self.apply_delete(&live, range, text, (forward, word), window, cx);
+                return self.apply_delete(&live, (range, text), None, how, window, cx);
+            }
+            DrawnEdit::ReplaceAndCut(range, text, cut) => {
+                return self.apply_delete(&live, (range, text), Some(cut), how, window, cx);
             }
             // A space or a line break.
             DrawnEdit::AsSource if forward => {
@@ -342,7 +349,7 @@ impl MainArea {
             DrawnEdit::Nothing | DrawnEdit::RowDown => return,
         };
         if !range.is_empty() {
-            self.apply_delete(&live, range, String::new(), (forward, word), window, cx);
+            self.apply_delete(&live, (range, String::new()), None, how, window, cx);
         }
     }
 
@@ -372,6 +379,11 @@ impl MainArea {
             DrawnEdit::Replace(range, text) => {
                 let at = range.start + text.len();
                 Transaction::new(vec![Edit::new(range, text)]).with_selection(at..at)
+            }
+            DrawnEdit::ReplaceAndCut(range, text, cut) => {
+                let at = range.start + text.len();
+                let edits = vec![Edit::new(range, text), Edit::new(cut, "")];
+                Transaction::new(edits).with_selection(at..at)
             }
             DrawnEdit::AsSource => {
                 if !shift && self.continue_list(window, cx) {

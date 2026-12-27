@@ -7,6 +7,7 @@ use std::ops::Range;
 use crate::{
     Parsed, Side, TextSource,
     model::{Block, BlockKind, Mark, MarkKind},
+    reveal::tag_name,
     selection::{TextPos, selected_range},
 };
 
@@ -21,6 +22,8 @@ pub enum DrawnEdit {
     Nothing,
     /// Puts the text in place of these bytes, the cursor after it.
     Replace(Range<usize>, String),
+    /// The same, and deletes these bytes further on: what closes a heading.
+    ReplaceAndCut(Range<usize>, String, Range<usize>),
     /// `Enter` in a table: the cursor goes a row down.
     RowDown,
 }
@@ -58,6 +61,34 @@ pub(crate) fn line_end(source: &(impl TextSource + ?Sized), at: usize) -> usize 
     (at..source.len())
         .find(|&i| source.byte(i) == Some(b'\n'))
         .unwrap_or(source.len())
+}
+
+/// Only spaces, line breaks and quote markers.
+fn is_blank(text: &str) -> bool {
+    text.chars().all(|c| c.is_whitespace() || c == '>')
+}
+
+/// `heading` is written with a line under it, not with `#`s.
+fn is_underlined(heading: &str) -> bool {
+    heading.contains('\n') && !heading.trim_start().starts_with('#')
+}
+
+/// A comment.
+fn is_unseen(block: &Block) -> bool {
+    matches!(block.kind, BlockKind::Html) && block.is_blank()
+}
+
+/// `ranges` in order, those that overlap as one.
+fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| (r.start, r.end));
+    ranges.dedup_by(|next, last| {
+        let overlap = next.start < last.end;
+        if overlap {
+            last.end = last.end.max(next.end);
+        }
+        overlap
+    });
+    ranges
 }
 
 /// Empty, or only quote markers.
@@ -145,6 +176,83 @@ impl Parsed {
             end -= 1;
         }
         Some(end)
+    }
+
+    /// Where the source of block `ix` ends, without what closes a heading
+    /// (`===`, a last `##`).
+    fn content_end(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> Option<usize> {
+        let end = self.written_end(ix, source)?;
+        let block = self.block(ix)?;
+        if !matches!(block.kind, BlockKind::Heading(_)) {
+            return Some(end);
+        }
+        let start = block.range.start;
+        let text = source.slice(start..end);
+        let content = if is_underlined(&text) {
+            text.rfind('\n').map_or(&*text, |nl| &text[..nl])
+        } else {
+            let open = text.trim_end_matches('#');
+            match open.ends_with([' ', '\t']) {
+                true => open,
+                false => &*text,
+            }
+        };
+        Some(start + content.trim_end().len())
+    }
+
+    /// The heading `ix` if it is underlined (`===`): its source.
+    fn underlined(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> Option<Range<usize>> {
+        let block = self.block(ix)?;
+        if !matches!(block.kind, BlockKind::Heading(_)) {
+            return None;
+        }
+        let range = block.range.start..self.written_end(ix, source)?;
+        is_underlined(&source.slice(range.clone())).then_some(range)
+    }
+
+    /// The cursor to the end of the text of block `ix`, and `cut`, after it,
+    /// goes.
+    fn cut_after(
+        &self,
+        ix: usize,
+        cut: Range<usize>,
+        source: &(impl TextSource + ?Sized),
+    ) -> DrawnEdit {
+        match self.content_end(ix, source) {
+            Some(end) if end < cut.start => DrawnEdit::ReplaceAndCut(end..end, String::new(), cut),
+            _ => DrawnEdit::Replace(cut, String::new()),
+        }
+    }
+
+    /// The markers `line` starts with, which is the source from `start` to a
+    /// place in block `ix`: not what its text starts with (`*a*`, `-a`).
+    fn block_markers(
+        &self,
+        ix: usize,
+        start: usize,
+        line: &str,
+        source: &(impl TextSource + ?Sized),
+    ) -> Vec<Range<usize>> {
+        let mut found = markers(line);
+        let Some(block) = self.block(ix) else {
+            return found;
+        };
+        // (A footnote's label is drawn, a heading's `# ` may be.)
+        if !matches!(block.kind, BlockKind::Heading(_) | BlockKind::Footnote(_))
+            && let Some(text) = self.source_of(TextPos::new(ix, 0, 0), Side::After)
+            && text >= start
+        {
+            found.retain(|m| start + m.end <= text);
+        }
+        if found.iter().any(|m| !line[m.clone()].starts_with('>')) {
+            for (whole, _) in self.hidden_marks(&(start..start + line.len()), source) {
+                // (A footnote's label is a link too.)
+                found.retain(|m| {
+                    !whole.contains(&(start + m.start)) || line[m.start..].starts_with("[^")
+                });
+            }
+        }
+        found
     }
 
     /// Block `ix` is fenced code whose closing fence is not written (yet): it
@@ -257,11 +365,14 @@ impl Parsed {
         match i.checked_sub(1).map(|i| &gap[i]) {
             Some(before) if follows(before, line) => match text_end {
                 // To the end of the text.
-                Some(end) if i == 1 && !before.drawn => cut(end..before.range.end),
+                Some(end) if i == 1 && !before.drawn => {
+                    self.cut_after(below.unwrap_or(0), end..before.range.end, source)
+                }
                 _ => cut(before.range.end..line.range.end),
             },
             // It keeps the texts apart: only the cursor goes up.
             None => {
+                let text_end = prose.and_then(|ix| self.content_end(ix, source));
                 let end = text_end.or_else(|| {
                     let block = self.block(below?).filter(|b| b.takes_cursor())?;
                     let cell = block.texts().count().checked_sub(1)?;
@@ -317,6 +428,51 @@ impl Parsed {
         Some((whole, content))
     }
 
+    /// The hidden markup that overlaps `range`, HTML tags too: its source,
+    /// and that of the text in it.
+    pub(crate) fn hidden_marks(
+        &self,
+        range: &Range<usize>,
+        source: &(impl TextSource + ?Sized),
+    ) -> Vec<(Range<usize>, Range<usize>)> {
+        let mut out = Vec::new();
+        let mut html = false;
+        for m in self.marks_in(range.clone()) {
+            html |= m.kind == MarkKind::Html;
+            out.extend(self.mark_text(&m, source));
+        }
+        if html {
+            // The other tag may be out of `range`.
+            let first = self.block_ix_at(range.start);
+            let start = self.block(first).map_or(range.start, |b| b.range.start);
+            let last = self.block(self.block_ix_at(range.end));
+            let end = last.map_or(range.end, |b| b.range.end).max(range.end);
+            let mut open: Vec<(String, Range<usize>)> = Vec::new();
+            for m in self.marks_in(start.min(range.start)..end) {
+                if m.kind != MarkKind::Html {
+                    continue;
+                }
+                match tag_name(&source.slice(m.range.clone())) {
+                    Some((false, name)) => open.push((name, m.range)),
+                    Some((true, name)) => {
+                        if let Some(i) = open.iter().rposition(|(n, _)| *n == name) {
+                            let (_, tag) = open.swap_remove(i);
+                            open.truncate(i);
+                            if tag.start < range.end && range.start < m.range.end {
+                                out.push((tag.start..m.range.end, tag.end..m.range.start));
+                            }
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        // Those shown are a text like another.
+        out.retain(|(whole, _)| !self.draws(whole.start));
+        out.sort_by_key(|(whole, _)| (whole.start, std::cmp::Reverse(whole.end)));
+        out
+    }
+
     /// `range` with the markup whose whole text it covers (`**`, a link's
     /// url): deleting it leaves no `****`. `typed`: a text comes in its
     /// place, which stays in the markup the range is inside of.
@@ -332,13 +488,7 @@ impl Parsed {
             if range.is_empty() {
                 break;
             }
-            for m in self.marks_in(before.clone()) {
-                let Some((whole, content)) = self.mark_text(&m, source) else {
-                    continue;
-                };
-                if self.draws(whole.start) {
-                    continue; // Shown: a text like another.
-                }
+            for (whole, content) in self.hidden_marks(&before, source) {
                 let text = source.slice(content.clone());
                 let from = content.end - text.trim_start().len();
                 let to = (content.start + text.trim_end().len()).max(from);
@@ -355,19 +505,35 @@ impl Parsed {
         range
     }
 
-    /// `range` without the markup of the texts it covers only a part of.
+    /// `range` without the markup of the texts it covers only a part of; with
+    /// the spaces next to it, as `** b**` is not bold. `typed`: see
+    /// [`Self::with_emptied_marks`].
     fn without_half_marks(
         &self,
-        range: Range<usize>,
+        mut range: Range<usize>,
+        typed: bool,
         source: &(impl TextSource + ?Sized),
     ) -> Vec<Range<usize>> {
         let mut kept: Vec<Range<usize>> = Vec::new();
-        for m in self.marks_in(range.clone()) {
-            let Some((whole, content)) = self.mark_text(&m, source) else {
+        // Where the text left starts and ends in `**` and the like.
+        let (mut from, mut to) = (range.start, range.end);
+        let space = |at: usize| matches!(source.byte(at), Some(b' ' | b'\t'));
+        for (whole, content) in self.hidden_marks(&range, source) {
+            if range.start <= whole.start && whole.end <= range.end {
                 continue;
-            };
-            if (range.start <= whole.start && whole.end <= range.end) || self.draws(whole.start) {
-                continue;
+            }
+            if matches!(source.byte(whole.start), Some(b'*' | b'_' | b'~')) {
+                let starts = range.start >= content.start;
+                if starts && range.end >= content.end && !typed {
+                    while from > content.start && space(from - 1) {
+                        from -= 1;
+                    }
+                }
+                if range.start <= content.start && range.end <= content.end && !(typed && starts) {
+                    while to < content.end && space(to) {
+                        to += 1;
+                    }
+                }
             }
             for part in [whole.start..content.start, content.end..whole.end] {
                 let part = part.start.max(range.start)..part.end.min(range.end);
@@ -383,6 +549,8 @@ impl Parsed {
             && !source.slice(a.clone()).starts_with(['[', ']', '!'])
         {
             kept.clear();
+        } else {
+            range = from..to;
         }
         let mut out = Vec::new();
         let mut at = range.start;
@@ -415,23 +583,34 @@ impl Parsed {
         let part = |range: Option<Range<usize>>| {
             let range = range.filter(|r| !r.is_empty());
             range.map_or(Vec::new(), |r| {
-                self.without_half_marks(self.with_emptied_marks(r, typed, source), source)
+                let range = self.with_emptied_marks(r, typed, source);
+                self.without_half_marks(range, typed, source)
             })
         };
         if (a.block, a.cell) == (b.block, b.cell) {
             return part(self.drawn_range(a, b, source));
         }
         let prose = |ix| self.block(ix).is_some_and(|b| is_prose(b.block));
-        if prose(a.block) && prose(b.block) {
+        // The closing `##` of the last heading goes, or it would be text; an
+        // underline too, unless the first one needs it.
+        let closing = self.closing(b.block, source).filter(|_| {
+            self.underlined(b.block, source).is_none() || self.underlined(a.block, source).is_none()
+        });
+        if prose(a.block) && prose(b.block) && !self.holds_unseen(a.block..b.block, source) {
             let start = self.source_of(a, Side::After);
             let end = self.source_of(b, Side::After);
-            return part(start.zip(end).map(|(start, end)| start..end.max(start)));
+            let mut out = part(start.zip(end).map(|(start, end)| start..end.max(start)));
+            out.extend(closing);
+            return merged(out);
         }
         let mut out: Vec<Range<usize>> = Vec::new();
         for ix in a.block..=b.block {
             let Some(block) = self.block(ix) else {
                 break;
             };
+            if is_unseen(block.block) {
+                continue;
+            }
             let cells: Vec<_> = block
                 .texts()
                 .enumerate()
@@ -439,7 +618,12 @@ impl Parsed {
                 .collect();
             let all = cells.iter().all(|(_, r, t)| r.len() == t.text.len());
             if a.block != b.block && (all || (a.block < ix && ix < b.block)) {
-                out.push(block.range.clone());
+                // Its line break stays for what is typed there.
+                let end = match typed && ix == a.block {
+                    true => self.written_end(ix, source),
+                    false => None,
+                };
+                out.push(block.range.start..end.unwrap_or(block.range.end));
                 continue;
             }
             for (cell, r, _) in cells.into_iter().filter(|(_, r, _)| !r.is_empty()) {
@@ -450,7 +634,30 @@ impl Parsed {
                 out.extend(part(self.drawn_range(from, to, source)));
             }
         }
-        out
+        merged(out)
+    }
+
+    /// What closes heading `ix`, with the space before.
+    fn closing(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> Option<Range<usize>> {
+        let range = self.content_end(ix, source)?..self.written_end(ix, source)?;
+        (!range.is_empty()).then_some(range)
+    }
+
+    /// Something that is not drawn is in these blocks or after one: a link
+    /// definition, a comment.
+    fn holds_unseen(&self, blocks: Range<usize>, source: &(impl TextSource + ?Sized)) -> bool {
+        blocks.into_iter().any(|ix| {
+            if self.block(ix).is_some_and(|b| is_unseen(b.block)) {
+                return true;
+            }
+            let (Some(end), Some(next)) = (self.written_end(ix, source), self.block(ix + 1)) else {
+                return false;
+            };
+            let text = self.source_of(TextPos::new(ix + 1, 0, 0), Side::After);
+            let line = text.and_then(|at| line_before(source, at));
+            let start = line.map_or(next.range.start, |(start, _)| start.min(next.range.start));
+            !is_blank(&source.slice(end..start.max(end)))
+        })
     }
 
     /// What to write for `text` typed or pasted at byte `cursor`, and where
@@ -550,11 +757,34 @@ impl Parsed {
             None if forward => None,
             Some(to) if (to.block, to.cell) == (pos.block, pos.cell) => {
                 let (from, to) = if forward { (pos, to) } else { (to, pos) };
-                self.drawn_range(from, to, source)
-                    .map(|r| self.with_emptied_marks(r, false, source))
+                if let Some(edit) = self.join_code_line(from, to, source) {
+                    return edit;
+                }
+                let range = self
+                    .drawn_range(from, to, source)
+                    .map(|r| self.with_emptied_marks(r, false, source));
+                // The underline of nothing would be a text.
+                if let Some(range) = &range
+                    && let Some(heading) = self.underlined(pos.block, source)
+                    && let Some(end) = self.content_end(pos.block, source)
+                    && range.start <= heading.start
+                    && range.end >= end
+                    && let Some(BlockKind::Heading(level)) =
+                        self.block(pos.block).map(|b| b.kind.clone())
+                {
+                    return DrawnEdit::Replace(heading, "#".repeat(level.into()) + " ");
+                }
+                range
             }
-            Some(to) if forward => self.join_range(pos, to, source),
-            to => self.unmark_range(to, pos, cursor, source),
+            Some(to) if forward => return self.join(pos, to, source),
+            to => match self.unmark_range(pos, cursor, source) {
+                Some(range) => Some(range),
+                None if pos.cell > 0 => None,
+                None => match to {
+                    Some(to) => return self.join(to, pos, source),
+                    None => None,
+                },
+            },
         };
         match range.filter(|r| !r.is_empty()) {
             Some(range) => DrawnEdit::Replace(range, String::new()),
@@ -580,10 +810,11 @@ impl Parsed {
             let second = gap.get(1)?;
             let end = self.written_end(pos.block, source)?;
             return (first.range.end + 1 == second.range.start)
-                .then(|| DrawnEdit::Replace(end..first.range.end, String::new()));
+                .then(|| self.cut_after(pos.block, end..first.range.end, source));
         }
         let (start, line) = line_before(source, cursor)?;
-        if !markers(&line)
+        if !self
+            .block_markers(pos.block, start, &line, source)
             .iter()
             .all(|m| line[m.clone()].starts_with('>'))
         {
@@ -605,16 +836,40 @@ impl Parsed {
         let mut end = self.source_of(to, Side::Before)?;
         // With a line break, what starts the next line (`> `).
         if end > 0 && source.byte(end - 1) == Some(b'\n') {
-            end = self.source_of(to, Side::After)?;
+            let text = self.source_of(to, Side::After)?;
+            while end < text && matches!(source.byte(end), Some(b' ' | b'\t' | b'>')) {
+                end += 1;
+            }
         }
         Some(start..end.max(start))
     }
 
-    /// `Backspace` at the start of a text: its last marker (`# `, `- `), or
-    /// else what is between it and the text before.
+    /// Joins two lines of code, the first one empty: that one goes, as the
+    /// indent of the other keeps it in the code.
+    fn join_code_line(
+        &self,
+        from: TextPos,
+        to: TextPos,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<DrawnEdit> {
+        if !matches!(self.block(from.block)?.kind, BlockKind::CodeBlock { .. }) {
+            return None;
+        }
+        let end = self.source_of(to, Side::Before)?;
+        if end == 0 || source.byte(end - 1) != Some(b'\n') {
+            return None;
+        }
+        let (start, line) = line_before(source, self.source_of(from, Side::After)?)?;
+        let text = self.source_of(to, Side::After)?;
+        is_blank(&line).then(|| {
+            let indent = source.slice(end..text.max(end)).into_owned();
+            DrawnEdit::Replace(start..text.max(end), indent)
+        })
+    }
+
+    /// `Backspace` at the start of a text: its last marker (`# `, `- `).
     fn unmark_range(
         &self,
-        before: Option<TextPos>,
         pos: TextPos,
         cursor: usize,
         source: &(impl TextSource + ?Sized),
@@ -623,10 +878,43 @@ impl Parsed {
             return None;
         }
         let (start, line) = line_before(source, cursor)?;
-        if let Some(last) = markers(&line).last() {
-            return Some(start + last.start..start + last.end);
+        let markers = self.block_markers(pos.block, start, &line, source);
+        let last = markers.last()?;
+        Some(start + last.start..start + last.end)
+    }
+
+    /// Joins the texts of two blocks. The first one's kind stays, so what
+    /// closes a heading goes.
+    fn join(&self, from: TextPos, to: TextPos, source: &(impl TextSource + ?Sized)) -> DrawnEdit {
+        let Some(range) = self.join_range(from, to, source) else {
+            return DrawnEdit::Nothing;
+        };
+        let cut = self.closing(to.block, source);
+        let (range, text) = match self.underlined(from.block, source) {
+            // The same underline, if both have one.
+            Some(_) if self.underlined(to.block, source).is_some() => {
+                return DrawnEdit::Replace(range, String::new());
+            }
+            // With `# `, which needs nothing after the text.
+            Some(heading) => {
+                let level = match self.block(from.block).map(|b| b.kind.clone()) {
+                    Some(BlockKind::Heading(level)) => level.into(),
+                    _ => 1,
+                };
+                let text = source.slice(heading.start..range.start);
+                let lines: Vec<&str> = text
+                    .split('\n')
+                    .map(|l| l.trim_matches([' ', '\t', '\r', '>']))
+                    .collect();
+                let text = format!("{} {}", "#".repeat(level), lines.join(" "));
+                (heading.start..range.end, text)
+            }
+            None => (range, String::new()),
+        };
+        match cut {
+            Some(cut) => DrawnEdit::ReplaceAndCut(range, text, cut),
+            None => DrawnEdit::Replace(range, text),
         }
-        self.join_range(before?, pos, source)
     }
 
     /// What is between the texts of two blocks, `from` and `to`, if they can
@@ -643,10 +931,15 @@ impl Parsed {
         if !joined {
             return None;
         }
-        let start = self.written_end(from.block, source)?;
+        let start = self.content_end(from.block, source)?;
+        let written = self.written_end(from.block, source)?;
         let (line_start, line) = line_before(source, self.source_of(to, Side::After)?)?;
         let indent = line.len() - line.trim_start().len();
-        let mut end = line_start + markers(&line).last().map_or(indent, |m| m.end);
+        let mut end = line_start
+            + self
+                .block_markers(to.block, line_start, &line, source)
+                .last()
+                .map_or(indent, |m| m.end);
         if let BlockKind::Heading(_) = self.block(to.block)?.kind {
             // Its `# ` if that is drawn.
             while matches!(source.byte(end), Some(b'#' | b' ')) {
@@ -654,8 +947,7 @@ impl Parsed {
             }
         }
         // Nothing else in between: link definitions, comments.
-        let between = source.slice(start..line_start.max(start));
-        let empty = between.chars().all(|c| c.is_whitespace() || c == '>');
+        let empty = is_blank(&source.slice(written..line_start.max(written)));
         (empty && start < end).then_some(start..end)
     }
 
@@ -699,7 +991,8 @@ impl Parsed {
         // in place of a list item's marker.
         let mut prefix = String::new();
         let mut at = 0;
-        for m in markers(&line) {
+        let markers = self.block_markers(pos.block, line_start, &line, source);
+        for m in markers.iter().cloned() {
             let marker = &line[m.clone()];
             prefix.push_str(&line[at..m.start]);
             match marker.as_bytes()[0] {
@@ -719,25 +1012,31 @@ impl Parsed {
             return DrawnEdit::Replace(cursor..cursor, format!("\\\n{prefix}"));
         }
         let text = format!("\n{}\n{prefix}", prefix.trim_end());
-        let end = line_end(source, cursor);
         let len = block.inlines.text.len();
-        if pos.offset == len && end < source.len() && is_empty_line(source, cursor..end) {
-            // At the end, a blank line below: it is the one between.
-            let next = end + 1..line_end(source, end + 1);
-            let same = quoted(&source.slice(next.clone())) == quoted(&prefix);
-            if same && is_empty_line(source, next.clone()) {
-                return DrawnEdit::Replace(cursor..next.end, text);
-            }
-        }
         let in_marker = matches!(block.kind, BlockKind::Heading(_))
-            && markers(&line)
+            && markers
                 .last()
                 .is_some_and(|m| m.end == line.len() && line[m.clone()].starts_with('#'));
-        if (pos.offset == 0 || in_marker) && len > 0 {
+        let at_start = (pos.offset == 0 || in_marker) && len > 0;
+        if !at_start && let Some(closing) = self.closing(pos.block, source) {
+            // What closes the heading stays with the text before the cursor.
+            let text = format!("{}{text}", source.slice(closing.clone()));
+            if cursor < closing.start {
+                return DrawnEdit::ReplaceAndCut(cursor..cursor, text, closing);
+            }
+            let end = self.blank_below(closing.end, &prefix, source);
+            return DrawnEdit::Replace(closing.start..end.unwrap_or(closing.end), text);
+        }
+        if pos.offset == len
+            && let Some(end) = self.blank_below(cursor, &prefix, source)
+        {
+            return DrawnEdit::Replace(cursor..end, text);
+        }
+        if at_start {
             // At the start: one more line above, its marker stays with it.
-            let heading = markers(&line)
-                .pop()
-                .filter(|m| line[m.clone()].starts_with('#'));
+            let heading = markers
+                .last()
+                .filter(|m| line[(*m).clone()].starts_with('#'));
             let from = heading.map_or(line.len(), |m| m.start);
             let above = line_start.checked_sub(1).map(|end| {
                 let from = line_before(source, end).map_or(end, |(from, _)| from);
@@ -751,6 +1050,24 @@ impl Parsed {
             return DrawnEdit::Replace(line_start + from..cursor, text);
         }
         DrawnEdit::Replace(cursor..cursor, text)
+    }
+
+    /// With `Enter` at `at`, the end of a text: the end of the blank line
+    /// below if there is one, which is then the one between.
+    fn blank_below(
+        &self,
+        at: usize,
+        prefix: &str,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<usize> {
+        let end = line_end(source, at);
+        if end >= source.len() || !is_empty_line(source, at..end) {
+            return None;
+        }
+        let next = end + 1..line_end(source, end + 1);
+        let quoted = |line: &str| line.trim_start().starts_with('>');
+        let same = quoted(&source.slice(next.clone())) == quoted(prefix);
+        (same && is_empty_line(source, next.clone())).then_some(next.end)
     }
 
     /// What the cursor is at, if no text is drawn there.
@@ -851,6 +1168,12 @@ mod tests {
             DrawnEdit::Replace(r, new) => {
                 format!("{}{new}|{}", &source[..r.start], &source[r.end..])
             }
+            DrawnEdit::ReplaceAndCut(r, new, cut) => format!(
+                "{}{new}|{}{}",
+                &source[..r.start],
+                &source[r.end..cut.start],
+                &source[cut.end..]
+            ),
             other => format!("{other:?}"),
         }
     }
@@ -990,6 +1313,148 @@ mod tests {
     fn a_selection_over_cells() {
         let table = "| a^b | cd |\n|---|---|\n| e^f | g |\n";
         assert_eq!(cut(table, "x"), "| ax |  |\n|---|---|\n| f | g |\n");
+    }
+
+    /// Markup that starts the next line or block is not a marker.
+    #[test]
+    fn joining_lines_that_start_with_markup() {
+        for text in ["**b** c", "*b* c", "`b` c", "[b](u) c", "~~b~~ c", "\\*b c"] {
+            for (before, after) in [("a|\n", "a|"), ("> a|\n> ", "> a|"), ("a|\n\n", "a|")] {
+                let (text, joined) = (format!("{before}{text}\n"), format!("{after}{text}\n"));
+                assert_eq!(del(&text), joined);
+            }
+        }
+        assert_eq!(del("- x|\n- *it* w\n"), "- x|*it* w\n");
+        assert_eq!(del("x|\n\n# *it* w\n"), "x|*it* w\n");
+        assert_eq!(back("x\n\n*|it* w\n"), "x|*it* w\n");
+        assert_eq!(enter("x-|a\n", false), "x-\n\n|a\n");
+        assert_eq!(enter("-|a\n", false), "-\n\n|a\n");
+    }
+
+    /// (`^` would be the cursor in `key`.)
+    #[test]
+    #[cfg(feature = "gfm")]
+    fn joining_a_footnote() {
+        let source = "x[^1]\n\n[^1]: b\n";
+        let parsed = parse(source);
+        let end = parsed.text_between(TextPos::default(), TextPos::new(1, 0, 0), |_| true);
+        let place = (TextPos::new(0, 0, end.trim_end().len()), 5);
+        let edit = parsed.delete_drawn(place, Undrawn::None, true, false, source, |_| true);
+        assert_eq!(edit, DrawnEdit::Replace(5..13, String::new()));
+    }
+
+    #[test]
+    fn joining_lines_of_code() {
+        let list = back("- ```\n  a\n\n  |b\n  ```\n");
+        assert_eq!(list, "- ```\n  a\n  |b\n  ```\n");
+        assert_eq!(back("    a\n\n    |b\n"), "    a\n    |b\n");
+        assert_eq!(del("    a\n|\n    b\n"), "    a\n    |b\n");
+        assert_eq!(
+            back("> ```\n> a\n>\n> |b\n> ```\n"),
+            "> ```\n> a\n> |b\n> ```\n"
+        );
+        assert_eq!(back("```\na\n|b\n```\n"), "```\na|b\n```\n");
+    }
+
+    #[test]
+    fn headings_that_are_closed() {
+        assert_eq!(back("T\n===\n\n|next\n"), "# T|next\n");
+        assert_eq!(del("> **T**\n> u|\n> ---\n>\n> n\n"), "> ## **T** u|n\n");
+        assert_eq!(back("## T ##\n\n|next\n"), "## T|next\n");
+        assert_eq!(back("## C\\# #\n\n|n\n"), "## C\\#|n\n");
+        assert_eq!(del("a|\n\n## T ##\n"), "a|T\n");
+        assert_eq!(del("a|\n\nT\n===\n"), "a|T\n");
+        assert_eq!(del("a|\n===\n\nT\n===\n"), "a|T\n===\n");
+        assert_eq!(del("a|\n===\n\n\nb\n"), "a|\n===\n\nb\n");
+        assert_eq!(back("a\n===\n\n|"), "a|\n===\n");
+        assert_eq!(back("a\n===\n|\nb\n"), "a|\n===\n\nb\n");
+        assert_eq!(back("T|\n===\n"), "# |\n");
+        assert_eq!(enter("T|\n===\n", false), "T\n===\n\n|");
+        assert_eq!(enter("T|\n===\n\nb\n", false), "T\n===\n\n|\nb\n");
+        assert_eq!(enter("Ti|t\n===\n", false), "Ti\n===\n\n|t\n");
+        assert_eq!(enter("## Ti|t ##\n", false), "## Ti ##\n\n|t\n");
+        assert_eq!(enter("|T\n===\n", false), "\n|T\n===\n");
+        assert_eq!(cut("a|a\n\n## T|x ##\n", ""), "ax\n");
+        assert_eq!(cut("a|a\n===\n\nT|x\n---\n", ""), "ax\n---\n");
+    }
+
+    #[test]
+    fn an_escaped_character_goes_with_its_backslash() {
+        assert_eq!(back("a\\*|b\n"), "a|b\n");
+        assert_eq!(del("a|\\*b\n"), "a|b\n");
+        assert_eq!(back("a\\\\|*b*\n"), "a|*b*\n");
+        assert_eq!(cut("a |\\*b\\*| c\n", ""), "a  c\n");
+    }
+
+    #[test]
+    #[cfg(feature = "html")]
+    fn a_selection_over_tags() {
+        assert_eq!(cut("x| <kbd>Ctrl</kbd>| z\n", ""), "x z\n");
+        assert_eq!(cut("x |<kbd>K</kbd> y| z\n", ""), "x  z\n");
+        assert_eq!(cut("|x <kbd>bo|ld</kbd> z\n", ""), "<kbd>ld</kbd> z\n");
+    }
+
+    #[test]
+    fn what_is_left_of_bold_stays_bold() {
+        assert_eq!(cut("x **|foo| bar** y\n", ""), "x **bar** y\n");
+        assert_eq!(cut("**foo |bar|**\n", ""), "**foo**\n");
+        assert_eq!(cut("**foo |bar|**\n", "x"), "**foo x**\n");
+        assert_eq!(cut("a |b **c| d** e\n", "x"), "a x**d** e\n");
+        assert_eq!(cut("**a *b |c|***\n", ""), "**a *b***\n");
+    }
+
+    #[test]
+    fn a_selection_keeps_what_is_not_drawn() {
+        let kept = cut("a|a\n\n[r]: http://x\n\nb|b\n", "");
+        assert_eq!(kept, "a\n\n[r]: http://x\n\nb\n");
+        let kept = cut("|a\n\n[r]: http://x\n\nb|b\n\nc\n", "x");
+        assert_eq!(kept, "x\n\n[r]: http://x\n\nb\n\nc\n");
+        let kept = cut("a|a\n\n<!-- c -->\n\nmid\n\nb|b\n", "x");
+        assert!(kept.starts_with("ax\n\n<!-- c -->\n"), "{kept:?}");
+        assert!(!kept.contains("mid") && kept.ends_with("\nb\n"), "{kept:?}");
+    }
+
+    /// Every selection, with the markup at every cursor shown: what is
+    /// deleted is in order, apart, and between characters.
+    #[test]
+    fn every_selection_can_be_deleted() {
+        for source in [
+            "a|b\n-|-\nx **y**",
+            "a|b\n-|-\n[l](u)",
+            "- [ ] </details>\n",
+            "T *i*\n===\n\n- a **b c** \\*\n\n[r]: u\n\n> é <kbd>k</kbd>\n> `r`\n\n## x ##\n",
+            "a\n\n| a | `b` |\n|---|---|\n| **c** |\n\n```\nx\n\n y\n```\n\nend [l](u)",
+        ] {
+            let parsed = parse(source);
+            let at = |i: &usize| source.is_char_boundary(*i);
+            let mut views = vec![parsed.clone()];
+            for cursor in (0..=source.len()).filter(at) {
+                let shown = parsed.reveal_at(cursor, source);
+                views.extend(shown.map(|r| parsed.revealed(&r, source)));
+            }
+            for view in views {
+                let places: Vec<_> = (0..=source.len())
+                    .filter(at)
+                    .filter_map(|i| view.text_pos_at(i))
+                    .collect();
+                for (&a, &b) in places
+                    .iter()
+                    .flat_map(|a| places.iter().map(move |b| (a, b)))
+                {
+                    if a >= b {
+                        continue;
+                    }
+                    for typed in [false, true] {
+                        let ranges = view.delete_between(a, b, typed, source);
+                        assert!(
+                            ranges.is_sorted_by(|a, b| a.end <= b.start),
+                            "{source:?} {a:?} {b:?} {ranges:?}"
+                        );
+                        assert!(ranges.iter().all(|r| source.get(r.clone()).is_some()));
+                    }
+                }
+            }
+        }
     }
 
     fn write(text: &str, typed: &str) -> String {
