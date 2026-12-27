@@ -1,0 +1,137 @@
+# Checkpoint review, 2026-12-27: Live mode, folder search
+
+`03b3dea..99ea2e1`, 32,771 lines of Rust (+8,000): Live mode, search in
+the folder, dock sizes, table rows and columns. Three reviewers (text logic,
+views, the rest) and own measurements. (r): reproduced with a test by the
+reviewer; (R): reproduced again in a second, release build; (s): checked
+again in the source; the others only read by the reviewer. `¦`: the cursor,
+or the two ends of a selection.
+
+## Plan
+
+One commit each, in this order:
+
+1. The crash and the edits that damage text: E1-E10, with the tests T1.
+2. Speed on big tables: P1, P2.
+3. Live view: V1-V9, T2.
+4. Search: S1-S7.
+5. Less code and docs: L1-L6, D1, D2.
+
+## Edits in Live mode (`crates/markdown/src`)
+
+- **E1** [ ] (R) **Crash**: selecting to the end and deleting or typing,
+  when a table's last row is short and ends the file with no newline
+  (`a|b\n-|-\nx **y**`, cursor at byte 10). The markup is shown in the
+  missing cell (`reveal.rs:140`), `delete_between` gives `8..13` and
+  `10..15`, and `Transaction::compose` asserts, in release too. Skip cells
+  the source does not have; merge the ranges. `- [ ] </details>\n` also
+  gives overlapping block ranges.
+- **E2** [ ] (R) `Delete` at a soft line break eats the next line's opening
+  markup: `a¦\n**bold** c` -> `abold** c` (`drawn_edit.rs:598`). After the
+  line break, skip only spaces and `>`. Copying has the same fault.
+- **E3** [ ] (R) `Delete` before a block starting with `*it*` eats its `*`,
+  read as a bullet: `x¦\n\n*it* w` -> `xit* w` (`drawn_edit.rs:648`).
+  `Enter` after that `*` adds a space, same cause.
+- **E4** [ ] (r) Joining lines in code over a blank line drops the indent:
+  the code block breaks in two (`drawn_edit.rs:606`).
+- **E5** [ ] (r; first case R) Underlined headings and closing `#`s:
+  `Title\n===\n\n¦next` + `Backspace` -> `Title\n===next`; `Enter` after
+  `Title` loses the heading; `## T ##` leaves its `##` behind.
+- **E6** [ ] (R) Deleting an escaped character leaves the backslash:
+  `a\*¦b` -> `a\b`. Copying from it loses the escape.
+- **E7** [ ] (r) A selection over part of inline HTML leaves half a tag:
+  `x¦ <kbd>Ctrl</kbd>¦ z` -> `x</kbd> z` (`mark_text` leaves HTML out).
+- **E8** [ ] (r) Deleting the first or last word of hidden bold leaves
+  literal asterisks: `**foo ¦bar¦**` -> `**foo **`. `marked()` in `copy.rs`
+  already handles it for copies.
+- **E9** [ ] (r) A selection across paragraphs deletes the unseen link
+  definitions and comments between them. `Backspace` refuses to: keep them.
+- **E10** [ ] (r) A copy starting at the end of bold, code or a link takes
+  the closing markup: `**\n\nnext` (`copy.rs:143`).
+- **T1** [ ] Tests: soft breaks followed by each markup; underlined
+  headings; random: `delete_between` ranges sorted, without overlap, markup
+  shown; random: delete one drawn character, re-parse, compare the text.
+
+## Speed
+
+- **P1** [ ] (R) `reveal_at`, at every cursor move, is quadratic in a table
+  with links: 3 ms at 1,000 rows, 27 ms at 3,000, **275 ms at 10,000**. It
+  reads every mark of the block before asking which touch the cursor
+  (`reveal.rs:236`).
+- **P2** [ ] (R) `delete_between` over a table: 49 ms at 1,000 rows,
+  **442 ms at 3,000**: `marks_in` scans the table for each cell.
+
+## Live view
+
+- **V1** [ ] (s) Composed text (input methods, dead keys: `^` + `e`): not
+  drawn while composing; then the editor reports one edit of the whole file
+  (gpui-base `emit_change`), so all of it is re-parsed, and by reading the
+  view loses its scroll place and the lint its problems. Trim the common
+  start and end before `note_edits`; follow marked text too.
+- **V2** [ ] (s) An old selection stays when the cursor is moved from
+  elsewhere (outline or search click, mode switch): the next key replaces it,
+  maybe off screen. `unselect` in `reveal` and on entering Live.
+- **V3** [ ] (s) `Shift`+click after markup was shown or hidden, or after an
+  edit, moves the cursor and selects nothing (`markdown_view/src/lib.rs:527`).
+- **V4** [ ] A double click whose first click shows markup selects the wrong
+  text: the text moved under the mouse.
+- **V5** [ ] (s) The lock: `Ctrl+S` with `fix_on_save` still changes a
+  locked tab, and so does a "fix all" whose lint ends after locking.
+- **V6** [ ] A character typed after locking or a mode switch, before the
+  next frame, is inserted.
+- **V7** [ ] (s) An undo waiting for the next frame can run on another tab.
+- **V8** [ ] `Enter` over a selection takes two undo steps.
+- **V9** [ ] (s) `Ctrl+A` then `Shift`+arrow starts a new selection.
+- **T2** [ ] UI tests for V1-V5; `live_lock` draws a frame after each key
+  and never saves, so it misses V5 and V6.
+
+## Folder search
+
+- **S1** [ ] (r) A `.gitignore` above the opened folder applies even outside
+  a git repository: with `*` in `~/.gitignore`, nothing is found.
+- **S2** [ ] (s) An open, unchanged tab whose file changed on disk: the
+  result opens at the wrong place. Search the text of every open tab.
+- **S3** [ ] (r) Past 10,000 hits of one word, the line with all the words
+  is missed, and the count is of lines with only one.
+- **S4** [ ] (r) `İstanbul` does not find itself.
+- **S5** [ ] (r) A word of only combining accents matches every file.
+- **S6** [ ] A result whose offset equals an old heading's goes to that
+  heading (`reveal`): keep that correction for the outline only.
+- **S7** [ ] (r) Symlinked files are skipped: say so in `features.md`.
+
+## Less code, rules
+
+- **L1** [ ] `markdown_view/src/lib.rs`: over half is tests, to `src/tests/`.
+- **L2** [ ] `ui_tests.rs`: the Live tests to `ui_tests/live.rs`.
+- **L3** [ ] `selection.rs:308` rewrites std's `floor_char_boundary`.
+- **L4** [ ] `line_start` (`copy.rs`) and `line_end` (`drawn_edit.rs`): both
+  to `lines.rs`.
+- **L5** [ ] `mdi_search` ranks headings only in `.md` and `.markdown`: add
+  `.mdown` and `.mkd`.
+- **L6** [ ] No test checks that `mdi_search` is free of GPUI.
+
+## Docs
+
+- **D1** [ ] (s for README, features, editor:170, portability) False now:
+  `README.md:18`; `features.md:49,202,370`; `development.md:107`;
+  `editor.md:22,170`; `portability.md:122`; `parser.md:94`;
+  `roadmap.md:18,80`.
+- **D2** [ ] Missing: `copy.rs`, `drawn_edit.rs`, `reveal.rs` in `parser.md`;
+  `UiState` in `architecture.md`; `Panel::keyboard_focus` in `howto.md`; a
+  search result in Live in `features.md`; the licence of `mdi_search` in
+  `portability.md`.
+
+## Measured (release, generated files: 6.9 MB dense, 8.1 MB of paragraphs)
+
+Parse 92 / 27 ms; one-key re-parse 14-32 us; lint 442 / 62 ms; finding,
+showing and editing at the cursor 13 us at most each, the same at the top
+and the end (small blocks; big tables: P1). Copy nearly everything 2 ms,
+delete it 46-55 ms. Search in both files: 7-15 ms. Memory not measured.
+
+## Fine
+
+All tests, clippy, the build without panels. Re-parse equals a full parse,
+source maps included (240,000 random edits); no panic in the text functions
+on 60,000 random documents. Search: 6,000 random texts and queries, old
+results never shown. Saved sizes with two windows, dependency rules, no
+leaked subscriptions found.

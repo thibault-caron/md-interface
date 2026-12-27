@@ -57,7 +57,6 @@ branch.
 
 ## Next review
 
-**Due now**: was set at ~27,800 lines of Rust, now ~32,800
-([code-review.md](code-review.md)).
-Last: 2026-12-26, all done:
-`history/checkpoint-report-2026-12-26-live.md`.
+At ~35,800 lines of Rust ([code-review.md](code-review.md)).
+Last: 2026-12-27, **fixes to do** (a crash and damaged text in Live first):
+`history/checkpoint-report-2026-12-27.md`.
