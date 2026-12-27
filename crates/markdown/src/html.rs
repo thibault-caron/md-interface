@@ -12,11 +12,13 @@ use std::ops::Range;
 use crate::{
     BlockRef, Parsed,
     inline_tags::Tag as Inlined,
-    model::{BlockKind, Inlines, InlinesBuf, Style},
+    model::{BlockKind, InlinesBuf, Style},
+    source_map::Origin,
 };
 
-/// A part of an HTML block, with its bytes in the block's text.
-pub(crate) type Piece = (Range<usize>, BlockKind, Inlines);
+/// A part of an HTML block, with its bytes in the block's text (its text
+/// comes from there too).
+pub(crate) type Piece = (Range<usize>, BlockKind, InlinesBuf);
 
 /// Cuts an HTML block's `text` at its `<details>` and `<summary>` tags. `None` if it has
 /// none (those in text to show as is do not count: [`tags_from`]).
@@ -36,21 +38,21 @@ pub(crate) fn split(text: &str) -> Option<Vec<Piece>> {
         push_raw(&mut pieces, text, from..at);
         at += tag.len;
         let (kind, title) = match (is_summary, tag.closing) {
-            (true, true) => (BlockKind::SummaryEnd, Inlines::default()),
-            (false, true) => (BlockKind::DetailsEnd, Inlines::default()),
+            (true, true) => (BlockKind::SummaryEnd, InlinesBuf::default()),
+            (false, true) => (BlockKind::DetailsEnd, InlinesBuf::default()),
             (true, false) => {
                 let (end, title) = title(text, at);
                 at = end;
-                (BlockKind::Summary, title.finish())
+                (BlockKind::Summary, title)
             }
             (false, false) => {
-                let summary = summary(&text[at..]);
+                let summary = summary(text, at);
                 let titled = summary.is_some();
                 let (len, title) = summary.unwrap_or_else(|| {
                     // As in browsers.
                     let mut title = InlinesBuf::default();
-                    title.push("Details", Style::PLAIN);
-                    (0, title.finish())
+                    title.push("Details", Style::PLAIN, Origin::Replaced(start..at));
+                    (0, title)
                 });
                 at += len;
                 let open = tag.has_attribute("open");
@@ -216,21 +218,21 @@ fn push_raw(pieces: &mut Vec<Piece>, text: &str, range: Range<usize>) {
     }
     let start = range.start + (raw.len() - raw.trim_start().len());
     let mut inlines = InlinesBuf::default();
-    inlines.push(shown, Style::PLAIN);
+    inlines.push(shown, Style::PLAIN, Origin::Copied(start));
     let range = start..start + shown.len();
-    pieces.push((range, BlockKind::Html, inlines.finish()));
+    pieces.push((range, BlockKind::Html, inlines));
 }
 
-/// The `<summary>` that `text` starts with (after spaces and comments):
-/// its length and title. `None` if there is none, or it is empty.
-fn summary(text: &str) -> Option<(usize, Inlines)> {
-    let mut rest = text.trim_start();
+/// The `<summary>` at byte `at` of `text` (after spaces and comments): its
+/// length and title. `None` if there is none, or it is empty.
+fn summary(text: &str, at: usize) -> Option<(usize, InlinesBuf)> {
+    let mut rest = text[at..].trim_start();
     while let Some(len) = comment_len(rest) {
         rest = rest[len..].trim_start();
     }
     let tag = tag_at(rest).filter(|t| !t.closing && t.is("summary"))?;
     let (end, title) = title(text, text.len() - rest.len() + tag.len);
-    (!title.text.trim().is_empty()).then(|| (end, title.finish()))
+    (!title.text.trim().is_empty()).then(|| (end - at, title))
 }
 
 /// Styles open at once in a title; bounds the work on `<b><b><b>...`.
@@ -267,7 +269,12 @@ fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
                     }
                 }
             } else if tag.is("br") {
-                push_text(&mut out, " ", Style::PLAIN);
+                push_text(
+                    &mut out,
+                    " ",
+                    Style::PLAIN,
+                    Origin::Replaced(at - tag.len..at),
+                );
             } else {
                 styles.push((tag.name, style_of(tag.name), out.text.len()));
                 if styles.len() > MAX_OPEN {
@@ -279,7 +286,10 @@ fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
             let first = rest.chars().next().map_or(0, char::len_utf8);
             let len = rest[first..].find('<').map_or(rest.len(), |i| first + i);
             let style = styles.iter().fold(Style::PLAIN, |a, &(_, s, _)| a | s);
-            push_text(&mut out, &unescape(&rest[..len]), style);
+            unescape(&rest[..len], |s, range| {
+                let from = Origin::range(at + range.start..at + range.end, s.len());
+                push_text(&mut out, s, style, from);
+            });
             at += len;
         }
     }
@@ -293,17 +303,25 @@ fn title(text: &str, mut at: usize) -> (usize, InlinesBuf) {
 }
 
 /// Appends `s` with its runs of whitespace as one space, as HTML shows it.
-fn push_text(out: &mut InlinesBuf, s: &str, style: Style) {
+fn push_text(out: &mut InlinesBuf, s: &str, style: Style, from: Origin) {
     let mut spaced = out.text.is_empty() || out.text.ends_with(' ');
-    let mut text = String::with_capacity(s.len());
-    for c in s.chars() {
+    let from = |i: usize| match &from {
+        Origin::Copied(at) => Origin::Copied(at + i),
+        replaced => replaced.clone(),
+    };
+    let mut kept = 0; // Added up to here.
+    for (i, c) in s.char_indices() {
         let space = c.is_ascii_whitespace();
-        if !(space && spaced) {
-            text.push(if space { ' ' } else { c });
+        if space {
+            out.push(&s[kept..i], style, from(kept));
+            if !spaced {
+                out.push(" ", style, from(i));
+            }
+            kept = i + 1;
         }
         spaced = space;
     }
-    out.push(&text, style);
+    out.push(&s[kept..], style, from(kept));
 }
 
 fn style_of(name: &str) -> Style {
@@ -322,31 +340,32 @@ fn style_of(name: &str) -> Style {
     }
 }
 
-/// `s` with its character references (`&copy;`, `&#x27;`) replaced, by
-/// pulldown-cmark, which knows them all.
-fn unescape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
+/// Calls `add` with each part of `s` and its bytes there, character
+/// references (`&copy;`, `&#x27;`) replaced by pulldown-cmark, which knows
+/// them all.
+fn unescape(s: &str, mut add: impl FnMut(&str, Range<usize>)) {
+    let mut from = 0; // Added up to here.
+    let mut at = 0;
+    while let Some(i) = s[at..].find('&') {
+        at += i;
+        let rest = &s[at..];
         let name = |c: char| c.is_ascii_alphanumeric() || c == '#';
         let len = 1 + rest[1..].find(|c| !name(c)).unwrap_or(rest.len() - 1);
         // The longest name has 31 letters.
         if rest[len..].starts_with(';') && len < 40 {
+            add(&s[from..at], from..at);
             for event in pulldown_cmark::Parser::new(&rest[..len + 1]) {
                 if let pulldown_cmark::Event::Text(text) = event {
-                    out.push_str(&text);
+                    add(&text, at..at + len + 1);
                 }
             }
-            rest = &rest[len + 1..];
+            at += len + 1;
+            from = at;
         } else {
-            out.push('&');
-            rest = &rest[1..];
+            at += 1;
         }
     }
-    out.push_str(rest);
-    out
+    add(&s[from..], from..s.len());
 }
 
 /// An HTML tag, as written.
@@ -418,7 +437,11 @@ impl Tag<'_> {
     fn id(&self) -> Option<Box<str>> {
         let name = || self.attribute("name").filter(|_| self.is("a"));
         let id = self.attribute("id").or_else(name)?;
-        (!self.closing && !id.is_empty()).then(|| unescape(id).into())
+        (!self.closing && !id.is_empty()).then(|| {
+            let mut out = String::with_capacity(id.len());
+            unescape(id, |s, _| out.push_str(s));
+            out.into()
+        })
     }
 
     /// `<a id="x">`, not a link: nothing to show.

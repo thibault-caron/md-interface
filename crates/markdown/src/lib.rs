@@ -19,12 +19,14 @@ pub mod model;
 mod parallel;
 mod parse;
 pub mod selection;
+mod source_map;
 pub mod tables;
 
 pub use blocks::{BlockRef, Definition};
 pub use html::{Section, Tag, tags};
 pub use incremental::{Change, Splice, TextSource};
 pub use parse::{Parsed, normalize_label, parse};
+pub use source_map::Side;
 
 /// Keeps this crate portable: see `docs/portability.md`.
 #[cfg(test)]

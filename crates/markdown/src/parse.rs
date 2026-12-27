@@ -21,6 +21,7 @@ use crate::model::{
     Align, Block, BlockKind, Image, Inlines, InlinesBuf, Link, ListMarker, Mark, MarkKind, Style,
     Table,
 };
+use crate::source_map::{Origin, Piece, source_of};
 
 pub(crate) fn options() -> Options {
     #[allow(unused_mut)]
@@ -220,6 +221,8 @@ struct TableBuilder {
     table: Table,
     range: Range<usize>,
     cell: Option<InlinesBuf>,
+    /// Where the text of the open cell would start, if it has none.
+    cell_at: usize,
 }
 
 #[derive(Default)]
@@ -252,9 +255,6 @@ struct Builder<'a> {
     raw_open: Vec<BlockKind>,
     /// Images of the open block, to tell an images-only paragraph.
     images: Vec<ImageAt>,
-    /// Of the open HTML block: where each piece of its text comes from
-    /// (bytes in the text, in the source).
-    html_at: Vec<(usize, usize)>,
     /// Label of a footnote definition whose first block has not started,
     /// and where the definition starts.
     footnote: Option<(Box<str>, usize)>,
@@ -262,6 +262,8 @@ struct Builder<'a> {
     footnotes: u8,
     /// See [`Window::footnote_unsure`].
     footnote_unsure: bool,
+    /// An empty list, kept for its memory: one per block costs time.
+    spare: Vec<Piece>,
     /// Image tags open: an image's alt text may hold another.
     image_depth: u8,
 }
@@ -313,7 +315,7 @@ impl<'a> Builder<'a> {
         self.open = Some(Open {
             kind,
             range,
-            inlines: InlinesBuf::default(),
+            inlines: InlinesBuf::reusing(&mut self.spare),
         });
     }
 
@@ -346,7 +348,7 @@ impl<'a> Builder<'a> {
     fn push_html_pieces(
         &mut self,
         pieces: Vec<crate::html::Piece>,
-        html_at: &[(usize, usize)],
+        html_at: &[Piece],
         range: Range<usize>,
     ) {
         let source = |at: usize| source_of(html_at, at);
@@ -357,13 +359,14 @@ impl<'a> Builder<'a> {
                 true => range.end,
                 false => source(piece.end - 1) + 1,
             };
-            self.push_block(kind, source(piece.start)..end, inlines);
+            let start = source(piece.start);
+            let inlines = inlines.through(html_at).finish(start, &mut self.spare);
+            self.push_block(kind, start..end, inlines);
         }
     }
 
     fn flush(&mut self) {
         let images = std::mem::take(&mut self.images);
-        let html_at = std::mem::take(&mut self.html_at);
         if let Some(mut open) = self.open.take() {
             if matches!(open.kind, BlockKind::CodeBlock { .. } | BlockKind::Html) {
                 let trimmed = open.inlines.text.trim_end_matches(['\n', '\r']).len();
@@ -372,24 +375,25 @@ impl<'a> Builder<'a> {
             if open.kind == BlockKind::Html {
                 let ids = crate::html::targets(&open.inlines.text).into_iter();
                 self.targets
-                    .extend(ids.map(|(at, id)| (source_of(&html_at, at), id)));
+                    .extend(ids.map(|(at, id)| (source_of(&open.inlines.pieces, at), id)));
             }
             if open.kind == BlockKind::Html
                 && let Some(pieces) = crate::html::split(&open.inlines.text)
             {
-                return self.push_html_pieces(pieces, &html_at, open.range);
+                return self.push_html_pieces(pieces, &open.inlines.pieces, open.range);
             }
             if open.kind == BlockKind::Paragraph && only_images(&open.inlines.text, &images) {
                 let one = images.len() == 1;
                 let images = images.into_iter().map(|i| i.image).collect();
                 let inlines = if one {
-                    open.inlines.finish()
+                    open.inlines.finish(open.range.start, &mut self.spare)
                 } else {
                     Inlines::default()
                 };
                 return self.push_block(BlockKind::Image(images), open.range, inlines);
             }
-            self.push_block(open.kind, open.range, open.inlines.finish());
+            let inlines = open.inlines.finish(open.range.start, &mut self.spare);
+            self.push_block(open.kind, open.range, inlines);
         }
     }
 
@@ -494,6 +498,12 @@ impl<'a> Builder<'a> {
     /// Inline text goes to the open table cell, or else to the open block
     /// (opening a paragraph for tight list items, which have none).
     fn text(&mut self, s: &str, style: Style, range: Range<usize>) {
+        let from = Origin::range(range.clone(), s.len());
+        self.text_from(s, style, range, from);
+    }
+
+    /// The same, when `range` holds more than the text's source.
+    fn text_from(&mut self, s: &str, style: Style, range: Range<usize>, from: Origin) {
         let inlines = if let Some(cell) = self.table.as_mut().and_then(|t| t.cell.as_mut()) {
             cell
         } else {
@@ -506,7 +516,34 @@ impl<'a> Builder<'a> {
         if let Some((start @ None, _)) = self.link.as_mut() {
             *start = Some(inlines.text.len());
         }
-        inlines.push(s, style);
+        inlines.push(s, style, from);
+    }
+
+    /// Inline code: `s` is what `range` holds between its `ticks` backticks,
+    /// without the outer spaces, line breaks as spaces, a quote's `>` and
+    /// a table's `\|` undone.
+    fn code(&mut self, s: &str, ticks: usize, range: Range<usize>) {
+        let style = self.style_with(Style::CODE);
+        let start = range.start + ticks;
+        let end = range.end.saturating_sub(ticks).max(start);
+        let inner = self.src.get(start..end).unwrap_or_default();
+        match inner.len().checked_sub(s.len()) {
+            Some(0) => return self.text_from(s, style, range, Origin::Copied(start)),
+            Some(2) if inner[1..].starts_with(s) => {
+                return self.text_from(s, style, range, Origin::Copied(start + 1));
+            }
+            _ => {}
+        }
+        // Each character is the next one like it.
+        let mut left = inner.char_indices();
+        for (i, c) in s.char_indices() {
+            let like = |&(_, d): &(usize, char)| d == c || (c == ' ' && matches!(d, '\r' | '\n'));
+            let from = match left.find(like) {
+                Some((at, _)) => Origin::Copied(start + at),
+                None => Origin::Replaced(start..end),
+            };
+            self.text_from(&s[i..i + c.len_utf8()], style, range.clone(), from);
+        }
     }
 
     /// The inlines text currently goes to: the open table cell or block.
@@ -702,14 +739,11 @@ impl<'a> Builder<'a> {
             Event::Code(s) => {
                 let ticks = self.src(&range).bytes().take_while(|&b| b == b'`').count();
                 self.mark_delimited(range.clone(), MarkKind::Code, ticks);
-                let style = self.style_with(Style::CODE);
-                self.text(&s, style, range)
+                self.code(&s, ticks, range)
             }
             Event::InlineMath(s) | Event::DisplayMath(s) => self.text(&s, Style::CODE, range),
             Event::Html(s) => {
                 self.start(BlockKind::Html, range.clone());
-                let at = self.inlines().map_or(0, |i| i.text.len());
-                self.html_at.push((at, range.start));
                 self.text(&s, Style::PLAIN, range)
             }
             Event::InlineHtml(s) => {
@@ -723,7 +757,7 @@ impl<'a> Builder<'a> {
                 self.mark(range.clone(), MarkKind::Link);
                 let shown = crate::footnotes::display(&label);
                 let style = self.style_with(Style::LINK);
-                self.text(&shown, style, range);
+                self.text_from(&shown, style, range.clone(), Origin::Replaced(range));
                 if let Some(inlines) = self.inlines() {
                     let end = inlines.text.len();
                     inlines.links.push(Link {
@@ -848,6 +882,7 @@ impl<'a> Builder<'a> {
                     },
                     range,
                     cell: None,
+                    cell_at: 0,
                 });
             }
             Tag::TableHead | Tag::TableRow => {
@@ -856,8 +891,11 @@ impl<'a> Builder<'a> {
                 }
             }
             Tag::TableCell => {
+                // After the space that follows the pipe.
+                let space = self.src(&range).starts_with(' ');
                 if let Some(t) = self.table.as_mut() {
-                    t.cell = Some(InlinesBuf::default());
+                    t.cell_at = range.start + usize::from(space);
+                    t.cell = Some(InlinesBuf::reusing(&mut self.spare));
                 }
             }
             Tag::Emphasis => {
@@ -962,10 +1000,14 @@ impl<'a> Builder<'a> {
             }
             TagEnd::TableCell => {
                 if let Some(t) = self.table.as_mut()
-                    && let Some(cell) = t.cell.take()
+                    && let Some(mut cell) = t.cell.take()
                     && let Some(row) = t.table.rows.last_mut()
                 {
-                    row.push(cell.finish());
+                    if cell.text.is_empty() {
+                        cell.pieces.clear();
+                        cell.note(Origin::Copied(t.cell_at));
+                    }
+                    row.push(cell.finish(t.range.start, &mut self.spare));
                 }
             }
             TagEnd::Link => {
@@ -998,13 +1040,6 @@ fn is_split_label(src: &str) -> bool {
             Some(end > 0 && rest[end..].starts_with(']'))
         })
         .unwrap_or(false)
-}
-
-/// Where byte `at` of an HTML block's text is in the source ([`Builder::html_at`]).
-fn source_of(html_at: &[(usize, usize)], at: usize) -> usize {
-    let k = html_at.partition_point(|&(text, _)| text <= at);
-    let (text, source) = html_at[k.saturating_sub(1)];
-    source + (at - text)
 }
 
 /// Whether a paragraph's `text` is only `images`' alt texts and white space.

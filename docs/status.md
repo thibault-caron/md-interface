@@ -30,8 +30,9 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-Then Live mode, first step: the parser keeps where drawn text comes from
-in the source (review below, L1). Replace in the folder: after background
+Live mode: the parser now keeps where drawn text comes from in the source
+([editor.md](editor.md)). Next: a cursor in the drawn text, placed by a
+click, shown from the source position. Replace in the folder: after background
 load/save. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
@@ -57,5 +58,5 @@ shows the branch; only Source mode edits.
 ## Next review
 
 At ~27,800 lines of Rust ([code-review.md](code-review.md)).
-Last: 2026-12-26, only L1 (Live mode) open:
+Last: 2026-12-26, all done:
 `history/checkpoint-report-2026-12-26-live.md`.

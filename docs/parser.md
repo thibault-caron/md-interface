@@ -35,6 +35,7 @@ crates/markdown/src/
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
+├── source_map.rs     # drawn text <-> source: `Parsed::source_of`, `text_pos_at`
 ├── tables.rs         # pipes and widths (CJK: 2) of table lines, for the format command and lint
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── footnotes.rs      # find notes and references, next number
@@ -80,6 +81,15 @@ crates/markdown/src/
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
   positions to `TextPos` through GPUI's text layouts.
+- **Drawn text to source** (`source_map.rs`, for Live mode's cursor):
+  `Parsed::source_of(TextPos, Side)` gives the source byte, `text_pos_at`
+  the way back. Where markup is hidden (`a |**b**`), `Side` picks before or
+  after it. `Inlines` keeps `Piece`s only where the copy from the source
+  breaks (after markup, `&amp;`, a footnote's `¹`), relative to the block's
+  start, so a moved block needs no update; a plain text keeps none. An
+  empty table cell has a place too; an empty heading or list item gives its
+  block's start (before the `#` or `-`). New text in the parser
+  goes through `InlinesBuf::push` with its `Origin`.
 - **An extension** is a parser option, its node types in the model, and a
   module of its own if it needs one (`footnotes.rs`, `html.rs`). The views
   (`mdi_markdown_view`, later Live) know how to draw the node types; they

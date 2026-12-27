@@ -8,6 +8,8 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
+use crate::source_map::{Origin, Piece};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: BlockKind,
@@ -112,15 +114,26 @@ pub struct Table {
 
 /// Text with non-overlapping style spans, sorted by position. Fixed once
 /// parsed: the text is shared (a view clones it without copying), the
-/// lists take no room when empty.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// lists take no room when empty. Equal when drawn the same, wherever the
+/// text comes from.
+#[derive(Clone, Debug)]
 pub struct Inlines {
     pub text: Arc<str>,
     pub spans: Box<[Span]>,
     /// Link targets, sorted by position. Their text also has a
     /// `Style::LINK` span.
     pub links: Box<[Link]>,
+    /// Where the text comes from ([`Self::source_at`]).
+    pub(crate) pieces: Box<[Piece]>,
 }
+
+impl PartialEq for Inlines {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.text, &self.spans, &self.links) == (&other.text, &other.spans, &other.links)
+    }
+}
+
+impl Eq for Inlines {}
 
 impl Default for Inlines {
     fn default() -> Self {
@@ -130,6 +143,7 @@ impl Default for Inlines {
             text: EMPTY.clone(),
             spans: Box::default(),
             links: Box::default(),
+            pieces: Box::default(),
         }
     }
 }
@@ -140,6 +154,8 @@ pub(crate) struct InlinesBuf {
     pub(crate) text: String,
     pub(crate) spans: Vec<Span>,
     pub(crate) links: Vec<Link>,
+    /// Where the text comes from, in source bytes.
+    pub(crate) pieces: Vec<Piece>,
     /// HTML tags not closed yet.
     pub(crate) tags: Vec<crate::inline_tags::OpenTag>,
 }
@@ -298,9 +314,20 @@ impl Block {
 }
 
 impl InlinesBuf {
+    /// Empty, its pieces to go in `spare`'s memory.
+    pub(crate) fn reusing(spare: &mut Vec<Piece>) -> Self {
+        Self {
+            pieces: std::mem::take(spare),
+            ..Self::default()
+        }
+    }
+
     /// Appends text; merges with the previous span if the style is the same.
     /// Plain text gets no span.
-    pub fn push(&mut self, s: &str, style: Style) {
+    pub fn push(&mut self, s: &str, style: Style, from: Origin) {
+        if !s.is_empty() {
+            self.note(from);
+        }
         let start = self.text.len();
         self.text.push_str(s);
         if style == Style::PLAIN || s.is_empty() {
@@ -317,14 +344,20 @@ impl InlinesBuf {
         }
     }
 
-    pub(crate) fn finish(self) -> Inlines {
-        if self.text.is_empty() && self.links.is_empty() {
+    /// `block`: where the block starts in the source.
+    /// `spare` gets the list of pieces back, for the next text.
+    pub(crate) fn finish(mut self, block: usize, spare: &mut Vec<Piece>) -> Inlines {
+        let pieces = self.pieces_from(block);
+        self.pieces.clear();
+        *spare = std::mem::take(&mut self.pieces);
+        if self.text.is_empty() && self.links.is_empty() && pieces.is_empty() {
             return Inlines::default();
         }
         Inlines {
             text: self.text.into(),
             spans: self.spans.into(),
             links: self.links.into(),
+            pieces,
         }
     }
 }

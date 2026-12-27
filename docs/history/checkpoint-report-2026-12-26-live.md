@@ -10,7 +10,7 @@ test; (s): checked again in the source; the others only read by the reviewer.
 1. Outline and scrolling: O1-O4, with tests T1. *(done)*
 2. Saved sizes: S1, T2. *(done)*
 3. Colors: C1, C2, T3. *(done)*
-4. Live mode, first step: L1.
+4. Live mode, first step: L1. *(done)*
 
 ## Outline
 
@@ -57,7 +57,7 @@ test; (s): checked again in the source; the others only read by the reviewer.
 - gpui-component's editor gives every row one height and has no way to hide
   text, so Live is our own text view, as planned (`core-redesign.md`, "one
   view for Live and Preview").
-- **L1** [ ] The parser does not keep where drawn text comes from
+- **L1** [x] The parser does not keep where drawn text comes from
   (`Inlines` has text, spans, links): a click in it cannot place a cursor in
   the source. Needed first, without making `Inlines` much bigger.
 

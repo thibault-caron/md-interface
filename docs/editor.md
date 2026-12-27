@@ -165,7 +165,7 @@ of GPUI: see [portability.md](portability.md)), re-exported by `mdi_core`:
   (`crates/core/src/edit.rs`, the only part that needs GPUI), selects the covering span and calls
   `EditorState::replace`, an atomic edit, so it is one undo step.
 
-## Live mode (the hard part, not started)
+## Live mode (the hard part, only the source map done)
 
 Obsidian gets this from CodeMirror 6 decorations, inside a browser engine.
 Natively it needs a custom text element that:
@@ -176,6 +176,8 @@ Natively it needs a custom text element that:
   layout.
 
 It is built on the same block model as the Preview, so the Preview comes first.
+The parser's part of the mapping is done: `Parsed::source_of` and
+`text_pos_at` ([parser.md](parser.md#crate-cratesmarkdown-crate-name-mdi_markdown)).
 
 Live mode is a different element from the Source editor, but works on the
 same `EditorState` text, so undo and the dirty flag stay shared.

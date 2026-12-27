@@ -108,6 +108,7 @@ impl InlinesBuf {
             (None, Tag::Kbd) => Style::KBD,
             (None, _) => Style::SMALL,
         };
+        self.pieces_removed(start..end, &content, raised.as_deref());
         self.text.push_str(raised.as_deref().unwrap_or(&content));
 
         let moved = |pos: usize| match (pos.checked_sub(end), &raised) {
