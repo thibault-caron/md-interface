@@ -1241,4 +1241,68 @@ mod cursor_tests {
             assert_eq!(view.caret().unwrap().pos.offset, 4);
         });
     }
+
+    /// Centered and right-aligned cells: the cursor is where the text is
+    /// drawn, wrapped or not, and so are clicks and links.
+    #[gpui_kit::test]
+    fn aligned_cells(cx: &mut TestAppContext) {
+        let long = "wide words ".repeat(12);
+        let text = format!(
+            "|test|yolo|help|\n|:---:|---:|---|\n|hello|testy|hehe|\n|{long}|{long}|x|\n|[wwww](u)|[wwww](v)||\n"
+        );
+        let (view, followed, cx) = live(&text, cx);
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+        painted(cx);
+        let at = |cell: usize, offset: usize, cx: &mut VisualTestContext| {
+            let source = view.read_with(cx, |view, _| {
+                let pos = mdi_markdown::selection::TextPos::new(0, cell, offset);
+                view.parsed()
+                    .source_of(pos, mdi_markdown::Side::After)
+                    .unwrap()
+            });
+            view.update(cx, |view, cx| {
+                view.placed = None;
+                view.set_cursor(Some(source), cx);
+                cx.notify();
+            });
+            painted(cx).expect("drawn")
+        };
+        // Three columns of the same width in the 736 px of the text.
+        let column = px(736. / 3.);
+        let near = |a: gpui_kit::Pixels, b: gpui_kit::Pixels| (a - b).abs() < px(3.);
+        for row in [0, 1] {
+            let len = [4, 5][row];
+            let start = at(row * 3, 0, cx).left();
+            let end = at(row * 3, len, cx).left();
+            assert!(end - start > px(10.));
+            assert!(near((start + end) / 2., px(32.) + column / 2.), "centered");
+            let end = at(row * 3 + 1, len, cx).left();
+            assert!(near(end, px(32.) + column * 2. - px(8.)), "right: {end:?}");
+        }
+        // Each place of the wrapped ones: a click on it finds it.
+        for cell in [6, 7] {
+            let mut tops = std::collections::BTreeSet::new();
+            for offset in 0..long.trim_end().len() {
+                let bounds = at(cell, offset, cx);
+                tops.insert(bounds.top().as_f32() as i32);
+                let place = bounds.origin + point(px(0.5), bounds.size.height / 2.);
+                cx.simulate_click(place, Modifiers::none());
+                let caret = view.read_with(cx, |view, _| view.caret().unwrap());
+                assert_eq!((caret.pos.cell, caret.pos.offset), (cell, offset));
+            }
+            assert!(tops.len() > 2, "wraps");
+        }
+        // Links, clicked near both ends of their text.
+        for (cell, url) in [(9, "u"), (10, "v")] {
+            let (start, end) = (at(cell, 0, cx), at(cell, 4, cx));
+            view.update(cx, |view, cx| view.set_cursor(None, cx));
+            painted(cx);
+            for x in [start.left() + px(3.), end.left() - px(3.)] {
+                view.update(cx, |view, _| view.selection = None);
+                cx.simulate_click(point(x, start.center().y), Modifiers::none());
+                assert_eq!(followed.take(), [url]);
+            }
+            view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+        }
+    }
 }

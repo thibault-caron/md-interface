@@ -11,9 +11,57 @@ use mdi_markdown::{Side, selection::TextPos};
 
 use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
 
+/// A drawn text. GPUI's [`TextLayout`] finds places as if the text were
+/// aligned left; this moves them to where a centered one, or one aligned
+/// right, is drawn.
+#[derive(Clone)]
+pub(crate) struct Drawn {
+    pub(crate) layout: TextLayout,
+    pub(crate) align: TextAlign,
+}
+
+impl Drawn {
+    fn bounds(&self) -> Bounds<Pixels> {
+        self.layout.bounds()
+    }
+
+    pub(crate) fn line_height(&self) -> Pixels {
+        self.layout.line_height()
+    }
+
+    /// Where the row at height `y` starts.
+    fn row_left(&self, y: Pixels) -> Pixels {
+        let bounds = self.bounds();
+        if self.align == TextAlign::Left {
+            return bounds.left();
+        }
+        let past_end = point(bounds.right() + px(1.), y);
+        let end = match self.layout.index_for_position(past_end) {
+            Ok(ix) | Err(ix) => self.layout.position_for_index(ix),
+        };
+        let space = end.map_or(px(0.), |end| bounds.right() - end.x);
+        match self.align {
+            TextAlign::Center => bounds.left() + space / 2.,
+            _ => bounds.left() + space,
+        }
+    }
+
+    fn position_for_index(&self, ix: usize) -> Option<Point<Pixels>> {
+        let at = self.layout.position_for_index(ix)?;
+        let left = self.row_left(at.y + self.line_height() / 2.);
+        Some(point(at.x + left - self.bounds().left(), at.y))
+    }
+
+    fn index_for_position(&self, at: Point<Pixels>) -> Result<usize, usize> {
+        let left = self.row_left(at.y);
+        self.layout
+            .index_for_position(point(at.x - left + self.bounds().left(), at.y))
+    }
+}
+
 /// The texts of the rows on screen, by block; only those prepainted, so
 /// they know where they are.
-pub(crate) type Rows = Rc<RefCell<BTreeMap<usize, Rc<Vec<TextLayout>>>>>;
+pub(crate) type Rows = Rc<RefCell<BTreeMap<usize, Rc<Vec<Drawn>>>>>;
 
 /// Where typing goes in the `hidden` markup of a
 /// [`PreviewEvent::CursorPlaced`]: on with the style of the text before, but
@@ -44,12 +92,14 @@ impl Caret {
     }
 
     /// Its top on screen.
-    pub(crate) fn origin(&self, layout: &TextLayout) -> Option<Point<Pixels>> {
+    pub(crate) fn origin(&self, layout: &Drawn) -> Option<Point<Pixels>> {
         // Where a line wraps, GPUI gives the end of the row.
         let end = layout.position_for_index(self.pos.offset)?;
-        let below = point(layout.bounds().left(), end.y + layout.line_height());
+        let height = layout.line_height();
+        let left = layout.row_left(end.y + height * 1.5);
+        let below = point(left, end.y + height);
         let wraps = below.y < layout.bounds().bottom() - px(1.)
-            && end.x > below.x
+            && end.x > layout.row_left(end.y + height / 2.)
             && offset_at(layout, below + point(px(0.), px(1.))) == self.pos.offset;
         Some(if wraps && !self.row_end { below } else { end })
     }
@@ -57,7 +107,7 @@ impl Caret {
 
 /// The byte of the text closest to `at`: before or after the character
 /// there, by its middle.
-fn offset_at(layout: &TextLayout, at: Point<Pixels>) -> usize {
+fn offset_at(layout: &Drawn, at: Point<Pixels>) -> usize {
     let ix = match layout.index_for_position(at) {
         Ok(ix) => ix,
         Err(closest) => return closest,
@@ -67,7 +117,7 @@ fn offset_at(layout: &TextLayout, at: Point<Pixels>) -> usize {
         // The start of a wrapped row: given as the end of the one before.
         let above = place.y + layout.line_height() <= at.y;
         Some(if above {
-            layout.bounds().left()
+            layout.row_left(at.y)
         } else {
             place.x
         })
@@ -82,7 +132,7 @@ fn offset_at(layout: &TextLayout, at: Point<Pixels>) -> usize {
 
 /// The caret in text `cell` of `block` closest to `at`, in the row at its
 /// height.
-fn caret_at(block: usize, cell: usize, layout: &TextLayout, at: Point<Pixels>) -> Caret {
+fn caret_at(block: usize, cell: usize, layout: &Drawn, at: Point<Pixels>) -> Caret {
     let mut caret = Caret::at(TextPos::new(block, cell, offset_at(layout, at)));
     caret.row_end = caret.origin(layout).is_some_and(|o| o.y > at.y);
     caret
@@ -91,7 +141,7 @@ fn caret_at(block: usize, cell: usize, layout: &TextLayout, at: Point<Pixels>) -
 /// The caret closest to `at` in some texts (block, cell, layout): by height
 /// first (the rows of a table), then sideways.
 pub(crate) fn closest<'a>(
-    texts: impl Iterator<Item = (usize, usize, &'a TextLayout)>,
+    texts: impl Iterator<Item = (usize, usize, &'a Drawn)>,
     at: Point<Pixels>,
 ) -> Option<Caret> {
     let away = |bounds: Bounds<Pixels>| {
@@ -107,9 +157,7 @@ pub(crate) fn closest<'a>(
 }
 
 /// The texts of `rows`, one by one.
-fn texts(
-    rows: &BTreeMap<usize, Rc<Vec<TextLayout>>>,
-) -> impl Iterator<Item = (usize, usize, &TextLayout)> {
+fn texts(rows: &BTreeMap<usize, Rc<Vec<Drawn>>>) -> impl Iterator<Item = (usize, usize, &Drawn)> {
     rows.iter().flat_map(|(block, layouts)| {
         let cells = layouts.iter().enumerate();
         cells.map(move |(cell, layout)| (*block, cell, layout))
@@ -252,7 +300,7 @@ impl MarkdownView {
         cx.notify();
     }
 
-    fn layout_of(&self, pos: TextPos) -> Option<TextLayout> {
+    fn layout_of(&self, pos: TextPos) -> Option<Drawn> {
         self.rows.borrow().get(&pos.block)?.get(pos.cell).cloned()
     }
 

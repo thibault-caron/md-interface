@@ -13,7 +13,7 @@ use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
     SelectAll,
 };
-use crate::cursor::{Caret, closest};
+use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
 use crate::{KEY_CONTEXT, LIVE_KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
 
@@ -59,6 +59,7 @@ impl Render for MarkdownView {
                 cell: 0,
                 selection,
                 layouts: Vec::new(),
+                align: TextAlign::Left,
                 images: shown,
                 section: folds.is_open(ix),
             };
@@ -181,7 +182,7 @@ thread_local! {
 
 /// The cursor at `caret`, a place in the row whose texts `layouts` are of;
 /// painted after them, once they know where they are.
-fn cursor_element(caret: Caret, layouts: Rc<Vec<TextLayout>>, color: Hsla) -> impl IntoElement {
+fn cursor_element(caret: Caret, layouts: Rc<Vec<Drawn>>, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |_, _, window, _| {
@@ -202,7 +203,7 @@ fn cursor_element(caret: Caret, layouts: Rc<Vec<TextLayout>>, color: Hsla) -> im
 
 /// Which place of block `block` a mouse position points to: the closest
 /// text of the row (`layouts`, one per cell), and the closest place in it.
-fn hit(block: usize, layouts: &[TextLayout], position: Point<Pixels>) -> Caret {
+fn hit(block: usize, layouts: &[Drawn], position: Point<Pixels>) -> Caret {
     let texts = layouts.iter().enumerate();
     closest(texts.map(|(cell, l)| (block, cell, l)), position)
         .unwrap_or_else(|| Caret::at(TextPos::new(block, 0, 0)))
@@ -217,7 +218,9 @@ struct Texts<'a> {
     /// Index of the next text.
     cell: usize,
     selection: Option<(TextPos, TextPos)>,
-    layouts: Vec<TextLayout>,
+    layouts: Vec<Drawn>,
+    /// How the next texts are aligned, for their layouts.
+    align: TextAlign,
     /// For the title of a `<details>` section: whether that is open.
     section: Option<bool>,
     /// For an image block: what to show for each of its images.
@@ -247,7 +250,10 @@ impl Texts<'_> {
         });
         self.cell += 1;
         let text = StyledText::new(inlines.text.clone()).with_highlights(highlights);
-        self.layouts.push(text.layout().clone());
+        self.layouts.push(Drawn {
+            layout: text.layout().clone(),
+            align: self.align,
+        });
         if inlines.links.is_empty() {
             return text.into_any_element();
         }
@@ -374,6 +380,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         cell: 0,
         selection: None,
         layouts: Vec::new(),
+        align: TextAlign::Left,
         images: Vec::new(),
         section: None,
     };
@@ -573,6 +580,7 @@ fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement 
     let p = t.p;
     let shown = std::mem::take(&mut t.images);
     if let ([image], [shown]) = (images, shown.as_slice()) {
+        t.align = TextAlign::Center;
         let caption = (!block.inlines.text.is_empty()).then(|| {
             div()
                 .w_full()
@@ -745,12 +753,19 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
                 .px_2()
                 .py_1()
                 .when(col > 0, |d| d.border_l_1().border_color(p.border));
-            let d = match align(col) {
-                Align::Center => d.text_center(),
-                Align::Right => d.text_right(),
-                Align::Left | Align::None => d,
+            t.align = match align(col) {
+                Align::Center => TextAlign::Center,
+                Align::Right => TextAlign::Right,
+                Align::Left | Align::None => TextAlign::Left,
             };
-            cells.push(d.child(t.styled(cell)));
+            // The text's own box is moved too, or its links would be found
+            // as if it were aligned left. If it wraps, it fills the cell.
+            let d = match t.align {
+                TextAlign::Center => d.flex().justify_center().text_center(),
+                TextAlign::Right => d.flex().justify_end().text_right(),
+                TextAlign::Left => d,
+            };
+            cells.push(d.child(div().min_w_0().child(t.styled(cell))));
         }
         rows.push(
             div()
