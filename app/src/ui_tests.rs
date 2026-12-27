@@ -976,7 +976,7 @@ fn live_typing(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn live_enter(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("a\n", cx);
-    assert_eq!(live.keys("end enter"), "a\n\n|\n");
+    assert_eq!(live.keys("end enter"), "a\n\n|");
     assert_eq!(live.typed("- b"), "a\n\n- b|\n");
     assert_eq!(live.keys("enter"), "a\n\n- b\n- |\n");
     assert_eq!(live.typed("c"), "a\n\n- b\n- c|\n");
@@ -985,11 +985,12 @@ fn live_enter(cx: &mut TestAppContext) {
     assert_eq!(live.typed("d"), "a\n\n- b\n- c\n\nd|\n");
     assert_eq!(live.keys("home backspace"), "a\n\n- b\n- c|d\n");
     assert_eq!(live.keys("shift-enter"), "a\n\n- b\n- c\\\n  |d\n");
-    // Back to the text above the empty line, by one key.
+    // To the texts around the new line.
     let mut live = LiveMode::new("a\n\nb\n", live.cx);
     live.keys("end enter");
-    assert_eq!(live.keys("up"), "a|\n\n\n\nb\n");
-    assert_eq!(live.keys("right"), "a\n\n\n\n|b\n");
+    assert_eq!(live.text(), "a\n\n|\nb\n");
+    assert_eq!(live.keys("left"), "a|\n\n\nb\n");
+    assert_eq!(live.keys("right right"), "a\n\n\n|b\n");
 }
 
 #[gpui_kit::test]
@@ -997,7 +998,7 @@ fn live_empty_file(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("", cx);
     assert_eq!(live.typed("# T"), "# T|");
     assert_eq!(live.keys("enter"), "# T\n\n|");
-    assert_eq!(live.typed("x"), "# T\n\nx|");
+    assert_eq!(live.typed("x"), "# T\n\nx|\n");
     live.keys("ctrl-a");
     assert_eq!(live.keys("delete"), "|");
 }
@@ -1020,6 +1021,51 @@ fn live_tables_and_commands(cx: &mut TestAppContext) {
     live.keys("ctrl-x");
     assert_eq!(live.text(), "| two\n");
     assert_eq!(live.keys("ctrl-v"), "one| two\n");
+}
+
+/// Every blank line but the first is a row, that the arrows and clicks reach
+/// and the keys add or take one at a time.
+#[gpui_kit::test]
+fn live_empty_lines(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a\n\n\n\nb\n", cx);
+    assert_eq!(live.keys("down"), "a\n\n|\n\nb\n");
+    assert_eq!(live.keys("down"), "a\n\n\n|\nb\n");
+    assert_eq!(live.keys("down"), "a\n\n\n\n|b\n");
+    assert_eq!(live.keys("up up up"), "|a\n\n\n\nb\n");
+    assert_eq!(live.keys("right right"), "a\n\n|\n\nb\n");
+    assert_eq!(live.keys("right right left"), "a\n\n\n|\nb\n");
+    assert_eq!(live.keys("backspace"), "a\n\n|\nb\n");
+    assert_eq!(live.typed("cd"), "a\n\ncd|\n\nb\n");
+    assert_eq!(live.keys("enter enter"), "a\n\ncd\n\n\n|\nb\n");
+    assert_eq!(live.keys("backspace backspace"), "a\n\ncd|\n\nb\n");
+    // A click on a row.
+    live.keys("enter up");
+    live.cx
+        .update_window(live.window.into(), |_, window, _| window.refresh())
+        .unwrap();
+    live.draw();
+    let mut cx = gpui_kit::VisualTestContext::from_window(live.window.into(), live.cx);
+    let row = cx.debug_bounds("empty-line-7").expect("the row is drawn");
+    cx.simulate_click(row.center(), gpui_kit::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(live.text(), "a\n\ncd\n\n|\nb\n");
+    assert_eq!(live.typed("e"), "a\n\ncd\n\ne|\n\nb\n");
+}
+
+/// Code typed from its fence on; then out of it, below.
+#[gpui_kit::test]
+fn live_typing_code(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("", cx);
+    live.typed("```");
+    live.keys("enter");
+    assert_eq!(live.typed("x"), "```\nx|");
+    live.keys("enter");
+    assert_eq!(live.typed("y"), "```\nx\ny|");
+    assert_eq!(live.keys("enter backspace"), "```\nx\ny|");
+    live.keys("enter");
+    live.typed("```");
+    assert_eq!(live.keys("enter"), "```\nx\ny\n```\n|");
+    assert_eq!(live.typed("z"), "```\nx\ny\n```\n\nz|\n");
 }
 
 /// Keys faster than frames: each acts on the text the one before left.

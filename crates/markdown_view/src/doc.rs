@@ -122,8 +122,13 @@ impl SharedParse {
     /// text: done, no edit since, no whole parse running. For work off the
     /// UI thread on the same text (lint).
     pub fn current(&self) -> Option<Parsed> {
+        self.is_current().then(|| (*self.0.borrow().parsed).clone())
+    }
+
+    /// Whether the parse matches the text.
+    pub fn is_current(&self) -> bool {
         let s = self.0.borrow();
-        (s.version > 0 && s.parsing.is_none() && s.change.is_none()).then(|| (*s.parsed).clone())
+        s.version > 0 && s.parsing.is_none() && s.change.is_none()
     }
 
     /// Reads the latest parse without cloning it.

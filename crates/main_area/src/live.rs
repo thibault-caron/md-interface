@@ -5,7 +5,7 @@
 
 use gpui_kit::component::input::{Redo, Undo};
 use mdi_core::Edit;
-use mdi_markdown::{DrawnEdit, Parsed, Side, Undrawn, selection::TextPos};
+use mdi_markdown::{DrawnEdit, Parsed, Side, TextSource, Undrawn, selection::TextPos};
 
 use super::*;
 use crate::rope_text::RopeText;
@@ -110,13 +110,11 @@ impl MainArea {
         let live = tab.mode == ViewMode::LivePreview;
         let state = tab.document.editor.read(cx);
         let cursor = live.then(|| state.cursor());
-        let undrawn = cursor.and_then(|cursor| {
-            let source = RopeText(state.text().clone());
-            Some(tab.parse.current()?.undrawn_at(cursor, &source))
-        });
-        preview.view.update(cx, |view, cx| {
-            view.set_cursor(cursor, undrawn.unwrap_or_default(), cx)
-        });
+        let text = || Rc::new(RopeText(state.text().clone())) as Rc<dyn TextSource>;
+        let source = (live && tab.parse.is_current()).then(text);
+        preview
+            .view
+            .update(cx, |view, cx| view.set_cursor(cursor, source, cx));
     }
 
     /// Before an edit of the editor's own: no selection but Live's, which
@@ -264,7 +262,16 @@ impl MainArea {
             live.parsed
                 .delete_drawn(place, live.undrawn, forward, word, &live.source, |_| true);
         let range = match edit {
-            DrawnEdit::Replace(range, _) => range,
+            // Only the cursor moves.
+            DrawnEdit::Replace(range, text) if range.is_empty() && text.is_empty() => {
+                self.move_cursor(range.start, cx);
+                return self.live_edited(cx);
+            }
+            DrawnEdit::Replace(range, text) => {
+                let at = range.start + text.len();
+                let tx = Transaction::new(vec![Edit::new(range, text)]).with_selection(at..at);
+                return self.live_apply(&live, &tx, window, cx);
+            }
             // A space or a line break.
             DrawnEdit::AsSource if forward => {
                 live.cursor..(live.cursor + 1).min(live.source.0.len())
@@ -292,7 +299,7 @@ impl MainArea {
         let Some(live) = self.live(cx) else {
             return;
         };
-        let place = (live.pos, live.cursor..live.cursor);
+        let place = (live.pos, live.cursor);
         let edit = live
             .parsed
             .enter_drawn(place, live.undrawn, shift, &live.source);

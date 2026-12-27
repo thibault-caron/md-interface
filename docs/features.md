@@ -66,6 +66,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the markdown commands (`Ctrl+B`, `Alt+C`...) work.
   `Backspace`/`Delete` (with `Ctrl`: a word) and typing over a selection act on
   what is drawn: the bold around stays, or goes with its last letter.
+  Blank lines: the first one between two texts is only the space there, each
+  one more is an empty row (not in the Preview: markdown ignores them, and
+  the MD012 fix removes them). The arrows and clicks reach them, `Enter` adds
+  one, `Backspace`/`Delete` takes one; a selection goes over them but cannot
+  end on one. Nothing typed there joins the texts around.
   `Backspace` at the start of a text takes its marker (`# `, `- `, `> `), then
   joins it to the one above. `Enter` starts a paragraph or a list item (on an
   empty item or quote line: out of it), in a table goes a row down;

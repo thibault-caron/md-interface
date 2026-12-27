@@ -209,8 +209,15 @@ Done so far:
     listens to them. `live_replay` has it laid out for one frame, unseen and
     as large as in Source (else every line wraps again), then sends it the
     action.
-  - The parse has no trailing spaces nor empty lines: `Parsed::undrawn_at`
-    tells the cursor is there (`Undrawn`), and the view draws them.
+  - The parse has no trailing spaces nor empty lines (nor code's last ones).
+    The host gives the view the text with the cursor (`set_cursor`), used
+    only at the version of the parse it goes with. `Parsed::undrawn_at` tells
+    the cursor is at such a place (`Undrawn`).
+  - Empty lines: `Parsed::empty_lines` reads those of one gap between blocks
+    from the text, for the rows on screen only: kept in the parse, an edit in
+    a gap would change a block the re-parse leaves alone. In the view, gap
+    `n` is above block `n`; `place_beside` finds the next place over gaps and
+    folded blocks. At most 1,000 lines of a gap are looked at.
   - The view's selection is given to the editor before a command
     (`live_selection_to_editor`) and taken back after the edit
     (`live_edited`, once the parse has followed).

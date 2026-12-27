@@ -31,10 +31,40 @@ pub enum Undrawn {
     /// The cursor is in or next to a text.
     #[default]
     None,
-    /// After this many spaces at the end of the text of a block.
-    Spaces { block: usize, count: usize },
+    /// After the text of a block: this many empty lines further (in code),
+    /// then after this many spaces.
+    Spaces {
+        block: usize,
+        lines: usize,
+        count: usize,
+    },
     /// On an empty line below this block (`None`: above the first one).
     Line { below: Option<usize> },
+}
+
+/// A blank line between two blocks.
+struct GapLine {
+    range: Range<usize>,
+    /// Has a row of its own. Not the first one after a text: it is what
+    /// keeps the texts apart.
+    drawn: bool,
+}
+
+/// Lines looked at between two blocks.
+const MAX_GAP: usize = 1000;
+
+/// The `\n` that ends the line of byte `at`, or the end of the text.
+fn line_end(source: &(impl TextSource + ?Sized), at: usize) -> usize {
+    (at..source.len())
+        .find(|&i| source.byte(i) == Some(b'\n'))
+        .unwrap_or(source.len())
+}
+
+/// Empty, or only quote markers.
+fn is_empty_line(source: &(impl TextSource + ?Sized), line: Range<usize>) -> bool {
+    line.clone()
+        .map_while(|i| source.byte(i))
+        .all(|b| b.is_ascii_whitespace() || b == b'>')
 }
 
 /// The start of the line byte `at` is in, and its text up to `at`.
@@ -111,6 +141,133 @@ impl Parsed {
             end -= 1;
         }
         Some(end)
+    }
+
+    /// Block `ix` is fenced code whose closing fence is not written (yet): it
+    /// goes on to the end.
+    fn is_open_code(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
+        let Some(block) = self.block(ix) else {
+            return false;
+        };
+        if !matches!(block.kind, BlockKind::CodeBlock { fenced: true, .. }) {
+            return false;
+        }
+        let last = self.written_end(ix, source);
+        let Some((start, line)) = last.and_then(|end| line_before(source, end)) else {
+            return true;
+        };
+        let line = line.trim_start_matches([' ', '\t', '>']);
+        let fence = ["```", "~~~"].iter().any(|f| line.starts_with(f))
+            && line.bytes().all(|b| b == line.as_bytes()[0]);
+        !fence || start <= block.range.start
+    }
+
+    /// The blank lines after block `below` (`None`: at the top), up to the
+    /// next one; also those around a link definition there.
+    fn gap(&self, below: Option<usize>, source: &(impl TextSource + ?Sized)) -> Vec<GapLine> {
+        let mut out = Vec::new();
+        let next = self.block(below.map_or(0, |ix| ix + 1));
+        let stop = next.map_or(usize::MAX, |b| b.range.start);
+        let (mut start, mut after_text, mut prose) = (0, false, true);
+        if let Some(ix) = below {
+            let Some(end) = self.written_end(ix, source) else {
+                return out;
+            };
+            let end = line_end(source, end);
+            if end >= source.len() || end >= stop || self.is_open_code(ix, source) {
+                return out;
+            }
+            prose = self.block(ix).is_some_and(|b| is_prose(b.block));
+            (start, after_text) = (end + 1, true);
+        }
+        for _ in 0..MAX_GAP {
+            let end = line_end(source, start);
+            if stop <= end {
+                break;
+            }
+            let last = end == source.len();
+            let blank = is_empty_line(source, start..end);
+            if blank {
+                out.push(GapLine {
+                    range: start..end,
+                    // After a last table or code block, where else to go on?
+                    drawn: !after_text || (last && !prose),
+                });
+            }
+            after_text = !blank;
+            if last {
+                break;
+            }
+            start = end + 1;
+        }
+        out
+    }
+
+    /// The empty lines Live draws after block `below` (`None`: at the top,
+    /// above the first one): all but the first, which is only the space
+    /// between two blocks, unless `cursor` is there.
+    pub fn empty_lines(
+        &self,
+        below: Option<usize>,
+        cursor: Option<usize>,
+        source: &(impl TextSource + ?Sized),
+    ) -> Vec<Range<usize>> {
+        let here = |r: &Range<usize>| cursor.is_some_and(|c| (r.start..=r.end).contains(&c));
+        let lines = self.gap(below, source).into_iter();
+        lines
+            .filter(|l| l.drawn || here(&l.range))
+            .map(|l| l.range)
+            .collect()
+    }
+
+    /// `Backspace` or `Delete` on an empty line: it goes, and only it.
+    fn delete_line(
+        &self,
+        below: Option<usize>,
+        cursor: usize,
+        forward: bool,
+        source: &(impl TextSource + ?Sized),
+    ) -> DrawnEdit {
+        let cut = |range| DrawnEdit::Replace(range, String::new());
+        let gap = self.gap(below, source);
+        let here = |l: &GapLine| (l.range.start..=l.range.end).contains(&cursor);
+        let Some(i) = gap.iter().position(here) else {
+            return DrawnEdit::Nothing;
+        };
+        let line = &gap[i];
+        let follows = |a: &GapLine, b: &GapLine| a.range.end + 1 == b.range.start;
+        if forward {
+            let next = line.range.end + 1;
+            let alone = !gap.get(i + 1).is_some_and(|l| follows(line, l));
+            if next > source.len() || (alone && !line.drawn) {
+                return DrawnEdit::Nothing;
+            }
+            // The next line's `> ` too: this one has it.
+            let marker = (next..next + line.range.len())
+                .take_while(|&i| matches!(source.byte(i), Some(b' ' | b'\t' | b'>')))
+                .count();
+            return cut(cursor..next + marker);
+        }
+        let prose = below.filter(|&ix| self.block(ix).is_some_and(|b| is_prose(b.block)));
+        let text_end = prose.and_then(|ix| self.written_end(ix, source));
+        match i.checked_sub(1).map(|i| &gap[i]) {
+            Some(before) if follows(before, line) => match text_end {
+                // To the end of the text.
+                Some(end) if i == 1 && !before.drawn => cut(end..before.range.end),
+                _ => cut(before.range.end..line.range.end),
+            },
+            // It keeps the texts apart: only the cursor goes up.
+            None => {
+                let end = text_end.or_else(|| {
+                    let block = self.block(below?).filter(|b| b.takes_cursor())?;
+                    let cell = block.texts().count().checked_sub(1)?;
+                    let end = self.text_around(TextPos::new(block.ix, cell, 0)).1;
+                    self.source_of(end, Side::Before)
+                });
+                end.map_or(DrawnEdit::Nothing, |end| cut(end..end))
+            }
+            _ => DrawnEdit::Nothing,
+        }
     }
 
     /// The source of mark `m`, its url included, and of the text in it;
@@ -301,20 +458,29 @@ impl Parsed {
     ) -> Option<(String, usize)> {
         if let Undrawn::Line { .. } = undrawn {
             let (start, line) = line_before(source, cursor)?;
-            let end = (cursor..)
-                .find(|&i| matches!(source.byte(i), None | Some(b'\n')))
-                .unwrap_or(cursor);
-            if !line.trim().is_empty() {
-                return None; // A quote's `> `.
-            }
-            let blank = |mut bytes: Box<dyn Iterator<Item = u8> + '_>| {
-                bytes.all(|b| matches!(b, b' ' | b'\t' | b'\r'))
+            let end = line_end(source, cursor);
+            let above = start.checked_sub(1).is_some_and(|end| {
+                let from = line_before(source, end).map_or(end, |(from, _)| from);
+                from == end && end > 0 && source.byte(end - 1) != Some(b'\n')
+                    || !is_empty_line(source, from..end)
+            });
+            let below =
+                end < source.len() && !is_empty_line(source, end + 1..line_end(source, end + 1));
+            // The last line of a file ends too.
+            let last = end == source.len()
+                && self.block_count() > 0
+                && !text.is_empty()
+                && !text.ends_with('\n');
+            let before = if above {
+                format!("\n{line}")
+            } else {
+                String::new()
             };
-            let above = (0..start.saturating_sub(1)).rev();
-            let above = above.map_while(|i| source.byte(i).filter(|&b| b != b'\n'));
-            let below = (end + 1..).map_while(|i| source.byte(i).filter(|&b| b != b'\n'));
-            let before = if blank(Box::new(above)) { "" } else { "\n" };
-            let after = if blank(Box::new(below)) { "" } else { "\n" };
+            let after = match (below, last) {
+                (true, _) => format!("\n{}", line.trim_end()),
+                (_, true) => "\n".to_string(),
+                _ => String::new(),
+            };
             if before.is_empty() && after.is_empty() {
                 return None;
             }
@@ -354,17 +520,25 @@ impl Parsed {
         shown: impl Fn(usize) -> bool,
     ) -> DrawnEdit {
         match undrawn {
-            // Back up to the text above, over all the empty lines.
-            Undrawn::Line { below: Some(ix) } if !forward => {
-                let end = self.written_end(ix, source).filter(|&end| end < cursor);
-                return end.map_or(DrawnEdit::AsSource, |end| {
-                    DrawnEdit::Replace(end..cursor, String::new())
-                });
+            Undrawn::Line { below } => return self.delete_line(below, cursor, forward, source),
+            Undrawn::Spaces { lines: 1.., .. } if !forward => {
+                // A line of quoted code: with its `> `.
+                return match line_before(source, cursor) {
+                    Some((start, line)) if line.trim_end().ends_with('>') => {
+                        DrawnEdit::Replace(start - 1..cursor, String::new())
+                    }
+                    _ => DrawnEdit::AsSource,
+                };
             }
             Undrawn::None => {}
             _ => return DrawnEdit::AsSource,
         }
         let to = self.step(pos, forward, word, &shown);
+        if to.is_none_or(|to| to.block != pos.block)
+            && let Some(edit) = self.delete_line_beside(pos, cursor, forward, source)
+        {
+            return edit;
+        }
         let range = match to {
             None if forward => None,
             Some(to) if (to.block, to.cell) == (pos.block, pos.cell) => {
@@ -379,6 +553,38 @@ impl Parsed {
             Some(range) => DrawnEdit::Replace(range, String::new()),
             None => DrawnEdit::Nothing,
         }
+    }
+
+    /// At the end of a block that has empty lines below, or the start of one
+    /// that has some above: the closest goes.
+    fn delete_line_beside(
+        &self,
+        pos: TextPos,
+        cursor: usize,
+        forward: bool,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<DrawnEdit> {
+        if !is_prose(self.block(pos.block)?.block) {
+            return None;
+        }
+        if forward {
+            let gap = self.gap(Some(pos.block), source);
+            let first = gap.first().filter(|l| !l.drawn)?;
+            let second = gap.get(1)?;
+            let end = self.written_end(pos.block, source)?;
+            return (first.range.end + 1 == second.range.start)
+                .then(|| DrawnEdit::Replace(end..first.range.end, String::new()));
+        }
+        let (start, line) = line_before(source, cursor)?;
+        if !markers(&line)
+            .iter()
+            .all(|m| line[m.clone()].starts_with('>'))
+        {
+            return None; // Its own marker first.
+        }
+        let gap = self.gap(pos.block.checked_sub(1), source);
+        let last = gap.last().filter(|l| l.drawn && l.range.end + 1 == start)?;
+        Some(DrawnEdit::Replace(last.range.start..cursor, line))
     }
 
     /// The source of the text between two places of one text.
@@ -444,20 +650,26 @@ impl Parsed {
     /// break): a new paragraph, in the same quote or list item.
     pub fn enter_drawn(
         &self,
-        (pos, selection): (TextPos, Range<usize>),
+        (pos, cursor): (TextPos, usize),
         undrawn: Undrawn,
         shift: bool,
         source: &(impl TextSource + ?Sized),
     ) -> DrawnEdit {
-        let Some((line_start, line)) = line_before(source, selection.start) else {
+        let Some((line_start, line)) = line_before(source, cursor) else {
             return DrawnEdit::AsSource;
         };
         let quoted = |line: &str| line.trim_start().starts_with('>');
-        if let Undrawn::Line { .. } = undrawn {
+        if let Undrawn::Line { below } = undrawn {
             // On an empty line of a quote: out of it.
-            return match quoted(&line) && selection.is_empty() {
-                true => DrawnEdit::Replace(line_start..selection.end, "\n".into()),
-                false => DrawnEdit::AsSource,
+            if quoted(&line) {
+                return DrawnEdit::Replace(line_start..cursor, "\n".into());
+            }
+            let gap = self.gap(below, source);
+            let here = gap.iter().find(|l| l.range.end >= cursor);
+            return match here {
+                // Right under the text: this line will not be drawn.
+                Some(l) if !l.drawn => DrawnEdit::Replace(cursor..cursor, "\n\n".into()),
+                _ => DrawnEdit::AsSource,
             };
         }
         let Some(block) = self.block(pos.block) else {
@@ -490,11 +702,38 @@ impl Parsed {
         if at == 0 {
             prefix = line[..line.len() - line.trim_start().len()].to_string();
         }
-        let text = match shift {
-            true => format!("\\\n{prefix}"),
-            false => format!("\n{}\n{prefix}", prefix.trim_end()),
-        };
-        DrawnEdit::Replace(selection, text)
+        if shift {
+            return DrawnEdit::Replace(cursor..cursor, format!("\\\n{prefix}"));
+        }
+        let text = format!("\n{}\n{prefix}", prefix.trim_end());
+        let end = line_end(source, cursor);
+        let len = block.inlines.text.len();
+        if pos.offset == len && end < source.len() && is_empty_line(source, cursor..end) {
+            // At the end, a blank line below: it is the one between.
+            let next = end + 1..line_end(source, end + 1);
+            let same = quoted(&source.slice(next.clone())) == quoted(&prefix);
+            if same && is_empty_line(source, next.clone()) {
+                return DrawnEdit::Replace(cursor..next.end, text);
+            }
+        }
+        if pos.offset == 0 && len > 0 {
+            // At the start: one more line above, its marker stays with it.
+            let heading = markers(&line)
+                .pop()
+                .filter(|m| line[m.clone()].starts_with('#'));
+            let from = heading.map_or(line.len(), |m| m.start);
+            let above = line_start.checked_sub(1).map(|end| {
+                let from = line_before(source, end).map_or(end, |(from, _)| from);
+                from < end && !is_empty_line(source, from..end)
+            });
+            let text = match above {
+                Some(true) => text,
+                _ => format!("\n{prefix}"),
+            };
+            let text = text + &line[from..];
+            return DrawnEdit::Replace(line_start + from..cursor, text);
+        }
+        DrawnEdit::Replace(cursor..cursor, text)
     }
 
     /// What the cursor is at, if no text is drawn there.
@@ -509,6 +748,40 @@ impl Parsed {
             .take_while(|&b| b != b'\n')
             .all(|b| b.is_ascii_whitespace());
         let line_blank = line.chars().all(|c| c.is_whitespace() || c == '>');
+        // Code still open goes on to the end of the text.
+        let open = ix.checked_sub(1).filter(|&ix| {
+            here.is_none() && self.is_open_code(ix, source) && {
+                let end = self.block(ix).map_or(0, |b| b.range.end);
+                cursor <= end
+            }
+        });
+        let code = match open {
+            Some(ix) => self.block(ix),
+            None => self.block(ix).filter(|b| b.range.start <= cursor),
+        };
+        if let Some(code) = code.filter(|b| matches!(b.kind, BlockKind::CodeBlock { .. })) {
+            let text = &code.block.inlines;
+            let from = match text.text.is_empty() {
+                true => line_end(source, code.range.start) + 1,
+                false => code.range.start + text.source_at(text.text.len(), Side::Before),
+            };
+            if from >= cursor || !line_blank || !is_empty_line(source, from..cursor) {
+                return Undrawn::None;
+            }
+            let lines = source.slice(from..cursor).matches('\n').count();
+            let count = match line.rfind('>') {
+                Some(marker) => (line.len() - marker).saturating_sub(2),
+                None => line.len(),
+            };
+            return match lines {
+                0 => Undrawn::None,
+                _ => Undrawn::Spaces {
+                    block: code.ix,
+                    lines,
+                    count,
+                },
+            };
+        }
         if here.is_none() && line_blank && rest_blank {
             return Undrawn::Line {
                 below: ix.checked_sub(1),
@@ -530,6 +803,7 @@ impl Parsed {
         match count > 0 && after && same_line && rest_blank {
             true => Undrawn::Spaces {
                 block: block.ix,
+                lines: 0,
                 count,
             },
             false => Undrawn::None,
@@ -635,16 +909,17 @@ mod tests {
 
     fn enter(text: &str, shift: bool) -> String {
         key(text, |p, pos, cursor, undrawn, source| {
-            p.enter_drawn((pos, cursor..cursor), undrawn, shift, source)
+            p.enter_drawn((pos, cursor), undrawn, shift, source)
         })
     }
 
     #[test]
     fn enter_starts_a_paragraph() {
         assert_eq!(enter("a|b\n", false), "a\n\n|b\n");
-        assert_eq!(enter("## a|\n", false), "## a\n\n|\n");
+        assert_eq!(enter("## a|\n", false), "## a\n\n|");
+        assert_eq!(enter("## a|", false), "## a\n\n|");
         assert_eq!(enter("> a|\n", false), "> a\n>\n> |\n");
-        assert_eq!(enter("- a\n\n  b|\n", false), "- a\n\n  b\n\n  |\n");
+        assert_eq!(enter("- a\n\n  b|\n", false), "- a\n\n  b\n\n  |");
         assert_eq!(enter("a|b\n", true), "a\\\n|b\n");
         assert_eq!(enter("> - a|b\n", true), "> - a\\\n>   |b\n");
         assert_eq!(enter("- a|\n", false), "AsSource");
@@ -701,21 +976,28 @@ mod tests {
     }
 
     fn write(text: &str, typed: &str) -> String {
-        key(text, |p, pos, cursor, undrawn, source| {
-            let (new, at) = p
+        // Two marks: where the text goes, then the cursor in it.
+        let done = key(text, |p, pos, cursor, undrawn, source| {
+            let (mut new, at) = p
                 .write_drawn((pos, cursor), undrawn, typed, source)
                 .unwrap_or((typed.to_string(), typed.len()));
-            assert!(at <= new.len());
+            new.insert(at, '@');
             DrawnEdit::Replace(cursor..cursor, new)
-        })
+        });
+        let end = done.find('@').unwrap();
+        let (new, rest) = done.split_at(end);
+        let (after, rest) = rest[1..].split_once('|').unwrap();
+        format!("{new}|{after}{rest}")
     }
 
     #[test]
     fn typing_on_an_empty_line() {
-        assert_eq!(write("- a\n|", "x"), "- a\n\nx|");
-        assert_eq!(write("a\n\n|\nb\n", "x"), "a\n\nx\n|\nb\n");
+        assert_eq!(write("- a\n|", "x"), "- a\n\nx|\n");
+        assert_eq!(write("a\n\n|\nb\n", "x"), "a\n\nx|\n\nb\n");
         assert_eq!(write("a\n\n|\n\nb\n", "x"), "a\n\nx|\n\nb\n");
         assert_eq!(write("> a\n>\n> |\n", "x"), "> a\n>\n> x|\n");
+        assert_eq!(write("> a\n>\n> |\n> b\n", "x"), "> a\n>\n> x|\n>\n> b\n");
+        assert_eq!(write("# a\n\n|", "x"), "# a\n\nx|\n");
         assert_eq!(write("|", "x"), "x|");
     }
 
@@ -728,6 +1010,121 @@ mod tests {
         assert_eq!(cell("\\|"), "| a\\|| | b |\n|---|---|\n");
     }
 
+    /// The rows drawn after a block, by the lines they are in the source.
+    fn rows(text: &str, below: Option<usize>) -> Vec<usize> {
+        let lines = parse(text).empty_lines(below, None, text);
+        let line = |r: Range<usize>| text[..r.start].matches('\n').count();
+        lines.into_iter().map(line).collect()
+    }
+
+    #[test]
+    fn empty_lines_but_the_first_are_drawn() {
+        let none: [usize; 0] = [];
+        assert_eq!(rows("a\n\nb\n", Some(0)), none);
+        assert_eq!(rows("a\n\n\n \nb\n", Some(0)), [2, 3]);
+        assert_eq!(rows("a\n", Some(0)), none);
+        assert_eq!(rows("a\n\n\n", Some(0)), [2, 3]);
+        assert_eq!(rows("\n\na\n", None), [0, 1]);
+        assert_eq!(rows("", None), [0]);
+        assert_eq!(rows("> a\n>\n>\n> b\n", Some(0)), [2]);
+        assert_eq!(rows("- a\n\n\n- b\n", Some(0)), [2]);
+        assert_eq!(rows("```\nx\n```\n\n\nb\n", Some(0)), [4]);
+        assert_eq!(rows("    x\n\n\nb\n", Some(0)), [2]);
+        // Code not closed takes them.
+        assert_eq!(rows("```\nx\n\n\n", Some(0)), none);
+        // After a last block of code, a place to go on.
+        assert_eq!(rows("```\nx\n```\n", Some(0)), [3]);
+        // Around a definition, each run of lines by itself.
+        assert_eq!(rows("a\n\n\n[r]: u\n\n\nb\n", Some(0)), [2, 5]);
+        let text = format!("a{}b", "\n".repeat(5000));
+        assert_eq!(rows(&text, Some(0)).len(), MAX_GAP - 1);
+    }
+
+    /// Each `Enter` adds one row, each `Backspace` takes one.
+    #[test]
+    fn enter_and_backspace_by_rows() {
+        for text in [
+            "a|",
+            "a|\n",
+            "a|\n\nb\n",
+            "a|\n\n\n\nb\n",
+            "> a|\n>\n> b\n",
+            "# a|\nb\n",
+        ] {
+            let count = |text: &str| rows(&text.replacen('|', "", 1), Some(0)).len();
+            let first = count(text);
+            let mut now = text.to_string();
+            now = enter(&now, false);
+            assert_eq!(count(&now), first + 1, "{now:?}");
+            if !text.starts_with('>') {
+                for n in 2..4 {
+                    now = match enter(&now, false).as_str() {
+                        "AsSource" => now.replacen('|', "\n|", 1),
+                        new => new.to_string(),
+                    };
+                    assert_eq!(count(&now), first + n, "{now:?}");
+                }
+            }
+            for n in (first..count(&now)).rev() {
+                now = back(&now);
+                assert_eq!(count(&now), n, "{now:?}");
+            }
+            assert_eq!(now.find('|'), text.find('|'), "{now:?}");
+        }
+    }
+
+    #[test]
+    fn deleting_empty_lines() {
+        assert_eq!(back("a\n\n\n\n|b\n"), "a\n\n\n|b\n");
+        assert_eq!(back("a\n\n\n|b\n"), "a\n\n|b\n");
+        assert_eq!(back("> a\n>\n>\n> |b\n"), "> a\n>\n> |b\n");
+        assert_eq!(back("\n|a\n"), "|a\n");
+        assert_eq!(del("a|\n\n\nb\n"), "a|\n\nb\n");
+        assert_eq!(del("a\n\n|\n\nb\n"), "a\n\n|\nb\n");
+        assert_eq!(del("a\n\n|\nb\n"), "a\n\n|b\n");
+        assert_eq!(del("> a\n>\n> |\n> b\n"), "> a\n>\n> |b\n");
+        // The line that keeps them apart stays: only the cursor moves.
+        assert_eq!(back("a\n|\nb\n"), "a|\n\nb\n");
+        assert_eq!(del("a\n|\nb\n"), "Nothing");
+        assert_eq!(back("```\nx\n```\n|"), "```\nx|\n```\n");
+        assert_eq!(back("|\na\n"), "Nothing");
+    }
+
+    #[test]
+    fn enter_at_the_start_of_a_text() {
+        assert_eq!(enter("a\n\n|b\n", false), "a\n\n\n|b\n");
+        assert_eq!(enter("|b\n", false), "\n|b\n");
+        assert_eq!(enter("a\n\n# |b\n", false), "a\n\n\n# |b\n");
+        assert_eq!(enter("# a\n|b\n", false), "# a\n\n\n|b\n");
+        assert_eq!(enter("> a\n>\n> |b\n", false), "> a\n>\n> \n> |b\n");
+    }
+
+    #[test]
+    fn empty_lines_of_code() {
+        let at = |text: &str| {
+            let cursor = text.find('|').unwrap();
+            let source = text.replacen('|', "", 1);
+            parse(&source).undrawn_at(cursor, source.as_str())
+        };
+        let tail = |lines, count| Undrawn::Spaces {
+            block: 0,
+            lines,
+            count,
+        };
+        assert_eq!(at("```\nx\n|"), tail(1, 0));
+        assert_eq!(at("```\nx\n|\n```\n"), tail(1, 0));
+        assert_eq!(at("```\nx\n\n|\n```\n"), tail(2, 0));
+        // These spaces are drawn.
+        assert_eq!(at("```\nx\n\n  |\n```\n"), Undrawn::None);
+        assert_eq!(at("> ```\n> x\n> |\n> ```\n"), tail(1, 0));
+        assert_eq!(at("```\n|"), Undrawn::None);
+        assert_eq!(at("```\n\n|"), tail(1, 0));
+        assert_eq!(at("```\nx|\n```\n"), Undrawn::None);
+        assert_eq!(write("```\nx\n|", "y"), "```\nx\ny|");
+        assert_eq!(back("```\nx\n|\n```\n"), "AsSource");
+        assert_eq!(back("> ```\n> x\n> |\n> ```\n"), "> ```\n> x|\n> ```\n");
+    }
+
     #[test]
     fn undrawn_places() {
         let at = |text: &str| {
@@ -736,7 +1133,11 @@ mod tests {
             parse(&source).undrawn_at(cursor, source.as_str())
         };
         let line = |below| Undrawn::Line { below };
-        let spaces = |block, count| Undrawn::Spaces { block, count };
+        let spaces = |block, count| Undrawn::Spaces {
+            block,
+            lines: 0,
+            count,
+        };
         assert_eq!(at("a |"), spaces(0, 1));
         assert_eq!(at("- a  |\n- b\n"), spaces(0, 2));
         assert_eq!(at("- a|\n- b\n"), Undrawn::None);
@@ -759,7 +1160,7 @@ mod tests {
             assert_eq!(at(text), Undrawn::None, "{text:?}");
         }
         // After `Enter` and its undo, the cursor is back at the text.
-        assert_eq!(back("a\n\n|"), "a|");
-        assert_eq!(back("a\n\n|\n\nb\n"), "a|\n\nb\n");
+        assert_eq!(back("a\n\n|"), "a|\n");
+        assert_eq!(back("a\n\n|\nb\n"), "a|\n\nb\n");
     }
 }

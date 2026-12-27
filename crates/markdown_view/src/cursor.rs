@@ -7,7 +7,7 @@
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Side, Undrawn, selection::TextPos};
+use mdi_markdown::{Side, TextSource, Undrawn, selection::TextPos};
 
 use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
 
@@ -170,6 +170,14 @@ fn texts(rows: &BTreeMap<usize, Rc<Vec<Drawn>>>) -> impl Iterator<Item = (usize,
     })
 }
 
+/// Where a move goes.
+#[derive(Debug)]
+enum Place {
+    Text(TextPos),
+    /// An empty line, in this gap ([`MarkdownView::lines`]).
+    Line(usize, Range<usize>),
+}
+
 /// The caret last placed here.
 pub(crate) struct Placed {
     /// The source bytes it stands for: the host's cursor is one of them.
@@ -210,14 +218,195 @@ const TRIES: u8 = 3;
 
 impl MarkdownView {
     /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
-    /// no cursor, read-only. `undrawn`: what is there if no text is
-    /// (`Parsed::undrawn_at`).
-    pub fn set_cursor(&mut self, cursor: Option<usize>, undrawn: Undrawn, cx: &mut Context<Self>) {
-        if self.cursor != cursor || self.undrawn != undrawn {
+    /// no cursor, read-only. `source`: the text, if the parse is of it (not
+    /// while a whole parse runs), for what the parse has no place for: empty
+    /// lines, spaces at the end of a text.
+    pub fn set_cursor(
+        &mut self,
+        cursor: Option<usize>,
+        source: Option<Rc<dyn TextSource>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.cursor.is_some() != cursor.is_some() {
+            // The empty lines come or go.
+            self.list.remeasure();
+        }
+        let undrawn = match (cursor, &source) {
+            (Some(cursor), Some(source)) => self.doc.read(|p| p.undrawn_at(cursor, &**source)),
+            _ => Undrawn::None,
+        };
+        let version = self.doc.version();
+        let same_text = self.source.as_ref().is_some_and(|(v, _)| *v == version);
+        let changed = source.is_some() && !same_text;
+        if let Some(source) = source {
+            self.source = Some((version, source));
+        }
+        if changed || self.cursor != cursor || self.undrawn != undrawn {
             self.cursor = cursor;
             self.undrawn = undrawn;
             cx.notify();
         }
+    }
+
+    /// The text, if the parse shown is of it, and there is a cursor.
+    pub(crate) fn live_source(&self) -> Option<Rc<dyn TextSource>> {
+        let (version, source) = self.source.as_ref()?;
+        let current = *version == self.doc.version() && *version == self.shown;
+        (current && self.cursor.is_some()).then(|| source.clone())
+    }
+
+    /// The empty lines drawn in gap `gap`: above block `gap`, below the one
+    /// before.
+    fn lines(&self, gap: usize) -> Vec<Range<usize>> {
+        let below = gap.checked_sub(1);
+        match self.live_source() {
+            Some(source) if below.is_none_or(|ix| self.folds.is_shown(ix)) => self
+                .doc
+                .read(|p| p.empty_lines(below, self.cursor, &*source)),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The closest place that way from the text of block `from`, out of it;
+    /// `None`: from the empty line the cursor is on.
+    fn place_beside(&self, from: Option<usize>, forward: bool) -> Option<Place> {
+        let folds = self.folds.clone();
+        let shown = |ix| folds.is_shown(ix);
+        let gap = match (from, self.undrawn) {
+            (Some(_), _) => None,
+            (None, Undrawn::Line { below }) => Some(below.map_or(0, |ix| ix + 1)),
+            _ => return None,
+        };
+        if let Some(gap) = gap {
+            let cursor = self.cursor?;
+            let lines = self.lines(gap);
+            let here = lines.iter().position(|l| l.end >= cursor)?;
+            let next = if forward {
+                Some(here + 1)
+            } else {
+                here.checked_sub(1)
+            };
+            if let Some(line) = next.and_then(|i| lines.get(i)) {
+                return Some(Place::Line(gap, line.clone()));
+            }
+        }
+        // The next text, and the gaps on the way to it.
+        let (text, first) = self.doc.read(|p| match (from, gap) {
+            (Some(ix), _) => {
+                let first = if forward { ix + 1 } else { ix };
+                (p.next_block(ix, forward, shown), Some(first))
+            }
+            (None, Some(0)) if forward => (p.first_or_last(true, shown), Some(1)),
+            (None, Some(gap)) if forward => (p.next_block(gap - 1, true, shown), Some(gap + 1)),
+            (None, Some(gap)) => (p.next_block(gap, false, shown), gap.checked_sub(1)),
+            (None, None) => (None, None),
+        });
+        let line = first.and_then(|first| {
+            if forward {
+                let end = text.map_or_else(|| self.doc.read(|p| p.block_count()), |t| t.block);
+                (first..=end).find_map(|gap| Some((gap, self.lines(gap).into_iter().next()?)))
+            } else {
+                let end = text.map_or(0, |t| t.block + 1);
+                (end..=first)
+                    .rev()
+                    .find_map(|gap| Some((gap, self.lines(gap).pop()?)))
+            }
+        });
+        match line {
+            Some((gap, line)) => Some(Place::Line(gap, line)),
+            None => text.map(Place::Text),
+        }
+    }
+
+    /// Puts the cursor on the empty line `line` of gap `gap`.
+    pub(crate) fn go_to_line(&mut self, gap: usize, line: Range<usize>, cx: &mut Context<Self>) {
+        let at = line.end;
+        self.cursor = Some(at);
+        self.undrawn = Undrawn::Line {
+            below: gap.checked_sub(1),
+        };
+        self.placed = None;
+        self.selection = None;
+        self.went_to = None;
+        self.reveal = TRIES;
+        cx.emit(PreviewEvent::CursorPlaced(at..at));
+        cx.notify();
+    }
+
+    /// Moves to the next empty line that way, or from one to the text next to
+    /// it. False: the move is another one.
+    fn move_by_line(&mut self, caret: Caret, motion: Motion, cx: &mut Context<Self>) -> bool {
+        let on_line = matches!(self.undrawn, Undrawn::Line { .. });
+        let place = match motion {
+            Motion::Char(forward) | Motion::Word(forward) | Motion::Row(forward) if on_line => {
+                self.place_beside(None, forward)
+            }
+            Motion::RowEdge(_) if on_line => None,
+            Motion::Char(forward) | Motion::Word(forward) => {
+                let folds = self.folds.clone();
+                let word = matches!(motion, Motion::Word(_));
+                let shown = |ix| folds.is_shown(ix);
+                let to = self.doc.read(|p| p.step(caret.pos, forward, word, shown));
+                if to.is_some_and(|to| to.block == caret.pos.block) {
+                    return false;
+                }
+                match self.place_beside(Some(caret.pos.block), forward) {
+                    Some(line @ Place::Line(..)) => Some(line),
+                    _ => return false,
+                }
+            }
+            Motion::DocEdge(end) => {
+                let gap = if end {
+                    self.doc.read(|p| p.block_count())
+                } else {
+                    0
+                };
+                let lines = self.lines(gap);
+                let line = if end { lines.last() } else { lines.first() };
+                match line {
+                    Some(line) => Some(Place::Line(gap, line.clone())),
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
+        if !matches!(motion, Motion::Row(_)) {
+            self.goal_x = None;
+        }
+        match (place, motion) {
+            (Some(Place::Line(gap, line)), _) => self.go_to_line(gap, line, cx),
+            (Some(Place::Text(pos)), Motion::Row(down)) => {
+                let caret = self.row_of(pos, down);
+                self.moved(caret, false, cx);
+            }
+            (Some(Place::Text(pos)), _) => self.moved(Caret::at(pos), false, cx),
+            (None, _) => {}
+        }
+        true
+    }
+
+    /// The place in the first row (last, if not `down`) of the block of
+    /// `pos`, at the x the moves started from.
+    fn row_of(&mut self, pos: TextPos, down: bool) -> Caret {
+        let left = self.painted_cursor.get().map(|b| b.left());
+        let x = match (self.goal_x, left) {
+            (Some(x), _) | (None, Some(x)) => x,
+            _ => return Caret::at(pos),
+        };
+        self.goal_x = Some(x);
+        let rows = self.rows.borrow();
+        let row = rows.get(&pos.block).and_then(|layouts| {
+            let half = layouts.first()?.line_height() / 2.;
+            let bounds = layouts.iter().map(|l| l.bounds());
+            let y = if down {
+                bounds.map(|b| b.top()).reduce(Pixels::min)? + half
+            } else {
+                bounds.map(|b| b.bottom()).reduce(Pixels::max)? - half
+            };
+            let texts = layouts.iter().enumerate();
+            closest(texts.map(|(cell, l)| (pos.block, cell, l)), point(x, y))
+        });
+        row.unwrap_or(Caret::at(pos))
     }
 
     /// Scrolls the cursor into view, if it is not: after an edit.
@@ -297,7 +486,11 @@ impl MarkdownView {
                 self.doc.read(|p| p.first_or_last(true, shown))
             }
             Undrawn::Line { below: Some(ix) } => self.end_of(ix),
-            Undrawn::Spaces { block, .. } if motion == Motion::Char(false) => self.end_of(block),
+            Undrawn::Spaces { block, lines, .. }
+                if motion == Motion::Char(false) || (lines > 0 && motion == Motion::Row(false)) =>
+            {
+                self.end_of(block)
+            }
             _ => None,
         }
     }
@@ -365,6 +558,10 @@ impl MarkdownView {
             return;
         };
         self.unfinished = None;
+        let selects = extend || self.has_selection();
+        if !selects && self.move_by_line(caret, motion, cx) {
+            return;
+        }
         if self.undrawn != Undrawn::None {
             if let Some(to) = self.text_beside(motion) {
                 return self.moved(Caret::at(to), extend, cx);
@@ -481,7 +678,18 @@ impl MarkdownView {
         let Some(caret) = self.caret() else {
             return;
         };
-        if let Some(to) = self.next_row(caret, down) {
+        let to = self.next_row(caret, down);
+        let leaves = match to {
+            Some(to) => to.pos.block != caret.pos.block,
+            None => self.layout_of(caret.pos).is_some(),
+        };
+        if leaves
+            && !extend
+            && let Some(Place::Line(gap, line)) = self.place_beside(Some(caret.pos.block), down)
+        {
+            return self.go_to_line(gap, line, cx);
+        }
+        if let Some(to) = to {
             return self.moved(to, extend, cx);
         }
         let folds = self.folds.clone();
@@ -567,15 +775,16 @@ impl MarkdownView {
             return;
         };
         let view = self.list.viewport_bounds();
-        let placed = self.layout_of(caret.pos).and_then(|l| {
-            let height = l.line_height();
-            let lines = match self.undrawn {
-                // The empty line, below the text.
-                Undrawn::Line { below: Some(_) } => 2.5,
-                _ => 1.,
-            };
-            Some((caret.origin(&l)?.y, height * lines))
-        });
+        let placed = match self.undrawn {
+            // It has no layout.
+            Undrawn::Line { .. } => {
+                let painted = self.painted_cursor.get();
+                painted.map(|b| (b.top(), b.size.height))
+            }
+            _ => self
+                .layout_of(caret.pos)
+                .and_then(|l| Some((caret.origin(&l)?.y, l.line_height()))),
+        };
         if let Some((top, height)) = placed {
             self.reveal = 0;
             let above = view.top() - top;
