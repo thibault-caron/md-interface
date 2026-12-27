@@ -158,9 +158,9 @@ impl<'a> Doc<'a> {
                 quoted = None;
             }
             items.add(&b, self.text, &mut markers);
-            let comment =
-                b.kind == BlockKind::Html && b.inlines.text.trim_start().starts_with("<!--");
-            if first && !comment && b.kind != BlockKind::FrontMatter {
+            let unseen = b.kind == BlockKind::Definition
+                || b.kind == BlockKind::Html && b.inlines.text.trim_start().starts_with("<!--");
+            if first && !unseen && b.kind != BlockKind::FrontMatter {
                 first = false;
                 self.starts_with_heading = matches!(b.kind, BlockKind::Heading(_));
             }

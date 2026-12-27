@@ -102,7 +102,8 @@ Done as follows. V1: what changed is found by comparing with the text last
 seen (7 ms on 8 MB in a debug build), at each key composed in Live. V5: a
 locked tab is saved without fixes; the Preview still fixes on save. V7: an
 undo not done before a tab or mode switch is dropped. Left: `Ctrl+Z` then
-`Ctrl+S` before the next frame saves the text from before the undo; `Enter`
+`Ctrl+S` before the next frame saves the text from before the undo (fixed since:
+the save waits for it); `Enter`
 over a selection only deletes it when that starts a whole parse (over 256 KB).
 
 ## Folder search

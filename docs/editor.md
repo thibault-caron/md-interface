@@ -231,6 +231,10 @@ Its parts:
     something is selected or the mouse drags. Compare source bytes instead.
   - Moves stop at the outer side of markup they come to (`Outer`), except a
     code block's fences: another line, reached once in the block.
+  - Blocks with no text (`Block::is_textless`: rules, images) or not drawn
+    (`Block::is_unseen`: comments, link definitions) show all their source.
+    The latter have no row before that: moves find them by block
+    (`place_beside`), and a selection skips them.
 
 - Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
   of a selection, with the delimiters, fence or table header it cuts off;

@@ -178,6 +178,11 @@ enum Outer {
     End,
 }
 
+/// Block `ix` is a comment or a link definition, not drawn.
+fn unseen(parsed: &Parsed, ix: usize) -> bool {
+    parsed.block(ix).is_some_and(|b| b.block.is_unseen())
+}
+
 /// The parse with the markup at the cursor shown.
 pub(crate) struct Revealed {
     /// Of the parse it is made from.
@@ -588,6 +593,10 @@ impl MarkdownView {
         }
     }
 
+    fn is_unseen(&self, block: usize) -> bool {
+        self.read(|p| unseen(p, block))
+    }
+
     /// Where the cursor is drawn: in hidden markup or between two blocks,
     /// the closest place; the end if past the last block.
     pub(crate) fn caret(&self) -> Option<Caret> {
@@ -722,8 +731,9 @@ impl MarkdownView {
         }
         let selected = self.ordered_selection().filter(|_| !extend);
         let folds = self.folds.clone();
-        let shown = |ix| folds.is_shown(ix);
         let parsed = self.parsed();
+        // A selection goes over what is not drawn: it does not show there.
+        let shown = |ix| folds.is_shown(ix) && !(extend && unseen(&parsed, ix));
         let step = |forward, word| parsed.step(caret.pos, forward, word, shown);
         let to = match (motion, selected) {
             // Out of the selection, by its side.
@@ -845,18 +855,23 @@ impl MarkdownView {
             Some(to) => to.pos.block != caret.pos.block,
             None => self.layout_of(caret.pos).is_some(),
         };
-        if leaves
-            && !extend
-            && let Some(Place::Line(gap, line)) = self.place_beside(Some(caret.pos.block), down)
-        {
-            return self.go_to_line(gap, line, cx);
+        if leaves && !extend {
+            match self.place_beside(Some(caret.pos.block), down) {
+                Some(Place::Line(gap, line)) => return self.go_to_line(gap, line, cx),
+                // It has no row until the cursor is there.
+                Some(Place::Text(pos)) if self.is_unseen(pos.block) => {
+                    let outer = if down { Outer::Start } else { Outer::End };
+                    return self.moved_to(Caret::at(pos), false, Some(outer), cx);
+                }
+                _ => {}
+            }
         }
         if let Some(to) = to {
             return self.moved(to, extend, cx);
         }
         let folds = self.folds.clone();
-        let shown = |ix| folds.is_shown(ix);
         let parsed = self.parsed();
+        let shown = |ix| folds.is_shown(ix) && !(extend && unseen(&parsed, ix));
         // A block is laid out whole (a table too): the next row is in
         // another one.
         let next = parsed.next_block(caret.pos.block, down, shown);
@@ -922,8 +937,9 @@ impl MarkdownView {
                 };
                 let to = to.filter(further).or_else(|| {
                     // It did not scroll: to the very end.
-                    let shown = |ix| folds.is_shown(ix);
-                    self.parsed().first_or_last(!down, shown).map(Caret::at)
+                    let parsed = self.parsed();
+                    let shown = |ix| folds.is_shown(ix) && !(extend && unseen(&parsed, ix));
+                    parsed.first_or_last(!down, shown).map(Caret::at)
                 });
                 if let Some(to) = to {
                     self.moved(to, extend, cx);

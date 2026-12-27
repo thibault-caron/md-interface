@@ -92,8 +92,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   A rule and an image without a caption show their markup (`---`,
   `![](a.png)`) when the cursor is there, by an arrow, a click or `Backspace`
   after them; a selection that goes over one deletes it whole.
+  A comment and a link definition (`[label]: url`) are drawn, dimmed, only
+  while the cursor is there: by an arrow or `Backspace` after them (nothing
+  to click before). A selection made from elsewhere goes over them.
   Limits: a heading's underline (`===`), list bullets and quote marks never show
-  as text; the cursor skips closed sections, comments and link definitions;
+  as text; the cursor skips closed sections, `</details>`, a second definition of
+  a label, and one that starts a list item or a note;
   a selection cannot end on an empty line; `Enter` over a selection only
   deletes it when that starts a whole parse (over 256 KB).
   **Lock** (`Ctrl+Shift+L`, or the padlock next to the mode switcher): this

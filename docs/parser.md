@@ -169,7 +169,8 @@ the chunks like link definitions. `Parsed::find_anchor` tries headings
 first. `<a id>` without `href` is not shown.
 
 **Comments** stay `Html` blocks (`Block::is_blank`: lint and the TOC read
-them), drawn with no height; in a text they are dropped.
+them), drawn with no height; in a text they are dropped. In Live their
+source shows at the cursor, like a link definition's (`Block::is_unseen`).
 
 **Live mode** shows the raw inline tags near the cursor, like other markup.
 
@@ -207,8 +208,9 @@ shows). Point 2 is `incremental.rs`:
   (as a start, only when another block starts between it and the edit), so
   a long list of notes is not one window. Its block's range starts at
   `[^label]:`.
-- Link reference definitions (`[x]: url`) aren't blocks but affect links
-  anywhere: the window is parsed knowing the labels defined outside it
+- Link reference definitions (`[x]: url`) are blocks with nothing drawn
+  (`BlockKind::Definition`; none for a second one of a label, or one that
+  starts a list item or a note), but affect links anywhere: the window is parsed knowing the labels defined outside it
   (pulldown-cmark's broken-link callback), and if the labels defined inside
   it change, it gives up and the caller parses the whole text.
 - The new blocks replace the old window's; later blocks are not touched

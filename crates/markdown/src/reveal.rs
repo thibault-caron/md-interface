@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use crate::{
     Parsed, TextSource,
-    model::{Block, BlockKind, Inlines, InlinesBuf, MarkKind, Style},
+    model::{BlockKind, Inlines, InlinesBuf, MarkKind, Style},
     source_map::Origin,
 };
 
@@ -111,10 +111,11 @@ impl Parsed {
         if !(range.start..=range.end).contains(&cursor) || !block.takes_cursor() {
             return None;
         }
+        let bare = block.is_textless() || block.is_unseen();
         let mut wanted: Vec<Range<usize>> = Vec::new();
         match block.kind {
             BlockKind::CodeBlock { fenced: true, .. } | BlockKind::FrontMatter => {
-                wanted = self.lines_of(block.block, range.clone(), source);
+                wanted = self.lines_of(&block.inlines, range.clone(), source);
                 // The line break after the closing fence is not its own.
                 if !self.is_open_code(pos.block, source)
                     && let Some(last) = wanted.last_mut()
@@ -124,9 +125,11 @@ impl Parsed {
                 }
             }
             // All of it: nothing else to put the cursor in.
-            _ if block.is_textless() => {
-                let mut lines = self.lines_of(block.block, range.clone(), source);
+            _ if bare => {
+                let mut lines = self.lines_of(&Inlines::default(), range.clone(), source);
+                // The cursor is after it only in a comment still open.
                 if let Some(last) = lines.last_mut()
+                    && cursor < last.end
                     && source.byte(last.end - 1) == Some(b'\n')
                 {
                     last.end -= 1;
@@ -150,7 +153,8 @@ impl Parsed {
             (BlockKind::Table(_), Some(end)) => self.text_pos_at(end - 1)?.cell,
             _ => pos.cell,
         };
-        let text = block.text(cell)?;
+        let none = Inlines::default();
+        let text = if bare { &none } else { block.text(cell)? };
         let mut ranges = Vec::new();
         for h in text.hidden(range.len()) {
             for w in &wanted {
@@ -170,20 +174,18 @@ impl Parsed {
         })
     }
 
-    /// The lines of a code block, without what its quote or list starts them
+    /// The lines of a block around its `text`, without what its quote or list starts them
     /// with.
     fn lines_of(
         &self,
-        block: &Block,
+        inlines: &Inlines,
         range: Range<usize>,
         source: &(impl TextSource + ?Sized),
     ) -> Vec<Range<usize>> {
         let text = source.slice(range.start..range.end.min(source.len()));
         // The code itself is drawn: only the lines around it are looked at.
-        let drawn = block.inlines.source_at(0, crate::Side::After)
-            ..block
-                .inlines
-                .source_at(block.inlines.text.len(), crate::Side::Before);
+        let drawn = inlines.source_at(0, crate::Side::After)
+            ..inlines.source_at(inlines.text.len(), crate::Side::Before);
         let before = (0..range.start)
             .rev()
             .take_while(|&i| source.byte(i) != Some(b'\n'))
@@ -285,6 +287,9 @@ impl Parsed {
             let range = at.range.start + r.start..at.range.start + r.end;
             source.slice(range).into_owned()
         };
+        if block.is_unseen() {
+            block.inlines = Inlines::default(); // All of it comes back.
+        }
         let text = match &mut block.kind {
             BlockKind::Table(table) => table.rows.iter_mut().flatten().nth(reveal.cell),
             _ => Some(&mut block.inlines),
@@ -419,6 +424,20 @@ mod tests {
             shown("> |![](a.png)\n> ![](b.png)\n"),
             "‹![](a.png)\n![](b.png)›"
         );
+    }
+
+    #[test]
+    fn what_is_not_drawn() {
+        assert_eq!(shown("a\n\n<!-- |c -->\n\nb\n"), "‹<!-- c -->›");
+        assert_eq!(shown("<!-- a\nb| -->\nc\n"), "‹<!-- a\nb -->›");
+        // Not closed: up to the end, its last line too.
+        assert_eq!(shown("<!-- a\n\n|"), "‹<!-- a\n\n›");
+        assert_eq!(shown("> <!-- a\n> b| -->\n"), "‹<!-- a\nb -->›");
+        assert_eq!(shown("a\n\n[r]: |u\n[s]: v\n"), "‹[r]: u›");
+        assert_eq!(shown("[r]: u\n[s]: v|\n"), "‹[s]: v›");
+        assert_eq!(shown("> [r]:\n> u|\n"), "‹[r]:\nu›");
+        // Tags that are drawn as text stay so.
+        assert_eq!(shown("<b>|\nc\n</b>\n"), "nothing");
     }
 
     #[test]

@@ -141,7 +141,20 @@ pub(crate) fn parse_window(window: &str, known_labels: &Labels, at_start: bool) 
     let mut events = parser.into_offset_iter();
     // Up to two events read ahead (an undefined footnote reference).
     let mut ahead: VecDeque<(Event, Range<usize>)> = VecDeque::new();
+    let mut unseen = defs.iter().map(|d| d.range.clone()).peekable();
     while let Some((event, range)) = ahead.pop_front().or_else(|| events.next()) {
+        if unseen.peek().is_some() {
+            // In what ends here, or before what starts. (A last list goes
+            // on to the end of the text: what is in it is in an item.)
+            let at = match event {
+                Event::End(TagEnd::List(_)) => range.start,
+                Event::End(_) => range.end,
+                _ => range.start,
+            };
+            while let Some(d) = unseen.next_if(|d| d.start < at + base) {
+                b.definition(d);
+            }
+        }
         if cfg!(feature = "gfm") && matches!(&event, Event::Text(t) if matches!(&**t, "[" | "![")) {
             while ahead.len() < 2 {
                 match events.next() {
@@ -175,6 +188,7 @@ pub(crate) fn parse_window(window: &str, known_labels: &Labels, at_start: bool) 
         b.event(event, shifted(range));
     }
     b.flush();
+    unseen.for_each(|d| b.definition(d));
     for d in &defs {
         let range = b.trim_end(d.range.clone());
         b.mark(range, MarkKind::LinkUrl);
@@ -353,6 +367,15 @@ impl<'a> Builder<'a> {
             quote: self.quote,
             inlines,
         });
+    }
+
+    /// A link definition. The first block of a list item or a note is what
+    /// its marker is drawn with: not one that is not drawn.
+    fn definition(&mut self, range: Range<usize>) {
+        if self.marker.is_none() && self.footnote.is_none() {
+            self.flush();
+            self.push_block(BlockKind::Definition, range, Inlines::default());
+        }
     }
 
     /// The parts of an HTML block with `<details>` tags, `range` in all.
@@ -1198,7 +1221,37 @@ mod tests {
             ]
         );
         assert_eq!(links(1), vec![pair("t", "#y")]);
-        assert_eq!(links(2), vec![pair("ref", "https://r.io")]);
+        assert_eq!(links(3), vec![pair("ref", "https://r.io")]);
+    }
+
+    /// Each in what it is written in, but not first in a list item.
+    #[test]
+    fn definitions_have_a_block() {
+        let blocks = |text: &str| -> Vec<String> {
+            let doc = parse(text);
+            let all = doc.blocks().map(|b| match b.kind {
+                BlockKind::Definition => {
+                    assert!(b.is_blank() && b.is_unseen());
+                    format!("{} d{} q{}", &text[b.range.clone()], b.depth, b.quote)
+                }
+                _ => b.inlines.text.to_string(),
+            });
+            all.collect()
+        };
+        assert_eq!(blocks("[a]: u\n[b]: v"), ["[a]: u d0 q0", "[b]: v d0 q0"]);
+        assert_eq!(blocks("a\n\n[x]: u\n\nb\n"), ["a", "[x]: u d0 q0", "b"]);
+        assert_eq!(blocks("- a\n\n[x]: u\n"), ["a", "[x]: u d0 q0"]);
+        assert_eq!(
+            blocks("- a\n\n  [x]: u\n\n  b\n"),
+            ["a", "[x]: u d1 q0", "b"]
+        );
+        assert_eq!(blocks("> a\n>\n> [x]: u\n"), ["a", "[x]: u d0 q1"]);
+        assert_eq!(blocks("> a\n\n[x]: u\n"), ["a", "[x]: u d0 q0"]);
+        assert_eq!(blocks("- [x]: u\n- b\n"), ["", "b"]);
+        assert_eq!(
+            blocks("---\na: b\n---\n\n[x]: u\n\nb\n"),
+            ["a: b", "[x]: u d0 q0", "b"]
+        );
     }
 
     /// The images of block `ix`: (src, alt, title, link).

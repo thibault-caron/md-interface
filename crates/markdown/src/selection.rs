@@ -346,16 +346,33 @@ mod tests {
     #[test]
     #[cfg(feature = "gfm")]
     fn a_cursor_steps_through_the_texts() {
-        // One on the rule and the image, none on the comment.
-        let doc = parse("---\n\né\n\n![](a.png)\n\n<!-- c -->\n\n- \n- b\n");
+        // One on the rule, the image and the definition: their source shows
+        // then. The same for a comment.
+        let doc = parse("---\n\né\n\n![](a.png)\n\n[r]: u\n\n- \n- b\n");
         let blocks: Vec<_> = stops(&doc, false, |_| true)
             .iter()
             .map(|p| (p.block, p.offset))
             .collect();
         assert_eq!(
             blocks,
-            [(0, 0), (1, 0), (1, 2), (2, 0), (4, 0), (5, 0), (5, 1)]
+            [
+                (0, 0),
+                (1, 0),
+                (1, 2),
+                (2, 0),
+                (3, 0),
+                (4, 0),
+                (5, 0),
+                (5, 1)
+            ]
         );
+        let comment = parse("a\n\n<!-- c -->\n\nb\n");
+        let end = comment.text_around(p(1, 0, 0)).1;
+        assert_eq!(
+            comment.step(p(0, 0, 1), true, false, |_| true),
+            Some(p(1, 0, 0))
+        );
+        assert_eq!(comment.step(p(2, 0, 0), false, false, |_| true), Some(end));
         let table = parse("| a | |\n|---|---|\n| c | d |\n");
         let cells: Vec<_> = stops(&table, false, |_| true)
             .iter()
@@ -367,7 +384,9 @@ mod tests {
         );
         let folded = parse("a\n\nb\n\nc\n");
         assert_eq!(stops(&folded, false, |ix| ix != 1).len(), 4);
-        assert_eq!(parse("<!-- c -->\n").first_or_last(true, |_| true), None);
+        let only = |text: &str| parse(text).first_or_last(true, |_| true);
+        assert_eq!(only("<!-- c -->\n"), Some(p(0, 0, 0)));
+        assert_eq!(only("</details>\n"), None);
     }
 
     #[test]

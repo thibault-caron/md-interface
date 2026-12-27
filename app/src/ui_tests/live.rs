@@ -793,6 +793,71 @@ fn live_edits_rules_and_images(cx: &mut TestAppContext) {
     assert_eq!(live.typed("x"), "a\n\nx|---\n\n![](x.pn)\n\nb\n");
 }
 
+/// A comment and a link definition are drawn while the cursor is in them;
+/// the arrows go through, `Backspace` after one goes into it.
+#[gpui_kit::test]
+fn live_edits_comments_and_definitions(cx: &mut TestAppContext) {
+    let text = "a\n\n<!-- c -->\n\n[r]: u\n[s]: v\n\nb\n";
+    let mut live = LiveMode::new(text, cx);
+    assert_eq!(live.keys("end right"), text.replace("<!--", "|<!--"));
+    assert_eq!(live.keys("end"), text.replace("-->", "-->|"));
+    assert_eq!(live.keys("right right"), text.replace("[r]", "[|r]"));
+    assert_eq!(live.keys("down"), text.replace("[s]", "|[s]"));
+    assert_eq!(live.keys("down end"), text.replace("b\n", "b|\n"));
+    assert_eq!(live.keys("up"), text.replace("v\n", "v|\n"));
+    assert_eq!(live.keys("up up"), text.replace("-->", "-->|"));
+    assert_eq!(live.keys("up"), text.replace("a\n", "a|\n"));
+    assert_eq!(
+        live.keys("down down down down home"),
+        text.replace("b\n", "|b\n")
+    );
+    assert_eq!(live.keys("backspace"), text.replace("v\n", "v|\n"));
+    live.keys("backspace");
+    assert_eq!(live.typed("w"), text.replace("v\n", "w|\n"));
+    assert_eq!(
+        live.keys("ctrl-home right right right"),
+        text.replace("v\n", "w\n").replace("<!--", "<|!--")
+    );
+}
+
+/// A selection with the keys goes over them, and they stay.
+#[gpui_kit::test]
+fn live_selects_over_a_comment(cx: &mut TestAppContext) {
+    for select in ["end shift-right", "end shift-down shift-home"] {
+        let mut live = LiveMode::new("a\n\n<!-- c -->\n\n[r]: u\n\nbc\n", cx);
+        live.keys(select);
+        let left = live.keys("shift-right backspace").replace('|', "");
+        assert_eq!(left, "a\n\n<!-- c -->\n\n[r]: u\n\nc\n", "{select}");
+    }
+}
+
+/// Typed letter by letter, both stay under the cursor.
+#[gpui_kit::test]
+fn live_types_a_comment_and_a_definition(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("a\n", cx);
+    live.keys("end enter");
+    for c in "<!-- b".chars() {
+        live.typed(&c.to_string());
+    }
+    live.keys("enter");
+    for c in "c -->".chars() {
+        live.typed(&c.to_string());
+    }
+    live.keys("enter");
+    for c in "[r]: u".chars() {
+        live.typed(&c.to_string());
+    }
+    let text = live.keys("enter");
+    assert_eq!(
+        text.trim_end().trim_end_matches('|').trim_end(),
+        "a\n\n<!-- b\nc -->\n\n[r]: u"
+    );
+    assert_eq!(
+        live.typed("d").trim_end(),
+        "a\n\n<!-- b\nc -->\n\n[r]: u\n\nd|"
+    );
+}
+
 /// Selected with the keys, a rule goes whole; in one undo step.
 #[gpui_kit::test]
 fn live_deletes_a_selected_rule(cx: &mut TestAppContext) {

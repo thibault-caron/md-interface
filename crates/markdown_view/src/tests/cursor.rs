@@ -211,7 +211,7 @@ fn links_need_ctrl(cx: &mut TestAppContext) {
     assert_eq!(followed.take(), ["u"]);
 }
 
-const LONG: &str = "# Title that is long enough to wrap in a narrow window, *twice* maybe\n\n---\n\nSome **bold** words, `code` and a [link](u) that go on for a good while, so that this wraps over a few rows.\nA soft break.  \nA hard one.\n\n![](a.png)\n\n- \n- one\n  - two &amp; three\n\n> quoted\n> more\n\n| a | bb | |\n|---|---|---|\n| cccc | `d` | e |\n\n```\nfn x() {\n\n    y\n}\n```\n\n<!-- c -->\n\n<details>\n<summary>More</summary>\n\nhidden\n\n</details>\n\n";
+const LONG: &str = "# Title that is long enough to wrap in a narrow window, *twice* maybe\n\n---\n\nSome **bold** words, `code` and a [link](u) that go on for a good while, so that this wraps over a few rows.\nA soft break.  \nA hard one.\n\n![](a.png)\n\n- \n- one\n  - two &amp; three\n\n> quoted\n> more\n\n| a | bb | |\n|---|---|---|\n| cccc | `d` | e |\n\n```\nfn x() {\n\n    y\n}\n```\n\n<!-- c\nd -->\n\n[r]: u\n[s]: v\n\n<details>\n<summary>More</summary>\n\nhidden\n\n</details>\n\n";
 
 fn long() -> String {
     LONG.repeat(6) + "The end.\n"

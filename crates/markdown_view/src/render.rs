@@ -601,7 +601,7 @@ fn with_selection<T: Copy>(
 
 fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
     let p = t.p;
-    // Comments, `<a id>` targets, `</details>`: a row of no height.
+    // Comments, `<a id>` targets, link definitions, `</details>`: a row of no height.
     if block.is_blank() {
         return div().into_any_element();
     }
@@ -636,6 +636,8 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
         BlockKind::Paragraph
         | BlockKind::Details { .. }
         | BlockKind::Summary
+        // Its source, at the cursor.
+        | BlockKind::Definition
         // (Blank: not drawn.)
         | BlockKind::DetailsEnd
         | BlockKind::SummaryEnd => div()
@@ -686,6 +688,11 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .child(div().flex_1().min_w_0().child(t.styled(&block.inlines)))
                 .into_any_element()
         }
+        // A comment, at the cursor.
+        BlockKind::Html if block.shows_source() => div()
+            .pb_3()
+            .child(t.styled(&block.inlines))
+            .into_any_element(),
         BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter => div()
             .mb_3()
             .p_3()

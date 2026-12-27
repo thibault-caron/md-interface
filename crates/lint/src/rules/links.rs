@@ -3,6 +3,7 @@
 use std::{collections::HashSet, ops::Range};
 
 use mdi_markdown::{
+    BlockRef,
     model::{BlockKind, Mark, MarkKind},
     normalize_label,
 };
@@ -243,19 +244,33 @@ fn label_at(rest: &str) -> Option<&str> {
 }
 
 /// Without the definition on `line`, the block after it could join the list,
-/// footnote or indented code before it. (Those next to it are in no block:
-/// this looks past them, as they may be deleted too.)
-fn separates(doc: &Doc, line: usize) -> bool {
+/// footnote or indented code before it. (This looks past the definitions next
+/// to it, as they may be deleted too.) `last`: the answer for the last run of
+/// definitions, and the blocks it is for.
+fn separates(doc: &Doc, line: usize, last: &mut (Range<usize>, bool)) -> bool {
     let start = doc.line_start(line);
     let ix = doc.parsed.block_ix_at(start);
-    let starts_before = |ix| doc.parsed.block(ix).is_some_and(|b| b.range.start < start);
-    let next = if starts_before(ix) { ix + 1 } else { ix };
-    let Some(before) = next.checked_sub(1).and_then(|ix| doc.parsed.block(ix)) else {
-        return false;
+    let block = |ix| doc.parsed.block(ix);
+    let starts_before = block(ix).is_some_and(|b| b.range.start < start);
+    let next = if starts_before { ix + 1 } else { ix };
+    if last.0.contains(&next) {
+        return last.1;
+    }
+    let text = |ix: &usize| block(*ix).is_some_and(|b| b.kind != BlockKind::Definition);
+    let count = doc.parsed.block_count();
+    let before = (0..next).rev().find(text);
+    let after = (next..count).find(text);
+    let run = before.map_or(0, |ix| ix + 1)..after.unwrap_or(count) + 1;
+    let joins = match (before.and_then(block), after.and_then(block)) {
+        (Some(before), Some(after)) => could_join(doc, &before, &after),
+        _ => false,
     };
-    let Some(after) = doc.parsed.block(next) else {
-        return false;
-    };
+    *last = (run, joins);
+    joins
+}
+
+/// Whether `after` could go in the list, footnote or indented code `before`.
+fn could_join(doc: &Doc, before: &BlockRef, after: &BlockRef) -> bool {
     let indented = |b: &BlockKind| matches!(b, BlockKind::CodeBlock { fenced: false, .. });
     let open = before.depth > 0
         || matches!(before.kind, BlockKind::ListItem(_) | BlockKind::Footnote(_))
@@ -273,7 +288,8 @@ fn separates(doc: &Doc, line: usize) -> bool {
 /// a list from what follows ([`separates`]).
 pub(super) fn md053(doc: &Doc, sink: &mut Sink) {
     let ignored = |label: &str| doc.opts.ignored_definitions.iter().any(|i| i == label);
-    let line_fix = |line: usize| {
+    let mut last = (0..0, false);
+    let mut line_fix = |line: usize| {
         let text = doc.line(line);
         let alone = text.trim_start_matches(' ').starts_with('[');
         let url = text.split_once("]:").map_or("", |(_, url)| url.trim());
@@ -282,8 +298,11 @@ pub(super) fn md053(doc: &Doc, sink: &mut Sink) {
         let next = (line + 1 < doc.line_count()).then(|| doc.line(line + 1));
         let next = next.and_then(|l| l.chars().next());
         let safe = next.is_none_or(|c| c == '[' || c.is_alphabetic()) || doc.is_blank(line + 1);
-        (alone && safe && !matches!(url, "" | "#" | "<>" | "<#>") && !separates(doc, line))
-            .then(|| Fix::new(whole_line(doc, line), Insert::Nothing))
+        (alone
+            && safe
+            && !matches!(url, "" | "#" | "<>" | "<#>")
+            && !separates(doc, line, &mut last))
+        .then(|| Fix::new(whole_line(doc, line), Insert::Nothing))
     };
 
     let mut defined: HashSet<&str> = HashSet::new();

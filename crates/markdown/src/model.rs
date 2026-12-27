@@ -62,6 +62,9 @@ pub enum BlockKind {
     /// its lines between the delimiters, shown as text.
     FrontMatter,
     Rule,
+    /// A link reference definition (`[label]: url`): nothing to show. Not
+    /// one that starts a list item or a note, nor a second one of a label.
+    Definition,
     /// Boxed: few blocks are tables, and it would make every block bigger.
     Table(Box<Table>),
     /// A paragraph of images only (and spaces, line breaks): one image, or
@@ -295,23 +298,37 @@ impl std::ops::BitOr for Style {
 }
 
 impl Block {
-    /// Nothing to show: only comments or `<a id>` targets, `</details>`.
+    /// Nothing to show: only comments or `<a id>` targets, a link
+    /// definition, `</details>`. Not while its source is shown, at the cursor.
     pub fn is_blank(&self) -> bool {
         let text = &self.inlines.text;
         match self.kind {
-            BlockKind::Html => crate::html::is_blank(text),
+            BlockKind::Html => !self.shows_source() && crate::html::is_blank(text),
+            BlockKind::Definition => text.is_empty(),
             BlockKind::Paragraph | BlockKind::Summary => text.trim_matches(' ').is_empty(),
             BlockKind::DetailsEnd | BlockKind::SummaryEnd => true,
             _ => false,
         }
     }
 
-    /// Whether a cursor can be in it: it is drawn.
+    /// Whether a cursor can be in it: it is drawn, or its source is then.
     pub fn takes_cursor(&self) -> bool {
         match self.kind {
             BlockKind::Rule | BlockKind::Image(_) => true,
-            _ => !self.is_blank(),
+            _ => !self.is_blank() || self.is_unseen(),
         }
+    }
+
+    /// A comment (or `<a id>` targets) or a link definition, not drawn: a
+    /// cursor there shows its source.
+    pub fn is_unseen(&self) -> bool {
+        matches!(self.kind, BlockKind::Html | BlockKind::Definition) && self.is_blank()
+    }
+
+    /// All its text is its source, shown at the cursor.
+    pub fn shows_source(&self) -> bool {
+        let all = 0..self.inlines.text.len();
+        matches!(&*self.inlines.spans, [s] if s.style == Style::MARKUP && s.range == all)
     }
 
     /// Drawn, but with no text (a rule, images without a caption): a cursor

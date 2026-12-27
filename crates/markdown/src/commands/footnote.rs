@@ -48,7 +48,6 @@ fn ends_with_text(text: &str, body_end: usize) -> bool {
     let Some(last) = parsed.block_count().checked_sub(1) else {
         return false;
     };
-    // (Link definitions are not blocks: the last block ends before them.)
     parsed.block(last).is_some_and(|b| {
         let source = text[b.range.clone()].trim_end();
         let has_text = match b.kind {

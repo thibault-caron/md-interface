@@ -67,11 +67,6 @@ fn is_underlined(heading: &str) -> bool {
     heading.contains('\n') && !heading.trim_start().starts_with('#')
 }
 
-/// A comment.
-fn is_unseen(block: &Block) -> bool {
-    matches!(block.kind, BlockKind::Html) && block.is_blank()
-}
-
 /// `ranges` in order, those that overlap as one.
 fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     ranges.sort_by_key(|r| (r.start, r.end));
@@ -284,6 +279,20 @@ impl Parsed {
         !fence || start <= block.range.start
     }
 
+    /// The same, for a comment with no `-->` (yet).
+    fn is_open_comment(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
+        let Some(block) = self.block(ix).filter(|b| b.kind == BlockKind::Html) else {
+            return false;
+        };
+        if !block.inlines.text.trim_start().starts_with("<!--") {
+            return false;
+        }
+        // It ends with the line that closes it.
+        let end = self.written_end(ix, source).unwrap_or(block.range.end);
+        let start = line_start(source, end).max(block.range.start);
+        !source.slice(start..end).contains("-->")
+    }
+
     /// The blank lines after block `below` (`None`: at the top), up to the
     /// next one; also those around a link definition there.
     fn gap(&self, below: Option<usize>, source: &(impl TextSource + ?Sized)) -> Vec<GapLine> {
@@ -296,7 +305,8 @@ impl Parsed {
                 return out;
             };
             let end = line_end(source, end);
-            if end >= source.len() || end >= stop || self.is_open_code(ix, source) {
+            let open = self.is_open_code(ix, source) || self.is_open_comment(ix, source);
+            if end >= source.len() || end >= stop || open {
                 return out;
             }
             prose = self.block(ix).is_some_and(|b| is_prose(b.block));
@@ -385,7 +395,7 @@ impl Parsed {
                 let text_end = prose.and_then(|ix| self.content_end(ix, source));
                 let end = text_end.or_else(|| {
                     let block = self.block(below?).filter(|b| b.takes_cursor())?;
-                    if let BlockKind::Rule | BlockKind::Image(_) = block.kind {
+                    if self.is_apart(block.ix) {
                         return self.written_end(block.ix, source);
                     }
                     let cell = block.texts().count().checked_sub(1)?;
@@ -648,7 +658,7 @@ impl Parsed {
             let Some(block) = self.block(ix) else {
                 break;
             };
-            if is_unseen(block.block) {
+            if block.is_unseen() {
                 continue;
             }
             let cells: Vec<_> = block
@@ -687,7 +697,7 @@ impl Parsed {
     /// definition, a comment.
     fn holds_unseen(&self, blocks: Range<usize>, source: &(impl TextSource + ?Sized)) -> bool {
         blocks.into_iter().any(|ix| {
-            if self.block(ix).is_some_and(|b| is_unseen(b.block)) {
+            if self.block(ix).is_some_and(|b| b.is_unseen()) {
                 return true;
             }
             let (Some(end), Some(next)) = (self.written_end(ix, source), self.block(ix + 1)) else {
@@ -857,8 +867,8 @@ impl Parsed {
                 Some(range) => Some(range),
                 None if pos.cell > 0 => None,
                 None => match to {
-                    // Nothing to join with a rule or an image: into it.
-                    Some(to) if self.is_ruled(to.block) => {
+                    // Nothing to join with a rule, an image, a comment: into it.
+                    Some(to) if self.is_apart(to.block) => {
                         let end = self.written_end(to.block, source);
                         return end.map_or(DrawnEdit::Nothing, |end| {
                             DrawnEdit::Replace(end..end, String::new())
@@ -875,10 +885,12 @@ impl Parsed {
         }
     }
 
-    /// Block `ix` is a rule or images.
-    fn is_ruled(&self, ix: usize) -> bool {
-        self.block(ix)
-            .is_some_and(|b| matches!(b.kind, BlockKind::Rule | BlockKind::Image(_)))
+    /// Block `ix` has a source to go into, not a text to join: a rule,
+    /// images, what is not drawn.
+    fn is_apart(&self, ix: usize) -> bool {
+        self.block(ix).is_some_and(|b| {
+            matches!(b.kind, BlockKind::Rule | BlockKind::Image(_)) || b.is_unseen()
+        })
     }
 
     /// At the end of a block that has empty lines below, or the start of one
@@ -1073,7 +1085,7 @@ impl Parsed {
             BlockKind::Table(_) => return DrawnEdit::RowDown,
             BlockKind::ListItem(_) if !shift => return DrawnEdit::AsSource,
             BlockKind::Heading(_) if shift => return DrawnEdit::Nothing,
-            BlockKind::Rule | BlockKind::Image(_) => {
+            BlockKind::Rule | BlockKind::Image(_) | BlockKind::Definition => {
                 return self.enter_beside(pos.block, cursor, source);
             }
             _ if !is_prose(block.block) => return DrawnEdit::AsSource,
@@ -1144,7 +1156,7 @@ impl Parsed {
         DrawnEdit::Replace(cursor..cursor, text)
     }
 
-    /// `Enter` in block `ix`, a rule or images: a line above or below, which
+    /// `Enter` in block `ix`, a rule, images or a link definition: a line above or below, which
     /// stays apart from it. In its markup: the closest side.
     fn enter_beside(
         &self,
@@ -1238,7 +1250,11 @@ impl Parsed {
                 },
             };
         }
-        if here.is_none() && line_blank && rest_blank {
+        let in_comment = || {
+            let above = ix.checked_sub(1).and_then(|ix| self.block(ix));
+            above.is_some_and(|b| cursor <= b.range.end && self.is_open_comment(b.ix, source))
+        };
+        if here.is_none() && line_blank && rest_blank && !in_comment() {
             return Undrawn::Line {
                 below: ix.checked_sub(1),
             };
@@ -1339,7 +1355,10 @@ mod tests {
         assert_eq!(back("# a\n\n|b\n"), "# a|b\n");
         // Not into code, over a definition, nor out of a cell.
         assert_eq!(back("```\nx\n```\n\n|b\n"), "Nothing");
-        assert_eq!(back("a\n\n[r]: u\n\n|b\n"), "Nothing");
+        // Into what is not drawn, which shows then.
+        assert_eq!(back("a\n\n[r]: u\n\n|b\n"), "a\n\n[r]: u|\n\nb\n");
+        assert_eq!(back("a\n\n<!-- c -->\n|b\n"), "a\n\n<!-- c -->|\nb\n");
+        assert_eq!(del("a|\n\n[r]: u\n\nb\n"), "Nothing");
         assert_eq!(back("```\n|x\n```\n"), "Nothing");
         assert_eq!(back("|a\n"), "Nothing");
     }
@@ -1684,7 +1703,8 @@ mod tests {
         // After a last block of code, a place to go on.
         assert_eq!(rows("```\nx\n```\n", Some(0)), [3]);
         // Around a definition, each run of lines by itself.
-        assert_eq!(rows("a\n\n\n[r]: u\n\n\nb\n", Some(0)), [2, 5]);
+        assert_eq!(rows("a\n\n\n[r]: u\n\n\nb\n", Some(0)), [2]);
+        assert_eq!(rows("a\n\n\n[r]: u\n\n\nb\n", Some(1)), [5]);
         let text = format!("a{}b", "\n".repeat(5000));
         assert_eq!(rows(&text, Some(0)).len(), MAX_GAP - 1);
     }

@@ -10,7 +10,7 @@
 //! run to the end of the window: when a block of the window reaches the
 //! window's end, the window grows to the next safe point.
 //!
-//! Link reference definitions (`[x]: url`) are not blocks but change which
+//! Link reference definitions (`[x]: url`) draw nothing but change which
 //! `[x]` are links anywhere in the text: the window is parsed knowing the
 //! labels (and urls) defined outside it, and if the ones inside it changed,
 //! the caller has to parse the whole text again.
