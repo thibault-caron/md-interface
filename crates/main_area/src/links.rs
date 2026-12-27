@@ -58,7 +58,7 @@ impl MainArea {
             && self
                 .tabs
                 .get(self.active)
-                .is_some_and(|t| t.mode == ViewMode::Preview)
+                .is_some_and(|t| t.shows_preview())
         {
             let view = self.preview(self.active, window, cx);
             view.update(cx, |view, _| view.scroll_to_anchor(&anchor));

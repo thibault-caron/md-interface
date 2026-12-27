@@ -821,6 +821,44 @@ fn dock_sizes_are_saved(cx: &mut TestAppContext) {
     assert_eq!(saved("right").as_deref(), Some("250.0"));
 }
 
+/// Live mode shows the editor's cursor: a click there moves it, and Source
+/// goes on from the same place.
+#[gpui_kit::test]
+fn live_click_moves_the_cursor(cx: &mut TestAppContext) {
+    let file = TempFile::new("a **b**");
+    let window = open(cx, &file);
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
+            .unwrap();
+        cx.run_until_parked();
+    };
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let cursor = |cx: &mut TestAppContext| {
+        main.read_with(cx, |m, cx| m.active_editor().unwrap().read(cx).cursor())
+    };
+    // Right of the only line: its end.
+    let click = |cx: &mut TestAppContext| {
+        // The frame of the new mode.
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let place = gpui_kit::point(gpui_kit::px(900.), gpui_kit::px(110.));
+        cx.simulate_click(place, gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+    };
+    press("ctrl-1", cx);
+    click(cx);
+    assert_eq!(cursor(cx), 0, "the Preview is read-only");
+    press("ctrl-3", cx);
+    click(cx);
+    assert_eq!(cursor(cx), 5);
+    press("ctrl-2", cx);
+    cx.update_window(window.into(), |_, window, cx| window.input("^", cx))
+        .unwrap();
+    press("ctrl-s", cx);
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a **b^**");
+}
+
 /// The sections the main area tells the outline, the last one told first.
 #[cfg(feature = "outline")]
 fn watch_section(

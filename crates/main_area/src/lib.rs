@@ -28,7 +28,9 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use mdi_core::{Document, OpenMatch, Transaction, TransactionExt as _, ViewMode};
 use mdi_markdown::commands;
-use mdi_markdown_view::{MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse};
+use mdi_markdown_view::{
+    MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse, cursor_in,
+};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
@@ -61,13 +63,20 @@ pub struct TabItem {
     _cursor: Option<Subscription>,
 }
 
+impl TabItem {
+    /// In Preview or Live mode: the same view.
+    fn shows_preview(&self) -> bool {
+        matches!(self.mode, ViewMode::Preview | ViewMode::LivePreview)
+    }
+}
+
 struct Preview {
     view: Entity<MarkdownView>,
     _events: Subscription,
 }
 
 pub struct MainArea {
-    /// Focused when the active view has no editor (Preview, Live, no tab),
+    /// Focused when the active view has no editor (no tab),
     /// so key bindings still reach the workspace.
     focus: FocusHandle,
     tabs: Vec<TabItem>,
@@ -288,7 +297,7 @@ impl MainArea {
                 let editor = tab.document.editor.clone();
                 editor.update(cx, |state, cx| state.focus(window, cx));
             }
-            Some(tab) if tab.mode == ViewMode::Preview => {
+            Some(tab) if tab.shows_preview() => {
                 let view = self.preview(self.active, window, cx);
                 window.focus(&view.focus_handle(cx), cx);
             }

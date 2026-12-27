@@ -135,20 +135,21 @@ impl MainArea {
         }
     }
 
-    /// The heading the cursor (Source) or the scroll position (Preview) of
+    /// The heading the cursor (Source) or the scroll position (Preview, Live) of
     /// the active tab is under, by index.
     fn current_section(&self, cx: &App) -> Option<usize> {
         let tab = self.tabs.get(self.active)?;
         let offset = match tab.mode {
             ViewMode::Source => tab.document.editor.read(cx).cursor(),
-            ViewMode::Preview => tab.preview.as_ref()?.view.read(cx).current_offset()?,
-            ViewMode::LivePreview => return None,
+            ViewMode::Preview | ViewMode::LivePreview => {
+                tab.preview.as_ref()?.view.read(cx).current_offset()?
+            }
         };
         tab.parse.read(|p| p.heading_ix_at(offset))
     }
 
     /// Shows byte `offset` of the active document: Source puts the cursor
-    /// there, the Preview scrolls to its block.
+    /// there, the Preview scrolls to its block, Live does both.
     pub fn reveal(&mut self, mut offset: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
@@ -172,7 +173,10 @@ impl MainArea {
                     state.focus_handle(cx).focus(window, cx);
                 });
             }
-            ViewMode::Preview => {
+            ViewMode::Preview | ViewMode::LivePreview => {
+                if tab.mode == ViewMode::LivePreview {
+                    self.move_cursor(offset, cx);
+                }
                 let view = self.preview(self.active, window, cx);
                 view.update(cx, |view, cx| {
                     view.scroll_to_offset(offset);
@@ -180,7 +184,6 @@ impl MainArea {
                 });
                 window.focus(&view.focus_handle(cx), cx);
             }
-            ViewMode::LivePreview => {}
         }
     }
 }

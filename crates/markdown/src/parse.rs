@@ -392,8 +392,21 @@ impl<'a> Builder<'a> {
                 };
                 return self.push_block(BlockKind::Image(images), open.range, inlines);
             }
+            if let BlockKind::Heading(level) = open.kind {
+                self.note_empty(&mut open.inlines, open.range.start + level as usize);
+            }
             let inlines = open.inlines.finish(open.range.start, &mut self.spare);
             self.push_block(open.kind, open.range, inlines);
+        }
+    }
+
+    /// If `inlines` are empty: text typed there would go after the marker
+    /// ending at `at` (`#`, `-`) and its space.
+    fn note_empty(&self, inlines: &mut InlinesBuf, at: usize) {
+        if inlines.text.is_empty() {
+            let space = self.src[at..].starts_with(' ');
+            inlines.pieces.clear();
+            inlines.note(Origin::Copied(at + usize::from(space)));
         }
     }
 
@@ -986,7 +999,11 @@ impl<'a> Builder<'a> {
                 if let Some(marker) = self.marker.take() {
                     // Empty item: still show its marker.
                     let range = self.marker_range.clone();
-                    self.push_block(BlockKind::ListItem(marker), range, Inlines::default());
+                    let written = self.trim_end(range.clone());
+                    let mut inlines = InlinesBuf::reusing(&mut self.spare);
+                    self.note_empty(&mut inlines, written.end);
+                    let inlines = inlines.finish(range.start, &mut self.spare);
+                    self.push_block(BlockKind::ListItem(marker), range, inlines);
                 }
             }
             TagEnd::Table => {

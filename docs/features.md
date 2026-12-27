@@ -57,6 +57,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   only offer Source. Switching keeps the place in the file, by block (inside
   a very long one, its start), and leaves the cursor where it was; a closed
   `<details>` stays closed.
+- **Live mode (started):** the Preview with the editor's cursor: a click
+  puts it in the text, and Source then goes on from there. `Ctrl`+click
+  opens a link. The rest is as in the Preview: no typing yet, the arrows
+  scroll, markup stays hidden, no cursor is drawn on a rule or an image.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.

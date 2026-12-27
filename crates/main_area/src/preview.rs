@@ -1,23 +1,26 @@
 //! The Preview of the active tab: made on first show, kept in sync with
-//! the parse, styled from the theme.
+//! the parse, styled from the theme. Live mode is the same view with the
+//! editor's cursor.
 
 use super::*;
 
 impl MainArea {
-    /// Gives the active tab's Preview, if shown, the current theme and its
-    /// file's folder (images; it changes on "Save As").
+    /// Gives the active tab's Preview, if shown, the current theme, its
+    /// file's folder (images; it changes on "Save As") and, in Live mode,
+    /// the editor's cursor.
     pub(crate) fn update_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dir = match self.tabs.get(self.active) {
-            Some(tab) if tab.mode == ViewMode::Preview => {
-                tab.document.path.parent().map(Into::into)
-            }
-            _ => return,
+        let Some(tab) = self.tabs.get(self.active).filter(|t| t.shows_preview()) else {
+            return;
         };
+        let dir = tab.document.path.parent().map(Into::into);
+        let live = tab.mode == ViewMode::LivePreview;
+        let cursor = live.then(|| tab.document.editor.read(cx).cursor());
         let view = self.preview(self.active, window, cx);
         let style = preview_style(cx);
         view.update(cx, |view, cx| {
             view.set_style(style, cx);
             view.set_base_dir(dir, cx);
+            view.set_cursor(cursor, cx);
         });
     }
 
@@ -37,12 +40,32 @@ impl MainArea {
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
             PreviewEvent::LinkClicked(url) => this.open_link(url, window, cx),
             PreviewEvent::Moved => this.update_section(cx),
+            PreviewEvent::CursorPlaced(hidden) => {
+                if let Some(editor) = this.active_editor() {
+                    let text = editor.read(cx).text();
+                    let before = hidden.start.checked_sub(1);
+                    let before = before.and_then(|i| text.get_byte(i));
+                    this.move_cursor(cursor_in(hidden.clone(), before), cx);
+                }
+            }
         });
         self.tabs[ix].preview = Some(Preview {
             view: view.clone(),
             _events: events,
         });
         view
+    }
+
+    /// Puts the active tab's editor cursor, which Live mode shows, at byte
+    /// `offset`.
+    pub(crate) fn move_cursor(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.get(self.active) {
+            tab.document.editor.update(cx, |state, cx| {
+                let offset = offset.min(state.text().len());
+                state.set_selected_range(offset..offset, cx);
+            });
+            cx.notify();
+        }
     }
 }
 
@@ -58,6 +81,7 @@ fn preview_style(cx: &App) -> PreviewStyle {
         popup_background: theme.popover,
         link: theme.link,
         selection: theme.selection,
+        cursor: theme.caret,
         font_family: theme.font_family.clone(),
         mono_font_family: theme.mono_font_family.clone(),
         // The document's size, like Source; unset, the UI size as before

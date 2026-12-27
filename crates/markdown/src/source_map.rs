@@ -400,6 +400,16 @@ mod tests {
         assert_eq!(parsed.source_of(TextPos::new(9, 0, 0), Side::After), None);
     }
 
+    #[test]
+    fn empty_headings_and_items_have_a_place() {
+        for (source, at) in [("## \n", 3), ("#\n", 1), ("- \n- b\n", 2), ("> 1.\n", 4)] {
+            let parsed = parse(source);
+            let pos = TextPos::default();
+            assert_eq!(parsed.source_of(pos, Side::Before), Some(at), "{source:?}");
+            assert_eq!(parsed.text_pos_at(at), Some(pos), "{source:?}");
+        }
+    }
+
     /// Pieces are in order, inside their block, and copied ones are copies.
     fn check(source: &str) {
         for b in parse(source).blocks() {

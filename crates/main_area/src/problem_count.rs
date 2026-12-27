@@ -99,8 +99,8 @@ impl MainArea {
         }
         let editor = tab.document.editor.clone();
         let from = match tab.mode {
-            ViewMode::Source => editor.read(cx).selected_range().start,
-            _ => 0,
+            ViewMode::Source | ViewMode::LivePreview => editor.read(cx).selected_range().start,
+            ViewMode::Preview => 0,
         };
         let Some(target) = tab.lint.shown.next(from, forward) else {
             return;

@@ -25,7 +25,8 @@ impl MainArea {
                 let view = self.preview(self.active, window, cx);
                 view.update(cx, |view, _| view.follow(start, at_end));
             }
-            ViewMode::Preview => {
+            // One view: going from one to the other moves nothing in it.
+            ViewMode::Preview | ViewMode::LivePreview => {
                 let Some(preview) = &tab.preview else { return };
                 let place = preview.view.read(cx).place(start);
                 let row = text.offset_to_point(place.unwrap_or(start)).row;
@@ -35,7 +36,6 @@ impl MainArea {
                     editor.update(cx, |state, cx| scroll_to_row(state, row, cx));
                 }
             }
-            ViewMode::LivePreview => {}
         }
     }
 

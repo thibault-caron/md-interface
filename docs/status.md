@@ -30,9 +30,8 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
    language server for other editors
    ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
-Live mode: the parser now keeps where drawn text comes from in the source
-([editor.md](editor.md)). Next: a cursor in the drawn text, placed by a
-click, shown from the source position. Replace in the folder: after background
+Live mode shows the editor's cursor, placed by a click
+([editor.md](editor.md)). Next: move it with the arrow keys, then typing. Replace in the folder: after background
 load/save. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
@@ -52,8 +51,8 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Placeholders (not built yet)
 
-Live mode and the terminal show "not implemented yet"; the git panel only
-shows the branch; only Source mode edits.
+The terminal shows "not implemented yet"; the git panel only shows the
+branch; only Source mode edits (Live only has a cursor).
 
 ## Next review
 

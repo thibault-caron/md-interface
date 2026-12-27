@@ -87,8 +87,7 @@ crates/markdown/src/
   after it. `Inlines` keeps `Piece`s only where the copy from the source
   breaks (after markup, `&amp;`, a footnote's `¹`), relative to the block's
   start, so a moved block needs no update; a plain text keeps none. An
-  empty table cell has a place too; an empty heading or list item gives its
-  block's start (before the `#` or `-`). New text in the parser
+  empty table cell, heading or list item has a place too. New text in the parser
   goes through `InlinesBuf::push` with its `Origin`.
 - **An extension** is a parser option, its node types in the model, and a
   module of its own if it needs one (`footnotes.rs`, `html.rs`). The views

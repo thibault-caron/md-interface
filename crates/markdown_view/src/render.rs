@@ -18,6 +18,7 @@ use crate::{KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
 
 /// Max width of the text column, like a book page.
 const COLUMN_WIDTH: f32 = 820.;
+const CURSOR_WIDTH: f32 = 2.;
 /// Indent per list or quote level.
 pub(crate) const INDENT: f32 = 24.;
 
@@ -29,6 +30,7 @@ impl Render for MarkdownView {
         let parsed = self.parsed();
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
+        let cursor = self.cursor_pos();
         let this = cx.entity().downgrade();
         let folds = self.folds.clone();
         let count = folds.rows();
@@ -59,6 +61,9 @@ impl Render for MarkdownView {
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
+            let cursor = cursor
+                .filter(|c| c.block == ix)
+                .map(|c| cursor_element(c, layouts.clone(), style.cursor));
             div()
                 .id(ix)
                 .w_full()
@@ -92,6 +97,7 @@ impl Render for MarkdownView {
                     }
                 })
                 .child(div().w_full().max_w(px(COLUMN_WIDTH)).child(body))
+                .children(cursor)
                 .into_any_element()
         })
         .size_full();
@@ -148,6 +154,34 @@ fn scroll<A: Action>(
     cx: &mut Context<MarkdownView>,
 ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
     cx.listener(move |this, _: &A, _, cx| this.scroll(scroll, cx))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Where the cursor was last painted.
+    pub(crate) static PAINTED_CURSOR: std::cell::Cell<Option<Bounds<Pixels>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The cursor at `pos`, a place in the row whose texts `layouts` are of;
+/// painted after them, once they know where they are.
+fn cursor_element(pos: TextPos, layouts: Rc<Vec<TextLayout>>, color: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            // None: a rule or an image, which has no text.
+            if let Some(layout) = layouts.get(pos.cell)
+                && let Some(at) = layout.position_for_index(pos.offset)
+            {
+                let bounds = Bounds::new(at, size(px(CURSOR_WIDTH), layout.line_height()));
+                window.paint_quad(fill(bounds, color));
+                #[cfg(test)]
+                PAINTED_CURSOR.set(Some(bounds));
+            }
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Which place of block `block` a mouse position points to: the closest
@@ -235,9 +269,10 @@ impl Texts<'_> {
             });
         InteractiveText::new(self.cell - 1, text)
             .when_some(notes, |text, tooltip| text.tooltip(tooltip))
-            .on_click(ranges, move |ix, _, cx| {
+            .on_click(ranges, move |ix, window, cx| {
                 let (url, footnote) = &links[ix];
                 this.update(cx, |this, cx| match footnote {
+                    _ if !this.follows_links(window, cx) => {}
                     true => this.footnote_clicked(url, true, cx),
                     false => this.link_clicked(url, cx),
                 })

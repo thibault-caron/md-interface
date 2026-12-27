@@ -12,6 +12,11 @@
 //! of each text is drawn as one more highlight. A click on a link emits
 //! [`PreviewEvent::LinkClicked`]; opening it is the host's job.
 //!
+//! Live mode, so far: with [`MarkdownView::set_cursor`], a cursor is drawn at
+//! a place of the source, and a click asks the host to move it
+//! ([`PreviewEvent::CursorPlaced`]): the host's editor owns it. Links then
+//! open with Ctrl (Cmd) + click.
+//!
 //! Images (a paragraph of only images): see the `images` module; the host
 //! gives the document's folder with [`MarkdownView::set_base_dir`].
 //!
@@ -26,10 +31,10 @@ mod images;
 mod render;
 mod viewer;
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::*;
-use mdi_markdown::{Parsed, Splice};
+use mdi_markdown::{Parsed, Side, Splice};
 use mdi_markdown::{model::BlockKind, selection::TextPos};
 
 pub use doc::SharedParse;
@@ -82,6 +87,7 @@ pub struct PreviewStyle {
     pub popup_background: Hsla,
     pub link: Hsla,
     pub selection: Hsla,
+    pub cursor: Hsla,
     pub font_family: SharedString,
     pub mono_font_family: SharedString,
     /// Body text size; headings and code are sized from it, so the host can
@@ -112,6 +118,22 @@ pub enum PreviewEvent {
     /// as written in the source: `#anchor`, `other.md#anchor`, `https://...`.
     /// For `#anchor`, the host can call [`MarkdownView::scroll_to_anchor`].
     LinkClicked(String),
+    /// The user put the cursor here, in source bytes: from right after the
+    /// text before to right before the text after, with the markup hidden
+    /// there between them; [`cursor_in`] picks one. Only with a cursor
+    /// ([`MarkdownView::set_cursor`]), which the host then moves.
+    CursorPlaced(Range<usize>),
+}
+
+/// Where typing goes in the `hidden` markup of a
+/// [`PreviewEvent::CursorPlaced`]: on with the style of the text before, but
+/// after what starts a line (`> `, an indent). `before`: the source byte
+/// before it, if any.
+pub fn cursor_in(hidden: Range<usize>, before: Option<u8>) -> usize {
+    match before {
+        Some(b'\n' | b'\r') => hidden.end,
+        _ => hidden.start,
+    }
 }
 
 /// The preview of one document: parsed blocks, scroll and selection.
@@ -126,6 +148,8 @@ pub struct MarkdownView {
     folds: Rc<folds::Folds>,
     /// Where the selection started and where it ends now (either order).
     selection: Option<(TextPos, TextPos)>,
+    /// The cursor, in source bytes. `None`: read-only.
+    cursor: Option<usize>,
     /// The left button went down in the text and is still down.
     dragging: bool,
     /// Where to scroll once the first parse is done (a link from another
@@ -167,6 +191,7 @@ impl MarkdownView {
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             folds: Rc::default(),
             selection: None,
+            cursor: None,
             dragging: false,
             pending_scroll: None,
             went_to: None,
@@ -195,6 +220,42 @@ impl MarkdownView {
             self.style = Rc::new(style);
             cx.notify();
         }
+    }
+
+    /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
+    /// no cursor, read-only.
+    pub fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
+        if self.cursor != cursor {
+            self.cursor = cursor;
+            cx.notify();
+        }
+    }
+
+    /// Where the cursor is drawn: in hidden markup or between two blocks,
+    /// the closest place; the end if past the last block.
+    fn cursor_pos(&self) -> Option<TextPos> {
+        let cursor = self.cursor?;
+        self.doc
+            .read(|p| Some(p.text_pos_at(cursor).unwrap_or_else(|| p.end_pos())))
+    }
+
+    /// Asks the host to put the cursor at the selection's moving end.
+    fn place_cursor(&self, cx: &mut Context<Self>) {
+        if self.cursor.is_some()
+            && let Some((_, head)) = self.selection
+            && let Some(hidden) = self.doc.read(|p| {
+                let start = p.source_of(head, Side::Before)?;
+                Some(start..p.source_of(head, Side::After)?.max(start))
+            })
+        {
+            cx.emit(PreviewEvent::CursorPlaced(hidden));
+        }
+    }
+
+    /// Whether a click follows the link under it: with a cursor, it only
+    /// places it, unless Ctrl (Cmd) is down.
+    fn follows_links(&self, window: &Window, cx: &App) -> bool {
+        self.cursor.is_none() || window.modifiers().secondary(cx)
     }
 
     fn parsed(&self) -> Rc<Parsed> {
@@ -433,6 +494,7 @@ impl MarkdownView {
             (2, _) => self.parsed().word_at(pos),
             _ => self.parsed().text_around(pos),
         });
+        self.place_cursor(cx);
         cx.notify();
     }
 
@@ -457,7 +519,9 @@ impl MarkdownView {
         allow(unused_variables)
     )]
     fn mouse_up(&mut self, cx: &mut Context<Self>) {
-        self.dragging = false;
+        if std::mem::take(&mut self.dragging) {
+            self.place_cursor(cx);
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if let Some(text) = self.selected_text() {
             cx.write_to_primary(ClipboardItem::new_string(text));
@@ -602,6 +666,7 @@ pub(crate) fn test_style() -> PreviewStyle {
         popup_background: gray,
         link: gray,
         selection: gray,
+        cursor: gray,
         font_family: "Arial".into(),
         mono_font_family: "Courier".into(),
         font_size: px(16.),
@@ -899,5 +964,110 @@ mod section_tests {
         view.update(cx, |_, cx| cx.notify());
         draw(cx);
         assert_eq!(rows(cx), 8);
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
+
+    use crate::render::PAINTED_CURSOR;
+    use crate::{MarkdownView, PreviewEvent, SharedParse, cursor_in, test_style};
+
+    /// The view of `text`, a host that moves its cursor as asked, and the
+    /// links followed.
+    #[allow(clippy::type_complexity)]
+    fn live<'a>(
+        text: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<MarkdownView>,
+        Rc<RefCell<Vec<String>>>,
+        &'a mut VisualTestContext,
+    ) {
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| MarkdownView::new(parse, test_style(), cx));
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let source = text.to_string();
+        let followed = Rc::<RefCell<Vec<String>>>::default();
+        let links = followed.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |view, event: &PreviewEvent, cx| match event {
+                PreviewEvent::CursorPlaced(hidden) => {
+                    let before = hidden.start.checked_sub(1).map(|i| source.as_bytes()[i]);
+                    let at = cursor_in(hidden.clone(), before);
+                    view.update(cx, |view, cx| view.set_cursor(Some(at), cx))
+                }
+                PreviewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
+                PreviewEvent::Moved => {}
+            })
+            .detach();
+        });
+        (view, followed, cx)
+    }
+
+    /// Draws; where the cursor was painted.
+    fn painted(cx: &mut VisualTestContext) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        cx.run_until_parked();
+        PAINTED_CURSOR.take();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx)
+        });
+        PAINTED_CURSOR.take()
+    }
+
+    /// A click where the cursor is drawn puts it at the same place.
+    #[gpui_kit::test]
+    fn a_click_on_the_cursor_leaves_it_there(cx: &mut TestAppContext) {
+        let text = "# Title *it*\n\n- a **bold** &amp; c\n\n> q\n> r\n\n| a | bb |\n|---|---|\n| c | `d` |\n\n```\nx\nyy\n```\n\nend\n";
+        let (view, _, cx) = live(text, cx);
+        assert_eq!(painted(cx), None, "read-only");
+        for at in [
+            "itle", "t*", "a **", "old", "** &", " c\n", "r\n", "b |", "d`", "yy", "nd",
+        ] {
+            let at = text.find(at).unwrap();
+            view.update(cx, |view, cx| view.set_cursor(Some(at), cx));
+            let bounds = painted(cx).unwrap_or_else(|| panic!("not drawn at {at}"));
+            view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+            painted(cx);
+            let place = bounds.origin + point(px(0.5), bounds.size.height / 2.);
+            cx.simulate_click(place, Modifiers::none());
+            assert_eq!(painted(cx), Some(bounds), "at {at}");
+            assert_eq!(view.read_with(cx, |v, _| v.cursor), Some(at));
+        }
+        // After the last block, and in hidden markup: the closest place.
+        for (at, same) in [(text.len(), text.len() - 1), (0, 2)] {
+            view.update(cx, |view, cx| view.set_cursor(Some(at), cx));
+            let one = painted(cx);
+            assert!(one.is_some());
+            view.update(cx, |view, cx| view.set_cursor(Some(same), cx));
+            assert_eq!(painted(cx), one);
+        }
+    }
+
+    /// With a cursor, a link needs Ctrl.
+    #[gpui_kit::test]
+    fn links_need_ctrl(cx: &mut TestAppContext) {
+        let (view, followed, cx) = live("[wwwwwwww](u)\n", cx);
+        painted(cx);
+        // 32 px padding, 24 px above.
+        let link = point(px(60.), px(34.));
+        cx.simulate_click(link, Modifiers::none());
+        assert_eq!(followed.take(), ["u"], "read-only");
+        assert_eq!(view.read_with(cx, |v, _| v.cursor), None);
+        view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
+        painted(cx);
+        cx.simulate_click(link, Modifiers::none());
+        assert!(followed.take().is_empty());
+        assert!(view.read_with(cx, |v, _| v.cursor) > Some(1));
+        painted(cx);
+        let ctrl = cx.update(|_, cx| Modifiers::secondary_key(cx));
+        cx.simulate_modifiers_change(ctrl);
+        cx.simulate_click(link, ctrl);
+        assert_eq!(followed.take(), ["u"]);
     }
 }
