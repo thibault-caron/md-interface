@@ -5,18 +5,24 @@ use std::{
     collections::HashSet,
     ops::Range,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
+use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use mdi_core::{OpenFile, Panel};
+use mdi_core::{FolderWatcher, OpenFile, Panel};
 
 pub const PANEL_ID: &str = "file_tree";
 
 /// Folders never shown in the tree.
 const IGNORED: &[&str] = &[".git", "target", "node_modules"];
 
+/// Many files may change at once (a build, another git branch).
+const SETTLE: Duration = Duration::from_millis(200);
+
+#[derive(PartialEq)]
 struct Row {
     path: PathBuf,
     name: SharedString,
@@ -28,25 +34,94 @@ pub struct FileTreePanel {
     root: PathBuf,
     expanded: HashSet<PathBuf>,
     rows: Vec<Row>,
+    /// Tells of the folders shown.
+    watcher: Option<(FolderWatcher, Task<()>)>,
 }
 
 impl EventEmitter<OpenFile> for FileTreePanel {}
 
 impl FileTreePanel {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             root,
             expanded: HashSet::new(),
             rows: Vec::new(),
+            watcher: None,
         };
         this.rebuild_rows();
+        this.follow_changes(cx);
         this
+    }
+
+    /// Lists again the folders shown when another program adds, deletes or
+    /// renames something in them.
+    fn follow_changes(&mut self, cx: &mut Context<Self>) {
+        let Some((watcher, mut changes)) = FolderWatcher::new(cx) else {
+            return;
+        };
+        let task = cx.spawn(async move |this, cx| {
+            while let Some(change) = changes.next().await {
+                if !change.names {
+                    continue;
+                }
+                cx.background_executor().timer(SETTLE).await;
+                while changes.try_recv().is_ok() {}
+                if Self::list_again(&this, cx).await.is_err() {
+                    return;
+                }
+            }
+        });
+        self.watcher = Some((watcher, task));
+        self.watch(cx);
+    }
+
+    fn watch(&self, cx: &App) {
+        if let Some((watcher, _)) = &self.watcher {
+            let mut folders = self.expanded.clone();
+            folders.insert(self.root.clone());
+            watcher.watch(folders, cx);
+        }
+    }
+
+    async fn list_again(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
+        loop {
+            let (root, expanded) =
+                this.read_with(cx, |this, _| (this.root.clone(), this.expanded.clone()))?;
+            let read = cx.background_spawn(async move {
+                let mut rows = Vec::new();
+                push_children(&root, 0, &expanded, &mut rows);
+                (rows, expanded)
+            });
+            let (rows, expanded) = read.await;
+            let done = this.update(cx, |this, cx| {
+                // A folder was opened or closed meanwhile.
+                if this.expanded != expanded {
+                    return false;
+                }
+                if this.rows != rows {
+                    this.rows = rows;
+                    cx.notify();
+                }
+                // A folder may be back: watched again.
+                this.watch(cx);
+                true
+            })?;
+            if done {
+                return Ok(());
+            }
+        }
     }
 
     fn rebuild_rows(&mut self) {
         let mut rows = Vec::new();
         push_children(&self.root, 0, &self.expanded, &mut rows);
         self.rows = rows;
+    }
+
+    /// The names listed, for the UI tests.
+    #[doc(hidden)]
+    pub fn names(&self) -> Vec<SharedString> {
+        self.rows.iter().map(|row| row.name.clone()).collect()
     }
 
     fn click_row(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -57,6 +132,7 @@ impl FileTreePanel {
                 self.expanded.insert(path);
             }
             self.rebuild_rows();
+            self.watch(cx);
             cx.notify();
         } else {
             cx.emit(OpenFile(row.path.clone()));

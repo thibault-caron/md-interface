@@ -77,6 +77,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   is in, a folder in its own window or a new one, `mdi` alone shows the window
   used last. If the app does not answer for 5 s, a second one starts. The
   desktop may only flag the window instead of bringing it to the front.
+- **Files changed by another program** (an AI agent, git, another editor):
+  an open file is read again within a moment, as one undo step; the cursor
+  and the scroll stay on their text. With unsaved changes, the tab keeps them
+  and a notice offers to reload (undo brings them back). A file deleted keeps
+  its tab, and `Ctrl+S` writes it again. The file tree follows files added,
+  deleted and renamed in the folders shown. Drives that tell nothing (some
+  network ones): open files are checked when the window is used again, the
+  tree is not. Not followed yet: `settings.json`, search results.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside
@@ -147,8 +155,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Saves run in the background: a slow disk doesn't freeze the window, and
   what you type during a save stays unsaved until the next one.
   If another program changed the file since, saving asks before
-  overwriting it. Limit: nothing shows before you save, and there is no
-  reload yet (close the tab and open the file again).
+  overwriting it.
 - **Source mode colors for markdown:** headings, bold, italic,
   strikethrough, inline code and code blocks, links (text and url apart),
   HTML, list markers and task boxes, quote markers, rules, table header

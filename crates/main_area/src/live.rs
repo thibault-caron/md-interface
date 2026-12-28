@@ -181,6 +181,11 @@ impl MainArea {
 
     /// After an edit, Live shows the cursor, and what the editor selects.
     pub(crate) fn live_edited(&mut self, cx: &mut Context<Self>) {
+        self.live_reselect(true, cx);
+    }
+
+    /// The same, scrolling to the cursor only if `reveal`.
+    pub(crate) fn live_reselect(&mut self, reveal: bool, cx: &mut Context<Self>) {
         let Some(view) = self.live_view(cx) else {
             return;
         };
@@ -195,7 +200,9 @@ impl MainArea {
             let selected = editor.read(cx).selected_range();
             view.update(cx, |view, cx| {
                 view.select(selected, cx);
-                view.reveal_cursor(cx);
+                if reveal {
+                    view.reveal_cursor(cx);
+                }
             });
         });
     }

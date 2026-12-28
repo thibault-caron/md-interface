@@ -76,6 +76,8 @@ pub struct Document {
     stamp: Stamp,
     /// The texts of the saves not finished yet, oldest first.
     saving: VecDeque<SavedText>,
+    /// Goes up with each edit and save.
+    version: usize,
 }
 
 /// The text as last loaded or saved, plus how much of each end is known to
@@ -146,31 +148,50 @@ pub struct OnDisk {
     format: FileFormat,
 }
 
+/// A file, compared to what we last read or wrote.
+pub enum DiskState {
+    /// The same text, maybe written again: its stamp now.
+    Same(Stamp),
+    Changed(LoadedFile),
+    Gone,
+}
+
 impl OnDisk {
-    /// Whether the file now holds another text, or line endings, than ours. A
-    /// file that is gone holds nothing to lose: not changed. Reads the disk:
-    /// off the UI thread.
+    /// Whether another program changed the file since. The same content
+    /// written again is no change. A file deleted is not one either: saving
+    /// loses nothing.
     pub fn is_changed(&self) -> io::Result<bool> {
+        match self.state() {
+            Ok(state) => Ok(matches!(state, DiskState::Changed(_))),
+            // Not UTF-8 any more.
+            Err(err) if err.kind() == io::ErrorKind::InvalidData => Ok(true),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Reads the file if its date or size changed.
+    pub fn state(&self) -> io::Result<DiskState> {
         let file = std::fs::metadata(&self.path).and_then(|meta| {
             if meta.modified().is_ok() && Stamp::of(&meta) == self.stamp {
                 return Ok(None);
             }
             LoadedFile::read(&self.path).map(Some)
         });
-        match file {
-            Ok(None) => Ok(false),
-            Ok(Some(file)) => {
-                // Ours as it reads once written: pasted `\r\n` are gone, and
-                // a single line has no line endings to tell.
-                let ours = self.text.to_string();
-                let ours = self.format.encode(&ours).into_owned().into_bytes();
-                Ok(FileFormat::decode(ours)? != (file.text, file.format))
-            }
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
-            // Not UTF-8 any more.
-            Err(err) if err.kind() == io::ErrorKind::InvalidData => Ok(true),
-            Err(err) => Err(err),
-        }
+        let file = match file {
+            Ok(None) => return Ok(DiskState::Same(self.stamp)),
+            Ok(Some(file)) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(DiskState::Gone),
+            Err(err) => return Err(err),
+        };
+        // Ours as it reads once written: pasted `\r\n` are gone, and a single
+        // line has no line endings to tell.
+        let ours = self.text.to_string();
+        let ours = self.format.encode(&ours).into_owned().into_bytes();
+        let (text, format) = FileFormat::decode(ours)?;
+        Ok(match text == file.text && format == file.format {
+            true => DiskState::Same(file.stamp),
+            false => DiskState::Changed(file),
+        })
     }
 }
 
@@ -238,6 +259,7 @@ impl Document {
             saved,
             stamp: file.stamp,
             saving: VecDeque::new(),
+            version: 0,
         }
     }
 
@@ -271,10 +293,32 @@ impl Document {
         let Some(text) = self.saving.pop_front() else {
             return;
         };
+        self.version += 1;
         if let Some(stamp) = written {
             self.stamp = stamp;
             self.saved = text;
             self.dirty = !self.saved.matches(self.editor.read(cx).text());
+        }
+    }
+
+    /// The same as before: no edit nor save since.
+    pub fn version(&self) -> usize {
+        self.version
+    }
+
+    /// The editor now holds what `file` does.
+    pub fn adopt(&mut self, file: LoadedFile, cx: &App) {
+        self.version += 1;
+        self.saved = SavedText::new(self.editor.read(cx).text().clone());
+        self.format = file.format;
+        self.stamp = file.stamp;
+        self.dirty = false;
+    }
+
+    /// The file was only written again, the same as `known`.
+    pub fn restamp(&mut self, known: &OnDisk, stamp: Stamp) {
+        if self.stamp == known.stamp {
+            self.stamp = stamp;
         }
     }
 
@@ -287,6 +331,7 @@ impl Document {
     /// after it: undoing back to the saved text makes the document clean
     /// again.
     pub fn note_edit(&mut self, start: usize, new_end: usize, text: &Rope) {
+        self.version += 1;
         for saved in self.saving.iter_mut().chain([&mut self.saved]) {
             saved.note(start, new_end, text.len());
         }

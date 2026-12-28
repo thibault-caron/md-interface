@@ -3,6 +3,7 @@
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
 mod colors;
+mod disk;
 mod links;
 mod lint;
 mod live;
@@ -73,6 +74,7 @@ pub struct TabItem {
     restored: Option<mdi_core::TabState>,
     lint: lint::Lint,
     outline: outline::Outline,
+    disk: disk::DiskCheck,
     /// The last save started, finished or not; the next one waits for it.
     save: Option<unsaved::Save>,
     _changes: Subscription,
@@ -134,6 +136,8 @@ pub struct MainArea {
     pub settled: bool,
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
+    /// Tells of the open files changed by other programs (`disk.rs`).
+    watcher: Option<(mdi_core::FolderWatcher, Task<()>)>,
     lint_configs: lint::ConfigCache,
     /// The status bar's problem count.
     problem_count: Entity<ProblemCount>,
@@ -169,6 +173,7 @@ impl MainArea {
             prompting: false,
             settled: false,
             saved_flash: None,
+            watcher: None,
             lint_configs: Default::default(),
             outline_enabled: false,
             section: None,
@@ -450,6 +455,15 @@ impl Render for MainArea {
         self.update_preview(window, cx);
         // Tab switches, closes, mode changes all redraw this.
         self.sync_problem_count(cx);
+        if self.notice_is_over() {
+            let ix = self.active;
+            cx.defer_in(window, move |this, window, cx| {
+                if ix < this.tabs.len() {
+                    this.check_disk(ix, window, cx);
+                }
+            });
+        }
+        let notice = self.render_notice(cx);
         let theme = cx.theme();
         let (bg, danger) = (theme.background, theme.danger);
 
@@ -487,6 +501,7 @@ impl Render for MainArea {
             .bg(bg)
             .child(tab_bar)
             .children(banner)
+            .children(notice)
             .child(div().flex_1().min_h_0().overflow_hidden().child(content))
     }
 }

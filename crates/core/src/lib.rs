@@ -12,9 +12,12 @@ pub mod session;
 pub mod settings;
 mod stored_path;
 mod ui_state;
+mod watch;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
-pub use document::{Document, LoadedFile, SaveJob, Stamp, ViewMode, write_atomic};
+pub use document::{
+    DiskState, Document, LoadedFile, OnDisk, SaveJob, Stamp, ViewMode, write_atomic,
+};
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{
     EditOpenFiles, Heading, OpenFile, OpenMatch, OutlineChanged, RevealOffset, SectionChanged,
@@ -23,3 +26,4 @@ pub use file_format::FileFormat;
 pub use session::{DockState, Session, TabState};
 pub use settings::{GpuDrivers, LintSettings, PreviewColors, Settings, ThemeSetting};
 pub use ui_state::UiState;
+pub use watch::{Change, FolderWatcher, WatchFiles};

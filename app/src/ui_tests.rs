@@ -7,6 +7,7 @@
 //! `^` is the cursor (`|` is a table pipe).
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
+mod disk;
 mod live;
 mod session;
 mod windows;

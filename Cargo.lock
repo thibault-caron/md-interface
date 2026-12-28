@@ -4253,6 +4253,7 @@ dependencies = [
  "mdi_markdown_view",
  "serde_json",
  "shared",
+ "similar",
 ]
 
 [[package]]
@@ -4336,8 +4337,10 @@ name = "mdi_core"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "futures",
  "gpui-kit",
  "mdi_text",
+ "notify",
  "serde_json",
  "shared",
  "windows-sys 0.61.2",
@@ -5225,6 +5228,7 @@ dependencies = [
 name = "panel_tree"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui-kit",
  "mdi_core",
  "shared",

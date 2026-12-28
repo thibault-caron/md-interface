@@ -47,6 +47,7 @@ impl MainArea {
         // The user may be in a panel by the time a save ends.
         let has_keyboard = self.has_keyboard(window, cx);
         self.tabs.remove(ix);
+        self.watch_folders(cx);
         if ix < self.active {
             self.active -= 1;
         }
@@ -283,8 +284,11 @@ impl MainArea {
                     };
                     let document = &mut this.tabs[ix].document;
                     document.finish_save(stamp, cx);
+                    if stamp.is_some() {
+                        this.tabs[ix].disk.notice = None;
+                    }
                     if let Err(err) = result {
-                        let path = document.path.display();
+                        let path = this.tabs[ix].document.path.display();
                         this.error = Some(format!("Save failed: {path}: {err}").into());
                     }
                     cx.notify();

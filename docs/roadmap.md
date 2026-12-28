@@ -119,8 +119,8 @@
    - What agents need from the terminal itself: resize sent to the shell,
      full-screen mode, 24-bit colors, mouse, bracketed paste, links,
      `Shift+Enter` (kitty keyboard protocol), several terminals as tabs.
-   - **File watching first or together** (below): an agent edits the open
-     files, and today the tab would keep the old text and save over it.
+   - File watching, for the files an agent edits: *done*
+     ([features.md](features.md#what-works)).
    About 100-150 lines for the move, once the terminal exists.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** one view with the Preview: markup hidden unless the
@@ -146,8 +146,7 @@ context menu (Close, Close Others, Close to the Right, Close Saved, Close
 All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
 context menus on the panels (file tree, git, terminal), the tab bar and
 the editor/preview (cut/copy/paste, markdown commands, ...);
-file watching (`OnDisk::is_changed` already
-ignores same-content changes and our own saves), reload, settings reload on save, multiple cursors,
+settings reload on save, multiple cursors,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
 list commands without a shortcut (a hand-written list, the step to a
 full command palette).

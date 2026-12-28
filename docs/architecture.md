@@ -68,7 +68,8 @@ goals.)
 | Text editor (Source mode) | `gpui-component`'s `EditorState` / `Editor` (rope via `ropey`, undo, selections, search, diagnostics, code actions) | in use |
 | Markdown parsing | `pulldown-cmark` (gives source ranges), re-parsed around edits by our own code | in use |
 | Highlighting for txt/yaml/json/... | tree-sitter grammars | planned |
-| File watching | `notify` | planned |
+| File watching | `notify` (`mdi_core::FolderWatcher`) | in use |
+| Comparing texts by line | `similar` | in use |
 
 **Caveats:**
 

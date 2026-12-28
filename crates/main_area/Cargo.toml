@@ -18,6 +18,7 @@ mdi_markdown.workspace = true
 mdi_lint.workspace = true
 mdi_markdown_view.workspace = true
 sum_tree.workspace = true
+similar.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

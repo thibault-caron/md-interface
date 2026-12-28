@@ -39,6 +39,9 @@ rayon = "1.12"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # Folder search: ripgrep's file walker (`.gitignore`) and regex engine.
 ignore = "0.4"
+# Files changed by other programs; both already built by gpui-kit.
+notify = "9"
+similar = "2.7"
 memchr = "2"
 regex = "1"
 # Embeds the app icon into mdi.exe (app/build.rs); already pulled in by GPUI.

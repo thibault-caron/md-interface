@@ -33,8 +33,15 @@
   last read or wrote it, a `Stamp` (date, size) and its text (the dirty
   check's rope, so no copy or hash). `OnDisk::is_changed` compares the
   stamp, then the content if it differs. `save_tab` checks it just before
-  writing and asks to overwrite. It is also how a file watcher can tell
-  our own saves.
+  writing and asks to overwrite.
+- Reading them again (`crates/main_area/src/disk.rs`): `FolderWatcher`
+  (`crates/core/src/watch.rs`) watches the folders of the open files, one
+  level deep, and each tab told of is checked 100 ms later, off the UI
+  thread. `OnDisk::state` tells our own saves (same stamp or text). The
+  difference is applied as a `Transaction`, unless the tab is dirty: then a
+  `Notice`. `Document::version` tells an edit or a save made meanwhile: the
+  check starts over. UI tests have no watcher (no `WatchFiles` global): they
+  call `MainArea::file_changed`.
 - `SaveJob::write` goes through a temporary file `.<name>.<process id>-<n>.mdi-tmp` renamed
   over the original; follows symlinks and keeps permissions. Refuses
   read-only files. On Windows the rename is retried for ~150 ms, since

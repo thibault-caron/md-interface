@@ -253,11 +253,13 @@ impl MainArea {
             restored: None,
             lint: lint::Lint::default(),
             outline: outline::Outline::default(),
+            disk: Default::default(),
             save: None,
             _changes: changes,
             _cursor: cursor,
         };
         self.tabs.insert(ix, tab);
+        self.watch_folders(cx);
         self.show(shown);
         self.schedule_lint(ix, false, cx);
         self.sync_parse(ix, false, cx);

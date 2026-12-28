@@ -36,6 +36,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let main = cx.new(MainArea::new);
+        main.update(cx, |main, cx| main.watch_files(window, cx));
         let left = cx.new(|cx| Dock::new(DockPosition::Left, cx));
         let right = cx.new(|cx| Dock::new(DockPosition::Right, cx));
         let bottom = cx.new(|cx| Dock::new(DockPosition::Bottom, cx));
@@ -53,9 +54,12 @@ impl Workspace {
             cx.observe(&right, dock_changed),
             cx.observe(&bottom, dock_changed),
             cx.observe(&main, |this, _, cx| this.session_changed(cx)),
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     windows::used(window, cx);
+                    // Not every drive tells of its changes.
+                    this.main
+                        .update(cx, |main, cx| main.file_changed(None, window, cx));
                 }
             }),
             cx.on_app_quit(|this, cx| {
@@ -67,7 +71,7 @@ impl Workspace {
         // Each panel is optional at compile time (see app/Cargo.toml features).
         #[cfg(feature = "file-tree")]
         {
-            let tree = cx.new(|_| panel_tree::FileTreePanel::new(root.clone()));
+            let tree = cx.new(|cx| panel_tree::FileTreePanel::new(root.clone(), cx));
             subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open_file));
             left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
         }
