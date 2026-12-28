@@ -32,6 +32,7 @@ Due at the **first** of these that comes up. The next one is written in
 | 2026-12-26 | ~23,700 | All lint rules, review fixes: `history/checkpoint-report-2026-12-26-lint.md`. |
 | 2026-12-26 | ~24,800 | Before Live mode (one commit): `history/checkpoint-report-2026-12-26-live.md`. |
 | 2026-12-27 | ~32,800 | Live mode, folder search: `history/checkpoint-report-2026-12-27.md`. |
+| 2026-12-28 | ~35,800 | Background load and save, tables in Live: `history/checkpoint-report-2026-12-28.md`. |
 
 ## How to run one
 
