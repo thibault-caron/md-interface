@@ -159,7 +159,11 @@ impl OnDisk {
         match file {
             Ok(None) => Ok(false),
             Ok(Some(file)) => {
-                Ok(file.format != self.format || Rope::from_str(&file.text) != self.text)
+                // Ours as it reads once written: pasted `\r\n` are gone, and
+                // a single line has no line endings to tell.
+                let ours = self.text.to_string();
+                let ours = self.format.encode(&ours).into_owned().into_bytes();
+                Ok(FileFormat::decode(ours)? != (file.text, file.format))
             }
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
             // Not UTF-8 any more.
@@ -180,7 +184,12 @@ pub struct LoadedFile {
 impl LoadedFile {
     pub fn read(path: &Path) -> io::Result<Self> {
         // Before the text: a change in between then shows as one.
-        let stamp = Stamp::of(&std::fs::metadata(path)?);
+        let meta = std::fs::metadata(path)?;
+        // A device or a pipe may never end.
+        if !meta.is_file() {
+            return Err(io::Error::other("not a regular file"));
+        }
+        let stamp = Stamp::of(&meta);
         let (text, format) = FileFormat::decode(std::fs::read(path)?)?;
         Ok(Self {
             text,
@@ -307,7 +316,7 @@ impl Document {
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
     use std::io::Write as _;
 
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = link_target(path);
     let meta = std::fs::metadata(&target).ok();
     if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
         return Err(io::Error::new(
@@ -337,6 +346,22 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
         let _ = std::fs::remove_file(&tmp);
     }
     result
+}
+
+/// The file `path` leads to through symlinks, even if it is gone.
+fn link_target(path: &Path) -> PathBuf {
+    let mut path = path.to_path_buf();
+    // A few links at most: they may go in circles.
+    for _ in 0..8 {
+        if let Ok(target) = std::fs::canonicalize(&path) {
+            return target;
+        }
+        match std::fs::read_link(&path) {
+            Ok(target) => path = path.parent().unwrap_or(Path::new(".")).join(target),
+            Err(_) => break,
+        }
+    }
+    path
 }
 
 /// Creates `.{name}.{pid}-{n}.mdi-tmp` next to `target`, failing rather
@@ -482,6 +507,12 @@ mod tests {
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
         assert_no_temp_files(&dir);
+
+        // The file is gone: written again, the link stays.
+        std::fs::remove_file(&file).unwrap();
+        write_atomic(&link, b"again").unwrap();
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "again");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -542,6 +573,38 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(!changed(&known), "gone");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Our own text, touched by another program, is ours whatever it holds.
+    #[test]
+    fn our_own_text_is_not_changed() {
+        let dir = std::env::temp_dir().join(format!("mdi-test-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.md");
+        for crlf in [false, true] {
+            for text in ["one line", "", "pasted\r\nlines\n", "a\nb\n"] {
+                let format = crate::FileFormat { crlf, bom: true };
+                write_atomic(&path, format.encode(text).as_bytes()).unwrap();
+                let known = OnDisk {
+                    stamp: super::Stamp {
+                        modified: None,
+                        len: 0,
+                    },
+                    text: Rope::from_str(text),
+                    format,
+                };
+                assert!(!known.is_changed(&path).unwrap(), "{text:?} {crlf}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn only_regular_files_are_read() {
+        for path in ["/dev/zero", "/"] {
+            assert!(LoadedFile::read(path.as_ref()).is_err(), "{path}");
+        }
     }
 
     fn assert_no_temp_files(dir: &std::path::Path) {

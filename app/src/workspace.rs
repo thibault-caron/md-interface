@@ -179,13 +179,7 @@ impl Workspace {
 
     /// Quits the app, after asking to save unsaved files (if any).
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let confirmed = self.main.update(cx, |m, cx| m.confirm_unsaved(window, cx));
-        cx.spawn(async move |_, cx| {
-            if confirmed.await {
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
+        self.main.update(cx, |main, cx| main.quit(window, cx));
     }
 
     /// Opens the help palette, or closes it if open.

@@ -320,6 +320,18 @@ fn a_file_that_does_not_load(cx: &mut TestAppContext) {
     );
 }
 
+/// A file that can't be read, opened over one still being read: goes back to
+/// that one, in whatever order they end.
+#[gpui_kit::test(iterations = 20)]
+fn a_file_that_does_not_load_over_a_loading_one(cx: &mut TestAppContext) {
+    let [a, b] = ["a", "b"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    open_file(window, cx, &b.0);
+    open_file(window, cx, &a.0.with_file_name("none.txt"));
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).as_deref(), Some("b"));
+}
+
 /// Another spelling of an open file's path: its tab, not a second one.
 #[gpui_kit::test]
 fn one_tab_for_two_spellings(cx: &mut TestAppContext) {
@@ -456,6 +468,134 @@ fn saving_a_file_changed_on_disk(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!cx.has_pending_prompt());
     assert_eq!(on_disk(), "bcda");
+}
+
+/// A file that opens late doesn't take the keyboard from the search field,
+/// even to select the match.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn a_late_search_result_leaves_the_keyboard(cx: &mut TestAppContext) {
+    let [a, b] = ["a", "a needle"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        let found = mdi_core::OpenMatch {
+            path: b.0.clone(),
+            place: Some((0, 2..8)),
+        };
+        main.update(cx, |m, cx| m.open_match(found, window, cx));
+        window.press("ctrl-shift-f", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("X")]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("a needle"));
+    at_once(window, cx, &[Key("escape")]);
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("X")]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("a X"), "selected");
+}
+
+/// Nor does a tab that closes once its save is done.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn a_late_close_leaves_the_keyboard(cx: &mut TestAppContext) {
+    let [a, b] = ["a", "b"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    open_file(window, cx, &b.0);
+    cx.run_until_parked();
+    let search = Key("ctrl-shift-f");
+    let steps = [Type("x"), Key("ctrl-s"), Key("ctrl-w"), search];
+    at_once(window, cx, &steps);
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("X")]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+}
+
+/// An undo in Live mode waits for the next frame: another file opened before
+/// it can still be saved.
+#[gpui_kit::test]
+fn saving_after_an_undo_and_another_file(cx: &mut TestAppContext) {
+    let a = TempFile::new("a\n");
+    let b = TempFile::named("notes.txt", "b");
+    let window = open(cx, &a);
+    at_once(window, cx, &[Key("ctrl-3")]);
+    cx.run_until_parked();
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        // Not `press`, which draws a frame.
+        window.dispatch_keystroke(gpui_kit::Keystroke::parse("ctrl-z").unwrap(), cx);
+        main.update(cx, |m, cx| m.open(b.0.clone(), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("X"), Key("ctrl-s")]);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&b.0).unwrap(), "Xb");
+}
+
+/// "Don't Save" is about the files named: what is typed in another tab with
+/// the prompt open is asked about too.
+#[gpui_kit::test]
+fn quitting_asks_about_each_file(cx: &mut TestAppContext) {
+    let [a, b] = ["a", "b"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    open_file(window, cx, &b.0);
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("x"), Key("ctrl-q")]);
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    at_once(window, cx, &[Key("ctrl-tab"), Type("y")]);
+    cx.simulate_prompt_answer("Don't Save");
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt(), "the other file");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+}
+
+/// "Save All" with two files changed on disk: asks for each, and stops at the
+/// one not overwritten.
+#[gpui_kit::test]
+fn save_all_with_files_changed_on_disk(cx: &mut TestAppContext) {
+    let [a, b] = ["a", "b"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    at_once(window, cx, &[Type("x")]);
+    open_file(window, cx, &b.0);
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("y")]);
+    for file in [&a, &b] {
+        std::fs::write(&file.0, "theirs").unwrap();
+    }
+    at_once(window, cx, &[Key("ctrl-q")]);
+    cx.run_until_parked();
+    for answer in ["Save All", "Overwrite", "Cancel"] {
+        assert!(cx.has_pending_prompt(), "{answer}");
+        cx.simulate_prompt_answer(answer);
+        cx.run_until_parked();
+    }
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(std::fs::read_to_string(&a.0).unwrap(), "xa");
+    assert_eq!(std::fs::read_to_string(&b.0).unwrap(), "theirs");
+    assert_eq!(active_text(window, cx).as_deref(), Some("yb"), "still open");
+}
+
+/// `Ctrl+W` right after a `Ctrl+S` that fixes first: nothing is lost.
+#[gpui_kit::test]
+fn closing_while_fixing_on_save(cx: &mut TestAppContext) {
+    let file = TempFile::new("#Title\n");
+    let window = open(cx, &file);
+    cx.update(|cx| cx.global_mut::<Settings>().lint.fix_on_save = true);
+    let steps = [Key("ctrl-2"), Key("ctrl-end"), Type("x"), Key("ctrl-s")];
+    at_once(window, cx, &steps);
+    at_once(window, cx, &[Key("ctrl-w")]);
+    cx.run_until_parked();
+    if cx.has_pending_prompt() {
+        cx.simulate_prompt_answer("Save");
+        cx.run_until_parked();
+    }
+    let saved = std::fs::read_to_string(&file.0).unwrap();
+    assert!(saved.contains("Title\nx"), "{saved:?}");
+    assert_eq!(active_text(window, cx), None, "closed");
 }
 
 /// A file written again with the same text, or deleted, is saved without

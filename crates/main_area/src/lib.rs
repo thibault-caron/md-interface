@@ -355,11 +355,7 @@ impl MainArea {
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tab_count() {
             self.active = ix;
-            self.drop_replays(window, cx);
-            self.saved_flash = None;
-            self.focus_active(window, cx);
-            self.emit_outline(cx);
-            cx.notify();
+            self.active_changed(true, window, cx);
         }
     }
 

@@ -16,7 +16,7 @@ pub(crate) struct Loading {
     /// Where to go once it is read.
     place: Option<Place>,
     /// The tab shown before, to go back to if the file can't be read.
-    from: Option<EntityId>,
+    from: Option<Shown>,
     /// Reading takes long enough to say so.
     slow: bool,
     _tasks: [Task<()>; 2],
@@ -71,16 +71,13 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.saved_flash = None;
         // Paths compared as they are: resolving them reads the disk. Another
         // spelling of an open file is found once it is read.
         let open = |t: &TabItem| t.document.path == path || t.real_path == path;
         if let Some(ix) = self.tabs.iter().position(open) {
             self.active = ix;
-            self.focus_active(window, cx);
-            self.emit_outline(cx);
+            self.active_changed(true, window, cx);
             self.go_to(place, window, cx);
-            cx.notify();
             return;
         }
         if let Some(l) = self.loading.iter().position(|l| l.path == path) {
@@ -88,11 +85,7 @@ impl MainArea {
             self.active = self.tabs.len() + l;
         } else {
             self.error = None;
-            let from = match self.shown() {
-                Some(Shown::Tab(editor)) => Some(editor),
-                Some(Shown::Loading(_)) => self.active_loading().and_then(|l| l.from),
-                None => None,
-            };
+            let from = self.shown();
             let id = self.loads;
             self.loads += 1;
             let read = cx.background_spawn({
@@ -124,9 +117,7 @@ impl MainArea {
             });
             self.active = self.tab_count() - 1;
         }
-        self.focus_active(window, cx);
-        self.emit_outline(cx);
-        cx.notify();
+        self.active_changed(true, window, cx);
     }
 
     /// The file of the loading tab `id` is read, or can't be.
@@ -151,21 +142,24 @@ impl MainArea {
                 let open = self.tabs.iter().position(|t| t.real_path == real_path);
                 let ix =
                     open.unwrap_or_else(|| self.add_tab(loading.path, real_path, file, window, cx));
-                Some(self.tabs[ix].document.editor.entity_id())
+                Some(Shown::Tab(self.tabs[ix].document.editor.entity_id()))
             }
             Err(err) => {
                 self.error = Some(format!("{}: {err}", loading.path.display()).into());
                 loading.from
             }
         };
-        self.show(if is_shown { tab.map(Shown::Tab) } else { shown });
+        self.forget_loading(id, tab);
+        self.show(if is_shown { tab } else { shown });
         if is_shown {
-            if has_keyboard {
-                self.focus_active(window, cx);
-            }
-            self.emit_outline(cx);
+            let focused = window.focused(cx);
+            self.active_changed(has_keyboard, window, cx);
             if read {
                 self.go_to(loading.place, window, cx);
+            }
+            // Going to a place takes the keyboard.
+            if !has_keyboard && let Some(focused) = focused {
+                window.focus(&focused, cx);
             }
         }
         cx.notify();
@@ -251,10 +245,49 @@ impl MainArea {
             return;
         }
         let loading = self.loading.remove(self.active - self.tabs.len());
-        self.show(loading.from.map(Shown::Tab));
-        self.focus_active(window, cx);
+        self.forget_loading(loading.id, loading.from);
+        self.show(loading.from);
+        self.active_changed(true, window, cx);
+    }
+
+    /// The loading tab `id` is now `tab`: those opened over it go back there.
+    fn forget_loading(&mut self, id: usize, tab: Option<Shown>) {
+        for loading in &mut self.loading {
+            if loading.from == Some(Shown::Loading(id)) {
+                loading.from = tab;
+            }
+        }
+    }
+
+    /// After another tab became the active one. `focus`: give it the
+    /// keyboard.
+    pub(crate) fn active_changed(
+        &mut self,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Undos wait for a frame of their tab in Live mode: it may not come.
+        self.drop_replays(window, cx);
+        self.saved_flash = None;
+        if focus {
+            self.focus_active(window, cx);
+        }
         self.emit_outline(cx);
         cx.notify();
+    }
+
+    /// Whether the keyboard is in a tab, not in a panel or a prompt.
+    pub(crate) fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        let Some(focused) = window.focused(cx) else {
+            return true;
+        };
+        // A view not drawn yet is not known to be inside.
+        let view = self.tabs.get(self.active).and_then(|tab| match tab.mode {
+            ViewMode::Source => Some(tab.document.editor.read(cx).focus_handle(cx)),
+            _ => Some(tab.preview.as_ref()?.view.read(cx).focus_handle(cx)),
+        });
+        self.focus.contains(&focused, window) || self.focus == focused || view == Some(focused)
     }
 
     /// The tabs, those of files being read included.

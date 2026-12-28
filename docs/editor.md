@@ -59,8 +59,10 @@
   Text being composed (input methods, dead keys) sends no event until it is
   done, then one edit of the whole text: `rope_text::changed` finds what
   really changed, and `follow_composed` does it at each key in Live mode.
-- Unsaved changes: `MainArea::close_active` and `MainArea::confirm_unsaved`
-  (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
+- Whatever changes the active tab ends with `MainArea::active_changed`. What
+  ends late (a load, a close after a save) gives the tab the keyboard only
+  if `has_keyboard`: the user may be typing in a panel.
+- Unsaved changes: `MainArea::close_active` and `MainArea::quit` (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
   through `window.prompt`. On Linux GPUI draws that dialog itself.
 
 ## Source mode: gpui-component's editor

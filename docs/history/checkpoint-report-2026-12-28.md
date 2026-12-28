@@ -12,37 +12,37 @@ reviewer. (new): came with this range. `¦`: the cursor.
 
 One commit each, in this order:
 
-1. Opening and saving: F1-F8, with the tests T1.
+1. Opening and saving: F1-F8, L1, with the tests T1. *(done)*
 2. Edits that damage tables and lists: E1-E5, with the tests T2.
-3. Less code and docs: L1-L8, D1.
+3. Less code and docs: L2-L8, D1.
 
 ## Opening and saving (`crates/main_area/src`)
 
-- **F1** [ ] (s, new) A link to a device or a pipe (`[x](/dev/zero)`): read
+- **F1** [x] (s, new) A link to a device or a pipe (`[x](/dev/zero)`): read
   until the memory is full, or for ever. `LoadedFile::read` must refuse
   what is not a regular file.
-- **F2** [ ] (R, new) A search result that loads late takes the keyboard
+- **F2** [x] (R, new) A search result that loads late takes the keyboard
   from the field typed in, with the match selected: the next key replaces
   it. `reveal` always focuses; only if the main area has the keyboard.
-- **F3** [ ] (R, new) Same with `Ctrl+W` during a save: once closed, the
+- **F3** [x] (R, new) Same with `Ctrl+W` during a save: once closed, the
   typing goes in the next tab. Same rule in `close_tab`.
-- **F4** [ ] (s, new) A file read behind a prompt: after the answer, the
+- **F4** [x] (s, new) A file read behind a prompt: after the answer, the
   keyboard is nowhere until a click. `focus_given_back` after `ask`. Test
   prompts don't take the focus, so no test shows it.
-- **F5** [ ] (R) Live: `Ctrl+Z`, then another file opens or the tab closes
+- **F5** [x] (R) Live: `Ctrl+Z`, then another file opens or the tab closes
   before the next frame: `Ctrl+S` does nothing until a tab or mode switch.
   `drop_replays` whenever the active tab changes.
-- **F6** [ ] "Don't Save" on quit also drops what was typed in another tab
+- **F6** [x] "Don't Save" on quit also drops what was typed in another tab
   while the prompt was open (the mouse goes through it on Linux). Ask again
   if other tabs are unsaved. Also a key typed between the last check and
   the close (new).
-- **F7** [ ] (new) "Changed by another program" for our own text: a CRLF
+- **F7** [x] (new) "Changed by another program" for our own text: a CRLF
   file saved with one line, or with pasted `\r\n`, then touched. Compare
   what saving would write.
-- **F8** [ ] (new) A slow file, then a missing one: back to the tab before
+- **F8** [x] (new) A slow file, then a missing one: back to the tab before
   both, not to the slow one. Saving through a link whose target is gone
   replaces the link (not new).
-- **T1** [ ] Tests: F1-F3, F5, two files changed on disk at once, "Save All"
+- **T1** [x] Tests: F1-F3, F5, two files changed on disk at once, "Save All"
   with one that fails, `fix_on_save` then `Ctrl+W`.
 
 ## Edits (`crates/markdown/src`)
@@ -65,7 +65,7 @@ One commit each, in this order:
 
 ## Less code and docs
 
-- **L1** [ ] One `active_changed` for focus + outline + redraw, five copies
+- **L1** [x] One `active_changed` for focus + outline + redraw, five copies
   (with F5).
 - **L2** [ ] `ask_to_save` only forwards to `ask`: merge (~20 lines).
 - **L3** [ ] Test helpers: `press`, `steps`, the main area, typing one
