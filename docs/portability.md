@@ -92,6 +92,9 @@ can read it too. `set_base_dir(folder)` finds relative image paths.
 on render; `scroll_to_anchor`, `selected_text`;
 it emits `PreviewEvent::LinkClicked(url)` and the host opens the link, and
 `Moved` when `current_offset()` (the block being read) changes.
+To edit in it (Live mode), the host gives the cursor (`set_cursor`, and
+`set_composed` for an input method), moves it on `CursorPlaced`, and
+changes the table on `TableEdited`; the text stays the host's.
 Its image viewer covers the window by itself; the host only binds its keys
 (`VIEWER_KEY_CONTEXT`).
 

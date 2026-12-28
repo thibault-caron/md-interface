@@ -781,8 +781,6 @@ fn section_title(body: AnyElement, open: bool, block: &Block, t: &Texts) -> AnyE
         .into_any_element()
 }
 
-/// A lone image with its alt text as caption below, centered on it; or a
-/// row of images (badges), wrapped. Never wider than the column.
 /// Images, their markup below when it shows and they have no caption.
 fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
     if block.inlines.text.is_empty() {
@@ -792,6 +790,8 @@ fn images_element(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement 
     images_only(images, block, t)
 }
 
+/// A lone image with its alt text as caption below, centered on it; or a
+/// row of images (badges), wrapped. Never wider than the column.
 fn images_only(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
     let p = t.p;
     let shown = std::mem::take(&mut t.images);

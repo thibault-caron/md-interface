@@ -139,33 +139,28 @@ impl MainArea {
             .and_then(|t| t.save.clone())
     }
 
-    /// Asks whether to save the files `names` (not empty).
+    /// Asks whether to save the files `names` (not empty): one of the
+    /// `PROMPT_` buttons, or Cancel.
     fn ask_about_files(
         &mut self,
         names: &[String],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<Option<usize>>> {
-        if let [one] = names {
-            let message = format!("Save changes to {one}?");
-            return self.ask_to_save(&message, UNSAVED_DETAIL, "Save", window, cx);
-        }
-        let message = format!("Save changes to {} files?", names.len());
-        let detail = format!("{}\n\n{UNSAVED_DETAIL}", names.join("\n"));
-        self.ask_to_save(&message, &detail, "Save All", window, cx)
-    }
-
-    /// Asks Save (`save` label) / Don't Save / Cancel; resolves to the
-    /// button's index. `None` if a prompt is already open.
-    pub(crate) fn ask_to_save(
-        &mut self,
-        message: &str,
-        detail: &str,
-        save: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Task<Option<usize>>> {
-        self.ask(message, detail, &[save, "Don't Save", "Cancel"], window, cx)
+        let (message, detail, save) = match names {
+            [one] => (
+                format!("Save changes to {one}?"),
+                UNSAVED_DETAIL.to_string(),
+                "Save",
+            ),
+            _ => (
+                format!("Save changes to {} files?", names.len()),
+                format!("{}\n\n{UNSAVED_DETAIL}", names.join("\n")),
+                "Save All",
+            ),
+        };
+        let buttons = [save, "Don't Save", "Cancel"];
+        self.ask(&message, &detail, &buttons, window, cx)
     }
 
     /// Asks with these buttons; resolves to the index of the one chosen.
@@ -311,7 +306,7 @@ impl MainArea {
             return Ok(None);
         };
         let write = cx.background_spawn(async move {
-            Ok::<_, std::io::Error>(match job.would_lose(&known)? {
+            Ok::<_, std::io::Error>(match known.is_changed()? {
                 true => Err(job),
                 false => Ok(job.write()?),
             })

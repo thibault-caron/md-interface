@@ -140,21 +140,22 @@ impl Stamp {
 /// The file as we last read or wrote it, to tell whether another program
 /// changed it since.
 pub struct OnDisk {
+    path: PathBuf,
     stamp: Stamp,
     text: Rope,
     format: FileFormat,
 }
 
 impl OnDisk {
-    /// Whether `path` now holds another text, or line endings, than ours. A
+    /// Whether the file now holds another text, or line endings, than ours. A
     /// file that is gone holds nothing to lose: not changed. Reads the disk:
     /// off the UI thread.
-    pub fn is_changed(&self, path: &Path) -> io::Result<bool> {
-        let file = std::fs::metadata(path).and_then(|meta| {
+    pub fn is_changed(&self) -> io::Result<bool> {
+        let file = std::fs::metadata(&self.path).and_then(|meta| {
             if meta.modified().is_ok() && Stamp::of(&meta) == self.stamp {
                 return Ok(None);
             }
-            LoadedFile::read(path).map(Some)
+            LoadedFile::read(&self.path).map(Some)
         });
         match file {
             Ok(None) => Ok(false),
@@ -208,12 +209,6 @@ pub struct SaveJob {
 }
 
 impl SaveJob {
-    /// Whether writing would lose what another program put in the file since
-    /// `known`.
-    pub fn would_lose(&self, known: &OnDisk) -> io::Result<bool> {
-        known.is_changed(&self.path)
-    }
-
     /// Writes the text to disk, through a temporary file renamed over the
     /// original, so a crash never leaves a half-written file. Line endings
     /// and BOM are written back as the file had them.
@@ -259,10 +254,11 @@ impl Document {
         }
     }
 
-    /// The file as last read or written, for [`SaveJob::would_lose`] (cheap:
+    /// The file as last read or written, for [`OnDisk::is_changed`] (cheap:
     /// the rope is shared). A save not finished is not in it.
     pub fn on_disk(&self) -> OnDisk {
         OnDisk {
+            path: self.path.clone(),
             stamp: self.stamp,
             text: self.saved.rope.clone(),
             format: self.format,
@@ -547,11 +543,12 @@ mod tests {
         std::fs::write(&path, text).unwrap();
         let file = LoadedFile::read(&path).unwrap();
         let mut known = OnDisk {
+            path: path.clone(),
             stamp: file.stamp,
             text: Rope::from_str(&file.text),
             format: file.format,
         };
-        let changed = |known: &OnDisk| known.is_changed(&path).unwrap();
+        let changed = |known: &OnDisk| known.is_changed().unwrap();
         assert!(!changed(&known));
 
         let touch = || {
@@ -586,6 +583,7 @@ mod tests {
                 let format = crate::FileFormat { crlf, bom: true };
                 write_atomic(&path, format.encode(text).as_bytes()).unwrap();
                 let known = OnDisk {
+                    path: path.clone(),
                     stamp: super::Stamp {
                         modified: None,
                         len: 0,
@@ -593,7 +591,7 @@ mod tests {
                     text: Rope::from_str(text),
                     format,
                 };
-                assert!(!known.is_changed(&path).unwrap(), "{text:?} {crlf}");
+                assert!(!known.is_changed().unwrap(), "{text:?} {crlf}");
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();

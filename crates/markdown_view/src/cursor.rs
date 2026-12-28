@@ -183,6 +183,12 @@ fn unseen(parsed: &Parsed, ix: usize) -> bool {
     parsed.block(ix).is_some_and(|b| b.block.is_unseen())
 }
 
+/// Whether the cursor can go to block `ix`. A selection (`extend`) goes over
+/// what is not drawn: it does not show there.
+fn reaches(folds: &crate::folds::Folds, parsed: &Parsed, extend: bool, ix: usize) -> bool {
+    folds.is_shown(ix) && !(extend && unseen(parsed, ix))
+}
+
 /// The parse with the markup at the cursor shown.
 pub(crate) struct Revealed {
     /// Of the parse it is made from.
@@ -747,8 +753,7 @@ impl MarkdownView {
         let selected = self.ordered_selection().filter(|_| !extend);
         let folds = self.folds.clone();
         let parsed = self.parsed();
-        // A selection goes over what is not drawn: it does not show there.
-        let shown = |ix| folds.is_shown(ix) && !(extend && unseen(&parsed, ix));
+        let shown = |ix| reaches(&folds, &parsed, extend, ix);
         let step = |forward, word| parsed.step(caret.pos, forward, word, shown);
         let to = match (motion, selected) {
             // Out of the selection, by its side.
@@ -886,7 +891,7 @@ impl MarkdownView {
         }
         let folds = self.folds.clone();
         let parsed = self.parsed();
-        let shown = |ix| folds.is_shown(ix) && !(extend && unseen(&parsed, ix));
+        let shown = |ix| reaches(&folds, &parsed, extend, ix);
         // A block is laid out whole (a table too): the next row is in
         // another one.
         let next = parsed.next_block(caret.pos.block, down, shown);
@@ -953,7 +958,7 @@ impl MarkdownView {
                 let to = to.filter(further).or_else(|| {
                     // It did not scroll: to the very end.
                     let parsed = self.parsed();
-                    let shown = |ix| folds.is_shown(ix) && !(extend && unseen(&parsed, ix));
+                    let shown = |ix| reaches(&folds, &parsed, extend, ix);
                     parsed.first_or_last(!down, shown).map(Caret::at)
                 });
                 if let Some(to) = to {

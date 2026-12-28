@@ -88,10 +88,7 @@ fn run(cx: &mut TestAppContext, input: &str, steps: &[Step]) -> String {
     let file = TempFile::new(&input.replacen('^', "", 1));
     let window = open(cx, &file);
 
-    let press = |key: &str, cx: &mut TestAppContext| {
-        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
-            .unwrap();
-    };
+    let press = |key: &str, cx: &mut TestAppContext| at_once(window, cx, &[Key(key)]);
     press("ctrl-2", cx); // Source mode
     // Put the cursor at `cursor`: row by row, then column by column.
     press("ctrl-home", cx);
@@ -218,10 +215,7 @@ fn footnote_key(cx: &mut TestAppContext) {
 fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
     let file = TempFile::new("a");
     let window = open(cx, &file);
-    let press = |key: &str, cx: &mut TestAppContext| {
-        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
-            .unwrap();
-    };
+    let press = |key: &str, cx: &mut TestAppContext| at_once(window, cx, &[Key(key)]);
     press("ctrl-2", cx); // Source mode
     cx.update_window(window.into(), |_, window, cx| window.input("b", cx))
         .unwrap();
@@ -235,7 +229,7 @@ fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
 
 /// The active file's text; `None` without a file, or while it is read.
 fn active_text(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Option<String> {
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     main.read_with(cx, |m, cx| {
         m.active_editor()
             .map(|editor| editor.read(cx).text().to_string())
@@ -244,7 +238,7 @@ fn active_text(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Option<St
 
 /// Opens `path` as a click in the file tree does.
 fn open_file(window: WindowHandle<Root>, cx: &mut TestAppContext, path: &std::path::Path) {
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     cx.update_window(window.into(), |_, window, cx| {
         main.update(cx, |m, cx| m.open(path.to_path_buf(), window, cx))
     })
@@ -413,7 +407,7 @@ fn saves_are_in_order(cx: &mut TestAppContext) {
 fn closing_during_a_save(cx: &mut TestAppContext) {
     let file = TempFile::named("notes.txt", "a");
     let window = open(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     at_once(window, cx, &[Type("b"), Key("ctrl-s"), Key("ctrl-w")]);
     assert!(main.read_with(cx, |m, _| m.active_editor().is_some()));
     cx.run_until_parked();
@@ -477,7 +471,7 @@ fn saving_a_file_changed_on_disk(cx: &mut TestAppContext) {
 fn a_late_search_result_leaves_the_keyboard(cx: &mut TestAppContext) {
     let [a, b] = ["a", "a needle"].map(|t| TempFile::named("notes.txt", t));
     let window = open(cx, &a);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     cx.update_window(window.into(), |_, window, cx| {
         let found = mdi_core::OpenMatch {
             path: b.0.clone(),
@@ -521,7 +515,7 @@ fn saving_after_an_undo_and_another_file(cx: &mut TestAppContext) {
     let window = open(cx, &a);
     at_once(window, cx, &[Key("ctrl-3")]);
     cx.run_until_parked();
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     cx.update_window(window.into(), |_, window, cx| {
         // Not `press`, which draws a frame.
         window.dispatch_keystroke(gpui_kit::Keystroke::parse("ctrl-z").unwrap(), cx);
@@ -621,7 +615,7 @@ fn saving_a_file_touched_or_deleted(cx: &mut TestAppContext) {
 fn closing_after_a_failed_save(cx: &mut TestAppContext) {
     let file = TempFile::named("notes.txt", "a");
     let window = open(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     // A folder in the file's place: it can't be replaced.
     std::fs::remove_file(&file.0).unwrap();
     std::fs::create_dir(&file.0).unwrap();
@@ -733,10 +727,7 @@ fn alt_shift_l_with_cursor_before_all_fixes(cx: &mut TestAppContext) {
 fn ctrl_equal_and_minus_zoom_the_content(cx: &mut TestAppContext) {
     let file = TempFile::new("text");
     let window = open(cx, &file);
-    let press = |key: &str, cx: &mut TestAppContext| {
-        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
-            .unwrap();
-    };
+    let press = |key: &str, cx: &mut TestAppContext| at_once(window, cx, &[Key(key)]);
     let mono = |cx: &mut TestAppContext| {
         cx.update(|cx| gpui_kit::component::Theme::global(cx).mono_font_size)
     };
@@ -760,10 +751,7 @@ fn lint_gives_the_editor_only_the_problems_on_screen(cx: &mut TestAppContext) {
     }
     let file = TempFile::new(&text);
     let window = open(cx, &file);
-    let press = |key: &str, cx: &mut TestAppContext| {
-        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
-            .unwrap();
-    };
+    let press = |key: &str, cx: &mut TestAppContext| at_once(window, cx, &[Key(key)]);
     // (count, last row) of the editor's diagnostics.
     let shown = |cx: &mut TestAppContext| {
         cx.update_window(window.into(), |root, window, cx| {
@@ -827,6 +815,13 @@ fn workspace(window: WindowHandle<Root>, cx: &mut TestAppContext) -> gpui_kit::E
         .unwrap()
 }
 
+fn main_area(
+    window: WindowHandle<Root>,
+    cx: &mut TestAppContext,
+) -> gpui_kit::Entity<main_area::MainArea> {
+    workspace(window, cx).read_with(cx, |ws, _| ws.main.clone())
+}
+
 /// The same, inside an `update_window`.
 fn workspace_in(root: gpui_kit::AnyView, cx: &gpui_kit::App) -> gpui_kit::Entity<Workspace> {
     let root = root.downcast::<Root>().unwrap();
@@ -841,7 +836,7 @@ fn watch_outline(
     cx: &mut TestAppContext,
 ) -> std::rc::Rc<std::cell::RefCell<Vec<Vec<String>>>> {
     let seen = std::rc::Rc::<std::cell::RefCell<Vec<Vec<String>>>>::default();
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let sink = seen.clone();
     cx.update(|cx| {
         cx.subscribe(&main, move |_, event: &mdi_core::OutlineChanged, _| {
@@ -862,7 +857,7 @@ fn outline_lists_the_active_tabs_headings(cx: &mut TestAppContext) {
     let other = TempFile::named("notes.txt", "# not a heading\n");
     let window = open(cx, &file);
     let seen = watch_outline(window, cx);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     cx.update_window(window.into(), |_, window, cx| {
         main.update(cx, |m, cx| m.open(other.0.clone(), window, cx));
         main.update(cx, |m, cx| m.activate(0, window, cx));
@@ -902,7 +897,7 @@ fn outline_updates_after_an_edit(cx: &mut TestAppContext) {
 fn reveal_in_source_moves_the_cursor_and_focuses(cx: &mut TestAppContext) {
     let file = TempFile::new("# A\n\n## B\n");
     let window = open(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     cx.update_window(window.into(), |_, window, cx| {
         window.press("ctrl-2", cx);
         // Keyboard elsewhere first: the reveal must bring it back.
@@ -949,7 +944,7 @@ fn typing_in_a_paragraph_keeps_the_outline(cx: &mut TestAppContext) {
     let b = text.find("## B").unwrap();
     let file = TempFile::new(text);
     let window = open(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     cx.update_window(window.into(), |_, window, cx| {
         for key in ["ctrl-2", "ctrl-home", "down", "down"] {
             window.press(key, cx);
@@ -1027,10 +1022,7 @@ fn status_bar_counts_the_problems(cx: &mut TestAppContext) {
 fn f8_shows_the_message_of_the_problem(cx: &mut TestAppContext) {
     let file = TempFile::new("Line one\ntwo   \n# Head\n");
     let window = open(cx, &file);
-    let press = |key: &str, cx: &mut TestAppContext| {
-        cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
-            .unwrap();
-    };
+    let press = |key: &str, cx: &mut TestAppContext| at_once(window, cx, &[Key(key)]);
     press("ctrl-2", cx);
     cx.run_until_parked();
     let popup = |cx: &mut TestAppContext| {
@@ -1078,7 +1070,7 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
         }
         cx.run_until_parked();
     };
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     // Source's first line on screen, and its cursor.
     let source = |cx: &mut TestAppContext| {
         main.read_with(cx, |main, cx| {
@@ -1236,7 +1228,7 @@ fn watch_section(
     window: WindowHandle<Root>,
     cx: &mut TestAppContext,
 ) -> std::rc::Rc<std::cell::Cell<Option<usize>>> {
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let seen = std::rc::Rc::<std::cell::Cell<Option<usize>>>::default();
     let (moved, listed) = (seen.clone(), seen.clone());
     cx.update(|cx| {
@@ -1263,7 +1255,7 @@ fn outline_follows_the_section(cx: &mut TestAppContext) {
     let text = format!("intro\n\n# A\n\n{para}# B\n\n{para}# C\n\nend\n");
     let file = TempFile::new(&text);
     let window = open(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let seen = watch_section(window, cx);
     let reveal = |heading: &str, cx: &mut TestAppContext| {
         let at = text.find(heading).unwrap();
@@ -1301,7 +1293,7 @@ fn outline_follows_the_section(cx: &mut TestAppContext) {
 fn outline_section_of_a_short_file(cx: &mut TestAppContext) {
     let file = TempFile::new("# A\n\n# B\n");
     let window = start_opening(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let seen = watch_section(window, cx);
     cx.run_until_parked();
     assert_eq!(seen.get(), Some(0));
@@ -1389,12 +1381,7 @@ fn open_with_second(
 #[cfg(feature = "search")]
 fn steps(window: WindowHandle<Root>, cx: &mut TestAppContext, steps: &[Step]) {
     for step in steps {
-        cx.update_window(window.into(), |_, window, cx| match step {
-            Key(key) => window.press(key, cx),
-            Type(text) => window.input(text, cx),
-            _ => {}
-        })
-        .unwrap();
+        at_once(window, cx, &[*step]);
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(200));
         cx.run_until_parked();
@@ -1411,7 +1398,7 @@ fn folder_search_opens_the_match(cx: &mut TestAppContext) {
     let (window, second) = open_with_second(cx, &file, "second.txt", &text);
     let keys = [Key("ctrl-shift-f"), Type("needle"), Key("enter")];
     steps(window, cx, &keys);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let rows = main.read_with(cx, |m, cx| {
         m.active_editor().unwrap().read(cx).visible_row_range()
     });
@@ -1437,7 +1424,7 @@ fn folder_search_in_a_file_changed_on_disk(cx: &mut TestAppContext) {
         Type("^"),
     ];
     steps(window, cx, &find);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let text = main.read_with(cx, |m, cx| {
         m.active_editor().unwrap().read(cx).text().to_string()
     });
@@ -1495,15 +1482,10 @@ fn find_and_replace_in_the_file(cx: &mut TestAppContext) {
     let window = open(cx, &file);
     for (key, replace) in [("ctrl-f", false), ("ctrl-h", true)] {
         for step in [Key("ctrl-2"), Key(key), Type("two")] {
-            cx.update_window(window.into(), |_, window, cx| match step {
-                Key(key) => window.press(key, cx),
-                Type(text) => window.input(text, cx),
-                _ => {}
-            })
-            .unwrap();
+            at_once(window, cx, &[step]);
             cx.run_until_parked();
         }
-        let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+        let main = main_area(window, cx);
         main.read_with(cx, |m, cx| {
             let editor = m.active_editor().unwrap().read(cx);
             let session = editor.search_session();

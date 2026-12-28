@@ -14,7 +14,7 @@ fn live_click_moves_the_cursor(cx: &mut TestAppContext) {
             .unwrap();
         cx.run_until_parked();
     };
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let cursor = |cx: &mut TestAppContext| {
         main.read_with(cx, |m, cx| m.active_editor().unwrap().read(cx).cursor())
     };
@@ -47,7 +47,7 @@ fn live_click_moves_the_cursor(cx: &mut TestAppContext) {
 fn live_keys_move_the_cursor(cx: &mut TestAppContext) {
     let file = TempFile::new("one **two**\n\n> a\n> b\n");
     let window = open(cx, &file);
-    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    let main = main_area(window, cx);
     let press = |key: &str, cx: &mut TestAppContext| {
         cx.update_window(window.into(), |_, window, cx| window.press(key, cx))
             .unwrap();
@@ -126,7 +126,7 @@ impl<'a> LiveMode<'a> {
     }
 
     fn text(&mut self) -> String {
-        let main = workspace(self.window, self.cx).read_with(self.cx, |ws, _| ws.main.clone());
+        let main = self.main();
         main.read_with(self.cx, |m, cx| {
             let state = m.active_editor().unwrap().read(cx);
             let mut text = state.text().to_string();
@@ -559,7 +559,7 @@ fn live_keys_between_two_frames(cx: &mut TestAppContext) {
 /// once.
 impl LiveMode<'_> {
     fn main(&mut self) -> gpui_kit::Entity<main_area::MainArea> {
-        workspace(self.window, self.cx).read_with(self.cx, |ws, _| ws.main.clone())
+        main_area(self.window, self.cx)
     }
 
     /// What an input method does: `text` being composed, or `done`.
@@ -939,17 +939,11 @@ fn live_selects_over_a_comment(cx: &mut TestAppContext) {
 fn live_types_a_comment_and_a_definition(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("a\n", cx);
     live.keys("end enter");
-    for c in "<!-- b".chars() {
-        live.typed(&c.to_string());
-    }
+    live.typed("<!-- b");
     live.keys("enter");
-    for c in "c -->".chars() {
-        live.typed(&c.to_string());
-    }
+    live.typed("c -->");
     live.keys("enter");
-    for c in "[r]: u".chars() {
-        live.typed(&c.to_string());
-    }
+    live.typed("[r]: u");
     let text = live.keys("enter");
     assert_eq!(
         text.trim_end().trim_end_matches('|').trim_end(),
@@ -978,9 +972,7 @@ fn live_deletes_a_selected_rule(cx: &mut TestAppContext) {
 fn live_types_a_rule(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("a\n", cx);
     live.keys("end enter");
-    for _ in 0..3 {
-        live.typed("-");
-    }
+    live.typed("---");
     live.keys("enter");
     let text = live.typed("b");
     assert_eq!(text.trim_end(), "a\n\n---\n\nb|");

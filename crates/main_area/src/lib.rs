@@ -182,7 +182,12 @@ impl MainArea {
 
     /// The index of the tab whose editor is `editor`.
     pub(crate) fn tab_of(&self, editor: &Entity<EditorState>) -> Option<usize> {
-        self.tabs.iter().position(|t| t.document.editor == *editor)
+        self.tab_with(editor.entity_id())
+    }
+
+    pub(crate) fn tab_with(&self, editor: EntityId) -> Option<usize> {
+        let mut tabs = self.tabs.iter();
+        tabs.position(|t| t.document.editor.entity_id() == editor)
     }
 
     fn on_editor_event(

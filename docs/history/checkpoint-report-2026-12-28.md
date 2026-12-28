@@ -14,7 +14,7 @@ One commit each, in this order:
 
 1. Opening and saving: F1-F8, L1, with the tests T1. *(done)*
 2. Edits that damage tables and lists: E1-E5, with the tests T2. *(done)*
-3. Less code and docs: L2-L8, D1.
+3. Less code and docs: L2-L8, D1. *(done)*
 
 ## Opening and saving (`crates/main_area/src`)
 
@@ -60,22 +60,22 @@ One commit each, in this order:
 - **E5** [x] (R, new) A row like `[^1] | [x]: y` is not seen as a row: its
   footnote label runs across cells (`drawn_edit.rs:140`).
 - Harmless: `Parsed::lists()` can differ from a full parse for a list
-  followed by a definition (new); its only user trims it. Trim it in the parser.
+  followed by a definition (new). Left: its only user trims it.
 - **T2** [x] Tests: E1-E5; random: table commands against the parser's cells.
 
 ## Less code and docs
 
 - **L1** [x] One `active_changed` for focus + outline + redraw, five copies
   (with F5).
-- **L2** [ ] `ask_to_save` only forwards to `ask`: merge (~20 lines).
-- **L3** [ ] Test helpers: `press`, `steps`, the main area, typing one
+- **L2** [x] `ask_to_save` only forwards to `ask`: merge (~20 lines).
+- **L3** [x] Test helpers: `press`, `steps`, the main area, typing one
   character at a time (~30 lines).
-- **L4** [ ] `tab_of` by `EntityId`, searched by hand twice.
-- **L5** [ ] `SaveJob::would_lose` only forwards to `OnDisk::is_changed`.
-- **L6** [ ] `shared::path::same_file` has no user left.
-- **L7** [ ] `cursor.rs`: "a selection skips what is not drawn", three times.
-- **L8** [ ] `render.rs:784`: two doc comments run together.
-- **D1** [ ] `editor.md`: `Document::text` and `save` are gone, its "Next"
+- **L4** [x] `tab_of` by `EntityId`, searched by hand twice.
+- **L5** [x] `SaveJob::would_lose` only forwards to `OnDisk::is_changed`.
+- **L6** [x] `shared::path::same_file` has no user left.
+- **L7** [x] `cursor.rs`: "a selection skips what is not drawn", three times.
+- **L8** [x] `render.rs:784`: two doc comments run together.
+- **D1** [x] `editor.md`: `Document::text` and `save` are gone, its "Next"
   is outdated; `portability.md`: events and calls Live needs are missing.
 
 ## Speed

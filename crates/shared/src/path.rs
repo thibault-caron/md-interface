@@ -10,14 +10,9 @@ pub fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Whether `a` and `b` name the same file.
-pub fn same_file(a: &Path, b: &Path) -> bool {
-    a == b || canonical(a) == canonical(b)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::same_file;
+    use super::canonical;
 
     #[test]
     fn different_spellings_of_one_file_match() {
@@ -26,10 +21,10 @@ mod tests {
         let file = dir.join("a.md");
         std::fs::write(&file, "").unwrap();
 
-        assert!(same_file(&file, &dir.join("sub/../a.md")));
-        assert!(!same_file(&file, &dir.join("b.md")));
+        assert_eq!(canonical(&file), canonical(&dir.join("sub/../a.md")));
+        assert_ne!(canonical(&file), canonical(&dir.join("b.md")));
         #[cfg(windows)]
-        assert!(same_file(&file, &dir.join("A.MD")));
+        assert_eq!(canonical(&file), canonical(&dir.join("A.MD")));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

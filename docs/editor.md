@@ -20,7 +20,7 @@
   `tabs[active]` without that check.
 - Line endings and BOM: `mdi_core::FileFormat` (`file_format.rs`). Reading
   turns `\r\n` into `\n` and strips a UTF-8 BOM, so the editor, the dirty
-  check and future commands only ever see `\n`. `save` writes the file's
+  check and future commands only ever see `\n`. `SaveJob::write` puts the file's
   style back (the first line break decides; mixed files get unified). Text
   pasted with `\r\n` is normalized at save time, not in the buffer.
 - Saves run in the background: `MainArea::save_tab` takes a snapshot
@@ -43,8 +43,8 @@
 - `MainArea::open` matches already-open tabs by path as given, then, once
   the file is read, by `TabItem::real_path`
   (canonical paths: symlinks, `..`, and letter case on Windows).
-- `Document::text(cx)` copies the whole text: use it for saving and the
-  preview, not per keystroke.
+- `text().to_string()` on the editor's state copies the whole text: not per
+  keystroke, nor on the UI thread for a big file.
 - `main_area::TabItem` = `Document` + `ViewMode` + the tab's
   `mdi_markdown_view::SharedParse` (markdown only) + the Preview, an
   `Entity<MarkdownView>` (list scroll state, selection; made the first
@@ -268,6 +268,6 @@ Its parts:
   so it is the Preview. Ask `TabItem::edits_live`, not the mode, for what
   needs a cursor. Not the editor's own read-only mode: that clears its undo.
 
-Next: the limits listed in [features.md](features.md).
+Its limits: [features.md](features.md).
 
 Live mode works on the same `EditorState` text as Source, so undo and the dirty flag stay shared.

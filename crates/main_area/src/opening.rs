@@ -309,10 +309,7 @@ impl MainArea {
     /// Makes `shown` the active tab, or the nearest one if it is gone.
     fn show(&mut self, shown: Option<Shown>) {
         let ix = shown.and_then(|shown| match shown {
-            Shown::Tab(editor) => self
-                .tabs
-                .iter()
-                .position(|t| t.document.editor.entity_id() == editor),
+            Shown::Tab(editor) => self.tab_with(editor),
             Shown::Loading(id) => {
                 let l = self.loading.iter().position(|l| l.id == id)?;
                 Some(self.tabs.len() + l)
