@@ -12,6 +12,7 @@ mod folder;
 mod gpu;
 mod instance;
 mod keymap;
+mod leaving;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod memory;
 mod palette;

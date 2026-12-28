@@ -33,7 +33,23 @@ pub fn bytes(key: &Keystroke, mode: TermMode) -> Option<String> {
         })
     };
     let alt = if mods.alt { "\x1b" } else { "" };
+    // The kitty keyboard protocol, for programs that ask for it: tells apart
+    // keys that are the same byte otherwise, such as `Shift+Enter`.
+    let kitty = mode.contains(TermMode::DISAMBIGUATE_ESC_CODES);
+    let coded = |code: u32| {
+        Some(match plain {
+            true => format!("\x1b[{code}u"),
+            false => format!("\x1b[{code};{modifiers}u"),
+        })
+    };
     match key.key.as_str() {
+        "enter" if kitty && !plain => return coded(13),
+        "tab" if kitty && !plain => return coded(9),
+        "backspace" if kitty && !plain => return coded(127),
+        "escape" if kitty => return coded(27),
+        "space" if kitty && (mods.control || mods.alt) => return coded(32),
+        // Else it could be an answer about the cursor's place.
+        "f3" if kitty => return number(13),
         "enter" => return Some(format!("{alt}\r")),
         "tab" if mods.shift => return Some("\x1b[Z".into()),
         "tab" => return Some(format!("{alt}\t")),
@@ -74,6 +90,9 @@ pub fn bytes(key: &Keystroke, mode: TermMode) -> Option<String> {
     let types = key.key_char.as_ref().is_some_and(|t| !t.is_empty());
     if types && mods.alt && (mods.control || cfg!(target_os = "macos")) {
         return None;
+    }
+    if kitty && (mods.control || mods.alt) {
+        return coded(c.to_lowercase().next().unwrap_or(c).into());
     }
     if mods.control {
         let code = match c.to_ascii_lowercase() {
@@ -137,6 +156,30 @@ mod tests {
         for text in ["a", "shift-a", "é", "space"] {
             assert_eq!(sent(text, none), None, "{text} is typed");
         }
+    }
+
+    #[test]
+    fn keys_as_kitty() {
+        let sent = |key: &'static str| {
+            let mode = TermMode::DISAMBIGUATE_ESC_CODES;
+            bytes(&Keystroke::parse(key).unwrap(), mode)
+        };
+        for (key, expected) in [
+            ("enter", "\r"),
+            ("shift-enter", "\x1b[13;2u"),
+            ("ctrl-enter", "\x1b[13;5u"),
+            ("tab", "\t"),
+            ("shift-tab", "\x1b[9;2u"),
+            ("backspace", "\x7f"),
+            ("escape", "\x1b[27u"),
+            ("ctrl-c", "\x1b[99;5u"),
+            ("alt-b", "\x1b[98;3u"),
+            ("ctrl-shift-a", "\x1b[97;6u"),
+            ("up", "\x1b[A"),
+        ] {
+            assert_eq!(sent(key).as_deref(), Some(expected), "{key}");
+        }
+        assert_eq!(sent("shift-a"), None, "typed");
     }
 
     #[test]

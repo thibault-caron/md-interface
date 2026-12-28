@@ -95,9 +95,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   With the keyboard in it, keys go to the shell, `Ctrl+W`, `Ctrl+R`, `Ctrl+B`,
   `Ctrl+S` and `Ctrl+Q` too (click a file first to use them on it); the
   app keeps `F1`, `` Ctrl+` ``, `Ctrl+Tab`, `Ctrl+1/2/3`, the zoom and
-  the `Ctrl+Shift` ones. Not yet: several terminals, on the right, the mouse
-  in programs that use it, links, `Shift+Enter` apart from `Enter`. Closing
-  the window or changing its folder ends the shell without asking.
+  the `Ctrl+Shift` ones. Programs that ask for it get the mouse (hold `Shift`
+  to select instead) and the kitty keyboard protocol, which tells
+  `Shift+Enter` from `Enter`; for others the two are the same. Closing the
+  window, quitting or changing folder asks first if a program is running
+  (not on Windows, nor for one put in the background with `&`). Not yet:
+  several terminals, on the right, links.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

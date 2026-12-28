@@ -40,12 +40,16 @@ fn shown(window: WindowHandle<Root>, cx: &mut TestAppContext) -> bool {
     })
 }
 
-#[gpui_kit::test]
-fn a_shell_in_the_folder(cx: &mut TestAppContext) {
+fn use_sh(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     // Not the user's: it has a history, and its own prompt.
     let shell = Some("/bin/sh".to_string());
     cx.update(|cx| cx.set_global(mdi_core::InApp { shell }));
+}
+
+#[gpui_kit::test]
+fn a_shell_in_the_folder(cx: &mut TestAppContext) {
+    use_sh(cx);
     let file = TempFile::named("a.txt", "abc\n");
     let window = window(cx, &file, true);
     keys(window, cx, "ctrl-`");
@@ -92,4 +96,105 @@ fn a_shell_in_the_folder(cx: &mut TestAppContext) {
     assert!(!ended(cx));
     type_line(window, cx, "expr 70 + 7");
     wait(window, cx, "77");
+}
+
+/// `Shift+Enter` and the mouse, for a program that asks for them.
+#[gpui_kit::test]
+fn keys_and_mouse_for_a_program(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, VisualTestContext, point, px};
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-`");
+    let ask = r"PS1='$ '; clear; printf '\033[>1u\033[?1002h\033[?1006h'; echo re''ady; cat -v";
+    type_line(window, cx, ask);
+    wait(window, cx, "ready");
+    keys(window, cx, "shift-enter enter");
+    wait(window, cx, "^[[13;2u");
+
+    let workspace = workspace(window, cx);
+    let at = workspace.read_with(cx, |ws, cx| ws.terminal.read(cx).cell_place(2, 1).unwrap());
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    let none = Modifiers::none();
+    vcx.simulate_mouse_down(at, MouseButton::Left, none);
+    // In the same cell, then in the next one.
+    vcx.simulate_mouse_move(at + point(px(1.), px(0.)), MouseButton::Left, none);
+    let next = workspace.read_with(&vcx, |ws, cx| {
+        ws.terminal.read(cx).cell_place(3, 1).unwrap()
+    });
+    vcx.simulate_mouse_move(next, MouseButton::Left, none);
+    vcx.simulate_mouse_up(next, MouseButton::Left, none);
+    keys(window, cx, "enter");
+    wait(window, cx, "^[[<0;3;2M^[[<32;4;2M^[[<0;4;2m");
+
+    // With `Shift`: selects, "ready" being the first line.
+    let word = workspace.read_with(cx, |ws, cx| ws.terminal.read(cx).cell_place(1, 0).unwrap());
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_event(gpui_kit::MouseDownEvent {
+        position: word,
+        click_count: 2,
+        button: MouseButton::Left,
+        modifiers: Modifiers::shift(),
+        ..Default::default()
+    });
+    vcx.simulate_mouse_up(word, MouseButton::Left, Modifiers::shift());
+    keys(window, cx, "ctrl-shift-c");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("ready"));
+}
+
+/// A program running is asked about, before the files; a shell alone is not.
+#[gpui_kit::test]
+fn closing_with_a_program_running(cx: &mut TestAppContext) {
+    use_sh(cx);
+    let [a, b] = ["a.txt", "b.txt"].map(|name| TempFile::named(name, "abc\n"));
+    let first = window(cx, &a, true);
+    let _second = window(cx, &b, true);
+    keys(first, cx, "x ctrl-`");
+    type_line(first, cx, "echo re''ady; cat");
+    wait(first, cx, "ready");
+    let running =
+        |cx: &mut TestAppContext| workspace(first, cx).read_with(cx, |ws, cx| ws.running(cx).len());
+    let end = Instant::now() + Duration::from_secs(10);
+    while running(cx) == 0 {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let close = |cx: &mut TestAppContext| {
+        gpui_kit::VisualTestContext::from_window(first.into(), cx).simulate_close();
+        cx.run_until_parked();
+    };
+    let message = |cx: &mut TestAppContext| cx.pending_prompt().map(|(message, _)| message);
+    close(cx);
+    assert!(message(cx).unwrap().contains("still running"));
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt() && cx.windows().len() == 2);
+    // Quitting asks too, from the other window.
+    cx.update(crate::windows::quit);
+    cx.run_until_parked();
+    assert!(message(cx).unwrap().contains("still running"));
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+
+    close(cx);
+    cx.simulate_prompt_answer("End");
+    cx.run_until_parked();
+    assert!(message(cx).unwrap().contains("Save changes"));
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!((running(cx), cx.windows().len()), (1, 2), "nothing ended");
+
+    // Back at the shell: only the file is asked about.
+    keys(first, cx, "ctrl-d");
+    let end = Instant::now() + Duration::from_secs(10);
+    while running(cx) > 0 {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    close(cx);
+    assert!(message(cx).unwrap().contains("Save changes"));
+    cx.simulate_prompt_answer("Don't Save");
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
 }

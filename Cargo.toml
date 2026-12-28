@@ -26,7 +26,8 @@ dirs = "6"
 dunce = "1"
 # Windows API (ReplaceFileW when saving).
 windows-sys = "0.61"
-# Giving freed memory back (Linux, glibc); already built by gpui-kit.
+# Giving freed memory back (Linux, glibc), and the terminal's running program;
+# already built by gpui-kit.
 libc = "0.2"
 # Markdown parser (gives source ranges); no default features = no HTML writer/CLI.
 pulldown-cmark = { version = "0.13", default-features = false }

@@ -1,8 +1,9 @@
 //! Terminal panel: the user's shell, in the project folder. `shell.rs` runs
-//! it, `keys.rs` says what keys send, `paint.rs` draws the cells.
+//! it, `keys.rs` and `mouse.rs` say what is sent, `paint.rs` draws the cells.
 
 mod colors;
 mod keys;
+mod mouse;
 mod paint;
 mod shell;
 
@@ -21,6 +22,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use mdi_core::Panel;
 
+use mouse::Mouse;
 use shell::{Screen, Shell};
 
 pub const PANEL_ID: &str = "terminal";
@@ -40,6 +42,10 @@ pub struct TerminalPanel {
     composed: String,
     /// Part of a line scrolled, for touchpads.
     scrolled: f32,
+    /// The program was told of this button, and the last cell (column, row)
+    /// it was told of.
+    pressed: Option<MouseButton>,
+    told: Option<(usize, usize)>,
 }
 
 enum State {
@@ -61,6 +67,8 @@ impl TerminalPanel {
             grid: None,
             composed: String::new(),
             scrolled: 0.,
+            pressed: None,
+            told: None,
         }
     }
 
@@ -80,6 +88,14 @@ impl TerminalPanel {
         let term = shell.term.lock();
         let end = Cell::new(term.bottommost_line(), term.last_column());
         term.bounds_to_string(Cell::new(Line(0), Column(0)), end)
+    }
+
+    /// The middle of a cell, for the UI tests.
+    #[doc(hidden)]
+    pub fn cell_place(&self, column: usize, row: usize) -> Option<Point<Pixels>> {
+        let (bounds, size) = self.grid?;
+        let at = |n: usize, one: Pixels| one * (n as f32 + 0.4);
+        Some(bounds.origin + point(at(column, size.width), at(row, size.height)))
     }
 
     /// For the UI tests.
@@ -227,6 +243,16 @@ impl TerminalPanel {
         if lines == 0 {
             return;
         }
+        let wheel = match lines > 0 {
+            true => Mouse::WheelUp,
+            false => Mouse::WheelDown,
+        };
+        if self.tell(wheel, event.position, event.modifiers) {
+            for _ in 1..lines.unsigned_abs() {
+                self.tell(wheel, event.position, event.modifiers);
+            }
+            return;
+        }
         // Full-screen programs (`less`, an editor) have no history: arrows.
         let mode = self.mode();
         if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
@@ -257,8 +283,50 @@ impl TerminalPanel {
         Some((Cell::new(line, column), side))
     }
 
+    /// Tells the program of the mouse, if it asks for it; not with `Shift`,
+    /// which selects as usual.
+    fn tell(&mut self, mouse: Mouse, position: Point<Pixels>, mods: Modifiers) -> bool {
+        let State::Running(shell, _) = &self.state else {
+            return false;
+        };
+        let mode = self.mode();
+        // A button it knows of: it must hear of the release.
+        if mods.shift && self.pressed.is_none() || !mode.intersects(TermMode::MOUSE_MODE) {
+            return false;
+        }
+        let Some((cell, _)) = self.cell_at(position) else {
+            return false;
+        };
+        let offset = shell.term.lock().grid().display_offset() as i32;
+        let at = (cell.column.0, (cell.line.0 + offset).max(0) as usize);
+        let moves = matches!(mouse, Mouse::Move(_));
+        if !(moves && self.told == Some(at))
+            && let Some(bytes) = mouse::bytes(mouse, at, mods, mode)
+        {
+            shell.write(bytes);
+        }
+        self.told = Some(at);
+        match mouse {
+            Mouse::Press(button) => self.pressed = Some(button),
+            Mouse::Release(_) => self.pressed = None,
+            _ => {}
+        }
+        true
+    }
+
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        if self.tell(Mouse::Press(event.button), event.position, event.modifiers) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if event.button == MouseButton::Middle {
+            let item = cx.read_from_primary();
+            return self.paste_item(item, cx);
+        }
+        if event.button != MouseButton::Left {
+            return;
+        }
         let kind = match event.click_count {
             1 => SelectionType::Simple,
             2 => SelectionType::Semantic,
@@ -273,6 +341,12 @@ impl TerminalPanel {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let mouse = Mouse::Move(event.pressed_button);
+        // Selecting began: it goes on.
+        let selecting = event.pressed_button.is_some() && self.pressed.is_none();
+        if !selecting && self.tell(mouse, event.position, event.modifiers) {
+            return;
+        }
         if event.pressed_button == Some(MouseButton::Left)
             && let Some((cell, side)) = self.cell_at(event.position)
             && let Some(shell) = self.shell()
@@ -290,17 +364,19 @@ impl TerminalPanel {
 
     /// The text selected can be pasted with the middle button, as in other
     /// Linux terminals.
-    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, _cx: &mut Context<Self>) {
+        if self.pressed == Some(event.button) {
+            let release = Mouse::Release(event.button);
+            self.tell(release, event.position, event.modifiers);
+            self.pressed = None;
+            return;
+        }
         #[cfg(target_os = "linux")]
-        if let Some(text) = self.selected() {
+        if event.button == MouseButton::Left
+            && let Some(text) = self.selected()
+        {
             _cx.write_to_primary(ClipboardItem::new_string(text));
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn middle_click(&mut self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let item = cx.read_from_primary();
-        self.paste_item(item, cx);
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -424,6 +500,12 @@ impl Panel for TerminalPanel {
     fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
         Some(self.focus.clone())
     }
+    fn running(&self) -> Option<String> {
+        match &self.state {
+            State::Running(shell, _) => shell.running(),
+            _ => None,
+        }
+    }
 }
 
 impl Render for TerminalPanel {
@@ -447,12 +529,13 @@ impl Render for TerminalPanel {
             .on_action(cx.listener(Self::paste))
             .on_key_down(cx.listener(Self::key_down))
             .on_scroll(cx.listener(Self::wheel))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up));
-        #[cfg(target_os = "linux")]
-        let root = root.on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_click));
+            .on_mouse_move(cx.listener(Self::mouse_move));
+        let buttons = [MouseButton::Left, MouseButton::Middle, MouseButton::Right];
+        let root = buttons.into_iter().fold(root, |root, button| {
+            root.on_mouse_down(button, cx.listener(Self::mouse_down))
+                .on_mouse_up(button, cx.listener(Self::mouse_up))
+                .on_mouse_up_out(button, cx.listener(Self::mouse_up))
+        });
         root.child(paint::cells(cx.entity()).flex_1().min_h_0().cursor_text())
             .children(message.map(|m: SharedString| {
                 let row = div().flex_shrink_0().py_1().text_sm();

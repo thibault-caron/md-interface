@@ -5274,6 +5274,7 @@ dependencies = [
  "alacritty_terminal",
  "futures",
  "gpui-kit",
+ "libc",
  "mdi_core",
  "shared",
 ]

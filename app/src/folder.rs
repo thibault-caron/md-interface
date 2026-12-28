@@ -95,11 +95,8 @@ impl Workspace {
                         .detach();
                 }
                 let left = cx.weak_entity();
-                this.main.update(cx, |main, cx| {
-                    main.before_leaving(window, cx, move |_, window, cx| {
-                        // Not while the main area, which goes, is in use.
-                        window.defer(cx, move |window, cx| replace(left, folder, window, cx));
-                    })
+                this.before_leaving(window, cx, move |window, cx| {
+                    replace(left, folder, window, cx)
                 });
             })
             .ok();

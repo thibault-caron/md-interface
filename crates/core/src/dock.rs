@@ -58,6 +58,11 @@ pub trait Panel: Render {
     fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
         None
     }
+    /// The program running in it, which ends with the window: the user is
+    /// asked first.
+    fn running(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Type-erased handle so a `Dock` can store panels of different types.
@@ -67,6 +72,7 @@ pub trait PanelHandle: 'static {
     fn icon(&self, cx: &App) -> IconName;
     fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle>;
+    fn running(&self, cx: &App) -> Option<String>;
     fn view(&self) -> AnyView;
 }
 
@@ -85,6 +91,9 @@ impl<T: Panel> PanelHandle for Entity<T> {
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         self.read(cx).keyboard_focus(cx)
+    }
+    fn running(&self, cx: &App) -> Option<String> {
+        self.read(cx).running()
     }
     fn view(&self) -> AnyView {
         self.clone().into()
@@ -227,6 +236,11 @@ impl Dock {
     /// Whether this panel is the one shown (and the dock is open).
     pub fn is_panel_visible(&self, panel_id: &str, cx: &App) -> bool {
         self.is_open() && self.index_of(panel_id, cx) == Some(self.active)
+    }
+
+    /// The programs running in its panels, shown or not.
+    pub fn running(&self, cx: &App) -> Vec<String> {
+        self.panels.iter().filter_map(|p| p.running(cx)).collect()
     }
 
     /// Whether a panel not shown (any more) still has the keyboard.

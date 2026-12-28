@@ -251,13 +251,12 @@ impl Workspace {
             .update(cx, |main, cx| main.reveal_heading(event.0, window, cx));
     }
 
-    /// Closes the window, after asking to save its unsaved files (if any).
+    /// Closes the window, after asking about what runs in it and its unsaved
+    /// files (if any).
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.weak_entity();
-        self.main.update(cx, |main, cx| {
-            main.before_leaving(window, cx, |_, window, cx| {
-                window.defer(cx, move |window, cx| windows::close(&this, window, cx))
-            })
+        self.before_leaving(window, cx, move |window, cx| {
+            windows::close(&this, window, cx)
         });
     }
 

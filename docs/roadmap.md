@@ -117,8 +117,9 @@
      raised for the terminal.
    - One panel shows per dock: a terminal on the right hides the outline.
      Accepted at first; two stacked panels if it is missed.
-   - What agents still need from the terminal itself: mouse, links,
-     `Shift+Enter` (kitty keyboard protocol), several terminals as tabs.
+   - What agents still need from the terminal itself: links, several
+     terminals as tabs. Mouse, `Shift+Enter`, and asking before a program
+     running is ended: *done*.
    - File watching, for the files an agent edits: *done*
      ([features.md](features.md#what-works)).
    About 100-150 lines for the move.

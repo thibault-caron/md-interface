@@ -176,7 +176,7 @@ impl MainArea {
 
     /// Asks with these buttons; resolves to the index of the one chosen.
     /// `None` if a prompt is already open.
-    fn ask(
+    pub fn ask(
         &mut self,
         message: &str,
         detail: &str,

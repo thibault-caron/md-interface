@@ -65,6 +65,9 @@ pub struct Shell {
     pub term: Arc<FairMutex<Term<Listener>>>,
     loop_: EventLoopSender,
     pub screen: Screen,
+    /// The terminal's file and the shell's process: to know what runs.
+    #[cfg(unix)]
+    process: (std::fs::File, u32),
 }
 
 impl Shell {
@@ -93,8 +96,11 @@ impl Shell {
             escape_args: true,
         };
         let pty = tty::new(&options, screen.into(), 0)?;
+        #[cfg(unix)]
+        let process = (pty.file().try_clone()?, pty.child().id());
         let config = term::Config {
             scrolling_history: HISTORY,
+            kitty_keyboard: true,
             ..Default::default()
         };
         let term = Term::new(config, &screen, listener.clone());
@@ -106,6 +112,8 @@ impl Shell {
             term,
             loop_,
             screen,
+            #[cfg(unix)]
+            process,
         };
         Ok((shell, receiver))
     }
@@ -116,6 +124,28 @@ impl Shell {
         if !bytes.is_empty() {
             self.loop_.send(Msg::Input(bytes)).ok();
         }
+    }
+
+    /// The name of the program the shell runs and waits for. Windows doesn't
+    /// tell.
+    pub fn running(&self) -> Option<String> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd as _;
+            let (file, shell) = &self.process;
+            // SAFETY: only asks, about a file open as long as `file` lives.
+            let group = unsafe { libc::tcgetpgrp(file.as_raw_fd()) };
+            // The first program of a pipe leads its group.
+            let group = u32::try_from(group).ok().filter(|g| *g > 0 && g != shell)?;
+            let name = std::fs::read_to_string(format!("/proc/{group}/comm"));
+            let name = name.map(|name| name.trim().to_string()).unwrap_or_default();
+            Some(match name.is_empty() {
+                true => "A program".into(),
+                false => name,
+            })
+        }
+        #[cfg(not(unix))]
+        None
     }
 
     pub fn resize(&mut self, screen: Screen) {
@@ -203,6 +233,15 @@ mod tests {
         wait("resized", || text(&shell).contains("5 60"));
         assert_eq!(shell.term.lock().columns(), 60);
         assert!(shell.term.lock().topmost_line() <= Line(0));
+
+        assert_eq!(shell.running(), None);
+        shell.write(&b"sleep 100\r"[..]);
+        wait("running", || shell.running().is_some());
+        if cfg!(target_os = "linux") {
+            wait("named", || shell.running().as_deref() == Some("sleep"));
+        }
+        shell.write(&b"\x03"[..]);
+        wait("stopped", || shell.running().is_none());
 
         shell.write(&b"exit\r"[..]);
         let mut ended = false;

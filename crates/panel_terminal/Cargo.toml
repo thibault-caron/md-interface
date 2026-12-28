@@ -12,3 +12,7 @@ futures.workspace = true
 gpui-kit.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
+
+# Which program has the terminal; already built by gpui-kit.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

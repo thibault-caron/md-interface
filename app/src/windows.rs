@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::*;
 use mdi_core::UiState;
 
-use crate::{instance::Target, workspace::Workspace};
+use crate::{instance::Target, leaving::before_ending, workspace::Workspace};
 
 /// The windows open, the one used last at the end.
 #[derive(Default)]
@@ -149,9 +149,25 @@ pub(crate) fn close(workspace: &WeakEntity<Workspace>, window: &mut Window, cx: 
     window.remove_window();
 }
 
-/// Quits, after asking about the unsaved files of each window. "Cancel" in
-/// any of them doesn't quit, and closes none.
+/// Quits, after asking about the programs running, once for all, then about
+/// the unsaved files of each window. "Cancel" in any of them doesn't quit, and
+/// closes none.
 pub(crate) fn quit(cx: &mut App) {
+    let open = workspaces(cx);
+    let running = open.iter().flat_map(|(_, ws)| ws.read(cx).running(cx));
+    let running: Vec<_> = running.collect();
+    let Some((window, main)) = (open.last()).map(|(w, ws)| (*w, ws.read(cx).main.clone())) else {
+        return finish(cx);
+    };
+    let asked = window.update(cx, |_, window, cx| {
+        before_ending(&main, running, window, cx, |_, cx| cx.defer(settle_all));
+    });
+    if asked.is_err() {
+        settle_all(cx);
+    }
+}
+
+fn settle_all(cx: &mut App) {
     for open in workspaces(cx) {
         let main = open.1.read(cx).main.clone();
         main.update(cx, |main, _| main.settled = false);

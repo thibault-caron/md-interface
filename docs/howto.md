@@ -93,8 +93,8 @@ contexts are skipped so the editor's internal keys stay out of the list.
   by entity (not by index) when the answer comes. Opening a second prompt
   while one is shown is guarded by `MainArea::prompting`.
 - **Closing the window** goes through `window.on_window_should_close`, which
-  always returns `false` and lets `Workspace::quit` call `cx.quit()` after
-  the unsaved-changes check.
+  always returns `false` and lets `Workspace::close` do it after asking about
+  the programs running (`app/src/leaving.rs`), then the unsaved files.
 - **Key bindings need a context:** a binding with `None` context counts as
   matching at the deepest level, so it beats every context-specific binding.
   App-wide bindings use `Some("Workspace")`.
