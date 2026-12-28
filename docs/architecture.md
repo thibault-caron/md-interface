@@ -165,7 +165,7 @@ panel_search ──► mdi_search
 ### External crates
 
 All declared once, in `[workspace.dependencies]` of the root `Cargo.toml`
-(checked 2026-12-21, gpui-kit 1.1). Cargo builds each crate once per
+(checked 2026-12-28, gpui-kit 1.2). Cargo builds each crate once per
 version, so a crate gpui-kit already pulls costs nothing; only a crate we
 alone use, or a second version of one, adds build time and size.
 

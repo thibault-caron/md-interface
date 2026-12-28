@@ -334,3 +334,24 @@ each tree item (one allocation per block since fix 1).
 
 Done with core redesign stage 2 (chunked storage); figures in
 `core-redesign.md`, stage 2.
+
+### 9. A font size change in Source re-wraps every line at once [x]
+
+2026-12-26, dev, 1.4 MB file (14,880 lines, 245k words), invisible window:
+each `Ctrl+=` / `Ctrl+-` in Source freezes ~3.2 s (Preview: 3-7 ms).
+gpui-kit's `TextWrapper::set_font` wraps the whole text in the frame; our
+#4920 made only width changes gradual
+(`docs/gpui-kit-upstream.md`). No way round it from the
+app: turning soft wrap off and on wraps at once too.
+
+Fixed upstream by our #5230 (merged 2026-12-27), after 1.1.0. Tried here
+with a local patch: 14-20 ms per zoom step, no memory peak. Done 2026-12-28 with
+gpui-kit 1.2.0, measured (dev, 1.4 MB, headless window, input and draw):
+8-18 ms per step in JetBrains Mono, 12-22 ms in Inter; no later frame over
+8 ms. Memory not measured again.
+
+It also shapes everything in one frame: +300 MB of small blocks, freed
+right after but kept by glibc. Now given back by `malloc_trim` once memory
+has grown by 32 MB and settled, looked at every 5 s
+(`app/src/memory.rs`): private memory 58 -> 360 -> 60-108 MB. mimalloc
+gives it back by itself but starts at 194 MB instead of 51: not adopted.

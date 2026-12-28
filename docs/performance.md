@@ -33,7 +33,7 @@ the same CPU, RAM and frame times on big files; not adopted.
 ## Where we are (2026-12-19)
 
 Done: 6, 2, 1 (sum tree), parallel first parse, 4, 5, 7 (core redesign
-stage 2, 2026-12-25).
+stage 2, 2026-12-25), 9 (zoom in Source, gpui-kit 1.2, 2026-12-28).
 
 P3 measured 2026-12-19 (dev build, 8.5 MB, headless window: `window.input`
 of one character, median of 30, rendering not included): **~4.1 ms per
@@ -103,7 +103,8 @@ reads every byte for `*` and `_`), then MD034 (~5 ms).
   so neither the first switch to Source nor a resize freezes. Until it
   finishes, rows off screen are estimates (scrollbar not exact). 9 MB
   book (`Super Supportive.md`, 123k lines, release): ~103 s at ~20 % of
-  a core. Private memory: 108 MB in Preview, 147 MB in Source, flat
+  a core (with 1.1; gpui-kit 1.2 says monospaced text now wraps far
+  faster on Linux: to measure again). Private memory: 108 MB in Preview, 147 MB in Source, flat
   through the wrap (fix 8). The old freeze and 1.8 GB peak:
   `history/performance-fixes.md`.
 
@@ -114,25 +115,6 @@ Many images (2026-12-26, dev, 1.4 MB file, 256 images, scrolled through):
 (`app/src/memory.rs`: glibc kept freed decode buffers). On an integrated GPU
 its buffers come on top, in system memory: ~105 MB idle, 140-240 MB while
 scrolling images.
-
-### 9. A font size change in Source re-wraps every line at once [ ]
-
-2026-12-26, dev, 1.4 MB file (14,880 lines, 245k words), invisible window:
-each `Ctrl+=` / `Ctrl+-` in Source freezes ~3.2 s (Preview: 3-7 ms).
-gpui-kit's `TextWrapper::set_font` wraps the whole text in the frame; our
-#4920 made only width changes gradual
-([gpui-kit-upstream.md](gpui-kit-upstream.md)). No way round it from the
-app: turning soft wrap off and on wraps at once too.
-
-Fixed upstream by our #5230 (merged 2026-12-27), after 1.1.0. Tried here
-with a local patch: 14-20 ms per zoom step, no memory peak. To do: upgrade
-to the first gpui-kit release that has it, measure again, tick this.
-
-It also shapes everything in one frame: +300 MB of small blocks, freed
-right after but kept by glibc. Now given back by `malloc_trim` once memory
-has grown by 32 MB and settled, looked at every 5 s
-(`app/src/memory.rs`): private memory 58 -> 360 -> 60-108 MB. mimalloc
-gives it back by itself but starts at 194 MB instead of 51: not adopted.
 
 ### 8. Big-file memory: baseline and the Source uptick [ ]
 

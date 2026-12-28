@@ -2,12 +2,13 @@
 
 What we know about [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit)
 (our UI kit: `gpui-base` = editor engine, `gpui-component` = widgets,
-`gpui-kit` = facade). Checked 2026-12-21, at gpui-kit 1.1.0; we use 1.1.0.
+`gpui-kit` = facade). Checked 2026-12-28, at gpui-kit 1.2.0; we use 1.2.0.
 
 ## Releases
 
 Weekly, on Mondays (0.9.1 2026-11-09 ... 0.13.0 2026-12-07, 1.0.0
-2026-12-14, 1.1.0 2026-12-21). In the repo: `crates/base` = gpui-base, `crates/component` =
+2026-12-14, 1.1.0 2026-12-21,
+1.2.0 2026-12-28). In the repo: `crates/base` = gpui-base, `crates/component` =
 gpui-component, `crates/kit` = gpui-kit. The default engine is
 Zed's published `gpui` 0.3 crates (crates.io, `zed-industries/gpui`;
 earlier releases used the `gpui-pre` snapshot); `gpui-fast` is
@@ -43,8 +44,8 @@ first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 - **A font size change re-wrapped every line on the UI thread** (3.2 s
   per zoom step on 1.4 MB of prose, dev build): `TextWrapper::set_font`,
   left out of #4920 on purpose. Reported by us as #5224 (2026-12-26),
-  fixed by our #5230 (merged 2026-12-27, not in a release yet: 1.1.0
-  doesn't have it). The lines on screen wrap in the same frame, the rest
+  fixed by our #5230 (merged 2026-12-27, released in 1.2.0; we have it:
+  8-22 ms per step). The lines on screen wrap in the same frame, the rest
   under the per-frame budget, and the text at the top stays in place.
   Tried in mdi (dev, 1.4 MB): 14-20 ms per zoom step instead of ~3.2 s,
   measured before the last review fixes. Work notes:
@@ -67,8 +68,8 @@ first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
   layout makes a list skip rows. Same risk for a background re-wrap.
 - #4897, #4181 (open): proposals in the same editor files
   (`element.rs`, `state.rs`, `input.rs`); no merged code yet.
-- #4881 (open): a public `replace_ranges` (several ranges, one undo
-  step) is welcome as a PR. We could use it for Fix all.
+- #4881: `EditorState::replace_ranges` (several ranges, one undo step) is
+  in 1.2.0 (#4964). We could use it for Fix all.
 
 The full list of closed titles was saved during that check; search the
 tracker again rather than trusting this list.
