@@ -460,23 +460,19 @@ fn live_table_buttons(cx: &mut TestAppContext) {
     live.keys("ctrl-1");
     assert!(!click(&mut live, (0.7, 0.1), "add-row-1-0"));
 
-    // Where the table commands do nothing: in a quote, after a `-`.
-    let table = |first: &str, next: &str| format!("{first}| a |\n{next}|---|\n{next}| b |\n");
-    for (text, block, there) in [
-        (table("- x\n\n  ", "  "), 1, true),
-        (table("> ", "> "), 0, false),
-        (table("- ", "  "), 1, false),
+    // In an item, in a quote, on the line of a list marker.
+    for (first, next, button) in [
+        ("- x\n\n  ", "  ", "add-row-1-1"),
+        ("> ", "> ", "add-row-0-1"),
+        ("- ", "  ", "add-row-1-1"),
     ] {
+        let text = format!("{first}| a |\n{next}|---|\n{next}| b |\n");
         let mut live = LiveMode::new(&text, live.cx);
-        let button = if block == 1 {
-            "add-row-1-1"
-        } else {
-            "add-row-0-1"
-        };
-        assert_eq!(click(&mut live, (0.5, 0.8), button), there, "{text:?}");
-        if there {
-            assert!(live.typed("n").contains("  | b   |\n  | n|    |\n"));
-        }
+        assert!(click(&mut live, (0.5, 0.8), button), "{text:?}");
+        assert_eq!(
+            live.typed("n"),
+            format!("{first}| a   |\n{next}| --- |\n{next}| b   |\n{next}| n|    |\n")
+        );
     }
 }
 

@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_markdown::model::{Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table};
 use mdi_markdown::selection::{TextPos, selected_range};
-use mdi_markdown::{BlockRef, TextSource, Undrawn, commands::TableEdit};
+use mdi_markdown::{Undrawn, commands::TableEdit};
 
 use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
@@ -57,8 +57,8 @@ impl Render for MarkdownView {
                     .then(|| empty_lines(gap, lines, at, style.cursor, &painted, &this))
             }
         };
-        let source = self.live_source();
-        let over = self.over;
+        // Its places are those of the text shown.
+        let over = self.over.filter(|_| self.live_source().is_some());
         let no_block = (self.folds.rows() == 0).then(|| lines(0)).flatten();
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
@@ -98,10 +98,7 @@ impl Render for MarkdownView {
                 },
                 images: shown,
                 live,
-                over: over.filter(|o| o.block == ix).map(|o| o.cell).filter(|_| {
-                    let source = source.as_ref();
-                    source.is_some_and(|s| takes_rows(&block, &**s))
-                }),
+                over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
                 section: folds.is_open(ix),
             };
@@ -364,7 +361,7 @@ struct Texts<'a> {
     images: Vec<Shown>,
     /// With a cursor (Live mode).
     live: bool,
-    /// For a table that rows can be added to: the cell under the mouse.
+    /// For a table in Live mode: the cell under the mouse.
     over: Option<usize>,
     /// The text an input method is composing: underlined.
     composed: Option<(TextPos, TextPos)>,
@@ -1027,17 +1024,6 @@ fn table_element(table: &Table, t: &mut Texts) -> AnyElement {
         .border_color(p.border)
         .children(rows)
         .into_any_element()
-}
-
-/// Whether the table commands can change `block`: a table not in a quote,
-/// nor on the line of a list marker.
-fn takes_rows(block: &BlockRef, source: &dyn TextSource) -> bool {
-    let mut before = (0..block.range.start).rev().map_while(|i| source.byte(i));
-    matches!(block.kind, BlockKind::Table(_))
-        && block.quote == 0
-        && before
-            .find(|b| !matches!(b, b' ' | b'\t'))
-            .is_none_or(|b| b == b'\n')
 }
 
 /// A `+` outside the table: at the left of a row, on its lower border, or

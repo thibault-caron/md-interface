@@ -91,7 +91,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   four spaces in code. `|` typed in a cell is escaped; a cell its row does not have is added.
   With the mouse over a table, a `+` at the left of the row adds one below,
   and a `+` above the column adds one at its right (`Alt+T`, then an arrow, for
-  the other sides); not for a table in a quote or on a list marker's line.
+  the other sides).
   A rule and an image without a caption show their markup (`---`,
   `![](a.png)`) when the cursor is there, by an arrow, a click or `Backspace`
   after them; a selection that goes over one deletes it whole.
@@ -160,7 +160,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   an arrow adds a row or a column on that side of the cursor's cell;
   `Alt+T` then `Backspace` deletes the row, `Shift+Backspace` the column.
   Nothing goes above the header, and neither it nor the only column can be
-  deleted. Not for tables in block quotes. **Table of
+  deleted. Tables in quotes and list items too. **Table of
   contents:** `Alt+Shift+T` inserts a linked list of the headings between
   `<!-- toc -->` and `<!-- tocstop -->` at the cursor's line, or updates
   it where those markers already are (`<!-- omit from toc -->` on a heading
@@ -370,8 +370,7 @@ extension). From 2 characters.
 - **Markdown commands use one selection:** with several cursors, only the
   active one is used (`Enter` with several cursors is a plain line break).
   Not done yet: skipping list commands inside fenced code blocks,
-  re-aligning children when a number gets wider (`9.` -> `10.`), tables
-  inside quotes or list items, updating the TOC on save, and an "insert table" command (type a
+  re-aligning children when a number gets wider (`9.` -> `10.`), updating the TOC on save, and an "insert table" command (type a
   header row and `-|-`, then `Alt+Shift+F`). `Ctrl+Shift+[`/`]` need those keys on the
   layout (`Ctrl+{`/`}` are also bound).
 - **Lint limits:** no gutter marks, no problem list (on purpose: the

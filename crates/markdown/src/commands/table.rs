@@ -6,10 +6,10 @@
 //! on unescaped `|` (as GFM does, even inside code spans). CJK characters
 //! and emoji count as two columns, as in the lint (MD060). Rows get
 //! empty cells up to the header's count; extra cells are kept.
-//! An indented table (in a list item) keeps its indent; one in a block quote
-//! or on the line of a list marker is not handled yet.
+//! What its lines start with (`> `, the indent of a list item) stays; on the
+//! line of a list marker, the next rows are indented as its text.
 
-use crate::{lines, tables};
+use crate::{drawn_edit::markers, lines, tables};
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
@@ -127,29 +127,85 @@ struct Table {
     aligns: Vec<Align>,
     /// For each line: its start, and the byte ranges of its cells (trimmed).
     cells: Vec<(usize, Vec<Range<usize>>)>,
-    /// The spaces before the first row, for all.
+    /// What is before the first row (`> - `), and before the others (`>   `).
+    first: String,
     indent: String,
     /// The line break between rows: `\r\n` if the first row has one.
     eol: &'static str,
 }
 
+/// What a line starts with, before a table's row.
+struct Prefix {
+    len: usize,
+    quotes: usize,
+    /// A list marker or a footnote's label: nothing above goes on here.
+    item: bool,
+}
+
+impl Prefix {
+    fn of(line: &str) -> Prefix {
+        let mut prefix = Prefix {
+            len: line.len() - line.trim_start().len(),
+            quotes: 0,
+            item: false,
+        };
+        for marker in markers(line) {
+            match &line[marker.clone()] {
+                m if m.starts_with('>') => prefix.quotes += 1,
+                // Text of the cell: a heading or a task holds no table.
+                m if m.starts_with('#') || (m.starts_with('[') && !m.starts_with("[^")) => break,
+                // `- | -`: the row under the header.
+                _ if is_delimiters(&line[prefix.len..]) => break,
+                _ => prefix.item = true,
+            }
+            prefix.len = marker.end;
+        }
+        prefix
+    }
+}
+
+/// What starts the lines after the one that starts with `first`, in the same
+/// quotes and items.
+fn next_indent(first: &str) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for marker in markers(first) {
+        let text = &first[marker.clone()];
+        out.push_str(&first[at..marker.start]);
+        match text.as_bytes()[0] {
+            b'>' => out.push_str(text),
+            b'[' => out.push_str("    "),
+            // (A tab after it is as wide in the next lines, or wider.)
+            _ => out.extend(text.chars().map(|c| if c == '\t' { c } else { ' ' })),
+        }
+        at = marker.end;
+    }
+    out + &first[at..]
+}
+
 impl Table {
     fn find(text: &str, pos: usize) -> Option<Table> {
         let is_row = |line: &str| !line.trim().is_empty() && line.contains('|');
+        let prefix = |start: usize| Prefix::of(lines::at(text, start));
         let line = |start: usize| start..lines::end(text, start);
 
         let mut start = lines::start(text, pos);
         if !is_row(lines::at(text, start)) {
             return None;
         }
-        while let Some(prev) = lines::prev(text, start)
+        let quotes = prefix(start).quotes;
+        while !prefix(start).item
+            && let Some(prev) = lines::prev(text, start)
             && is_row(lines::at(text, prev))
+            && prefix(prev).quotes == quotes
         {
             start = prev;
         }
         let mut ranges = vec![line(start)];
         while let Some(next) = lines::next(text, ranges[ranges.len() - 1].start)
             && is_row(lines::at(text, next))
+            && prefix(next).quotes == quotes
+            && !prefix(next).item
         {
             ranges.push(line(next));
         }
@@ -162,7 +218,12 @@ impl Table {
 
         let cells: Vec<(usize, Vec<Range<usize>>)> = ranges
             .iter()
-            .map(|r| (r.start, split_cells(&text[r.clone()])))
+            .map(|r| {
+                let before = prefix(r.start).len;
+                let cells = split_cells(&text[r.start + before..r.end]).into_iter();
+                let cells = cells.map(|c| c.start + before..c.end + before);
+                (r.start, cells.collect())
+            })
             .collect();
         let rows: Vec<Vec<String>> = cells
             .iter()
@@ -176,8 +237,8 @@ impl Table {
         if rows[0].len() != aligns.len() {
             return None;
         }
-        let first = lines::at(text, start);
-        let indent = first[..first.len() - first.trim_start().len()].to_string();
+        let first = text[start..start + prefix(start).len].to_string();
+        let indent = next_indent(&first);
         // The cursor must be in the table (a later run of `|` lines that is
         // not a table, e.g. a paragraph after it, is not formatted).
         (pos <= end).then_some(Table {
@@ -185,6 +246,7 @@ impl Table {
             rows,
             aligns,
             cells,
+            first,
             indent,
             eol,
         })
@@ -199,8 +261,8 @@ impl Table {
             .unwrap_or(0);
         let (start, cells) = &self.cells[row];
         let rel = pos - start;
-        let line = &text[*start..];
-        let leading_pipe = line.trim_start().starts_with('|');
+        let line = lines::at(text, *start);
+        let leading_pipe = line[Prefix::of(line).len..].starts_with('|');
         let col = tables::pipes(&line[..rel])
             .count()
             .saturating_sub(leading_pipe as usize)
@@ -258,7 +320,7 @@ impl Table {
             if r > 0 {
                 out.push_str(self.eol);
             }
-            out.push_str(&self.indent);
+            out.push_str(if r == 0 { &self.first } else { &self.indent });
             out.push('|');
             for (c, &width) in widths.iter().enumerate() {
                 if c >= header_cols && c >= row.len() {
@@ -345,6 +407,12 @@ fn delimiter_row(cells: &[String]) -> Option<Vec<Align>> {
             })
         })
         .collect()
+}
+
+fn is_delimiters(row: &str) -> bool {
+    let cells = split_cells(row).into_iter();
+    let cells: Vec<String> = cells.map(|c| row[c].to_string()).collect();
+    row.contains('|') && delimiter_row(&cells).is_some()
 }
 
 fn delimiter(align: Option<&Align>, width: usize) -> String {
@@ -542,6 +610,86 @@ mod tests {
             format("- x\n\n  |a^|b|\n  |-|-|\n  |1|2|"),
             "- x\n\n  | a^   | b   |\n  | --- | --- |\n  | 1   | 2   |"
         );
+    }
+
+    #[test]
+    fn in_quotes_and_items() {
+        assert_eq!(
+            format("> |a|b|\n>|-|-|\n> |lo^ng|2|\n> x"),
+            "> | a    | b   |\n> | ---- | --- |\n> | lo^ng | 2   |\n> x"
+        );
+        assert_eq!(
+            format("- a | b\n- |a|b|\n  |-|-|\n  |1^|2|\n- c | d"),
+            "- a | b\n- | a   | b   |\n  | --- | --- |\n  | 1^   | 2   |\n- c | d"
+        );
+        assert_eq!(
+            tab("> 1. |a^|\n>    |-|"),
+            "> 1. | a   |\n>    | --- |\n>    | ^    |"
+        );
+        // A quote ends where its marks do; the cursor in them.
+        assert_eq!(
+            format("a | b\n>^ |c|\n> |-|\nd | e"),
+            "a | b\n> | ^c   |\n> | --- |\nd | e"
+        );
+        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        assert_eq!(
+            edit(TableEdit::ColumnLeft, "- > |a^|\n  > |-|\n  > |1|"),
+            "- > | ^    | a   |\n  > | --- | --- |\n  > |     | 1   |"
+        );
+    }
+
+    /// The command changes what the parser says is a table, and the cells
+    /// stay as they are.
+    #[test]
+    fn the_parser_agrees() {
+        use crate::{model::BlockKind, parse};
+        let cells = |text: &str| -> Option<Vec<String>> {
+            parse(text).blocks().find_map(|b| match &b.kind {
+                BlockKind::Table(_) => Some(b.texts().map(|t| t.text.to_string()).collect()),
+                _ => None,
+            })
+        };
+        let starts = [
+            "", "  ", "> ", ">", "> > ", "- ", "-   ", "-\t", "* ", "1. ", "10) ", "> - ", "- > ",
+            "- - ", "[^1]: ", "> [^1]: ",
+        ];
+        let tables = [
+            ["|a|b|", "|-|:-:|", "|`c`|d|"],
+            ["a | b", "--|--", "c | d"],
+            ["|a|b|", "|-|-|", "- c | d"],
+            ["|a|b|", "|-|-|", "1. c | d"],
+            ["|a|b|", "|-|-|", "> c | d"],
+            ["|a|b|", "|-|-|", "-c | d"],
+            ["a | b", "- | -", "c | d"],
+        ];
+        for start in starts {
+            for [head, delimiters, row] in tables {
+                let next = next_indent(start);
+                let text = format!("{start}{head}\n{next}{delimiters}\n{next}{row}\n");
+                let before = cells(&text).unwrap_or_else(|| panic!("no table: {text:?}"));
+                let at = text.find('a').unwrap();
+                let tx = format_table(&text, at..at).unwrap_or_else(|| panic!("{text:?}"));
+                let (span, new) = tx.compose(&text).unwrap();
+                let after = format!("{}{new}{}", &text[..span.start], &text[span.end..]);
+                assert_eq!(cells(&after), Some(before), "{text:?} -> {after:?}");
+                assert_eq!(
+                    parse(&after).block_count(),
+                    parse(&text).block_count(),
+                    "{after:?}"
+                );
+            }
+        }
+    }
+
+    /// Not an item, for the parser either.
+    #[test]
+    fn spaced_dashes() {
+        for start in ["", "> "] {
+            let text = format!("{start}a^ | b\n{start}- | -\n{start}c | d");
+            let head = format!("{start}| a^   | b   |\n{start}| --- | --- |\n");
+            assert_eq!(format(&text), format!("{head}{start}| c   | d   |"));
+            assert_eq!(crate::parse(&text).block_count(), 1);
+        }
     }
 
     #[test]
