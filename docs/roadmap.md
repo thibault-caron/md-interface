@@ -102,10 +102,9 @@
       text to the source.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
       a file's results folded, the selected text as the search.
-6. **Terminal panel:** one shell, at the bottom or on the right *(done:
+6. **Terminal panel:** shells in tabs, at the bottom or on the right *(done:
    [features.md](features.md#what-works))*, with what AI agents need: mouse,
-   `Shift+Enter`, asking before a running program is ended. Next: several
-   as tabs, links. If missed: two panels stacked on the right (the terminal
+   `Shift+Enter`, asking before a running program is ended. Next: links. If missed: two panels stacked on the right (the terminal
    hides the outline), "Move terminal" in a right-click menu.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** one view with the Preview: markup hidden unless the

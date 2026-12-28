@@ -10,9 +10,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 
 use crate::{
-    TerminalPanel,
     colors::{Palette, dim},
     shell::{Screen, Shell},
+    terminal::Terminal,
 };
 
 /// A frame ready to draw.
@@ -22,7 +22,7 @@ pub struct Frame {
     height: Pixels,
 }
 
-pub fn cells(panel: Entity<TerminalPanel>) -> Canvas<Option<Frame>> {
+pub fn cells(panel: Entity<Terminal>) -> Canvas<Option<Frame>> {
     let of_paint = panel.clone();
     canvas(
         move |bounds, window, cx| {

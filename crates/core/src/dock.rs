@@ -80,10 +80,14 @@ pub trait Panel: Render {
     fn move_action(&self) -> Option<Box<dyn Action>> {
         None
     }
-    /// The program running in it, which ends with the window: the user is
-    /// asked first.
-    fn running(&self) -> Option<String> {
+    /// What the dock's header shows next to its title, while it is shown.
+    fn header(&mut self, _cx: &mut Context<Self>) -> Option<AnyElement> {
         None
+    }
+    /// The programs running in it, which end with the window: the user is
+    /// asked first.
+    fn running(&self, _cx: &App) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -94,7 +98,8 @@ pub trait PanelHandle: 'static {
     fn icon(&self, cx: &App) -> IconName;
     fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle>;
-    fn running(&self, cx: &App) -> Option<String>;
+    fn header(&self, cx: &mut App) -> Option<AnyElement>;
+    fn running(&self, cx: &App) -> Vec<String>;
     fn side_width(&self, cx: &App) -> Option<(&'static str, f32)>;
     fn move_action(&self, cx: &App) -> Option<Box<dyn Action>>;
     fn view(&self) -> AnyView;
@@ -116,8 +121,11 @@ impl<T: Panel> PanelHandle for Entity<T> {
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         self.read(cx).keyboard_focus(cx)
     }
-    fn running(&self, cx: &App) -> Option<String> {
-        self.read(cx).running()
+    fn header(&self, cx: &mut App) -> Option<AnyElement> {
+        self.update(cx, |panel, cx| panel.header(cx))
+    }
+    fn running(&self, cx: &App) -> Vec<String> {
+        self.read(cx).running(cx)
     }
     fn side_width(&self, cx: &App) -> Option<(&'static str, f32)> {
         self.read(cx).side_width()
@@ -324,7 +332,7 @@ impl Dock {
 
     /// The programs running in its panels, shown or not.
     pub fn running(&self, cx: &App) -> Vec<String> {
-        self.panels.iter().filter_map(|p| p.running(cx)).collect()
+        self.panels.iter().flat_map(|p| p.running(cx)).collect()
     }
 
     /// Whether a panel not shown (any more) still has the keyboard.
@@ -423,6 +431,7 @@ impl Render for Dock {
             return div().id("dock-closed");
         }
 
+        let more = self.panels[self.active].header(cx);
         let theme = cx.theme();
         let (border_color, bg) = (theme.border, theme.background);
 
@@ -444,6 +453,7 @@ impl Render for Dock {
                         cx.notify();
                     }))
             }))
+            .children(more)
             .children(self.panels[self.active].move_action(cx).map(|action| {
                 let (icon, tooltip) = match self.position {
                     DockPosition::Bottom => (IconName::PanelRight, "Move to the right"),

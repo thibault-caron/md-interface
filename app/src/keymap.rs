@@ -220,6 +220,27 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("0", preview::ZoomFit, Some(VIEWER)),
         KeyBinding::new("ctrl-0", preview::ZoomFit, Some(VIEWER)),
         KeyBinding::new("1", preview::ZoomActualSize, Some(VIEWER)),
+        // Tabs, as in other terminals; `Ctrl+Tab` stays for the files.
+        #[cfg(feature = "terminal")]
+        KeyBinding::new("ctrl-shift-t", panel_terminal::NewTerminal, Some(TERMINAL)),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new(
+            "ctrl-shift-w",
+            panel_terminal::CloseTerminal,
+            Some(TERMINAL),
+        ),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new(
+            "ctrl-pagedown",
+            panel_terminal::NextTerminal,
+            Some(TERMINAL),
+        ),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new(
+            "ctrl-pageup",
+            panel_terminal::PreviousTerminal,
+            Some(TERMINAL),
+        ),
         #[cfg(feature = "terminal")]
         KeyBinding::new("ctrl-shift-c", panel_terminal::Copy, Some(TERMINAL)),
         #[cfg(feature = "terminal")]

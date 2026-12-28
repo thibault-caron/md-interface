@@ -9,7 +9,7 @@ use super::*;
 
 fn screen(window: WindowHandle<Root>, cx: &mut TestAppContext) -> String {
     let workspace = workspace(window, cx);
-    workspace.read_with(cx, |ws, cx| ws.terminal.read(cx).text())
+    workspace.read_with(cx, |ws, cx| ws.terminal.read(cx).text(cx))
 }
 
 /// The shell answers in its own time.
@@ -85,7 +85,7 @@ fn a_shell_in_the_folder(cx: &mut TestAppContext) {
     type_line(window, cx, "clear; exit");
     let end = Instant::now() + Duration::from_secs(10);
     let ended = |cx: &mut TestAppContext| {
-        workspace(window, cx).read_with(cx, |ws, cx| ws.terminal.read(cx).has_ended())
+        workspace(window, cx).read_with(cx, |ws, cx| ws.terminal.read(cx).has_ended(cx))
     };
     while !ended(cx) {
         assert!(Instant::now() < end, "{}", screen(window, cx));
@@ -113,14 +113,16 @@ fn keys_and_mouse_for_a_program(cx: &mut TestAppContext) {
     wait(window, cx, "^[[13;2u");
 
     let workspace = workspace(window, cx);
-    let at = workspace.read_with(cx, |ws, cx| ws.terminal.read(cx).cell_place(2, 1).unwrap());
+    let at = workspace.read_with(cx, |ws, cx| {
+        ws.terminal.read(cx).cell_place(2, 1, cx).unwrap()
+    });
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
     let none = Modifiers::none();
     vcx.simulate_mouse_down(at, MouseButton::Left, none);
     // In the same cell, then in the next one.
     vcx.simulate_mouse_move(at + point(px(1.), px(0.)), MouseButton::Left, none);
     let next = workspace.read_with(&vcx, |ws, cx| {
-        ws.terminal.read(cx).cell_place(3, 1).unwrap()
+        ws.terminal.read(cx).cell_place(3, 1, cx).unwrap()
     });
     vcx.simulate_mouse_move(next, MouseButton::Left, none);
     vcx.simulate_mouse_up(next, MouseButton::Left, none);
@@ -128,7 +130,9 @@ fn keys_and_mouse_for_a_program(cx: &mut TestAppContext) {
     wait(window, cx, "^[[<0;3;2M^[[<32;4;2M^[[<0;4;2m");
 
     // With `Shift`: selects, "ready" being the first line.
-    let word = workspace.read_with(cx, |ws, cx| ws.terminal.read(cx).cell_place(1, 0).unwrap());
+    let word = workspace.read_with(cx, |ws, cx| {
+        ws.terminal.read(cx).cell_place(1, 0, cx).unwrap()
+    });
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
     vcx.simulate_event(gpui_kit::MouseDownEvent {
         position: word,
@@ -267,4 +271,75 @@ fn moved_to_the_right(cx: &mut TestAppContext) {
     assert!(screen(first, cx).contains("55"));
     keys(first, cx, "ctrl-`");
     assert_eq!(right(first, cx), (false, false));
+}
+
+/// Several shells, one per tab, each going on while another is shown.
+#[gpui_kit::test]
+fn tabs(cx: &mut TestAppContext) {
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    let tabs = |cx: &mut TestAppContext| {
+        workspace(window, cx).read_with(cx, |ws, cx| ws.terminal.read(cx).tabs())
+    };
+    let wait_for =
+        |cx: &mut TestAppContext, what: &str, done: &dyn Fn(&mut TestAppContext) -> bool| {
+            let end = Instant::now() + Duration::from_secs(10);
+            while !done(cx) {
+                assert!(Instant::now() < end, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+                draw(window, cx);
+            }
+        };
+    let running = |cx: &mut TestAppContext| {
+        workspace(window, cx).read_with(cx, |ws, cx| ws.running(cx).len())
+    };
+    keys(window, cx, "ctrl-`");
+    type_line(
+        window,
+        cx,
+        r"sleep 0.2; printf '\033]0;agent\007'; echo $((40 + 2))",
+    );
+    keys(window, cx, "ctrl-shift-t");
+    assert_eq!(tabs(cx), (1, 2));
+    type_line(window, cx, "echo $((50 + 5)); cat");
+    wait(window, cx, "55");
+    assert!(!screen(window, cx).contains("42"));
+    // Named by its program while hidden.
+    wait_for(cx, "named", &|cx| {
+        workspace(window, cx).read_with(cx, |ws, cx| ws.terminal.read(cx).titles(cx)[0] == "agent")
+    });
+    keys(window, cx, "ctrl-pagedown");
+    assert_eq!(tabs(cx), (0, 2), "around the end");
+    wait(window, cx, "42");
+
+    // `cat` runs in the other: asks.
+    keys(window, cx, "ctrl-pageup");
+    wait_for(cx, "running", &|cx| running(cx) == 1);
+    keys(window, cx, "ctrl-shift-w");
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Cancel");
+    draw(window, cx);
+    assert_eq!(tabs(cx), (1, 2));
+    keys(window, cx, "ctrl-shift-w");
+    cx.simulate_prompt_answer("End");
+    draw(window, cx);
+    assert_eq!(tabs(cx), (0, 1));
+
+    // `exit` closes a tab; the keyboard goes to the other.
+    keys(window, cx, "ctrl-shift-t");
+    type_line(window, cx, "exit");
+    wait_for(cx, "closed", &|cx| tabs(cx) == (0, 1));
+    type_line(window, cx, "echo $((60 + 6))");
+    wait(window, cx, "66");
+
+    // The last one: the panel hides, and has a new one when it is back.
+    keys(window, cx, "ctrl-shift-w");
+    assert!(!shown(window, cx));
+    keys(window, cx, "z");
+    assert_eq!(active_text(window, cx).as_deref(), Some("zabc\n"));
+    keys(window, cx, "ctrl-`");
+    type_line(window, cx, "echo $((70 + 7))");
+    wait(window, cx, "77");
+    assert!(!screen(window, cx).contains("66"));
 }

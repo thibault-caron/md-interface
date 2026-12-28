@@ -1,486 +1,207 @@
-//! Terminal panel: the user's shell, in the project folder. `shell.rs` runs
-//! it, `keys.rs` and `mouse.rs` say what is sent, `paint.rs` draws the cells.
+//! Terminal panel: the user's shells, in the project folder, one per tab.
+//! `terminal.rs` is one of them: `shell.rs` runs it, `keys.rs` and `mouse.rs`
+//! say what is sent, `paint.rs` draws the cells.
 
 mod colors;
 mod keys;
 mod mouse;
 mod paint;
 mod shell;
+mod terminal;
 
-use std::{ops::Range, path::PathBuf};
+use std::path::PathBuf;
 
-use alacritty_terminal::{
-    event::Event,
-    grid::{Dimensions as _, Scroll},
-    index::{Column, Line, Point as Cell, Side},
-    selection::{Selection, SelectionType},
-    term::{ClipboardType, TermMode},
-};
-use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{
+    ActiveTheme as _, Selectable as _, Sizable as _,
+    button::{Button, ButtonVariants as _},
+};
 use gpui_kit::*;
 use mdi_core::Panel;
 
-use mouse::Mouse;
-use shell::{Screen, Shell};
+use terminal::{Changed, Terminal};
 
 pub const PANEL_ID: &str = "terminal";
 
-/// Set around the terminal: there, most keys go to the shell (keymap).
+/// Set around a terminal: there, most keys go to the shell (keymap).
 pub const KEY_CONTEXT: &str = "Terminal";
 
-actions!(terminal, [Copy, Paste]);
+actions!(
+    terminal,
+    [
+        Copy,
+        Paste,
+        /// In a new tab.
+        NewTerminal,
+        CloseTerminal,
+        NextTerminal,
+        PreviousTerminal
+    ]
+);
 
 pub struct TerminalPanel {
     folder: PathBuf,
-    focus: FocusHandle,
-    state: State,
-    /// Where the cells were drawn last, and the size of one.
-    grid: Option<(Bounds<Pixels>, Size<Pixels>)>,
-    /// Text being composed by an input method.
-    composed: String,
-    /// Part of a line scrolled, for touchpads.
-    scrolled: f32,
-    /// The program was told of this button, and the last cell (column, row)
-    /// it was told of.
-    pressed: Option<MouseButton>,
-    told: Option<(usize, usize)>,
+    /// Never empty.
+    tabs: Vec<Tab>,
+    active: usize,
+    /// A question is shown: no other meanwhile.
+    asking: bool,
 }
 
-enum State {
-    /// Starts once shown: the shell must know its size.
-    Waiting,
-    /// The task follows its events.
-    Running(Shell, #[expect(dead_code)] Task<()>),
-    /// Its last screen stays. `Enter` starts another.
-    Ended(Shell),
-    Failed(SharedString),
+struct Tab {
+    terminal: Entity<Terminal>,
+    _changed: Subscription,
 }
+
+/// The last tab was closed: the panel is to be hidden.
+pub struct AllClosed;
+
+impl EventEmitter<AllClosed> for TerminalPanel {}
 
 impl TerminalPanel {
-    pub fn new(folder: PathBuf, cx: &mut Context<Self>) -> Self {
-        Self {
+    pub fn new(folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
             folder,
-            focus: cx.focus_handle(),
-            state: State::Waiting,
-            grid: None,
-            composed: String::new(),
-            scrolled: 0.,
-            pressed: None,
-            told: None,
+            tabs: Vec::new(),
+            active: 0,
+            asking: false,
+        };
+        this.tabs.push(this.tab(window, cx));
+        this
+    }
+
+    fn tab(&self, window: &mut Window, cx: &mut Context<Self>) -> Tab {
+        let terminal = cx.new(|cx| Terminal::new(self.folder.clone(), cx));
+        let changed = cx.subscribe_in(&terminal, window, |this, terminal, event, window, cx| {
+            match event {
+                // `exit` closes its tab. The last one stays, to start another.
+                Changed::Ended if this.tabs.len() > 1 => {
+                    this.close(terminal.entity_id(), window, cx)
+                }
+                // The header shows it, even if the terminal is hidden.
+                Changed::Ended | Changed::Title => cx.notify(),
+            }
+        });
+        Tab {
+            terminal,
+            _changed: changed,
         }
     }
 
-    fn shell(&self) -> Option<&Shell> {
-        match &self.state {
-            State::Running(shell, _) | State::Ended(shell) => Some(shell),
-            State::Waiting | State::Failed(_) => None,
+    fn active(&self) -> &Entity<Terminal> {
+        &self.tabs[self.active].terminal
+    }
+
+    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.tab(window, cx);
+        self.tabs.insert(self.active + 1, tab);
+        self.show(self.active + 1, window, cx);
+    }
+
+    /// Shows this tab, with the keyboard.
+    fn show(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.active = ix;
+        let focus = self.active().read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// `by` tabs further, around the ends.
+    fn go(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.tabs.len() as isize;
+        let ix = (self.active as isize + by).rem_euclid(count);
+        self.show(ix as usize, window, cx);
+    }
+
+    /// Closes the tab, asking first if a program runs in it.
+    fn ask_and_close(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter().find(|t| t.terminal.entity_id() == id) else {
+            return;
+        };
+        let Some(program) = tab.terminal.read(cx).running() else {
+            return self.close(id, window, cx);
+        };
+        if self.asking {
+            return;
         }
+        self.asking = true;
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("{program} is still running in this terminal. End it?"),
+            Some("What it is doing will stop."),
+            &["End", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let end = answer.await == Ok(0);
+            this.update_in(cx, |this, window, cx| {
+                this.asking = false;
+                if end {
+                    this.close(id, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Closing the last one hides the panel, with a new one ready.
+    fn close(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let ended = |t: &Tab| t.terminal.entity_id() == id;
+        let Some(ix) = self.tabs.iter().position(ended) else {
+            return;
+        };
+        let focused = self.tabs[ix].terminal.read(cx).focus.is_focused(window);
+        self.tabs.remove(ix);
+        if self.tabs.is_empty() {
+            self.tabs.push(self.tab(window, cx));
+            self.active = 0;
+            if focused {
+                self.show(0, window, cx);
+            }
+            cx.emit(AllClosed);
+            cx.notify();
+            return;
+        }
+        if ix < self.active {
+            self.active -= 1;
+        }
+        self.active = self.active.min(self.tabs.len() - 1);
+        if focused {
+            self.show(self.active, window, cx);
+        }
+        cx.notify();
     }
 
     /// The text on screen, for the UI tests.
     #[doc(hidden)]
-    pub fn text(&self) -> String {
-        let Some(shell) = self.shell() else {
-            return String::new();
-        };
-        let term = shell.term.lock();
-        let end = Cell::new(term.bottommost_line(), term.last_column());
-        term.bounds_to_string(Cell::new(Line(0), Column(0)), end)
+    pub fn text(&self, cx: &App) -> String {
+        self.active().read(cx).text()
     }
 
     /// The middle of a cell, for the UI tests.
     #[doc(hidden)]
-    pub fn cell_place(&self, column: usize, row: usize) -> Option<Point<Pixels>> {
-        let (bounds, size) = self.grid?;
-        let at = |n: usize, one: Pixels| one * (n as f32 + 0.4);
-        Some(bounds.origin + point(at(column, size.width), at(row, size.height)))
+    pub fn cell_place(&self, column: usize, row: usize, cx: &App) -> Option<Point<Pixels>> {
+        self.active().read(cx).cell_place(column, row)
     }
 
     /// For the UI tests.
     #[doc(hidden)]
-    pub fn has_ended(&self) -> bool {
-        matches!(self.state, State::Ended(_))
+    pub fn has_ended(&self, cx: &App) -> bool {
+        self.active().read(cx).has_ended()
     }
 
-    /// Laid out with room for `screen`: starts the shell, or tells it.
-    fn fit(&mut self, screen: Screen, cx: &mut Context<Self>) {
-        match &mut self.state {
-            State::Running(shell, _) | State::Ended(shell) => shell.resize(screen),
-            // UI tests start no shell, but the one that asks for it.
-            State::Waiting => {
-                if let Some(app) = cx.try_global::<mdi_core::InApp>() {
-                    let program = app.shell.clone().map(|shell| (shell, Vec::new()));
-                    self.start(program, screen, cx);
-                }
-            }
-            State::Failed(_) => {}
-        }
+    /// The names of the tabs, for the UI tests.
+    #[doc(hidden)]
+    pub fn titles(&self, cx: &App) -> Vec<SharedString> {
+        let tabs = self.tabs.iter();
+        tabs.map(|t| t.terminal.read(cx).title()).collect()
     }
 
-    fn start(
-        &mut self,
-        program: Option<(String, Vec<String>)>,
-        screen: Screen,
-        cx: &mut Context<Self>,
-    ) {
-        let (shell, mut events) = match Shell::start(&self.folder, program, screen) {
-            Ok(started) => started,
-            Err(err) => {
-                let message = format!("The shell can't start: {err}. Enter: try again.");
-                self.state = State::Failed(message.into());
-                return cx.notify();
-            }
-        };
-        let task = cx.spawn(async move |this, cx| {
-            while let Some(event) = events.next().await {
-                // All those there: one redraw.
-                let mut all = vec![event];
-                all.extend(std::iter::from_fn(|| events.try_recv().ok()));
-                let running = this.update(cx, |this, cx| {
-                    cx.notify();
-                    all.into_iter().all(|event| this.event(event, cx))
-                });
-                if !running.unwrap_or(false) {
-                    return;
-                }
-            }
-        });
-        self.state = State::Running(shell, task);
-    }
-
-    /// False once the shell has ended.
-    fn event(&mut self, event: Event, cx: &mut Context<Self>) -> bool {
-        let State::Running(shell, _) = &self.state else {
-            return false;
-        };
-        match event {
-            Event::PtyWrite(text) => shell.write(text.into_bytes()),
-            Event::ColorRequest(ix, reply) => {
-                let color = colors::Palette::new(cx).index(ix, shell.term.lock().colors());
-                shell.write(reply(colors::rgb_of(color)).into_bytes());
-            }
-            Event::TextAreaSizeRequest(reply) => {
-                shell.write(reply(shell.screen.into()).into_bytes());
-            }
-            Event::ClipboardStore(ClipboardType::Clipboard, text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-            }
-            Event::ChildExit(_) | Event::Exit => {
-                if let State::Running(shell, _) = std::mem::replace(&mut self.state, State::Waiting)
-                {
-                    self.state = State::Ended(shell);
-                }
-                return false;
-            }
-            _ => {}
-        }
-        true
-    }
-
-    /// Sends what the user typed, showing the end of the text.
-    fn send(&mut self, text: String, cx: &mut Context<Self>) {
-        if let State::Running(shell, _) = &self.state {
-            let mut term = shell.term.lock();
-            term.selection = None;
-            term.scroll_display(Scroll::Bottom);
-            drop(term);
-            shell.write(text.into_bytes());
-            cx.notify();
-        }
-    }
-
-    fn mode(&self) -> TermMode {
-        self.shell()
-            .map_or(TermMode::NONE, |shell| *shell.term.lock().mode())
-    }
-
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let key = &event.keystroke;
-        if !matches!(self.state, State::Running(..)) {
-            if key.key == "enter" {
-                // Once laid out.
-                self.state = State::Waiting;
-                cx.stop_propagation();
-                cx.notify();
-            }
-            return;
-        }
-        let mode = self.mode();
-        if key.modifiers.shift && !mode.contains(TermMode::ALT_SCREEN) {
-            let scroll = match key.key.as_str() {
-                "pageup" => Some(Scroll::PageUp),
-                "pagedown" => Some(Scroll::PageDown),
-                "home" => Some(Scroll::Top),
-                "end" => Some(Scroll::Bottom),
-                _ => None,
-            };
-            if let Some(scroll) = scroll {
-                cx.stop_propagation();
-                return self.scroll(scroll, cx);
-            }
-        }
-        if let Some(sent) = keys::bytes(key, mode) {
-            cx.stop_propagation();
-            self.send(sent, cx);
-        }
-    }
-
-    fn scroll(&mut self, scroll: Scroll, cx: &mut Context<Self>) {
-        if let Some(shell) = self.shell() {
-            shell.term.lock().scroll_display(scroll);
-            cx.notify();
-        }
-    }
-
-    fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, cell)) = self.grid else { return };
-        self.scrolled += event.delta.pixel_delta(cell.height).y / cell.height;
-        let lines = self.scrolled.trunc();
-        self.scrolled -= lines;
-        let lines = lines as i32;
-        if lines == 0 {
-            return;
-        }
-        let wheel = match lines > 0 {
-            true => Mouse::WheelUp,
-            false => Mouse::WheelDown,
-        };
-        if self.tell(wheel, event.position, event.modifiers) {
-            for _ in 1..lines.unsigned_abs() {
-                self.tell(wheel, event.position, event.modifiers);
-            }
-            return;
-        }
-        // Full-screen programs (`less`, an editor) have no history: arrows.
-        let mode = self.mode();
-        if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
-            let arrow = match (lines > 0, mode.contains(TermMode::APP_CURSOR)) {
-                (true, true) => "\x1bOA",
-                (true, false) => "\x1b[A",
-                (false, true) => "\x1bOB",
-                (false, false) => "\x1b[B",
-            };
-            return self.send(arrow.repeat(lines.unsigned_abs() as usize), cx);
-        }
-        self.scroll(Scroll::Delta(lines), cx);
-    }
-
-    /// The cell at `position`, or the nearest one, and the half of it.
-    fn cell_at(&self, position: Point<Pixels>) -> Option<(Cell, Side)> {
-        let (bounds, size) = self.grid?;
-        let term = self.shell()?.term.lock();
-        let at = position - bounds.origin;
-        let (x, y) = ((at.x / size.width).max(0.), (at.y / size.height).max(0.));
-        let line = (y as usize).min(term.screen_lines() - 1);
-        let line = Line(line as i32 - term.grid().display_offset() as i32);
-        let (column, side) = match x as usize {
-            column if column >= term.columns() => (term.last_column(), Side::Right),
-            column if x.fract() < 0.5 => (Column(column), Side::Left),
-            column => (Column(column), Side::Right),
-        };
-        Some((Cell::new(line, column), side))
-    }
-
-    /// Tells the program of the mouse, if it asks for it; not with `Shift`,
-    /// which selects as usual.
-    fn tell(&mut self, mouse: Mouse, position: Point<Pixels>, mods: Modifiers) -> bool {
-        let State::Running(shell, _) = &self.state else {
-            return false;
-        };
-        let mode = self.mode();
-        // A button it knows of: it must hear of the release.
-        if mods.shift && self.pressed.is_none() || !mode.intersects(TermMode::MOUSE_MODE) {
-            return false;
-        }
-        let Some((cell, _)) = self.cell_at(position) else {
-            return false;
-        };
-        let offset = shell.term.lock().grid().display_offset() as i32;
-        let at = (cell.column.0, (cell.line.0 + offset).max(0) as usize);
-        let moves = matches!(mouse, Mouse::Move(_));
-        if !(moves && self.told == Some(at))
-            && let Some(bytes) = mouse::bytes(mouse, at, mods, mode)
-        {
-            shell.write(bytes);
-        }
-        self.told = Some(at);
-        match mouse {
-            Mouse::Press(button) => self.pressed = Some(button),
-            Mouse::Release(_) => self.pressed = None,
-            _ => {}
-        }
-        true
-    }
-
-    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
-        if self.tell(Mouse::Press(event.button), event.position, event.modifiers) {
-            return;
-        }
-        #[cfg(target_os = "linux")]
-        if event.button == MouseButton::Middle {
-            let item = cx.read_from_primary();
-            return self.paste_item(item, cx);
-        }
-        if event.button != MouseButton::Left {
-            return;
-        }
-        let kind = match event.click_count {
-            1 => SelectionType::Simple,
-            2 => SelectionType::Semantic,
-            _ => SelectionType::Lines,
-        };
-        if let Some((cell, side)) = self.cell_at(event.position)
-            && let Some(shell) = self.shell()
-        {
-            shell.term.lock().selection = Some(Selection::new(kind, cell, side));
-            cx.notify();
-        }
-    }
-
-    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let mouse = Mouse::Move(event.pressed_button);
-        // Selecting began: it goes on.
-        let selecting = event.pressed_button.is_some() && self.pressed.is_none();
-        if !selecting && self.tell(mouse, event.position, event.modifiers) {
-            return;
-        }
-        if event.pressed_button == Some(MouseButton::Left)
-            && let Some((cell, side)) = self.cell_at(event.position)
-            && let Some(shell) = self.shell()
-            && let Some(selection) = &mut shell.term.lock().selection
-        {
-            selection.update(cell, side);
-            cx.notify();
-        }
-    }
-
-    fn selected(&self) -> Option<String> {
-        let text = self.shell()?.term.lock().selection_to_string()?;
-        (!text.is_empty()).then_some(text)
-    }
-
-    /// The text selected can be pasted with the middle button, as in other
-    /// Linux terminals.
-    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, _cx: &mut Context<Self>) {
-        if self.pressed == Some(event.button) {
-            let release = Mouse::Release(event.button);
-            self.tell(release, event.position, event.modifiers);
-            self.pressed = None;
-            return;
-        }
-        #[cfg(target_os = "linux")]
-        if event.button == MouseButton::Left
-            && let Some(text) = self.selected()
-        {
-            _cx.write_to_primary(ClipboardItem::new_string(text));
-        }
-    }
-
-    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = self.selected() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
-    }
-
-    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        let item = cx.read_from_clipboard();
-        self.paste_item(item, cx);
-    }
-
-    fn paste_item(&mut self, item: Option<ClipboardItem>, cx: &mut Context<Self>) {
-        if let Some(text) = item.and_then(|item| item.text()) {
-            let text = keys::pasted(&text, self.mode());
-            self.send(text, cx);
-        }
-    }
-}
-
-/// The text typed. The shell has the text: none is told here.
-impl EntityInputHandler for TerminalPanel {
-    fn text_for_range(
-        &mut self,
-        _: Range<usize>,
-        _: &mut Option<Range<usize>>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<String> {
-        None
-    }
-
-    fn selected_text_range(
-        &mut self,
-        _: bool,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
-        Some(UTF16Selection {
-            range: 0..0,
-            reversed: false,
-        })
-    }
-
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        let len = self.composed.encode_utf16().count();
-        (len > 0).then_some(0..len)
-    }
-
-    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.composed.clear();
-        cx.notify();
-    }
-
-    fn replace_text_in_range(
-        &mut self,
-        _: Option<Range<usize>>,
-        text: &str,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.composed.clear();
-        self.send(text.to_string(), cx);
-        cx.notify();
-    }
-
-    fn replace_and_mark_text_in_range(
-        &mut self,
-        _: Option<Range<usize>>,
-        text: &str,
-        _: Option<Range<usize>>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.composed = text.to_string();
-        cx.notify();
-    }
-
-    /// Where the input method shows its choices: at the cursor.
-    fn bounds_for_range(
-        &mut self,
-        _: Range<usize>,
-        _: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
-        let (bounds, size) = self.grid?;
-        let term = self.shell()?.term.lock();
-        let cursor = term.grid().cursor.point;
-        let at = point(
-            size.width * cursor.column.0 as f32,
-            size.height * cursor.line.0 as f32,
-        );
-        Some(Bounds::new(bounds.origin + at, size))
-    }
-
-    fn character_index_for_point(
-        &mut self,
-        _: Point<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<usize> {
-        None
+    /// The tab shown and how many there are, for the UI tests.
+    #[doc(hidden)]
+    pub fn tabs(&self) -> (usize, usize) {
+        (self.active, self.tabs.len())
     }
 }
 
@@ -497,8 +218,8 @@ impl Panel for TerminalPanel {
     fn toggle_action(&self) -> Box<dyn Action> {
         Box::new(mdi_core::actions::ToggleTerminal)
     }
-    fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
-        Some(self.focus.clone())
+    fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.active().read(cx).focus.clone())
     }
     /// About 80 columns, for programs that count on them.
     fn side_width(&self) -> Option<(&'static str, f32)> {
@@ -507,46 +228,94 @@ impl Panel for TerminalPanel {
     fn move_action(&self) -> Option<Box<dyn Action>> {
         Some(Box::new(mdi_core::actions::MoveTerminal))
     }
-    fn running(&self) -> Option<String> {
-        match &self.state {
-            State::Running(shell, _) => shell.running(),
-            _ => None,
-        }
+    fn running(&self, cx: &App) -> Vec<String> {
+        let tabs = self.tabs.iter();
+        tabs.filter_map(|t| t.terminal.read(cx).running()).collect()
+    }
+
+    /// The tabs, if there are several, and a button for a new one.
+    fn header(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let several = self.tabs.len() > 1;
+        let tabs = self.tabs.iter().enumerate().filter(|_| several);
+        let tabs = tabs.map(|(ix, tab)| {
+            let id = tab.terminal.entity_id();
+            let title = tab.terminal.read(cx).title();
+            let close = Button::new(("close-terminal", id))
+                .ghost()
+                .xsmall()
+                .label("×")
+                .tooltip("Close")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    // Not a click on the tab.
+                    cx.stop_propagation();
+                    this.ask_and_close(id, window, cx)
+                }));
+            let show = Button::new(("terminal", id))
+                .ghost()
+                .xsmall()
+                .selected(ix == self.active)
+                .tooltip(title.clone())
+                .child(div().max_w(px(160.)).truncate().child(title))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let ix = this.tabs.iter().position(|t| t.terminal.entity_id() == id);
+                    if let Some(ix) = ix {
+                        this.show(ix, window, cx);
+                    }
+                }));
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .child(show)
+                .child(close)
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, window, cx| this.ask_and_close(id, window, cx)),
+                )
+        });
+        let tabs: Vec<_> = tabs.collect();
+        let new = Button::new("new-terminal")
+            .ghost()
+            .xsmall()
+            .label("+")
+            .tooltip_with_action("New terminal", &NewTerminal, Some(KEY_CONTEXT))
+            .on_click(cx.listener(|this, _, window, cx| this.open(window, cx)));
+        let row = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_1()
+            .pl_1()
+            .border_l_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .id("terminal-tabs")
+                    .flex()
+                    .min_w_0()
+                    .gap_1()
+                    .overflow_x_scroll()
+                    .children(tabs),
+            )
+            .child(new);
+        Some(row.into_any_element())
     }
 }
 
 impl Render for TerminalPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let message = match &self.state {
-            State::Ended(_) => Some("The shell has ended. Enter: start another.".into()),
-            State::Failed(message) => Some(message.clone()),
-            State::Waiting | State::Running(..) => None,
-        };
-        let muted = cx.theme().muted_foreground;
-        let root = div()
-            .id("terminal")
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus)
+        div()
             .size_full()
-            .flex()
-            .flex_col()
-            .px_2()
-            .pt_1()
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::paste))
-            .on_key_down(cx.listener(Self::key_down))
-            .on_scroll(cx.listener(Self::wheel))
-            .on_mouse_move(cx.listener(Self::mouse_move));
-        let buttons = [MouseButton::Left, MouseButton::Middle, MouseButton::Right];
-        let root = buttons.into_iter().fold(root, |root, button| {
-            root.on_mouse_down(button, cx.listener(Self::mouse_down))
-                .on_mouse_up(button, cx.listener(Self::mouse_up))
-                .on_mouse_up_out(button, cx.listener(Self::mouse_up))
-        });
-        root.child(paint::cells(cx.entity()).flex_1().min_h_0().cursor_text())
-            .children(message.map(|m: SharedString| {
-                let row = div().flex_shrink_0().py_1().text_sm();
-                row.text_color(muted).child(m)
+            .on_action(cx.listener(|this, _: &NewTerminal, window, cx| this.open(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTerminal, window, cx| {
+                let id = this.active().entity_id();
+                this.ask_and_close(id, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &NextTerminal, window, cx| this.go(1, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &PreviousTerminal, window, cx| this.go(-1, window, cx)),
+            )
+            .child(self.active().clone())
     }
 }

@@ -100,8 +100,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   to select instead) and the kitty keyboard protocol, which tells
   `Shift+Enter` from `Enter`; for others the two are the same. Closing the
   window, quitting or changing folder asks first if a program is running
-  (not on Windows, nor for one put in the background with `&`). Not yet:
-  several terminals, links. Its place is remembered, for all folders (windows
+  (not on Windows, nor for one put in the background with `&`). Several
+  shells, one per tab in the panel's header: `Ctrl+Shift+T` or `+` opens one,
+  `Ctrl+PageDown`/`PageUp` go through them, `Ctrl+Shift+W`, a middle click or
+  `exit` closes one (asking first if a program runs in it); closing the last
+  hides the panel. A tab takes the name its program gives it. Tabs are not
+  reopened with the app. Not yet: links. Its place is remembered, for all folders (windows
   already open keep theirs). On the right it has a width of its own, 760 px
   (about 80 columns) until resized, at most 60% of the window, and hides the
   outline while shown.

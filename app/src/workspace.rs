@@ -149,10 +149,22 @@ impl Workspace {
             right.update(cx, |dock, cx| dock.add_panel(Box::new(git), cx));
         }
         #[cfg(feature = "terminal")]
-        let terminal = cx.new(|cx| panel_terminal::TerminalPanel::new(root.clone(), cx));
+        let terminal = cx.new(|cx| panel_terminal::TerminalPanel::new(root.clone(), window, cx));
         #[cfg(feature = "terminal")]
         {
             let terminal = terminal.clone();
+            subscriptions.push(cx.subscribe(
+                &terminal,
+                |this, _, _: &panel_terminal::AllClosed, cx| {
+                    for dock in [&this.right, &this.bottom] {
+                        dock.update(cx, |dock, cx| {
+                            if dock.is_panel_visible(panel_terminal::PANEL_ID, cx) {
+                                dock.toggle(cx);
+                            }
+                        });
+                    }
+                },
+            ));
             let dock = match UiState::terminal_on_the_right(cx) {
                 true => &right,
                 false => &bottom,

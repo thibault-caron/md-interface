@@ -34,8 +34,8 @@ Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)); its few limits: [features.md](features.md).
 Background load and save, and the check for files changed on disk, done
 ([editor.md](editor.md)). Sessions, several windows, a single instance and
-file watching done; a terminal too, bottom or
-right; next, several as tabs ([roadmap.md](roadmap.md)). Git panel, speech
+file watching done; a terminal too, in
+tabs; next, its links ([roadmap.md](roadmap.md)). Git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors, folder search and replace: done ([features.md](features.md)).
