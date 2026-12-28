@@ -13,6 +13,9 @@ use serde_json::{Value, json};
 
 use crate::{UiState, ViewMode};
 
+/// Sessions kept: those of the folders used last.
+const MAX_SESSIONS: usize = 100;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Session {
     pub tabs: Vec<TabState>,
@@ -88,11 +91,41 @@ fn file_of(folder: &Path, cx: &App) -> Option<PathBuf> {
 }
 
 fn write(path: &Path, folder: &Path, session: &Session) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let new = !path.exists();
     let text = format!("{:#}\n", to_json(folder, session));
-    crate::write_atomic(path, text.as_bytes()).map(drop)
+    crate::write_atomic(path, text.as_bytes())?;
+    if new {
+        drop_oldest(dir, MAX_SESSIONS)?;
+    }
+    Ok(())
+}
+
+/// Leaves the `keep` sessions saved last. Touches no file but sessions.
+fn drop_oldest(dir: &Path, keep: usize) -> io::Result<()> {
+    let mut sessions = Vec::new();
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        if let Ok(meta) = entry.metadata()
+            && meta.is_file()
+            && is_session(&entry.file_name().to_string_lossy())
+        {
+            sessions.push((meta.modified()?, entry.path()));
+        }
+    }
+    sessions.sort_unstable_by(|a, b| b.cmp(a));
+    for (_, path) in sessions.iter().skip(keep) {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// Whether a file has a name that [`file_of`] gives.
+fn is_session(name: &str) -> bool {
+    let hash = name
+        .strip_suffix(".json")
+        .and_then(|name| name.rsplit_once('-'));
+    hash.is_some_and(|(_, hash)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 fn read(path: &Path, folder: &Path) -> Option<Session> {
@@ -206,6 +239,30 @@ mod tests {
         assert_eq!(read(&path, Path::new("/other")), None, "same hash");
         std::fs::write(&path, "[ not ours").unwrap();
         assert_eq!(read(&path, folder), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_last_sessions_are_kept() {
+        let dir = std::env::temp_dir().join(format!("mdi-sessions-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
+        // The higher the number, the older.
+        let name = |n: u64| format!("a-b-{n:016x}.json");
+        let make = |name: &str, age: u64| {
+            let file = std::fs::File::create(dir.join(name)).unwrap();
+            let time = old - std::time::Duration::from_secs(age);
+            file.set_modified(time).unwrap();
+        };
+        for n in 0..MAX_SESSIONS as u64 {
+            make(&name(n), n);
+        }
+        make("notes.json", 5000);
+        write(&dir.join(name(500)), Path::new("/notes"), &session()).unwrap();
+        let left = |name: &str| dir.join(name).exists();
+        assert!(left(&name(500)) && left(&name(0)) && left(&name(98)));
+        assert!(!left(&name(99)), "the oldest");
+        assert!(left("notes.json"), "not ours");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

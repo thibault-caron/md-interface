@@ -70,6 +70,8 @@ impl Workspace {
     pub(crate) fn save_session(&mut self, cx: &App) {
         self.keeper.save = None;
         self.session(cx).save(&self.keeper.folder, cx)();
+        // The last one closed, not opened, is the one to open again.
+        UiState::save_recent(&self.keeper.folder, true, cx)();
     }
 
     fn session(&self, cx: &App) -> Session {

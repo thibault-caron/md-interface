@@ -57,11 +57,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
   shown, each one's view mode, lock, cursor and scroll (by block in the
   Preview and Live), and which panels are open. `mdi` alone opens the last
-  folder, `mdi .` the current one; `mdi <file>` adds the file to its
+  folder closed, `mdi .` the current one; `mdi <file>` adds the file to its
   folder's tabs. Files gone since are left out. Saved a second after a tab
   or panel changes; places in the files only when quitting. Not kept: unsaved
   text, undo, folders expanded in the tree, closed sections, the window's
-  size. Every tab is read when the folder opens. Two windows on one folder:
+  size. The sessions of the 100 folders used last are kept. Every tab is read when the folder opens. Two windows on one folder:
   the last to quit wins.
 - **Changing folder:** `Ctrl+O` asks for a folder and opens it in the window,
   as it was left; `Ctrl+R` lists the last 20 opened (typing filters by name

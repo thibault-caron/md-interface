@@ -238,6 +238,18 @@ fn open_another_folder(cx: &mut TestAppContext) {
     assert!(cx.has_pending_prompt());
 }
 
+/// The folder closed last is the one opened again.
+#[gpui_kit::test]
+fn the_last_folder_closed(cx: &mut TestAppContext) {
+    let [a, b] = ["a.txt", "b.txt"].map(|name| TempFile::named(name, "abc\n"));
+    let first = window(cx, &a, true);
+    window(cx, &b, true);
+    let last = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<UiState>().last_folder());
+    assert_eq!(last(cx).as_deref(), b.0.parent());
+    save(first, cx);
+    assert_eq!(last(cx).as_deref(), a.0.parent());
+}
+
 /// A recent folder that is gone: nothing changes, and it is forgotten.
 #[gpui_kit::test]
 fn a_recent_folder_is_gone(cx: &mut TestAppContext) {
