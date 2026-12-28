@@ -1,5 +1,5 @@
-//! What the app remembers by itself between launches (today: the dock
-//! sizes), in `state.json` next to the settings file, which stays the
+//! What the app remembers by itself between launches (the dock sizes, the
+//! last folder; each folder's tabs are in `session.rs`), in `state.json` next to the settings file, which stays the
 //! user's own. Not found, unreadable or read-only: the defaults.
 
 use std::path::{Path, PathBuf};
@@ -16,6 +16,8 @@ pub struct UiState {
 }
 
 impl Global for UiState {}
+
+const LAST_FOLDER: &str = "last_folder";
 
 fn key(dock: DockPosition) -> &'static str {
     match dock {
@@ -34,6 +36,30 @@ impl UiState {
     /// Kept in the file `path`.
     pub fn at(path: PathBuf) -> Self {
         Self { path }
+    }
+
+    pub(crate) fn sessions_dir(&self) -> PathBuf {
+        self.path.with_file_name("sessions")
+    }
+
+    /// The last folder opened, if it still exists.
+    pub fn last_folder(&self) -> Option<PathBuf> {
+        let folder = PathBuf::from(read(&self.path).get(LAST_FOLDER)?.as_str()?);
+        folder.is_dir().then_some(folder)
+    }
+
+    /// What remembers `folder` as the last one opened: to call off the UI
+    /// thread.
+    pub fn save_last_folder(folder: &Path, cx: &App) -> impl FnOnce() + Send + use<> {
+        let path = cx.try_global::<Self>().map(|s| s.path.clone());
+        let folder = folder.to_str().map(Value::from);
+        move || {
+            if let (Some(path), Some(folder)) = (path, folder)
+                && let Err(err) = set(&path, LAST_FOLDER, Some(folder))
+            {
+                eprintln!("{}: {err}", path.display());
+            }
+        }
     }
 
     /// The size the user gave this dock, in px.
@@ -68,15 +94,19 @@ fn size(path: &Path, dock: DockPosition) -> Option<f32> {
     Some(read(path).get(key(dock))?.as_f64()? as f32)
 }
 
-/// Changes only this size in the file: another window may have saved others
-/// since.
 fn set_size(path: &Path, dock: DockPosition, size: Option<f32>) -> std::io::Result<()> {
+    set(path, key(dock), size.map(|size| size.round().into()))
+}
+
+/// Changes only this value in the file: another window may have saved others
+/// since.
+fn set(path: &Path, key: &str, value: Option<Value>) -> std::io::Result<()> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _guard = ONE_AT_A_TIME.lock();
     let mut values = read(path);
-    match size {
-        Some(size) => values.insert(key(dock).into(), size.round().into()),
-        None => values.remove(key(dock)),
+    match value {
+        Some(value) => values.insert(key.into(), value),
+        None => values.remove(key),
     };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -103,6 +133,18 @@ mod tests {
         assert_eq!(size(&path, Left), Some(300.));
         assert_eq!(size(&path, Right), Some(200.));
         assert_eq!(size(&path, Bottom), None);
+        let state = UiState::at(path.clone());
+        assert_eq!(state.last_folder(), None);
+        set(&path, LAST_FOLDER, dir.to_str().map(Value::from)).unwrap();
+        assert_eq!(state.last_folder(), Some(dir.clone()));
+        assert_eq!(size(&path, Left), Some(300.));
+        set(
+            &path,
+            LAST_FOLDER,
+            dir.join("gone").to_str().map(Value::from),
+        )
+        .unwrap();
+        assert_eq!(state.last_folder(), None);
         std::fs::write(&path, "[ not ours").unwrap();
         assert_eq!(size(&path, Left), None);
         std::fs::remove_dir_all(&dir).unwrap();

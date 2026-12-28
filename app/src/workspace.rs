@@ -15,12 +15,13 @@ use crate::help::{Dismissed, HelpPalette};
 pub struct Workspace {
     focus: FocusHandle,
     pub(crate) main: Entity<MainArea>,
-    left: Entity<Dock>,
+    pub(crate) left: Entity<Dock>,
     pub(crate) right: Entity<Dock>,
     pub(crate) bottom: Entity<Dock>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
     help: Option<(Entity<HelpPalette>, Subscription)>,
+    pub(crate) keeper: crate::session::Keeper,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -35,11 +36,21 @@ impl Workspace {
         let left = cx.new(|cx| Dock::new(DockPosition::Left, cx));
         let right = cx.new(|cx| Dock::new(DockPosition::Right, cx));
         let bottom = cx.new(|cx| Dock::new(DockPosition::Bottom, cx));
+        let keeper = crate::session::Keeper::new(root.clone(), cx);
         // The status bar shows which panels are open.
+        let dock_changed = |this: &mut Self, _: Entity<Dock>, cx: &mut Context<Self>| {
+            this.session_changed(cx);
+            cx.notify();
+        };
         let mut subscriptions = vec![
-            cx.observe(&left, |_, _, cx| cx.notify()),
-            cx.observe(&right, |_, _, cx| cx.notify()),
-            cx.observe(&bottom, |_, _, cx| cx.notify()),
+            cx.observe(&left, dock_changed),
+            cx.observe(&right, dock_changed),
+            cx.observe(&bottom, dock_changed),
+            cx.observe(&main, |this, _, cx| this.session_changed(cx)),
+            cx.on_app_quit(|this, cx| {
+                this.save_session(cx);
+                async {}
+            }),
         ];
 
         // Each panel is optional at compile time (see app/Cargo.toml features).
@@ -140,6 +151,14 @@ impl Workspace {
         // Before opening the file, which focuses its view.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        if let Some(session) = keeper.restored() {
+            for (dock, state) in [&left, &right, &bottom].into_iter().zip(&session.docks) {
+                dock.update(cx, |dock, cx| dock.restore(state, cx));
+            }
+            main.update(cx, |main, cx| {
+                main.restore(session.tabs, session.active, window, cx)
+            });
+        }
         if let Some(file) = file {
             main.update(cx, |main, cx| main.open(file, window, cx));
         }
@@ -171,6 +190,7 @@ impl Workspace {
             #[cfg(feature = "search")]
             search,
             help: None,
+            keeper,
             _subscriptions: subscriptions,
         }
     }

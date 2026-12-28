@@ -2,7 +2,7 @@
 //! window. The tab shows at once, empty; it takes a `TabItem` (which needs
 //! the text) only once the file is read.
 
-use mdi_core::LoadedFile;
+use mdi_core::{LoadedFile, TabState};
 
 use super::*;
 
@@ -11,7 +11,7 @@ const SLOW: Duration = Duration::from_millis(200);
 
 /// A file being read, shown as a tab. Dropping it forgets the file.
 pub(crate) struct Loading {
-    id: usize,
+    pub(crate) id: usize,
     path: PathBuf,
     /// Where to go once it is read.
     place: Option<Place>,
@@ -28,6 +28,20 @@ impl Loading {
         name.to_string_lossy().into_owned()
     }
 
+    /// For a session saved before it is read.
+    pub(crate) fn state(&self) -> TabState {
+        match &self.place {
+            Some(Place::Restored(state)) => state.clone(),
+            _ => TabState {
+                path: self.path.clone(),
+                mode: None,
+                locked: false,
+                selection: 0..0,
+                top: 0,
+            },
+        }
+    }
+
     pub(crate) fn message(&self) -> SharedString {
         match self.slow {
             true => format!("Loading {}...", self.file_name()).into(),
@@ -42,11 +56,13 @@ pub(crate) enum Place {
     Match(usize, Range<usize>),
     /// The `#anchor` of a link, for the Preview.
     Anchor(String),
+    /// As it was in a session, the view mode too.
+    Restored(TabState),
 }
 
 /// What the active tab is, whatever its index becomes.
 #[derive(Clone, Copy, PartialEq)]
-enum Shown {
+pub(crate) enum Shown {
     Tab(EntityId),
     Loading(usize),
 }
@@ -88,36 +104,50 @@ impl MainArea {
             let from = self.shown();
             let id = self.loads;
             self.loads += 1;
-            let read = cx.background_spawn({
-                let path = path.clone();
-                async move { LoadedFile::read(&path).map(|f| (f, shared::path::canonical(&path))) }
-            });
-            let load = cx.spawn_in(window, async move |this, cx| {
-                let file = read.await;
-                this.update_in(cx, |this, window, cx| this.loaded(id, file, window, cx))
-                    .ok();
-            });
-            let slow = cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SLOW).await;
-                this.update(cx, |this, cx| {
-                    if let Some(loading) = this.loading.iter_mut().find(|l| l.id == id) {
-                        loading.slow = true;
-                        cx.notify();
-                    }
-                })
-                .ok();
-            });
-            self.loading.push(Loading {
-                id,
-                path,
-                place,
-                from,
-                slow: false,
-                _tasks: [load, slow],
-            });
+            let loading = self.load(id, path, place, from, window, cx);
+            self.loading.push(loading);
             self.active = self.tab_count() - 1;
         }
         self.active_changed(true, window, cx);
+    }
+
+    /// Starts reading a file, for the tab `id`.
+    pub(crate) fn load(
+        &self,
+        id: usize,
+        path: PathBuf,
+        place: Option<Place>,
+        from: Option<Shown>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Loading {
+        let read = cx.background_spawn({
+            let path = path.clone();
+            async move { LoadedFile::read(&path).map(|f| (f, shared::path::canonical(&path))) }
+        });
+        let load = cx.spawn_in(window, async move |this, cx| {
+            let file = read.await;
+            this.update_in(cx, |this, window, cx| this.loaded(id, file, window, cx))
+                .ok();
+        });
+        let slow = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SLOW).await;
+            this.update(cx, |this, cx| {
+                if let Some(loading) = this.loading.iter_mut().find(|l| l.id == id) {
+                    loading.slow = true;
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+        Loading {
+            id,
+            path,
+            place,
+            from,
+            slow: false,
+            _tasks: [load, slow],
+        }
     }
 
     /// The file of the loading tab `id` is read, or can't be.
@@ -140,9 +170,28 @@ impl MainArea {
         let tab = match file {
             Ok((file, real_path)) => {
                 let open = self.tabs.iter().position(|t| t.real_path == real_path);
-                let ix =
-                    open.unwrap_or_else(|| self.add_tab(loading.path, real_path, file, window, cx));
+                let ix = open.unwrap_or_else(|| {
+                    let ix = self.add_tab(id, loading.path, real_path, file, window, cx);
+                    if let Some(Place::Restored(state)) = &loading.place {
+                        let tab = &mut self.tabs[ix];
+                        if let Some(mode) =
+                            state.mode.filter(|m| m.available_for(tab.document.kind))
+                        {
+                            tab.mode = mode;
+                        }
+                        tab.locked = state.locked;
+                        tab.restored = Some(state.clone());
+                    }
+                    ix
+                });
                 Some(Shown::Tab(self.tabs[ix].document.editor.entity_id()))
+            }
+            // A file gone since the session.
+            Err(err)
+                if err.kind() == std::io::ErrorKind::NotFound
+                    && matches!(loading.place, Some(Place::Restored(_))) =>
+            {
+                loading.from
             }
             Err(err) => {
                 self.error = Some(format!("{}: {err}", loading.path.display()).into());
@@ -165,9 +214,11 @@ impl MainArea {
         cx.notify();
     }
 
-    /// Adds the tab of a file read; returns its index.
+    /// Adds the tab of a file read, in the order they were opened; returns
+    /// its index.
     fn add_tab(
         &mut self,
+        id: usize,
         path: PathBuf,
         real_path: PathBuf,
         file: LoadedFile,
@@ -187,7 +238,10 @@ impl MainArea {
                 this.update_section(cx);
             })
         });
-        self.tabs.push(TabItem {
+        let shown = self.shown();
+        let ix = self.tabs.partition_point(|t| t.id < id);
+        let tab = TabItem {
+            id,
             mode: ViewMode::default_for(document.kind),
             locked: false,
             seen: document.editor.read(cx).text().clone(),
@@ -196,13 +250,15 @@ impl MainArea {
             parse,
             preview: None,
             source_row: None,
+            restored: None,
             lint: lint::Lint::default(),
             outline: outline::Outline::default(),
             save: None,
             _changes: changes,
             _cursor: cursor,
-        });
-        let ix = self.tabs.len() - 1;
+        };
+        self.tabs.insert(ix, tab);
+        self.show(shown);
         self.schedule_lint(ix, false, cx);
         self.sync_parse(ix, false, cx);
         ix
@@ -217,6 +273,8 @@ impl MainArea {
             Some(Place::Match(line, range)) => {
                 let editor = tab.document.editor.clone();
                 let start = editor.read(cx).text().line_start_offset(line);
+                // Not where a session or the Preview was.
+                self.tabs[self.active].source_row = None;
                 self.reveal(start + range.start, window, cx);
                 if self.tabs[self.active].mode == ViewMode::Source {
                     let range = start + range.start..start + range.end;
@@ -270,6 +328,7 @@ impl MainArea {
         // Undos wait for a frame of their tab in Live mode: it may not come.
         self.drop_replays(window, cx);
         self.saved_flash = None;
+        self.go_to_restored(window, cx);
         if focus {
             self.focus_active(window, cx);
         }

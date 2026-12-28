@@ -15,6 +15,7 @@ mod preview;
 mod problem_count;
 mod problems;
 mod rope_text;
+mod session;
 mod unsaved;
 mod views;
 
@@ -51,6 +52,8 @@ pub use problem_count::ProblemCount;
 type Command = fn(&str, Range<usize>) -> Transaction;
 
 pub struct TabItem {
+    /// Tabs are in the order of these, the order they were opened in.
+    id: usize,
     pub document: Document,
     /// The file's canonical path when it was read.
     real_path: PathBuf,
@@ -66,6 +69,8 @@ pub struct TabItem {
     preview: Option<Preview>,
     /// The line Source must have at its top once laid out (`place.rs`).
     source_row: Option<usize>,
+    /// From a session and not shown yet: where to go then (`session.rs`).
+    restored: Option<mdi_core::TabState>,
     lint: lint::Lint,
     outline: outline::Outline,
     /// The last save started, finished or not; the next one waits for it.

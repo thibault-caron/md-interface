@@ -15,24 +15,28 @@ use shared::FileKind;
 use crate::{MARKDOWN_CONTEXT, MainArea, TabItem};
 
 pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
-    let root = div()
-        .size_full()
-        .child(Editor::new(&tab.document.editor).appearance(false).h_full());
-    if tab.document.kind != FileKind::Markdown {
-        return root.into_any_element();
-    }
+    let markdown = tab.document.kind == FileKind::Markdown;
     // Prepaints after the editor, which has just found its rows on screen.
     let (this, editor) = (cx.entity().downgrade(), tab.document.editor.clone());
-    let lint_check = canvas(
+    let laid_out = canvas(
         move |_, _, cx| {
-            MainArea::lint_check_viewport(&this, &editor, cx);
+            if markdown {
+                MainArea::lint_check_viewport(&this, &editor, cx);
+            }
             MainArea::check_place(&this, &editor, cx);
         },
         |_, _, _, _| {},
     )
     .absolute()
     .size_0();
-    let root = root.child(lint_check).key_context(MARKDOWN_CONTEXT);
+    let root = div()
+        .size_full()
+        .child(Editor::new(&tab.document.editor).appearance(false).h_full())
+        .child(laid_out);
+    if !markdown {
+        return root.into_any_element();
+    }
+    let root = root.key_context(MARKDOWN_CONTEXT);
     markdown_actions(root, cx)
         // `Ctrl+.` (the editor's code actions): fix the lint problem under
         // the cursor; with none, the editor gets the key.

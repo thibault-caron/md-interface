@@ -137,8 +137,10 @@
 **Background file load and save**, and asking before overwriting a file
 changed on disk: *done* ([editor.md](editor.md)).
 
-**Sessions: one per folder, several windows** (decided 2026-12-25; after
-background load/save). A session is a folder with its open tabs (order,
+**Sessions: one per folder, several windows** (decided 2026-12-25). *Done*:
+one window, its folder's tabs and docks
+([features.md](features.md#what-works)). Next: "Open Folder" and "Recent
+Folders", then several windows. A session is a folder with its open tabs (order,
 active one, view mode, cursor and scroll per tab) and its docks/panels.
 Stored in the config folder next to `settings.json` (one small JSON file
 per folder, keyed by its path; nothing written into the notes folders),

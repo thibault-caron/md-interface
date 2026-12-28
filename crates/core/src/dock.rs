@@ -9,7 +9,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use crate::UiState;
+use crate::{DockState, UiState};
 
 /// Quiet time after a resize before its size is saved.
 const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -192,6 +192,23 @@ impl Dock {
     pub fn add_panel(&mut self, panel: Box<dyn PanelHandle>, cx: &mut Context<Self>) {
         self.panels.push(panel);
         cx.notify();
+    }
+
+    /// What a session keeps of it.
+    pub fn state(&self, cx: &App) -> DockState {
+        DockState {
+            open: self.open,
+            panel: self.panels.get(self.active).map(|p| p.panel_id(cx).into()),
+        }
+    }
+
+    /// As it was. A panel this build does not have changes nothing.
+    pub fn restore(&mut self, state: &DockState, cx: &mut Context<Self>) {
+        let panel = state.panel.as_deref();
+        if let Some(ix) = panel.and_then(|id| self.index_of(id, cx)) {
+            (self.open, self.active) = (state.open, ix);
+            cx.notify();
+        }
     }
 
     pub fn is_empty(&self) -> bool {

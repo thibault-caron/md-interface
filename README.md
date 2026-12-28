@@ -29,7 +29,7 @@ usual GPUI system libraries: Vulkan, Wayland and/or X11 (xcb, xkbcommon),
 fontconfig.
 
 ```sh
-cargo run                     # opens the current folder
+cargo run -- .                # opens the current folder
 cargo run -- path/to/folder   # opens a folder
 cargo run -- notes/todo.md    # opens a file (its folder becomes the project)
 cargo build --release         # optimized binary at target/release/mdi

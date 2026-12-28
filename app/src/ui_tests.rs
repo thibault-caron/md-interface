@@ -8,6 +8,7 @@
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
 mod live;
+mod session;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

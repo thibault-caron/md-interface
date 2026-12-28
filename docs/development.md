@@ -18,7 +18,7 @@ panel, a setting, an action), styling and gotchas:
 
 | Command | Use it for |
 |---|---|
-| `cargo run` | Run the debug build on the current folder |
+| `cargo run -- .` | Run the debug build on the current folder (without `.`: the last one) |
 | `cargo run -- path/to/file.md` | Open a file (its folder becomes the project) |
 | `./target/debug/mdi README.md` | Run the last debug build without checking for changes |
 | `cargo build --release` | Optimized binary at `target/release/mdi` |

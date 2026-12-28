@@ -70,6 +70,22 @@ impl MainArea {
     }
 }
 
+/// The line at the top of the tab's view. `None`: never laid out.
+pub(crate) fn top_row(tab: &TabItem, cx: &App) -> Option<usize> {
+    let state = tab.document.editor.read(cx);
+    // What Source still has to go to, if it has.
+    let source = tab
+        .source_row
+        .or(state.visible_row_range().map(|r| r.start));
+    if !tab.shows_preview() {
+        return source;
+    }
+    let text = state.text();
+    let start = source.map_or(0, |row| text.line_start_offset(row));
+    let place = tab.preview.as_ref()?.view.read(cx).place(start);
+    Some(text.offset_to_point(place.unwrap_or(start)).row)
+}
+
 /// Puts line `row` at the top, the cursor left where it is. Nothing before
 /// the first layout.
 fn scroll_to_row(state: &mut EditorState, row: usize, cx: &mut Context<EditorState>) {

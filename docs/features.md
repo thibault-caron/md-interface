@@ -54,6 +54,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
   `Ctrl+W` closes one. Files load in the background: the tab shows at
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
+- **Sessions:** a folder opens as it was left: its tabs in order, the one
+  shown, each one's view mode, lock, cursor and scroll (by block in the
+  Preview and Live), and which panels are open. `mdi` alone opens the last
+  folder, `mdi .` the current one; `mdi <file>` adds the file to its
+  folder's tabs. Files gone since are left out. Saved a second after a tab
+  or panel changes; places in the files only when quitting. Not kept: unsaved
+  text, undo, folders expanded in the tree, closed sections, the window's
+  size. Every tab is read when the folder opens. Two windows on one folder:
+  the last to quit wins.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

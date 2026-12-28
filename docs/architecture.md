@@ -212,6 +212,11 @@ Zed-style, deliberately minimal until the core features exist:
 What the app remembers by itself (the docks' sizes) is not a setting:
 `mdi_core::UiState` (`ui_state.rs`) keeps it in `state.json`, next to the
 user's `settings.json`. Without that global (tests), nothing is remembered.
+Each folder's session (`mdi_core::Session`: tabs, docks) is a file in
+`sessions/` next to it. `app/src/session.rs` saves it, `MainArea::session`
+and `restore` give and take the tabs. A restored tab goes to its place only
+when first shown (`TabItem::restored`). `TabItem::id` keeps tabs in the order
+they were opened, whichever file is read first.
 
 Later: reload when the file changes, a command to open the file.
 

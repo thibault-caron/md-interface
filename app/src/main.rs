@@ -1,4 +1,5 @@
-//! Entry point. Usage: `mdi [FOLDER | FILE]` (defaults to the current folder).
+//! Entry point. Usage: `mdi [FOLDER | FILE]`. With none, the last folder
+//! opened (the current one the first time).
 
 // Release builds on Windows: no console window next to the app. Anything
 // printed to stderr is then lost, so user-facing messages go in the window.
@@ -11,6 +12,7 @@ mod help;
 mod keymap;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod memory;
+mod session;
 mod theme;
 mod workspace;
 
@@ -35,13 +37,17 @@ fn main() -> anyhow::Result<()> {
         gpu::keep_display_driver_only();
     }
 
+    let state = mdi_core::UiState::new();
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     let target = match arg {
         Some(p) => {
             anyhow::ensure!(p.exists(), "{}: no such file or folder", p.display());
             shared::path::canonical(&p)
         }
-        None => std::env::current_dir()?,
+        None => match state.as_ref().and_then(|state| state.last_folder()) {
+            Some(folder) => folder,
+            None => shared::path::canonical(&std::env::current_dir()?),
+        },
     };
     let (root, file) = if target.is_file() {
         let root = target
@@ -62,7 +68,7 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("settings: {warning}");
             }
             cx.set_global(settings);
-            if let Some(state) = mdi_core::UiState::new() {
+            if let Some(state) = state {
                 cx.set_global(state);
             }
 

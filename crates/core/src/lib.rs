@@ -8,6 +8,7 @@ pub mod document;
 pub mod edit;
 pub mod events;
 pub mod file_format;
+pub mod session;
 pub mod settings;
 mod ui_state;
 
@@ -18,5 +19,6 @@ pub use events::{
     EditOpenFiles, Heading, OpenFile, OpenMatch, OutlineChanged, RevealOffset, SectionChanged,
 };
 pub use file_format::FileFormat;
+pub use session::{DockState, Session, TabState};
 pub use settings::{GpuDrivers, LintSettings, PreviewColors, Settings, ThemeSetting};
 pub use ui_state::UiState;
