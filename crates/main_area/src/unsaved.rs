@@ -1,6 +1,12 @@
 //! Closing tabs and saving: the unsaved-changes prompt, `Ctrl+S`.
 
+use futures::{FutureExt as _, future::Shared};
+
 use super::*;
+
+/// A save going on: resolves to whether it worked. Shared, so that the next
+/// save, a close and a quit can all wait for it.
+pub(crate) type Save = Shared<Task<bool>>;
 
 /// Buttons of the unsaved-changes prompt, by index.
 const PROMPT_SAVE: usize = 0;
@@ -10,31 +16,26 @@ const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them."
 const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
 impl MainArea {
-    /// Closes the active tab, asking first if it has unsaved changes.
+    /// Closes the active tab, once its saves are done, asking first if it
+    /// has unsaved changes.
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        if !tab.document.dirty {
+        if !tab.document.dirty && !tab.document.is_saving() {
             self.close_tab(self.active, window, cx);
             return;
         }
         let editor = tab.document.editor.clone();
-        let message = format!("Save changes to {}?", tab.document.file_name());
-        let Some(answer) = self.ask_to_save(&message, UNSAVED_DETAIL, "Save", window, cx) else {
-            return;
-        };
+        let settled = self.settle(Some(editor.clone()), window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await;
+            if !settled.await {
+                return;
+            }
             this.update_in(cx, |this, window, cx| {
                 // Find the tab again: others may have been closed meanwhile.
-                let Some(ix) = this.tab_of(&editor) else {
-                    return;
-                };
-                match answer {
-                    Some(PROMPT_SAVE) if this.save_tab(ix, cx) => this.close_tab(ix, window, cx),
-                    Some(PROMPT_DISCARD) => this.close_tab(ix, window, cx),
-                    _ => {}
+                if let Some(ix) = this.tab_of(&editor) {
+                    this.close_tab(ix, window, cx);
                 }
             })
             .ok();
@@ -57,48 +58,114 @@ impl MainArea {
         cx.notify();
     }
 
-    /// Before quitting: resolves to `true` if it's fine to go on, after asking
-    /// to save the unsaved files, if any. Saving them all, or choosing
-    /// "Don't Save", gives `true`; "Cancel" or a failed save gives `false`.
+    /// Before quitting: resolves to `true` if it's fine to go on, after the
+    /// saves going on and asking to save the unsaved files, if any. Saving
+    /// them all, or choosing "Don't Save", gives `true`; "Cancel" or a failed
+    /// save gives `false`.
     pub fn confirm_unsaved(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
-        let names: Vec<String> = self
-            .tabs
-            .iter()
-            .filter(|t| t.document.dirty)
-            .map(|t| t.document.file_name())
-            .collect();
-        if names.is_empty() {
-            return Task::ready(true);
-        }
-        let (message, save) = match names.as_slice() {
-            [one] => (format!("Save changes to {one}?"), "Save"),
-            _ => (
-                format!("Save changes to {} files?", names.len()),
-                "Save All",
-            ),
-        };
-        let detail = if names.len() > 1 {
-            format!("{}\n\n{UNSAVED_DETAIL}", names.join("\n"))
-        } else {
-            UNSAVED_DETAIL.to_string()
-        };
-        let Some(answer) = self.ask_to_save(&message, &detail, save, window, cx) else {
-            return Task::ready(false);
-        };
+        self.settle(None, window, cx)
+    }
+
+    /// [`Self::confirm_unsaved`] for the tab of `only`, or for all.
+    fn settle(
+        &mut self,
+        only: Option<Entity<EditorState>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
         cx.spawn_in(window, async move |this, cx| {
-            let answer = answer.await;
-            this.update_in(cx, |this, _, cx| match answer {
-                Some(PROMPT_SAVE) => {
-                    let dirty: Vec<usize> = (0..this.tabs.len())
-                        .filter(|&ix| this.tabs[ix].document.dirty)
-                        .collect();
-                    dirty.into_iter().all(|ix| this.save_tab(ix, cx))
+            let mut discard = false;
+            // Again after each save: the user may have typed meanwhile.
+            loop {
+                while let Ok(Some(save)) =
+                    this.read_with(cx, |this, _| this.save_going_on(only.as_ref()))
+                {
+                    save.await;
                 }
-                Some(PROMPT_DISCARD) => true,
-                _ => false,
-            })
-            .unwrap_or(false)
+                if discard {
+                    return true;
+                }
+                let Ok(names) = this.read_with(cx, |this, _| {
+                    let dirty = this.dirty_tabs(only.as_ref());
+                    dirty.map(|t| t.document.file_name()).collect::<Vec<_>>()
+                }) else {
+                    return false;
+                };
+                if names.is_empty() {
+                    return true;
+                }
+                let answer = this.update_in(cx, |this, window, cx| {
+                    this.ask_about_files(&names, window, cx)
+                });
+                let Ok(Some(answer)) = answer else {
+                    return false;
+                };
+                match answer.await {
+                    Some(PROMPT_SAVE) => {}
+                    Some(PROMPT_DISCARD) => {
+                        discard = true;
+                        continue;
+                    }
+                    _ => return false,
+                }
+                let Ok(editors) = this.read_with(cx, |this, _| {
+                    let dirty = this.dirty_tabs(only.as_ref());
+                    dirty.map(|t| t.document.editor.clone()).collect::<Vec<_>>()
+                }) else {
+                    return false;
+                };
+                for editor in editors {
+                    let save = this.update(cx, |this, cx| {
+                        let ix = this.tab_of(&editor)?;
+                        this.save_tab(ix, cx)
+                    });
+                    if let Ok(Some(save)) = save
+                        && !save.await
+                    {
+                        return false;
+                    }
+                }
+            }
         })
+    }
+
+    /// The tab of `only`, or all of them.
+    fn tabs_among<'a>(
+        &'a self,
+        only: Option<&'a Entity<EditorState>>,
+    ) -> impl Iterator<Item = &'a TabItem> {
+        self.tabs
+            .iter()
+            .filter(move |t| only.is_none_or(|editor| t.document.editor == *editor))
+    }
+
+    fn dirty_tabs<'a>(
+        &'a self,
+        only: Option<&'a Entity<EditorState>>,
+    ) -> impl Iterator<Item = &'a TabItem> {
+        self.tabs_among(only).filter(|t| t.document.dirty)
+    }
+
+    fn save_going_on(&self, only: Option<&Entity<EditorState>>) -> Option<Save> {
+        self.tabs_among(only)
+            .find(|t| t.document.is_saving())
+            .and_then(|t| t.save.clone())
+    }
+
+    /// Asks whether to save the files `names` (not empty).
+    fn ask_about_files(
+        &mut self,
+        names: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<usize>>> {
+        if let [one] = names {
+            let message = format!("Save changes to {one}?");
+            return self.ask_to_save(&message, UNSAVED_DETAIL, "Save", window, cx);
+        }
+        let message = format!("Save changes to {} files?", names.len());
+        let detail = format!("{}\n\n{UNSAVED_DETAIL}", names.join("\n"));
+        self.ask_to_save(&message, &detail, "Save All", window, cx)
     }
 
     /// Asks Save (`save` label) / Don't Save / Cancel; resolves to the
@@ -146,12 +213,30 @@ impl MainArea {
         }
     }
 
-    /// Saves tab `ix` and shows "Saved" for a moment.
+    /// Saves tab `ix`, then shows "Saved" for a moment if it is still the
+    /// active one and was not edited meanwhile.
     pub(crate) fn save_and_flash(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !self.save_tab(ix, cx) {
-            self.saved_flash = None;
+        self.saved_flash = None;
+        let Some(save) = self.save_tab(ix, cx) else {
             return;
-        }
+        };
+        let editor = self.tabs[ix].document.editor.clone();
+        cx.spawn(async move |this, cx| {
+            if !save.await {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                let active = this.tabs.get(this.active);
+                if active.is_some_and(|t| t.document.editor == editor && !t.document.dirty) {
+                    this.flash_saved(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn flash_saved(&mut self, cx: &mut Context<Self>) {
         self.saved_flash = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVED_FLASH).await;
             this.update(cx, |this, cx| {
@@ -160,19 +245,43 @@ impl MainArea {
             })
             .ok();
         }));
+        cx.notify();
     }
 
-    /// Saves one tab; on failure shows the error and returns `false`.
-    pub(crate) fn save_tab(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        let Some(tab) = self.tabs.get_mut(ix) else {
-            return false;
-        };
-        let result = tab.document.save(cx);
-        self.error = result
-            .as_ref()
-            .err()
-            .map(|err| format!("Save failed: {}: {err}", tab.document.path.display()).into());
+    /// Saves the text tab `ix` has now, in the background, after its saves
+    /// already going on. On failure shows the error. `None` without such a
+    /// tab. The tab keeps the save alive: close it only once it is done.
+    pub(crate) fn save_tab(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Save> {
+        let tab = self.tabs.get_mut(ix)?;
+        let job = tab.document.start_save(cx);
+        let editor = tab.document.editor.clone();
+        let before = tab.save.take();
+        let save = cx
+            .spawn(async move |this, cx| {
+                if let Some(before) = before {
+                    before.await;
+                }
+                let result = cx.background_spawn(async move { job.write() }).await;
+                let written = result.is_ok();
+                this.update(cx, |this, cx| {
+                    let Some(ix) = this.tab_of(&editor) else {
+                        return;
+                    };
+                    let document = &mut this.tabs[ix].document;
+                    document.finish_save(written, cx);
+                    if let Err(err) = result {
+                        let path = document.path.display();
+                        this.error = Some(format!("Save failed: {path}: {err}").into());
+                    }
+                    cx.notify();
+                })
+                .ok();
+                written
+            })
+            .shared();
+        tab.save = Some(save.clone());
+        self.error = None;
         cx.notify();
-        result.is_ok()
+        Some(save)
     }
 }

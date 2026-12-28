@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     io,
     path::{Path, PathBuf},
 };
@@ -63,11 +64,14 @@ pub struct Document {
     pub path: PathBuf,
     pub kind: FileKind,
     pub editor: Entity<EditorState>,
-    /// Text differs from what is on disk (as of the last load or save).
+    /// Text differs from what is on disk (as of the last load or finished
+    /// save).
     pub dirty: bool,
     /// Line endings and BOM of the file on disk, restored when saving.
     pub format: FileFormat,
     saved: SavedText,
+    /// The texts of the saves not finished yet, oldest first.
+    saving: VecDeque<SavedText>,
 }
 
 /// The text as last loaded or saved, plus how much of each end is known to
@@ -167,40 +171,47 @@ impl Document {
             dirty: false,
             format: file.format,
             saved,
+            saving: VecDeque::new(),
         }
     }
 
-    /// Saves now: [`Self::save_job`], [`SaveJob::write`], [`Self::saved`].
-    pub fn save(&mut self, cx: &App) -> io::Result<()> {
-        let job = self.save_job(cx);
-        job.write()?;
-        self.saved(job);
-        Ok(())
-    }
-
-    /// A snapshot of the text to write (cheap: the rope is shared).
-    pub fn save_job(&self, cx: &App) -> SaveJob {
+    /// Starts a save: a snapshot of the text to write (cheap: the rope is
+    /// shared). Write the jobs of a document one at a time, in order, and
+    /// tell [`Self::finish_save`] of each.
+    pub fn start_save(&mut self, cx: &App) -> SaveJob {
+        let text = self.editor.read(cx).text().clone();
+        self.saving.push_back(SavedText::new(text.clone()));
         SaveJob {
             path: self.path.clone(),
             format: self.format,
-            text: self.editor.read(cx).text().clone(),
+            text,
         }
     }
 
-    /// Records a finished save. Call before any later edit is noted: the
-    /// document becomes clean (edits made while a background save runs
-    /// will need their own handling, roadmap "Background file load and
-    /// save").
-    pub fn saved(&mut self, job: SaveJob) {
-        self.saved = SavedText::new(job.text);
-        self.dirty = false;
+    /// The oldest save started is over. If it worked, its text is the one on
+    /// disk: the document is clean unless edited since.
+    pub fn finish_save(&mut self, written: bool, cx: &App) {
+        let Some(text) = self.saving.pop_front() else {
+            return;
+        };
+        if written {
+            self.saved = text;
+            self.dirty = !self.saved.matches(self.editor.read(cx).text());
+        }
+    }
+
+    /// Whether a save started is not finished.
+    pub fn is_saving(&self) -> bool {
+        !self.saving.is_empty()
     }
 
     /// Updates `dirty` after an edit, `start..new_end` in `text`, the text
     /// after it: undoing back to the saved text makes the document clean
     /// again.
     pub fn note_edit(&mut self, start: usize, new_end: usize, text: &Rope) {
-        self.saved.note(start, new_end, text.len());
+        for saved in self.saving.iter_mut().chain([&mut self.saved]) {
+            saved.note(start, new_end, text.len());
+        }
         self.dirty = !self.saved.matches(text);
     }
 

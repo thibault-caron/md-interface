@@ -19,7 +19,13 @@
   check and future commands only ever see `\n`. `save` writes the file's
   style back (the first line break decides; mixed files get unified). Text
   pasted with `\r\n` is normalized at save time, not in the buffer.
-- `Document::save` writes through a temporary file `.<name>.<process id>-<n>.mdi-tmp` renamed
+- Saves run in the background: `MainArea::save_tab` takes a snapshot
+  (`Document::start_save`), writes it off the UI thread (`SaveJob::write`)
+  after the tab's earlier saves, then calls `Document::finish_save`. Edits
+  made meanwhile are noted against that snapshot too, so they leave the
+  tab dirty. `TabItem::save` is the last one, which closing and quitting
+  wait for (`MainArea::settle`).
+- `SaveJob::write` goes through a temporary file `.<name>.<process id>-<n>.mdi-tmp` renamed
   over the original; follows symlinks and keeps permissions. Refuses
   read-only files. On Windows the rename is retried for ~150 ms, since
   antivirus/indexers briefly lock files, and uses `ReplaceFileW` (keeps the

@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-27_
+_Last updated: 2026-12-28_
 
 ## State of the build
 
@@ -32,7 +32,7 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
 
 Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)); its few limits: [features.md](features.md).
-Next: background file load and save ([roadmap.md](roadmap.md)), then replace
+Background save done; next: background load ([roadmap.md](roadmap.md)), then replace
 in the folder. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,

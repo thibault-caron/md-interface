@@ -176,6 +176,7 @@ alone use, or a second version of one, adds build time and size.
 | `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
 | `serde_json` | `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
+| `futures` | `main_area` | `Shared`: several waiters on one save | yes |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |

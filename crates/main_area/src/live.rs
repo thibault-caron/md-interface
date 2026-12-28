@@ -465,7 +465,7 @@ impl MainArea {
         if let Some(editor) = self.save_after.take() {
             let mut tabs = self.tabs.iter();
             if let Some(ix) = tabs.position(|t| t.document.editor.entity_id() == editor) {
-                self.save_tab(ix, cx);
+                let _ = self.save_tab(ix, cx);
             }
         }
     }

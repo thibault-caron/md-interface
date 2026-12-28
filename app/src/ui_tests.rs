@@ -226,6 +226,100 @@ fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a");
 }
 
+/// Presses and types `steps` with no background work run in between.
+fn at_once(window: WindowHandle<Root>, cx: &mut TestAppContext, steps: &[Step]) {
+    cx.update_window(window.into(), |_, window, cx| {
+        for step in steps {
+            match step {
+                Key(key) => window.press(key, cx),
+                Type(text) => window.input(text, cx),
+                Park | Set(_) => unreachable!("not at once"),
+            }
+        }
+    })
+    .unwrap();
+}
+
+/// What is typed while a save runs is not in it, and is still unsaved
+/// after it.
+#[gpui_kit::test]
+fn typing_during_a_save(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    let on_disk = || std::fs::read_to_string(&file.0).unwrap();
+    at_once(window, cx, &[Type("b"), Key("ctrl-s")]);
+    assert_eq!(on_disk(), "a", "written in the background");
+    at_once(window, cx, &[Type("c")]);
+    cx.run_until_parked();
+    assert_eq!(on_disk(), "ba");
+    at_once(window, cx, &[Key("ctrl-w")]);
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt(), "`c` is not saved");
+    cx.simulate_prompt_answer("Save");
+    cx.run_until_parked();
+    assert_eq!(on_disk(), "bca");
+}
+
+/// Saves of a file are written in the order asked.
+#[gpui_kit::test(iterations = 20)]
+fn saves_are_in_order(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "");
+    let window = open(cx, &file);
+    let save = Key("ctrl-s");
+    let steps = [Type("a"), save, Type("b"), save, Type("c"), save];
+    at_once(window, cx, &steps);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "abc");
+    at_once(window, cx, &[Key("ctrl-w")]);
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt(), "all is saved");
+}
+
+/// `Ctrl+W` during a save waits for it, then closes without asking.
+#[gpui_kit::test]
+fn closing_during_a_save(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    at_once(window, cx, &[Type("b"), Key("ctrl-s"), Key("ctrl-w")]);
+    assert!(main.read_with(cx, |m, _| m.active_editor().is_some()));
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert!(main.read_with(cx, |m, _| m.active_editor().is_none()));
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "ba");
+}
+
+/// Quitting during a save waits for it, and asks about what was typed since.
+#[gpui_kit::test]
+fn quitting_during_a_save(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    let steps = [Type("b"), Key("ctrl-s"), Type("c"), Key("ctrl-q")];
+    at_once(window, cx, &steps);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "ba");
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+}
+
+/// A save that fails keeps the tab open, its text unsaved.
+#[gpui_kit::test]
+fn closing_after_a_failed_save(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    // A folder in the file's place: it can't be replaced.
+    std::fs::remove_file(&file.0).unwrap();
+    std::fs::create_dir(&file.0).unwrap();
+    at_once(window, cx, &[Type("b"), Key("ctrl-s"), Key("ctrl-w")]);
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt(), "still unsaved");
+    cx.simulate_prompt_answer("Save");
+    cx.run_until_parked();
+    assert!(main.read_with(cx, |m, _| m.active_editor().is_some()));
+}
+
 /// A file given on the command line gets the keyboard focus (a text file
 /// opens in Source mode: typing goes straight to it).
 #[gpui_kit::test]

@@ -65,6 +65,8 @@ pub struct TabItem {
     source_row: Option<usize>,
     lint: lint::Lint,
     outline: outline::Outline,
+    /// The last save started, finished or not; the next one waits for it.
+    save: Option<unsaved::Save>,
     _changes: Subscription,
     /// Markdown: when the cursor moves, closes the lint pop-up and tells
     /// the outline.
@@ -107,7 +109,8 @@ pub struct MainArea {
     save_after: Option<EntityId>,
     /// The `Backspace`s or `Delete`s going on in Live mode: one undo step.
     deletes: Option<live::Deletes>,
-    /// Last open/save error, shown above the content until the next success.
+    /// Last open/save error, shown above the content until the next open or
+    /// save.
     error: Option<SharedString>,
     /// A save/discard prompt is open: ignore requests that would open another.
     prompting: bool,
@@ -191,6 +194,7 @@ impl MainArea {
                         source_row: None,
                         lint: lint::Lint::default(),
                         outline: outline::Outline::default(),
+                        save: None,
                         _changes: changes,
                         _cursor: cursor,
                     });

@@ -119,6 +119,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   The tab shows `•` while the text differs from the file on disk (undoing
   back to the saved text removes it). After `Ctrl+S`, "Saved" shows next to
   the mode switcher for 1.5 s. Save errors show in red above the editor.
+  Saves run in the background: a slow disk doesn't freeze the window, and
+  what you type during a save stays unsaved until the next one.
 - **Source mode colors for markdown:** headings, bold, italic,
   strikethrough, inline code and code blocks, links (text and url apart),
   HTML, list markers and task boxes, quote markers, rules, table header
@@ -133,7 +135,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
-  cancels the close or quit.
+  cancels the close or quit. Both wait for a save going on, with no limit
+  or message if the drive never answers.
 - **Edit API:** `mdi_text::Transaction` (a list of `Edit`s, re-exported by
   `mdi_core`) applied as one
   undo step, plus `map_offset` / `map_offset_after` to move positions

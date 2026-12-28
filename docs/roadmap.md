@@ -135,15 +135,14 @@
    needs the terminal.
 
 **Background file load and save** (before file watching and saved
-tabs below; decided 2026-12-19). Today `Document::load`/`save` read,
-decode, encode, write and flush on the UI thread: a few ms here, but
+tabs below; decided 2026-12-19). Save: *done* ([editor.md](editor.md)).
+Left: load, then the saved snapshot. Today `Document::load` reads and
+decodes on the UI thread: a few ms here, but
 seconds on a slow USB stick, a network drive or a sleeping hard drive,
-and a hang if a network drive goes away. Adds a loading tab state, a
-pending-save state (saves in order, quit waits), and the saved snapshot
+and a hang if a network drive goes away. Adds a loading tab state and the saved snapshot
 that the file watcher needs to ignore our own saves and to warn before
 overwriting a file changed on disk. Also serves reopen-closed-tab and
-autosave. UI tests: close a tab while it loads, type during a save. The
-split into plain I/O and editor parts comes first.
+autosave. UI test: close a tab while it loads.
 
 **Sessions: one per folder, several windows** (decided 2026-12-25; after
 background load/save). A session is a folder with its open tabs (order,
