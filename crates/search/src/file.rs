@@ -4,13 +4,17 @@ use std::{ops::Range, path::Path};
 
 use regex::bytes::Regex;
 
-use crate::{FileMatch, LineMatch, MAX_LINES, Query};
+use crate::{FileMatch, FileMatches, LineMatch, MAX_LINES, Match, Query, fingerprint};
 
 /// Matches read per word and file: beyond, the word is everywhere.
 const MAX_HITS: usize = 10_000;
-/// Longest excerpt, in bytes, and how much of it comes before the match.
+/// Longest excerpt, in bytes.
 const EXCERPT: usize = 240;
-const BEFORE: usize = 30;
+/// A line is cut before its first match when that ends further than the
+/// first number, keeping the second: in bytes.
+const LEAD: (usize, usize) = (EXCERPT / 2, 30);
+/// To replace, the match itself must show, even in a narrow panel.
+const SHORT_LEAD: (usize, usize) = (24, 12);
 /// The extensions of markdown files, as `shared::FileKind`.
 const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd"];
 
@@ -61,9 +65,57 @@ pub(crate) fn search(
         lines: lines
             .iter()
             .take(MAX_LINES)
-            .map(|line| line.to_match(text))
+            .map(|line| line.to_match(text, LEAD))
             .collect(),
     })
+}
+
+/// Every match of the query's only word, at most `max`. `None` without any.
+pub(crate) fn every_match(
+    path: &Path,
+    content: &[u8],
+    query: &Query,
+    max: usize,
+) -> Option<FileMatches> {
+    let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(content);
+    let [term] = query.terms.as_slice() else {
+        return None;
+    };
+    if !term.is_match(content) || query.excluded.iter().any(|r| r.is_match(content)) {
+        return None;
+    }
+    let text = std::str::from_utf8(content).ok()?;
+    let mut matches: Vec<Match> = Vec::new();
+    let (mut number, mut counted, mut line) = (0, 0, 0..0);
+    for hit in term.find_iter(content).take(max).map(|m| m.range()) {
+        if matches.is_empty() || hit.start >= line.end {
+            number += memchr::memchr_iter(b'\n', &content[counted..hit.start]).count();
+            counted = hit.start;
+            line = line_around(content, hit.start);
+        }
+        let found = Line {
+            number,
+            range: line.clone(),
+            hits: vec![hit.clone()],
+            words: 1,
+        };
+        matches.push(Match {
+            range: hit,
+            line: found.to_match(text, SHORT_LEAD),
+        });
+    }
+    Some(FileMatches {
+        path: path.to_path_buf(),
+        matches,
+        fingerprint: fingerprint(content),
+    })
+}
+
+/// The line that `at` is in, without its line break.
+fn line_around(text: &[u8], at: usize) -> Range<usize> {
+    let start = memchr::memrchr(b'\n', &text[..at]).map_or(0, |i| i + 1);
+    let end = memchr::memchr(b'\n', &text[at..]).map_or(text.len(), |i| at + i);
+    start..end
 }
 
 /// File name first, then headings, then lines with all the words, then the
@@ -129,12 +181,9 @@ fn matching_lines(text: &str, terms: &[Regex]) -> Vec<Line> {
         if lines.last().is_none_or(|line| hit.start >= line.range.end) {
             number += memchr::memchr_iter(b'\n', &bytes[counted..hit.start]).count();
             counted = hit.start;
-            let start = memchr::memrchr(b'\n', &bytes[..hit.start]).map_or(0, |i| i + 1);
-            let end =
-                memchr::memchr(b'\n', &bytes[hit.start..]).map_or(text.len(), |i| hit.start + i);
             lines.push(Line {
                 number,
-                range: start..end,
+                range: line_around(bytes, hit.start),
                 hits: Vec::new(),
                 words: 0,
             });
@@ -166,15 +215,15 @@ impl Line {
         self.words.count_ones()
     }
 
-    fn to_match(&self, text: &str) -> LineMatch {
+    fn to_match(&self, text: &str, (far, before): (usize, usize)) -> LineMatch {
         let first = self.hits[0].clone();
         let line = &text[self.range.clone()];
         let indent = line.len() - line.trim_start().len();
         // The match may be in the indent itself, e.g. a no-break space.
         let mut start = (self.range.start + indent).min(first.start);
         let mut end = self.range.start + line.trim_end().len().max(first.end - self.range.start);
-        if first.end > start + EXCERPT / 2 {
-            start = text.ceil_char_boundary(start.max(first.start.saturating_sub(BEFORE)));
+        if first.end > start + far {
+            start = text.ceil_char_boundary(start.max(first.start.saturating_sub(before)));
         }
         if end > start + EXCERPT {
             end = text.floor_char_boundary(start + EXCERPT);

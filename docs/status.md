@@ -33,10 +33,10 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
 Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)); its few limits: [features.md](features.md).
 Background load and save, and the check for files changed on disk, done
-([editor.md](editor.md)). Next: replace in the folder ([roadmap.md](roadmap.md)). Terminal (bottom or right), git panel, speech
+([editor.md](editor.md)). Next: to choose in [roadmap.md](roadmap.md). Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
-resizable docks, Preview colors, folder search: done ([features.md](features.md)).
+resizable docks, Preview colors, folder search and replace: done ([features.md](features.md)).
 
 On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 (#4859) ([gpui-kit-upstream.md](gpui-kit-upstream.md)).

@@ -42,6 +42,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-e", ToggleFileTree, Some(WORKSPACE)),
         #[cfg(feature = "search")]
         KeyBinding::new("ctrl-shift-f", ToggleSearch, Some(WORKSPACE)),
+        #[cfg(feature = "search")]
+        KeyBinding::new("ctrl-shift-h", ReplaceInFolder, Some(WORKSPACE)),
         #[cfg(feature = "git")]
         KeyBinding::new("ctrl-shift-g", ToggleGitPanel, Some(WORKSPACE)),
         #[cfg(feature = "outline")]
@@ -103,6 +105,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", panel_search::Confirm, Some(SEARCH)),
         #[cfg(feature = "search")]
         KeyBinding::new("escape", panel_search::Dismiss, Some(SEARCH)),
+        #[cfg(feature = "search")]
+        KeyBinding::new("tab", panel_search::NextField, Some(SEARCH)),
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),

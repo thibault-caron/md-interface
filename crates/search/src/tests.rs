@@ -4,7 +4,9 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
-use crate::{MAX_FILES, MAX_LINES, Query, Results, search};
+use crate::{
+    MAX_FILES, MAX_LINES, MAX_MATCHES, Matches, Query, Results, find, fingerprint, replace, search,
+};
 
 /// A temp folder with these files, removed on drop.
 struct Folder(PathBuf);
@@ -28,6 +30,23 @@ impl Folder {
 
     fn search_with(&self, query: &str, open: &HashMap<PathBuf, String>) -> Results {
         search(&self.0, &Query::parse(query), open, &AtomicBool::new(false))
+    }
+
+    fn find(&self, query: &str) -> Matches {
+        let cancelled = AtomicBool::new(false);
+        find(&self.0, &Query::exact(query), &HashMap::new(), &cancelled)
+    }
+
+    /// Each file with its matches of `query` replaced.
+    fn replaced(&self, query: &str, with: &str) -> Vec<String> {
+        let found = self.find(query);
+        let changed = found.files.iter().map(|file| {
+            let ranges: Vec<_> = file.matches.iter().map(|m| m.range.clone()).collect();
+            let content = std::fs::read(&file.path).unwrap();
+            let new = replace(&content, file.fingerprint, &ranges, with).unwrap();
+            String::from_utf8(new).unwrap()
+        });
+        changed.collect()
     }
 
     /// The files found, best first.
@@ -184,6 +203,69 @@ fn stops_when_cancelled() {
     let query = Query::parse("word");
     let results = search(&folder.0, &query, &HashMap::new(), &AtomicBool::new(true));
     assert_eq!(results.file_count, 0);
+}
+
+/// Only what was typed, letter for letter; the other bytes stay (byte order
+/// mark, mixed line endings).
+#[test]
+fn replaces_exactly_what_was_typed() {
+    let folder = Folder::new(&[
+        ("a.md", "\u{feff}ete été Ete\r\nxete\nete"),
+        ("b.md", "Été"),
+        ("ete.md", "only its name"),
+    ]);
+    assert_eq!(
+        folder.replaced("ete", "$0"),
+        ["\u{feff}$0 été Ete\r\nx$0\n$0"]
+    );
+    assert_eq!(
+        folder.replaced("\"té \"", ""),
+        ["\u{feff}ete éEte\r\nxete\nete"]
+    );
+    assert_eq!(folder.replaced("ete -path:a", "x"), [""; 0]);
+    // Which one to replace?
+    assert!(folder.find("ete Ete").files.is_empty());
+}
+
+#[test]
+fn lists_each_match_with_what_is_around() {
+    let long = "word ".repeat(100);
+    let folder = Folder::new(&[("a.md", &format!("x\naaaa\n{long}needle {long}needle"))]);
+    let found = folder.find("aa");
+    let lines: Vec<_> = found.files[0].matches.iter().map(|m| &m.line).collect();
+    assert_eq!(lines.len(), 2, "side by side");
+    assert_eq!((lines[1].line, lines[1].range.clone()), (1, 2..4));
+    assert_eq!(lines[1].highlights, vec![2..4; 1]);
+    let found = folder.find("needle");
+    assert_eq!(found.files[0].matches.len(), 2, "on one long line");
+    for found in &found.files[0].matches {
+        let shown = found.line.highlights[0].clone();
+        assert_eq!(&found.line.excerpt[shown.clone()], "needle");
+        assert!(shown.start < 20, "{shown:?}");
+    }
+}
+
+#[test]
+fn a_changed_file_is_not_replaced() {
+    let searched = fingerprint(b"one two");
+    let ranges = vec![4..7; 1];
+    assert_eq!(replace(b"one two!", searched, &ranges, "x"), None);
+    assert_eq!(
+        replace(b"one two", searched, &ranges, "x").unwrap(),
+        b"one x"
+    );
+}
+
+#[test]
+fn too_many_matches_list_none() {
+    let most = "ab ".repeat(MAX_MATCHES);
+    let folder = Folder::new(&[("a.md", &most)]);
+    let found = folder.find("ab");
+    assert_eq!(found.files[0].matches.len(), MAX_MATCHES);
+    assert!(!found.too_many);
+    let folder = Folder::new(&[("a.md", &most), ("b.md", "ab")]);
+    let found = folder.find("ab");
+    assert!(found.too_many && found.files.is_empty());
 }
 
 /// Usable without a window (docs/architecture.md).

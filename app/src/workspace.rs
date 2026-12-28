@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{ActiveTheme as _, kbd::Kbd};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use main_area::MainArea;
@@ -18,6 +18,8 @@ pub struct Workspace {
     left: Entity<Dock>,
     pub(crate) right: Entity<Dock>,
     pub(crate) bottom: Entity<Dock>,
+    #[cfg(feature = "search")]
+    search: Entity<panel_search::SearchPanel>,
     help: Option<(Entity<HelpPalette>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -48,7 +50,7 @@ impl Workspace {
             left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
         }
         #[cfg(feature = "search")]
-        {
+        let search = {
             let texts = main.clone();
             let open = move |cx: &App| texts.read(cx).open_texts(cx);
             let search =
@@ -62,18 +64,27 @@ impl Workspace {
                     })
                 },
             ));
+            subscriptions.push(cx.subscribe_in(
+                &search,
+                window,
+                |this, _, event: &mdi_core::EditOpenFiles, window, cx| {
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.edit_open(event.clone(), window, cx)
+                    })
+                },
+            ));
             // Hidden by any means, the field gives the keyboard back.
             let panel = search.clone();
             subscriptions.push(cx.observe_in(&left, window, move |this, left, window, cx| {
-                let focus = mdi_core::Panel::keyboard_focus(panel.read(cx), cx);
-                if focus.is_some_and(|f| f.is_focused(window))
+                if panel.read(cx).has_keyboard(window, cx)
                     && !left.read(cx).is_panel_visible(panel_search::PANEL_ID, cx)
                 {
                     this.with_main(window, cx, |m, window, cx| m.focus_active(window, cx));
                 }
             }));
-            left.update(cx, |dock, cx| dock.add_panel(Box::new(search), cx));
-        }
+            left.update(cx, |dock, cx| dock.add_panel(Box::new(search.clone()), cx));
+            search
+        };
         #[cfg(feature = "outline")]
         {
             main.update(cx, |main, _| main.enable_outline());
@@ -117,6 +128,15 @@ impl Workspace {
         }
         let _ = &root; // Unused when every panel is compiled out.
 
+        // The second key of `Alt+T` can take its time, unlike GPUI's one
+        // second. The status bar shows the first meanwhile. (No key is
+        // bound both alone and as the start of others: that would wait.)
+        subscriptions.push(cx.observe_pending_input(window, |_, window, cx| {
+            let this = cx.entity();
+            window.set_pending_input_timeout_paused(&this, true, cx);
+            cx.notify();
+        }));
+
         // Before opening the file, which focuses its view.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -148,6 +168,8 @@ impl Workspace {
             left,
             right,
             bottom,
+            #[cfg(feature = "search")]
+            search,
             help: None,
             _subscriptions: subscriptions,
         }
@@ -201,15 +223,23 @@ impl Workspace {
     }
 
     /// Bottom bar: buttons for the left dock's panels on the left, then the
-    /// active file's problem count; the terminal (bottom dock), then the
+    /// active file's problem count, and the key pressed when it waits for
+    /// a second one; the terminal (bottom dock), then the
     /// right dock's panels on the right.
-    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let buttons = |dock| Dock::panel_buttons(dock, crate::keymap::WORKSPACE, cx);
+        let pending = window.pending_input_keystrokes().map(|keys| {
+            let keys: Vec<_> = keys.iter().map(Kbd::format).collect();
+            let color = cx.theme().muted_foreground;
+            let text = format!("{} …", keys.join(" "));
+            div().px_2().text_xs().text_color(color).child(text)
+        });
         let left = div()
             .flex()
             .items_center()
             .children(buttons(&self.left))
-            .child(self.main.read(cx).problem_count());
+            .child(self.main.read(cx).problem_count())
+            .children(pending);
         let right = div()
             .flex()
             .items_center()
@@ -242,7 +272,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div()
             .id("workspace")
             .key_context("Workspace")
@@ -320,6 +350,16 @@ impl Render for Workspace {
             })
             .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
 
+        #[cfg(feature = "search")]
+        let root = root.on_action(cx.listener(|this, _: &ReplaceInFolder, window, cx| {
+            this.left.update(cx, |dock, cx| {
+                if !dock.is_panel_visible(panel_search::PANEL_ID, cx) {
+                    dock.toggle_panel(panel_search::PANEL_ID, window, cx);
+                }
+            });
+            this.search.update(cx, |s, cx| s.show_replace(window, cx));
+        }));
+
         // Each panel's show/hide action.
         let root = [&self.left, &self.right, &self.bottom]
             .into_iter()
@@ -327,7 +367,7 @@ impl Render for Workspace {
 
         // Layout:  [left dock | [main area / bottom dock] | right dock]
         //          [status bar                                     ]
-        let status_bar = self.render_status_bar(cx);
+        let status_bar = self.render_status_bar(window, cx);
         root.size_full()
             .relative()
             .flex()

@@ -1,4 +1,5 @@
-//! What the user typed, as regexes that ignore case and accents.
+//! What the user typed, as regexes that ignore case and accents (to
+//! replace, they don't).
 
 use regex::bytes::{Regex, RegexBuilder};
 
@@ -15,6 +16,20 @@ pub struct Query {
 
 impl Query {
     pub fn parse(input: &str) -> Self {
+        Self::read(input, |text| matcher(text.trim()))
+    }
+
+    /// To replace: the words are found only as typed, case, accents and
+    /// (in quotes) spaces included. The filters are as in [`Self::parse`].
+    pub fn exact(input: &str) -> Self {
+        Self::read(input, |text| match text.trim() {
+            "" => None,
+            _ => Regex::new(&regex::escape(text)).ok(),
+        })
+    }
+
+    /// `term` makes the regex of a word to find.
+    fn read(input: &str, term: fn(&str) -> Option<Regex>) -> Self {
         let mut query = Self::default();
         let mut rest = input.trim_start();
         while !rest.is_empty() {
@@ -28,7 +43,11 @@ impl Query {
             };
             rest = rest.trim_start();
             // Too long for a regex: left out rather than failing.
-            if let Some(regex) = matcher(text.trim()) {
+            let regex = match (path, negated) {
+                (false, false) => term(text),
+                _ => matcher(text.trim()),
+            };
+            if let Some(regex) = regex {
                 match (path, negated) {
                     (false, false) => query.terms.push(regex),
                     (false, true) => query.excluded.push(regex),
@@ -43,6 +62,15 @@ impl Query {
     /// Nothing to look for (filters alone find nothing).
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
+    }
+
+    /// One word or phrase to look for: what can be replaced.
+    pub fn is_single(&self) -> bool {
+        self.terms.len() == 1
+    }
+
+    pub fn has_several(&self) -> bool {
+        self.terms.len() > 1
     }
 }
 

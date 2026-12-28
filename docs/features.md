@@ -34,7 +34,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Folder tree:** expands folders when clicked, reading each folder from disk
   only when opened. Clicking a file opens it in a tab, or switches to its tab if
   it's already open. Hides `.git`, `target` and `node_modules`.
-- **Search in the folder** (`Ctrl+Shift+F`): [Search](#search).
+- **Search and replace in the folder** (`Ctrl+Shift+F`, `Ctrl+Shift+H`):
+  [Search](#search).
 - **Outline:** the headings of the active markdown file (also those in
   lists and quotes), indented by level, one line each (long ones end in
   `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, scrolls the
@@ -166,6 +167,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   to the next/previous cell, `Tab` in the last cell adds a row. `Alt+T` then
   an arrow adds a row or a column on that side of the cursor's cell;
   `Alt+T` then `Backspace` deletes the row, `Shift+Backspace` the column.
+  The second key can take its time: the status bar shows `Alt+T …` meanwhile.
   Nothing goes above the header, and neither it nor the only column can be
   deleted. Tables in quotes and list items too. **Table of
   contents:** `Alt+Shift+T` inserts a linked list of the headings between
@@ -365,7 +367,25 @@ extension). From 2 characters.
 - No index: files are read at each search, 150 ms after typing stops,
   and again when the field gets the keyboard; results don't follow
   edits made since. 10,000 notes (79 MB): 40-70 ms.
-- Not yet: replace, regex, match case, typing mistakes.
+- Not yet: regex, match case, typing mistakes.
+
+**Replace in the folder** (`Ctrl+Shift+H`, or the button next to the search
+field):
+
+- Finds only the exact text typed: case and accents count, unlike the
+  search. One word, or several in `"quotes"` (then spaces at the ends count
+  too); `-word` and `path:` still filter. A text with a `"` in it can't be
+  replaced.
+- The list shows every change, one row per match: the old text struck out,
+  then the new. Untick a match, or a whole file, to leave it out. Over
+  10,000 matches, nothing is listed or replaced.
+- `Tab` goes from a field to the other; `Enter` in the second, or the
+  button, replaces. `Escape` goes back to the search, then hides the panel.
+- Open files change in their tab, one undo step each, and are left unsaved.
+  The others are written to disk after a question, since **that can't be
+  undone**: only the matches change (line endings stay, even mixed).
+- A file whose text changed since the search is not touched, nor is a
+  read-only one: the panel says so.
 
 ## Limits
 

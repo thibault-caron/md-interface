@@ -4,6 +4,7 @@
 
 mod file;
 mod query;
+mod replace;
 
 use std::{
     cmp::Ordering::Equal,
@@ -21,6 +22,7 @@ use std::{
 use ignore::{WalkBuilder, WalkState};
 
 pub use query::Query;
+pub use replace::{FileMatches, MAX_MATCHES, Match, Matches, find, fingerprint, replace};
 
 /// Files kept, the best ones.
 pub const MAX_FILES: usize = 200;
@@ -81,10 +83,37 @@ pub fn search(
     open: &HashMap<PathBuf, String>,
     cancelled: &AtomicBool,
 ) -> Results {
-    let results = Mutex::new(Results::default());
     if query.is_empty() {
         return Results::default();
     }
+    let results = Mutex::new(Results::default());
+    walk(root, query, open, cancelled, |path, relative, content| {
+        if let Some(found) = file::search(path, relative, content, query) {
+            let mut results = results.lock().unwrap();
+            results.file_count += 1;
+            results.files.push(found);
+            // Bounds the memory when nearly every file matches.
+            if results.files.len() >= 4 * MAX_FILES {
+                keep_best(&mut results.files);
+            }
+        }
+        true
+    });
+    let mut results = results.into_inner().unwrap();
+    keep_best(&mut results.files);
+    results
+}
+
+/// Calls `visit` with the path, the path in `root` and the content of each
+/// text file the query's path filters allow, on several threads, until it
+/// returns false.
+fn walk(
+    root: &Path,
+    query: &Query,
+    open: &HashMap<PathBuf, String>,
+    cancelled: &AtomicBool,
+    visit: impl Fn(&Path, &Path, &[u8]) -> bool + Sync,
+) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_THREADS));
     WalkBuilder::new(root)
         // Also in a folder that is not a git repository.
@@ -101,7 +130,7 @@ pub fn search(
         .run(|| {
             // One buffer per thread, reused for each file.
             let mut buffer = Vec::new();
-            let results = &results;
+            let visit = &visit;
             Box::new(move |entry| {
                 if cancelled.load(Ordering::Relaxed) {
                     return WalkState::Quit;
@@ -124,21 +153,12 @@ pub fn search(
                         _ => return WalkState::Continue,
                     },
                 };
-                if let Some(found) = file::search(path, relative, content, query) {
-                    let mut results = results.lock().unwrap();
-                    results.file_count += 1;
-                    results.files.push(found);
-                    // Bounds the memory when nearly every file matches.
-                    if results.files.len() >= 4 * MAX_FILES {
-                        keep_best(&mut results.files);
-                    }
+                match visit(path, relative, content) {
+                    true => WalkState::Continue,
+                    false => WalkState::Quit,
                 }
-                WalkState::Continue
             })
         });
-    let mut results = results.into_inner().unwrap();
-    keep_best(&mut results.files);
-    results
 }
 
 fn keep_best(files: &mut Vec<FileMatch>) {

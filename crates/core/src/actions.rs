@@ -12,6 +12,8 @@ gpui_kit::actions!(
         ToggleBottomDock,
         ToggleFileTree,
         ToggleSearch,
+        /// The search panel, with its replace field.
+        ReplaceInFolder,
         ToggleGitPanel,
         ToggleOutline,
         ToggleTerminal,

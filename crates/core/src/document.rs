@@ -309,7 +309,7 @@ impl Document {
 /// if it exists, so a planted symlink is not followed), private until it
 /// gets the original's permissions, and flushed to disk before the rename.
 /// Returns the stamp of the file written.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
     use std::io::Write as _;
 
     let target = link_target(path);

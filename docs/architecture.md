@@ -150,7 +150,9 @@ panel_search ──► mdi_search
   and key context are its own. Depends only on `gpui-kit`,
   `mdi_markdown` and `image`, never on `mdi_core`/`shared` (a test enforces this).
 - **`mdi_search`** (folder `crates/search`): searches a folder's files
-  (query, walk, ranking, excerpts). Depends only on `ignore`, `regex` and
+  (query, walk, ranking, excerpts) and makes the new text of a replace
+  (`find`, then `replace` if the `fingerprint` is the same; the panel writes
+  closed files, open ones go to `MainArea` as `EditOpenFiles`). Depends only on `ignore`, `regex` and
   `memchr`, never on GPUI. Time it with its example `time`.
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
   dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`

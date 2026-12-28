@@ -2,6 +2,8 @@ use std::{ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::SharedString;
 
+use crate::Transaction;
+
 /// Emitted by any view that wants a file opened in the main area
 /// (file tree, git panel, ...). The `app` crate routes it.
 #[derive(Debug, Clone)]
@@ -15,6 +17,11 @@ pub struct OpenMatch {
     /// the file, the same with `\r\n` or `\n`. `None`: just the file.
     pub place: Option<(usize, Range<usize>)>,
 }
+
+/// Emitted by the search panel to change open files, in their editors (so
+/// undo works): each file's canonical path and its edits.
+#[derive(Debug, Clone)]
+pub struct EditOpenFiles(pub Vec<(PathBuf, Transaction)>);
 
 /// One heading of a document, for the outline panel.
 #[derive(Debug, Clone, PartialEq, Eq)]

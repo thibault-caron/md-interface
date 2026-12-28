@@ -30,7 +30,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use mdi_core::actions::ToggleLiveLock;
-use mdi_core::{Document, OpenMatch, Transaction, TransactionExt as _, ViewMode};
+use mdi_core::{Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode};
 use mdi_markdown::commands;
 use mdi_markdown_view::{
     MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse, cursor_in,
@@ -175,9 +175,27 @@ impl MainArea {
         let tabs = self.tabs.iter();
         tabs.map(|t| {
             let text = t.document.editor.read(cx).text().clone();
-            (t.document.path.clone(), text)
+            (t.real_path.clone(), text)
         })
         .collect()
+    }
+
+    /// Changes open files, one undo step each: they are left unsaved. The
+    /// edits are for their present texts.
+    pub fn edit_open(&mut self, files: EditOpenFiles, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_deletes(cx);
+        for (path, edits) in files.0 {
+            let Some(ix) = self.tabs.iter().position(|t| t.real_path == path) else {
+                continue;
+            };
+            let editor = self.tabs[ix].document.editor.clone();
+            let selected = editor.read(cx).selected_range();
+            let selected = edits.map_offset(selected.start)..edits.map_offset(selected.end);
+            edits.with_selection(selected).apply(&editor, window, cx);
+            if ix == self.active {
+                self.live_edited(cx);
+            }
+        }
     }
 
     /// The index of the tab whose editor is `editor`.

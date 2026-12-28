@@ -95,9 +95,9 @@
       GPUI), `panel_search` in the left dock, `Ctrl+Shift+F` *(done:
       [features.md](features.md#search))*. No index, unlike Obsidian's
       Omnisearch (its whole index is in memory and reloaded at startup).
-   3. Replace in the folder: after "Background file load and save" below.
-      Open files change through the editor (undo works); closed ones with
-      our safe save, after a preview of the changes, as they have no undo.
+   3. Replace in the folder, `Ctrl+Shift+H` *(done:
+      [features.md](features.md#search))*. Exact text only, as closed files
+      have no undo.
    4. In the Preview: with Live mode, which needs the same map from drawn
       text to the source.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,

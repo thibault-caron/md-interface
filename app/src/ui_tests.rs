@@ -1474,6 +1474,142 @@ fn folder_search_gives_the_keyboard_back(cx: &mut TestAppContext) {
     }
 }
 
+/// `Ctrl+Shift+H`, the words, `Tab`, the new text, `Enter`: the open file
+/// changes in its editor, not saved, and undo works; the other on disk, once
+/// agreed to.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_replace(cx: &mut TestAppContext) {
+    let file = TempFile::new("a needle, needle\n");
+    let (window, second) = open_with_second(cx, &file, "second.txt", "Needle\r\nneedle\nb");
+    let on_disk = |path: &PathBuf| std::fs::read_to_string(path).unwrap();
+    let ask = [
+        Key("ctrl-2"),
+        Key("ctrl-shift-h"),
+        Type("needle"),
+        Key("tab"),
+        Type("pin"),
+        Key("enter"),
+    ];
+    steps(window, cx, &ask);
+    assert!(cx.has_pending_prompt(), "no undo for the closed file");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).unwrap(), "a needle, needle\n");
+    assert_eq!(on_disk(&second), "Needle\r\nneedle\nb");
+
+    steps(window, cx, &[Key("enter")]);
+    cx.simulate_prompt_answer("Replace");
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).unwrap(), "a pin, pin\n");
+    assert_eq!(on_disk(&file.0), "a needle, needle\n", "not saved");
+    assert_eq!(on_disk(&second), "Needle\r\npin\nb", "only that changes");
+
+    // Nothing is left to replace, in particular not the new text.
+    steps(window, cx, &[Key("enter")]);
+    assert!(!cx.has_pending_prompt());
+    // Out of replacing, then out of the panel: the editor has the keyboard.
+    steps(window, cx, &[Key("escape"), Key("escape"), Key("ctrl-z")]);
+    assert_eq!(active_text(window, cx).unwrap(), "a needle, needle\n");
+}
+
+/// Only open files: no question, as undo works. A match left out stays, and
+/// so does a file edited since the search.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_replace_leaves_out(cx: &mut TestAppContext) {
+    let file = TempFile::new("needle needle needle\n");
+    let window = open(cx, &file);
+    let keys = [
+        Key("ctrl-2"),
+        Key("ctrl-shift-h"),
+        Type("needle"),
+        Key("tab"),
+    ];
+    steps(window, cx, &keys);
+    let click = |what: &'static str, cx: &mut TestAppContext| {
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let at = cx.debug_bounds(what).expect(what).center();
+        cx.simulate_click(at, gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+    };
+    click("include-0-Some(1)", cx);
+    steps(window, cx, &[Key("ctrl-shift-h"), Type("x"), Key("enter")]);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(active_text(window, cx).unwrap(), "x needle x\n");
+
+    // Searched again, then edited.
+    let keys = [
+        Key("ctrl-shift-f"),
+        Key("end"),
+        Key("backspace"),
+        Type("e"),
+        Key("tab"),
+    ];
+    steps(window, cx, &keys);
+    let main = main_area(window, cx);
+    let editor = main.read_with(cx, |m, _| m.active_editor().unwrap().clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        editor.update(cx, |state, cx| state.replace("new ", window, cx))
+    })
+    .unwrap();
+    let edited = active_text(window, cx).unwrap();
+    steps(window, cx, &[Key("enter")]);
+    assert_eq!(active_text(window, cx).unwrap(), edited);
+
+    // Once more, now in its present text.
+    let keys = [
+        Key("ctrl-shift-f"),
+        Key("backspace"),
+        Type("e"),
+        Key("tab"),
+        Key("enter"),
+    ];
+    steps(window, cx, &keys);
+    let replaced = edited.replace("needle", "x");
+    assert_eq!(active_text(window, cx).unwrap(), replaced);
+}
+
+/// A closed file changed after the list was made is left alone.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn folder_replace_skips_a_file_changed_since(cx: &mut TestAppContext) {
+    let file = TempFile::new("none\n");
+    let (window, second) = open_with_second(cx, &file, "second.txt", "a needle\n");
+    let keys = [
+        Key("ctrl-shift-h"),
+        Type("needle"),
+        Key("tab"),
+        Key("enter"),
+    ];
+    steps(window, cx, &keys);
+    std::fs::write(&second, "needle, changed\n").unwrap();
+    cx.simulate_prompt_answer("Replace");
+    cx.run_until_parked();
+    let text = std::fs::read_to_string(second).unwrap();
+    assert_eq!(text, "needle, changed\n");
+}
+
+/// The second key of a shortcut can come long after the first (which has a
+/// character, as from a real keyboard: only then does GPUI give up).
+#[gpui_kit::test]
+fn the_second_key_can_wait(cx: &mut TestAppContext) {
+    let file = TempFile::new("| a |\n|---|\n| b |\n");
+    let window = open(cx, &file);
+    let keys = ["ctrl-2", "ctrl-home", "alt-t->t"].map(Key);
+    for key in keys {
+        at_once(window, cx, &[key]);
+        cx.run_until_parked();
+    }
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(20));
+    cx.run_until_parked();
+    at_once(window, cx, &[Key("right")]);
+    cx.run_until_parked();
+    let text = active_text(window, cx).unwrap();
+    assert!(text.lines().all(|l| l.matches('|').count() == 3), "{text}");
+}
+
 /// gpui-kit's own search in the Source: `Ctrl+F` finds, `Ctrl+H` shows the
 /// replace field, and what is typed goes to the search, not the file.
 #[gpui_kit::test]
