@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::*;
 use mdi_core::UiState;
 
-use crate::workspace::Workspace;
+use crate::{instance::Target, workspace::Workspace};
 
 /// The windows open, the one used last at the end.
 #[derive(Default)]
@@ -88,6 +88,44 @@ pub(crate) fn show(folder: &Path, cx: &mut App) -> bool {
             .ok();
     });
     true
+}
+
+/// What another `mdi` was asked to open: a file in the window of a folder it
+/// is in, if there is one; a folder in its window; else in a new one. Nothing:
+/// shows the window used last.
+pub(crate) fn open_target(target: Target, cx: &mut App) {
+    let open = workspaces(cx);
+    if let Some(file) = &target.file {
+        let folder = |ws: &Entity<Workspace>| ws.read(cx).keeper.folder.clone();
+        // The closest folder; of two windows on it, the one used last.
+        let closest = (open.iter())
+            .filter(|(_, ws)| file.starts_with(folder(ws)))
+            .max_by_key(|(_, ws)| folder(ws).components().count());
+        if let Some((window, ws)) = closest {
+            let main = ws.read(cx).main.clone();
+            let shown = window.update(cx, |_, window, cx| {
+                window.activate_window();
+                main.update(cx, |main, cx| main.open(file.clone(), window, cx));
+            });
+            if shown.is_ok() {
+                return;
+            }
+        }
+    }
+    let Some(folder) = target.folder else {
+        if let Some((window, _)) = open.last() {
+            window
+                .update(cx, |_, window, _| window.activate_window())
+                .ok();
+        }
+        return;
+    };
+    if target.file.is_none() && show(&folder, cx) {
+        return;
+    }
+    let opened = self::open(folder, target.file, cx);
+    cx.spawn(async move |_| opened.await.map(drop))
+        .detach_and_log_err(cx);
 }
 
 /// What remembers the folders open.

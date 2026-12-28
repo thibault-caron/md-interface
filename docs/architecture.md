@@ -221,7 +221,9 @@ portable mode, paths on the program's drive are stored relative to it
 (`app/src/folder.rs`) saves the session, then puts a new `Workspace` in the
 window: nothing of the old one is reused. `app/src/windows.rs` lists the windows,
 opens and closes them, and quits: each is asked in turn, and one edited
-meanwhile (`MainArea::settled`) is asked again. `TabItem::id` keeps tabs in the order
+meanwhile (`MainArea::settled`) is asked again. `app/src/instance.rs`: the app
+running holds a lock and listens on a local port, with a secret, for what
+other `mdi`s are asked to open. `TabItem::id` keeps tabs in the order
 they were opened, whichever file is read first.
 
 Later: reload when the file changes, a command to open the file.

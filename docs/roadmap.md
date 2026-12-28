@@ -138,9 +138,7 @@
 changed on disk: *done* ([editor.md](editor.md)).
 
 **Sessions: one per folder, several windows** (decided 2026-12-25): *done*
-([features.md](features.md#what-works)). Next: a single instance. `mdi` run
-again hands its folder to the running app, so there is one list of windows,
-and none is opened twice.
+([features.md](features.md#what-works)). A single instance too.
 
 Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
 each tab (a `•` dot while modified, `×` on hover), middle-click, a tab

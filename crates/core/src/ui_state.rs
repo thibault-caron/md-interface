@@ -56,6 +56,11 @@ impl UiState {
         }
     }
 
+    /// Where the app keeps its own files.
+    pub fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
     pub(crate) fn sessions_dir(&self) -> PathBuf {
         self.path.with_file_name("sessions")
     }

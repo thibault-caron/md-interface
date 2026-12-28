@@ -1,5 +1,6 @@
 //! Entry point. Usage: `mdi [FOLDER | FILE]`. With none, the folders
-//! open at the last quit (the current one the first time).
+//! open at the last quit (the current one the first time). If the app runs
+//! already, it opens them.
 
 // Release builds on Windows: no console window next to the app. Anything
 // printed to stderr is then lost, so user-facing messages go in the window.
@@ -9,6 +10,7 @@ mod assets;
 mod folder;
 #[cfg(target_os = "linux")]
 mod gpu;
+mod instance;
 mod keymap;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod memory;
@@ -21,11 +23,14 @@ mod workspace;
 #[cfg(test)]
 mod ui_tests;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use futures::StreamExt as _;
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::Settings;
+
+use instance::{Instance, Target};
 
 fn main() -> anyhow::Result<()> {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -41,20 +46,20 @@ fn main() -> anyhow::Result<()> {
 
     let state = mdi_core::UiState::new();
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
-    let mut folders = Vec::new();
-    let mut file = None;
-    match arg {
-        Some(p) => {
-            anyhow::ensure!(p.exists(), "{}: no such file or folder", p.display());
-            let target = shared::path::canonical(&p);
-            if target.is_file() {
-                folders.push(target.parent().unwrap_or(&target).to_path_buf());
-                file = Some(target);
-            } else {
-                folders.push(target);
-            }
+    let mut target = arg.as_deref().map(target).transpose()?.unwrap_or_default();
+    let started = state.as_ref().map(|s| instance::start(s.dir(), &target));
+    let requests = match started {
+        Some(Ok(Instance::Handed)) => return Ok(()),
+        Some(Ok(Instance::First(requests))) => Some(requests),
+        Some(Err(error)) => {
+            eprintln!("starting on its own: {error}");
+            None
         }
-        None => folders.extend(state.iter().flat_map(|state| state.open_folders())),
+        None => None,
+    };
+    let mut folders = Vec::from_iter(target.folder.take());
+    if folders.is_empty() {
+        folders.extend(state.iter().flat_map(|state| state.open_folders()));
     }
     if folders.is_empty() {
         folders.push(shared::path::canonical(&std::env::current_dir()?));
@@ -83,7 +88,7 @@ fn main() -> anyhow::Result<()> {
                 // One after the other: the last one, used last, ends in front.
                 let mut last = None;
                 for folder in folders {
-                    let opened = cx.update(|cx| windows::open(folder, file.take(), cx));
+                    let opened = cx.update(|cx| windows::open(folder, target.file.take(), cx));
                     match opened.await {
                         Ok((window, _)) => last = Some(window),
                         Err(error) => {
@@ -95,17 +100,41 @@ fn main() -> anyhow::Result<()> {
                 }
                 let Some(handle) = last else { return Ok(()) };
                 if !warnings.is_empty() {
-                    handle.update(cx, |_, window, cx| {
+                    let shown = handle.update(cx, |_, window, cx| {
                         for warning in warnings {
                             let note = Notification::warning(format!("Settings: {warning}"))
                                 .autohide(false);
                             window.push_notification(note, cx);
                         }
-                    })?;
+                    });
+                    // Closed already.
+                    shown.ok();
+                }
+                // From now on, what other `mdi`s are asked to open.
+                if let Some(mut requests) = requests {
+                    while let Some(request) = requests.next().await {
+                        cx.update(|cx| windows::open_target(request.target, cx));
+                        request.done.send(()).ok();
+                    }
                 }
                 anyhow::Ok(())
             })
             .detach_and_log_err(cx);
         });
     Ok(())
+}
+
+fn target(path: &Path) -> anyhow::Result<Target> {
+    anyhow::ensure!(path.exists(), "{}: no such file or folder", path.display());
+    let path = shared::path::canonical(path);
+    Ok(match path.is_file() {
+        true => Target {
+            folder: Some(path.parent().unwrap_or(&path).to_path_buf()),
+            file: Some(path),
+        },
+        false => Target {
+            folder: Some(path),
+            file: None,
+        },
+    })
 }

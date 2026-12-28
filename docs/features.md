@@ -71,9 +71,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folder already open: its window comes to the front. Closing a window leaves
   the others; `Ctrl+Q` quits them all, after asking about each one's unsaved
   files ("Cancel" closes none), and `mdi` alone opens them all again. Close
-  them one by one, and only the last one comes back. Each `mdi` started from
-  a terminal is an app of its own: it does not know the other's windows, and
-  on the same folder the last to quit keeps its tabs.
+  them one by one, and only the last one comes back.
+- **One app:** `mdi` run again, or a file opened from the file manager, goes to
+  the app already running: a file opens in the window of the closest folder it
+  is in, a folder in its own window or a new one, `mdi` alone shows the window
+  used last. If the app does not answer for 5 s, a second one starts. The
+  desktop may only flag the window instead of bringing it to the front.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

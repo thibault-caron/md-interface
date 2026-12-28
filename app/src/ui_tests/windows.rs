@@ -3,6 +3,8 @@
 use gpui_kit::VisualTestContext;
 use mdi_core::UiState;
 
+use crate::instance::Target;
+
 use super::session::{draw, folder, keys, open_folders, window};
 use super::*;
 
@@ -113,4 +115,34 @@ fn cancel_quitting(cx: &mut TestAppContext) {
         assert!(!cx.has_pending_prompt());
         assert_eq!(windows(cx).len(), 2);
     }
+}
+
+/// `mdi` run again: a file opens in the window of the closest folder it is
+/// in, a folder in its window or a new one.
+#[gpui_kit::test]
+fn asked_by_another_mdi(cx: &mut TestAppContext) {
+    let (files, [first, second]) = two(cx);
+    let in_a = files[0].0.parent().unwrap().to_path_buf();
+    let sub = in_a.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let note = sub.join("c.txt");
+    std::fs::write(&note, "in sub").unwrap();
+    let mut ask = |folder: Option<&PathBuf>, file: Option<&PathBuf>| {
+        let (folder, file) = (folder.cloned(), file.cloned());
+        cx.update(|cx| crate::windows::open_target(Target { folder, file }, cx));
+        cx.run_until_parked();
+        let texts = [first, second].map(|w| active_text(w, cx).unwrap());
+        (windows(cx).len(), texts)
+    };
+    let [abc, in_sub] = ["abc\n", "in sub"].map(String::from);
+    let unchanged = [abc.clone(), abc.clone()];
+    assert_eq!(ask(None, None), (2, unchanged.clone()));
+    assert_eq!(ask(Some(&in_a), None), (2, unchanged));
+    let opened = [in_sub, abc];
+    assert_eq!(ask(Some(&sub), Some(&note)), (2, opened.clone()));
+    // Its own window, now closer to the file.
+    assert_eq!(ask(Some(&sub), None), (3, opened.clone()));
+    let other = sub.join("d.txt");
+    std::fs::write(&other, "d").unwrap();
+    assert_eq!(ask(Some(&sub), Some(&other)), (3, opened));
 }
