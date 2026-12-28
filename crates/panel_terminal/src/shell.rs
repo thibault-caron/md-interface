@@ -126,6 +126,14 @@ impl Shell {
         }
     }
 
+    /// The folder the shell is in. Only Linux tells.
+    pub fn folder(&self) -> Option<std::path::PathBuf> {
+        #[cfg(target_os = "linux")]
+        return std::fs::read_link(format!("/proc/{}/cwd", self.process.1)).ok();
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
     /// The name of the program the shell runs and waits for. Windows doesn't
     /// tell.
     pub fn running(&self) -> Option<String> {

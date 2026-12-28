@@ -153,6 +153,15 @@ impl Workspace {
         #[cfg(feature = "terminal")]
         {
             let terminal = terminal.clone();
+            subscriptions.push(cx.subscribe_in(
+                &terminal,
+                window,
+                |this, _, link: &mdi_core::OpenMatch, window, cx| {
+                    let link = link.clone();
+                    this.main
+                        .update(cx, |main, cx| main.open_match(link, window, cx))
+                },
+            ));
             subscriptions.push(cx.subscribe(
                 &terminal,
                 |this, _, _: &panel_terminal::AllClosed, cx| {

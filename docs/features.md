@@ -105,7 +105,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+PageDown`/`PageUp` go through them, `Ctrl+Shift+W`, a middle click or
   `exit` closes one (asking first if a program runs in it); closing the last
   hides the panel. A tab takes the name its program gives it. Tabs are not
-  reopened with the app. Not yet: links. Its place is remembered, for all folders (windows
+  reopened with the app. `Ctrl+click` opens what is underlined under the
+  mouse while `Ctrl` is down: a web address in the browser, a file that exists
+  in a tab, at its line (`docs/status.md:12`, `a.md#L12`; not the column).
+  Paths start from the folder the shell is in (Linux only) or the project's.
+  Links marked by programs work too (web, mail and files only). Not found:
+  names with spaces, and addresses a program itself cut over two lines. Its
+  place is remembered, for all folders (windows
   already open keep theirs). On the right it has a width of its own, 760 px
   (about 80 columns) until resized, at most 60% of the window, and hides the
   outline while shown.

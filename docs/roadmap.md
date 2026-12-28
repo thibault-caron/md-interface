@@ -104,8 +104,9 @@
       a file's results folded, the selected text as the search.
 6. **Terminal panel:** shells in tabs, at the bottom or on the right *(done:
    [features.md](features.md#what-works))*, with what AI agents need: mouse,
-   `Shift+Enter`, asking before a running program is ended. Next: links. If missed: two panels stacked on the right (the terminal
-   hides the outline), "Move terminal" in a right-click menu.
+   `Shift+Enter`, links, asking before a running program is ended.
+   If missed: two panels stacked on the right (the terminal hides the outline),
+   "Move terminal" in a right-click menu.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)

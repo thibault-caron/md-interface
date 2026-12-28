@@ -7,14 +7,16 @@ use alacritty_terminal::{
     grid::{Dimensions as _, Scroll},
     index::{Column, Line, Point as Cell, Side},
     selection::{Selection, SelectionType},
-    term::{ClipboardType, TermMode},
+    term::{ClipboardType, TermMode, cell::Flags},
 };
 use futures::StreamExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
+use mdi_core::OpenMatch;
 
 use crate::{
     Copy, KEY_CONTEXT, Paste, colors, keys,
+    links::{self, Target},
     mouse::{self, Mouse},
     paint,
     shell::{Screen, Shell},
@@ -28,6 +30,25 @@ pub enum Changed {
 }
 
 impl EventEmitter<Changed> for Terminal {}
+impl EventEmitter<OpenMatch> for Terminal {}
+
+/// How many rows a wrapped line is followed over, each way.
+const MAX_WRAPPED: usize = 50;
+
+/// A link in the text, from its first to its last cell.
+#[derive(Clone, PartialEq)]
+struct Link {
+    cells: (Cell, Cell),
+    target: Target,
+}
+
+/// The link under the mouse while `Ctrl` is down.
+struct Pointed {
+    link: Link,
+    /// The file to open, once found. Until then, it doesn't show.
+    file: Option<PathBuf>,
+    _find: Option<Task<()>>,
+}
 
 pub struct Terminal {
     folder: PathBuf,
@@ -45,6 +66,7 @@ pub struct Terminal {
     /// it was told of.
     pressed: Option<MouseButton>,
     told: Option<(usize, usize)>,
+    pointed: Option<Pointed>,
 }
 
 enum State {
@@ -69,6 +91,7 @@ impl Terminal {
             scrolled: 0.,
             pressed: None,
             told: None,
+            pointed: None,
         }
     }
 
@@ -150,7 +173,13 @@ impl Terminal {
                 all.extend(std::iter::from_fn(|| events.try_recv().ok()));
                 let running = this.update(cx, |this, cx| {
                     cx.notify();
-                    all.into_iter().all(|event| this.event(event, cx))
+                    let running = all.into_iter().all(|event| this.event(event, cx));
+                    // The text may have changed under the mouse.
+                    let link = this.pointed.as_ref().map(|p| &p.link);
+                    if link.is_some_and(|l| this.link_at(l.cells.0).as_ref() != Some(l)) {
+                        this.pointed = None;
+                    }
+                    running
                 });
                 if !running.unwrap_or(false) {
                     return;
@@ -304,6 +333,127 @@ impl Terminal {
         Some((Cell::new(line, column), side))
     }
 
+    /// The link at this cell. A file may not exist.
+    fn link_at(&self, at: Cell) -> Option<Link> {
+        let term = self.shell()?.term.lock();
+        let grid = term.grid();
+        if at.line < term.topmost_line() || at.line > term.bottommost_line() {
+            return None;
+        }
+        let wraps = |line: Line| {
+            grid[line][term.last_column()]
+                .flags
+                .contains(Flags::WRAPLINE)
+        };
+        let (mut first, mut last) = (at.line, at.line);
+        for _ in 0..MAX_WRAPPED {
+            if first > term.topmost_line() && wraps(first - 1i32) {
+                first -= 1i32;
+            }
+            if last < term.bottommost_line() && wraps(last) {
+                last += 1i32;
+            }
+        }
+        let (mut text, mut cells) = (Vec::new(), Vec::new());
+        for line in first.0..=last.0 {
+            for column in 0..term.columns() {
+                let cell = Cell::new(Line(line), Column(column));
+                let flags = grid[cell].flags;
+                if !flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                    text.push(grid[cell].c);
+                    cells.push(cell);
+                }
+            }
+        }
+        let ix = cells.partition_point(|cell| *cell <= at).checked_sub(1)?;
+        let (range, target) = match grid[at].hyperlink() {
+            Some(link) => {
+                let same = |cell: &Cell| grid[*cell].hyperlink().as_ref() == Some(&link);
+                let start = cells[..ix].iter().rposition(|c| !same(c));
+                let end = cells[ix..].iter().position(|c| !same(c));
+                let range = start.map_or(0, |s| s + 1)..end.map_or(cells.len(), |e| ix + e);
+                (range, links::marked(link.uri())?)
+            }
+            None => links::at(&text, ix)?,
+        };
+        let cells = (cells[range.start], *cells[range].last()?);
+        Some(Link { cells, target })
+    }
+
+    /// Follows the mouse: with `Ctrl` down, the link under it shows.
+    fn point_at(&mut self, position: Point<Pixels>, mods: Modifiers, cx: &mut Context<Self>) {
+        let inside = self.grid.is_some_and(|(b, _)| b.contains(&position));
+        let link = (mods.secondary(cx) && inside)
+            .then(|| self.link_at(self.cell_at(position)?.0))
+            .flatten();
+        if self.pointed.as_ref().map(|p| &p.link) == link.as_ref() {
+            return;
+        }
+        cx.notify();
+        self.pointed = link.map(|link| {
+            let find = match &link.target {
+                Target::Web(_) => None,
+                Target::File(written, _) => {
+                    let shell = self.shell().and_then(|shell| shell.folder());
+                    let folders: Vec<_> = shell.into_iter().chain([self.folder.clone()]).collect();
+                    let written = written.clone();
+                    let find = cx.background_spawn(async move { links::find(&written, &folders) });
+                    Some(cx.spawn(async move |this, cx| {
+                        let file = find.await;
+                        // Dropped if it points at something else meanwhile.
+                        this.update(cx, |this, cx| {
+                            if let Some(pointed) = &mut this.pointed {
+                                pointed.file = file;
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                    }))
+                }
+            };
+            Pointed {
+                link,
+                file: None,
+                _find: find,
+            }
+        });
+    }
+
+    /// The cells of the link that a click would open.
+    pub(crate) fn link_shown(&self) -> Option<(Cell, Cell)> {
+        let pointed = self.pointed.as_ref()?;
+        let opens = pointed.file.is_some() || matches!(pointed.link.target, Target::Web(_));
+        opens.then_some(pointed.link.cells)
+    }
+
+    /// Opens the link shown, if it is at `position`.
+    fn open_link(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let at = self.cell_at(position).map(|(cell, _)| cell);
+        let (Some((first, last)), Some(at)) = (self.link_shown(), at) else {
+            return false;
+        };
+        if at < first || at > last {
+            return false;
+        }
+        let Some(pointed) = self.pointed.take() else {
+            return false;
+        };
+        match (pointed.link.target, pointed.file) {
+            (Target::Web(url), _) => cx.open_url(&url),
+            (Target::File(_, line), Some(path)) => cx.emit(OpenMatch {
+                path,
+                place: line.map(|line| (line.saturating_sub(1), 0..0)),
+            }),
+            (Target::File(..), None) => {}
+        }
+        // Else the mouse, still down, would go on with it.
+        if let Some(shell) = self.shell() {
+            shell.term.lock().selection = None;
+        }
+        cx.notify();
+        true
+    }
+
     /// Tells the program of the mouse, if it asks for it; not with `Shift`,
     /// which selects as usual.
     fn tell(&mut self, mouse: Mouse, position: Point<Pixels>, mods: Modifiers) -> bool {
@@ -336,6 +486,13 @@ impl Terminal {
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left && event.modifiers.secondary(cx) {
+            // The text may have scrolled since the mouse moved.
+            self.point_at(event.position, event.modifiers, cx);
+            if self.open_link(event.position, cx) {
+                return;
+            }
+        }
         window.focus(&self.focus, cx);
         if self.tell(Mouse::Press(event.button), event.position, event.modifiers) {
             return;
@@ -362,6 +519,9 @@ impl Terminal {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button.is_none() {
+            self.point_at(event.position, event.modifiers, cx);
+        }
         let mouse = Mouse::Move(event.pressed_button);
         // Selecting began: it goes on.
         let selecting = event.pressed_button.is_some() && self.pressed.is_none();
@@ -526,17 +686,31 @@ impl Render for Terminal {
             .on_action(cx.listener(Self::paste))
             .on_key_down(cx.listener(Self::key_down))
             .on_scroll(cx.listener(Self::wheel))
-            .on_mouse_move(cx.listener(Self::mouse_move));
+            .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_modifiers_changed(
+                cx.listener(|this, event: &ModifiersChangedEvent, window, cx| {
+                    this.point_at(window.mouse_position(), event.modifiers, cx)
+                }),
+            )
+            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                if !inside && this.pointed.take().is_some() {
+                    cx.notify();
+                }
+            }));
         let buttons = [MouseButton::Left, MouseButton::Middle, MouseButton::Right];
         let root = buttons.into_iter().fold(root, |root, button| {
             root.on_mouse_down(button, cx.listener(Self::mouse_down))
                 .on_mouse_up(button, cx.listener(Self::mouse_up))
                 .on_mouse_up_out(button, cx.listener(Self::mouse_up))
         });
-        root.child(paint::cells(cx.entity()).flex_1().min_h_0().cursor_text())
-            .children(message.map(|m: SharedString| {
-                let row = div().flex_shrink_0().py_1().text_sm();
-                row.text_color(muted).child(m)
-            }))
+        let cells = paint::cells(cx.entity()).flex_1().min_h_0();
+        let cells = match self.link_shown() {
+            Some(_) => cells.cursor_pointer(),
+            None => cells.cursor_text(),
+        };
+        root.child(cells).children(message.map(|m: SharedString| {
+            let row = div().flex_shrink_0().py_1().text_sm();
+            row.text_color(muted).child(m)
+        }))
     }
 }

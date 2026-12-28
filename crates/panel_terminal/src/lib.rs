@@ -1,9 +1,10 @@
 //! Terminal panel: the user's shells, in the project folder, one per tab.
 //! `terminal.rs` is one of them: `shell.rs` runs it, `keys.rs` and `mouse.rs`
-//! say what is sent, `paint.rs` draws the cells.
+//! say what is sent, `links.rs` finds links, `paint.rs` draws the cells.
 
 mod colors;
 mod keys;
+mod links;
 mod mouse;
 mod paint;
 mod shell;
@@ -17,7 +18,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
 };
 use gpui_kit::*;
-use mdi_core::Panel;
+use mdi_core::{OpenMatch, Panel};
 
 use terminal::{Changed, Terminal};
 
@@ -50,13 +51,14 @@ pub struct TerminalPanel {
 
 struct Tab {
     terminal: Entity<Terminal>,
-    _changed: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 /// The last tab was closed: the panel is to be hidden.
 pub struct AllClosed;
 
 impl EventEmitter<AllClosed> for TerminalPanel {}
+impl EventEmitter<OpenMatch> for TerminalPanel {}
 
 impl TerminalPanel {
     pub fn new(folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -82,9 +84,13 @@ impl TerminalPanel {
                 Changed::Ended | Changed::Title => cx.notify(),
             }
         });
+        // A file clicked in the text.
+        let link = cx.subscribe(&terminal, |_, _, link: &OpenMatch, cx| {
+            cx.emit(link.clone())
+        });
         Tab {
             terminal,
-            _changed: changed,
+            _subscriptions: [changed, link],
         }
     }
 

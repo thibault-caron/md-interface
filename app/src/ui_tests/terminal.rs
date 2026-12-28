@@ -343,3 +343,62 @@ fn tabs(cx: &mut TestAppContext) {
     wait(window, cx, "77");
     assert!(!screen(window, cx).contains("66"));
 }
+
+/// `Ctrl+click`: a file opens at its line, a web address in the browser.
+#[gpui_kit::test]
+fn links(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, VisualTestContext, size};
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let other = file.0.with_file_name("notes.txt");
+    std::fs::write(&other, "one\ntwo\nthree\n").unwrap();
+    let window = window(cx, &file, true);
+    VisualTestContext::from_window(window.into(), cx)
+        .simulate_resize(size(gpui_kit::px(1200.), gpui_kit::px(800.)));
+    keys(window, cx, "ctrl-`");
+    let url = format!("https://x.io/{}", "a".repeat(300));
+    // The line typed is cleared: rows are known.
+    let show = format!(
+        r"PS1='$ '; clear; echo 'in notes.txt:3: no gone.txt'; echo {url}; echo do''ne; mkdir -p d; cd d; echo x > in.txt; echo in.txt"
+    );
+    type_line(window, cx, &show);
+    wait(window, cx, "done\nin.txt");
+    let click = |cx: &mut TestAppContext, column, row, mods| {
+        let at = workspace(window, cx).read_with(cx, |ws, cx| {
+            ws.terminal.read(cx).cell_place(column, row, cx).unwrap()
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        vcx.simulate_mouse_move(at, None, mods);
+        vcx.run_until_parked();
+        vcx.simulate_click(at, mods);
+        draw(window, cx);
+    };
+    let ctrl = cx.update(|cx| Modifiers::secondary_key(cx));
+    let opened = |cx: &mut TestAppContext| active_text(window, cx).unwrap();
+
+    click(cx, 5, 0, Modifiers::none());
+    click(cx, 21, 0, ctrl);
+    assert_eq!(
+        opened(cx),
+        "abc\n",
+        "not without Ctrl, nor a file not there"
+    );
+    click(cx, 5, 0, ctrl);
+    assert_eq!(opened(cx), "one\ntwo\nthree\n");
+    // At its line, with the keyboard.
+    keys(window, cx, "x");
+    assert_eq!(opened(cx), "one\ntwo\nxthree\n");
+
+    // Wrapped, from its second row.
+    click(cx, 5, 2, ctrl);
+    assert_eq!(cx.opened_url().as_deref(), Some(&*url));
+
+    // In the folder the shell went to (only Linux tells).
+    if cfg!(target_os = "linux") {
+        // The click gave it the keyboard.
+        type_line(window, cx, "clear; echo in.txt; echo cle''ared");
+        wait(window, cx, "in.txt\ncleared");
+        click(cx, 2, 0, ctrl);
+        assert_eq!(opened(cx), "x\n");
+    }
+}

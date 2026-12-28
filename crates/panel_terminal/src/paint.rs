@@ -48,6 +48,7 @@ pub fn cells(panel: Entity<Terminal>) -> Canvas<Option<Frame>> {
                 face,
                 size,
                 palette: Palette::new(cx),
+                link: panel.link_shown(),
             };
             let shell = panel.shell()?;
             Some(painter.frame(shell, focused, &panel.composed, window))
@@ -86,6 +87,8 @@ struct Painter {
     face: Font,
     size: Pixels,
     palette: Palette,
+    /// The cells of a link to underline.
+    link: Option<(Cell, Cell)>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -131,7 +134,13 @@ impl Painter {
         for indexed in content.display_iter {
             let (at, cell) = (indexed.point, indexed.cell);
             let Some(row) = row_of(at) else { continue };
-            let (column, flags) = (at.column.0, cell.flags);
+            let (column, mut flags) = (at.column.0, cell.flags);
+            if self
+                .link
+                .is_some_and(|(first, last)| first <= at && at <= last)
+            {
+                flags |= Flags::UNDERLINE;
+            }
             let set = content.colors;
             let mut color = self.palette.color(cell.fg, set);
             let mut under = self.palette.color(cell.bg, set);
