@@ -25,6 +25,30 @@ const PALETTE: &str = palette::INPUT_CONTEXT;
 #[cfg(feature = "search")]
 const SEARCH: &str = panel_search::INPUT_CONTEXT;
 
+#[cfg(feature = "terminal")]
+const TERMINAL: &str = panel_terminal::KEY_CONTEXT;
+
+/// The app's keys that go to the shell when the terminal has the keyboard.
+/// Not here, so still the app's: the help, the panels' own keys, the tabs',
+/// the zoom, and those with `Ctrl+Shift`.
+#[cfg(feature = "terminal")]
+const TO_THE_SHELL: [&str; 13] = [
+    "ctrl-q",
+    "ctrl-o",
+    "ctrl-r",
+    "ctrl-b",
+    "ctrl-j",
+    "ctrl-w",
+    "ctrl-s",
+    "ctrl-alt-b",
+    "f8",
+    "shift-f8",
+    // Those of gpui-kit, that go from one field to the next.
+    "tab",
+    "shift-tab",
+    "escape",
+];
+
 const ENTER: input::Enter = input::Enter {
     secondary: false,
     shift: false,
@@ -194,5 +218,13 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("0", preview::ZoomFit, Some(VIEWER)),
         KeyBinding::new("ctrl-0", preview::ZoomFit, Some(VIEWER)),
         KeyBinding::new("1", preview::ZoomActualSize, Some(VIEWER)),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new("ctrl-shift-c", panel_terminal::Copy, Some(TERMINAL)),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new("ctrl-shift-v", panel_terminal::Paste, Some(TERMINAL)),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new("shift-insert", panel_terminal::Paste, Some(TERMINAL)),
     ]);
+    #[cfg(feature = "terminal")]
+    cx.bind_keys(TO_THE_SHELL.map(|key| KeyBinding::new(key, NoAction, Some(TERMINAL))));
 }

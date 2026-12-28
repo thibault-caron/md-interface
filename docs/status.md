@@ -34,7 +34,7 @@ Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)); its few limits: [features.md](features.md).
 Background load and save, and the check for files changed on disk, done
 ([editor.md](editor.md)). Sessions, several windows, a single instance and
-file watching done; next, the terminal or another step to choose ([roadmap.md](roadmap.md)). Git panel, speech
+file watching done; a basic terminal too; next, the terminal's tabs and right side ([roadmap.md](roadmap.md)). Git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors, folder search and replace: done ([features.md](features.md)).
@@ -53,8 +53,7 @@ On gpui-kit 1.1.0: has our re-wrap fix (#4920) and the lint pop-up fix
 
 ## Placeholders (not built yet)
 
-The terminal shows "not implemented yet"; the git panel only shows the
-branch.
+The git panel only shows the branch.
 
 ## Next review
 

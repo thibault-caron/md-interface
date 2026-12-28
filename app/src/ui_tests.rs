@@ -10,6 +10,8 @@
 mod disk;
 mod live;
 mod session;
+#[cfg(all(unix, feature = "terminal"))]
+mod terminal;
 mod windows;
 
 use std::path::PathBuf;

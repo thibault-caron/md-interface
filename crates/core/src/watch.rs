@@ -12,16 +12,11 @@ use std::{
 };
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use gpui_kit::{App, Global};
+use gpui_kit::App;
 use notify::{
     Config, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _,
     event::ModifyKind,
 };
-
-/// Set by the app: without it (UI tests) nothing is watched.
-pub struct WatchFiles;
-
-impl Global for WatchFiles {}
 
 /// What changed. Our own saves are told too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +52,7 @@ struct Watching {
 impl FolderWatcher {
     /// `None` if the app doesn't watch files.
     pub fn new(cx: &App) -> Option<(Self, UnboundedReceiver<Change>)> {
-        cx.has_global::<WatchFiles>().then(Self::start)
+        cx.has_global::<crate::InApp>().then(Self::start)
     }
 
     fn start() -> (Self, UnboundedReceiver<Change>) {

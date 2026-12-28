@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+alacritty_terminal.workspace = true
+futures.workspace = true
 gpui-kit.workspace = true
 shared.workspace = true
 mdi_core.workspace = true

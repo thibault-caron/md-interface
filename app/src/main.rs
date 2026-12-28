@@ -75,7 +75,7 @@ fn main() -> anyhow::Result<()> {
             for warning in &warnings {
                 eprintln!("settings: {warning}");
             }
-            cx.set_global(mdi_core::WatchFiles);
+            cx.set_global(mdi_core::InApp::default());
             if let Some(state) = state {
                 cx.set_global(state);
             }

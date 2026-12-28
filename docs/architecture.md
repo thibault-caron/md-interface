@@ -63,7 +63,7 @@ goals.)
 |---|---|---|
 | UI framework | `gpui`, through the `gpui-kit` facade crate | in use |
 | Tabs, buttons, theme, virtual lists | `gpui-component` (via `gpui-kit`) | in use |
-| Terminal | `alacritty_terminal` (Zed's terminal uses it too) | planned |
+| Terminal | `alacritty_terminal` (Zed's terminal uses it too) | in use |
 | Git | `gix` for status/diff; `git` CLI for commit/push, so user hooks and config apply | planned |
 | Text editor (Source mode) | `gpui-component`'s `EditorState` / `Editor` (rope via `ropey`, undo, selections, search, diagnostics, code actions) | in use |
 | Markdown parsing | `pulldown-cmark` (gives source ranges), re-parsed around edits by our own code | in use |

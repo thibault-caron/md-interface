@@ -21,6 +21,8 @@ pub struct Workspace {
     pub(crate) bottom: Entity<Dock>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
+    #[cfg(all(test, feature = "terminal"))]
+    pub(crate) terminal: Entity<panel_terminal::TerminalPanel>,
     palette: Option<(Entity<Palette>, Subscription)>,
     /// The system's window to choose a folder is open.
     pub(crate) picking: bool,
@@ -145,14 +147,26 @@ impl Workspace {
             right.update(cx, |dock, cx| dock.add_panel(Box::new(git), cx));
         }
         #[cfg(feature = "terminal")]
+        let terminal = cx.new(|cx| panel_terminal::TerminalPanel::new(root.clone(), cx));
+        #[cfg(feature = "terminal")]
         {
-            let terminal = cx.new(|_| panel_terminal::TerminalPanel::new(root.clone()));
+            let terminal = terminal.clone();
             bottom.update(cx, |dock, cx| {
                 dock.add_panel(Box::new(terminal), cx);
                 dock.toggle(cx); // start hidden, like Zed
             });
         }
         let _ = &root; // Unused when every panel is compiled out.
+
+        // A panel hidden while it has the keyboard gives it to the file.
+        for dock in [&left, &right, &bottom] {
+            subscriptions.push(cx.observe_in(dock, window, |this, dock, window, cx| {
+                if dock.read(cx).hidden_has_keyboard(window, cx) {
+                    this.main
+                        .update(cx, |main, cx| main.focus_active(window, cx));
+                }
+            }));
+        }
 
         // The second key of `Alt+T` can take its time, unlike GPUI's one
         // second. The status bar shows the first meanwhile. (No key is
@@ -204,6 +218,8 @@ impl Workspace {
             bottom,
             #[cfg(feature = "search")]
             search,
+            #[cfg(all(test, feature = "terminal"))]
+            terminal,
             palette: None,
             picking: false,
             keeper,

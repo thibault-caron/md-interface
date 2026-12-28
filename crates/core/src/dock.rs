@@ -229,6 +229,17 @@ impl Dock {
         self.is_open() && self.index_of(panel_id, cx) == Some(self.active)
     }
 
+    /// Whether a panel not shown (any more) still has the keyboard.
+    pub fn hidden_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.panels.iter().enumerate().any(|(ix, panel)| {
+            let shown = self.is_open() && ix == self.active;
+            !shown
+                && panel
+                    .keyboard_focus(cx)
+                    .is_some_and(|f| f.is_focused(window))
+        })
+    }
+
     /// One status bar button per panel: shows or hides it, highlighted
     /// while it is shown. `key_context` is where its key is bound.
     pub fn panel_buttons(dock: &Entity<Dock>, key_context: &'static str, cx: &App) -> Vec<Button> {

@@ -172,7 +172,7 @@ fn the_view_stays(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn told_by_the_system(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    cx.update(|cx| cx.set_global(mdi_core::WatchFiles));
+    cx.update(|cx| cx.set_global(mdi_core::InApp::default()));
     let file = TempFile::named("a.txt", "abc\n");
     let window = window(cx, &file, true);
     let tree = cx.update(|cx| {

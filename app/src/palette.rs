@@ -197,6 +197,8 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
             "MarkdownPreview" => "Preview".into(),
             "MarkdownLive" => "Live".into(),
             "MarkdownImageViewer" => "Image".into(),
+            // Not the keys left to the shell.
+            "Terminal" if !b.action().partial_eq(&NoAction) => "Terminal".into(),
             _ => continue, // Library bindings (editor, lists...).
         };
         let keys = b

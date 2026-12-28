@@ -102,8 +102,9 @@
       text to the source.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
       a file's results folded, the selected text as the search.
-6. **Terminal panel:** `alacritty_terminal`. Let `F1`/`Ctrl+Shift+P` (help
-   palette) and the dock keys through instead of sending them to the shell.
+6. **Terminal panel:** one shell in the bottom dock *(done:
+   [features.md](features.md#what-works))*. Next: several as tabs, then on
+   the right.
    **Bottom or right** (asked 2026-12-27; for AI agents such as Claude
    Code or OpenCode, which want height):
    - "Move terminal" action, also in its right-click menu: takes the
@@ -116,12 +117,11 @@
      raised for the terminal.
    - One panel shows per dock: a terminal on the right hides the outline.
      Accepted at first; two stacked panels if it is missed.
-   - What agents need from the terminal itself: resize sent to the shell,
-     full-screen mode, 24-bit colors, mouse, bracketed paste, links,
+   - What agents still need from the terminal itself: mouse, links,
      `Shift+Enter` (kitty keyboard protocol), several terminals as tabs.
    - File watching, for the files an agent edits: *done*
      ([features.md](features.md#what-works)).
-   About 100-150 lines for the move, once the terminal exists.
+   About 100-150 lines for the move.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)

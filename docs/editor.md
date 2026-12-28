@@ -40,7 +40,7 @@
   thread. `OnDisk::state` tells our own saves (same stamp or text). The
   difference is applied as a `Transaction`, unless the tab is dirty: then a
   `Notice`. `Document::version` tells an edit or a save made meanwhile: the
-  check starts over. UI tests have no watcher (no `WatchFiles` global): they
+  check starts over. UI tests have no watcher (no `InApp` global): they
   call `MainArea::file_changed`.
 - `SaveJob::write` goes through a temporary file `.<name>.<process id>-<n>.mdi-tmp` renamed
   over the original; follows symlinks and keeps permissions. Refuses

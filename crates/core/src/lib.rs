@@ -26,4 +26,14 @@ pub use file_format::FileFormat;
 pub use session::{DockState, Session, TabState};
 pub use settings::{GpuDrivers, LintSettings, PreviewColors, Settings, ThemeSetting};
 pub use ui_state::UiState;
-pub use watch::{Change, FolderWatcher, WatchFiles};
+pub use watch::{Change, FolderWatcher};
+
+/// Set by the app, not by the UI tests: without it no file is watched and no
+/// shell started.
+#[derive(Default)]
+pub struct InApp {
+    /// The terminal's. `None`: the user's own.
+    pub shell: Option<String>,
+}
+
+impl gpui_kit::Global for InApp {}

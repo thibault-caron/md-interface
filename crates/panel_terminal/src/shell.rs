@@ -1,0 +1,254 @@
+//! A shell and what its terminal holds: `alacritty_terminal` runs both, on a
+//! thread of its own.
+
+use std::{borrow::Cow, collections::HashMap, io, path::Path, sync::Arc};
+
+use alacritty_terminal::{
+    Term,
+    event::{Event, EventListener, WindowSize},
+    event_loop::{EventLoop, EventLoopSender, Msg},
+    grid::Dimensions,
+    sync::FairMutex,
+    term, tty,
+};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+
+/// Lines kept above the screen.
+const HISTORY: usize = 10_000;
+
+/// Sends the terminal's events to the panel.
+#[derive(Clone)]
+pub struct Listener(UnboundedSender<Event>);
+
+impl EventListener for Listener {
+    fn send_event(&self, event: Event) {
+        // The panel is gone: nobody to tell.
+        self.0.unbounded_send(event).ok();
+    }
+}
+
+/// The screen, in cells of so many pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    pub columns: u16,
+    pub lines: u16,
+    pub cell: (u16, u16),
+}
+
+impl Dimensions for Screen {
+    fn total_lines(&self) -> usize {
+        self.screen_lines()
+    }
+
+    fn screen_lines(&self) -> usize {
+        self.lines.into()
+    }
+
+    fn columns(&self) -> usize {
+        self.columns.into()
+    }
+}
+
+impl From<Screen> for WindowSize {
+    fn from(screen: Screen) -> Self {
+        Self {
+            num_lines: screen.lines,
+            num_cols: screen.columns,
+            cell_width: screen.cell.0,
+            cell_height: screen.cell.1,
+        }
+    }
+}
+
+/// Dropping it ends the shell.
+pub struct Shell {
+    pub term: Arc<FairMutex<Term<Listener>>>,
+    loop_: EventLoopSender,
+    pub screen: Screen,
+}
+
+impl Shell {
+    /// Starts the user's shell in `folder`, or `program` with its arguments.
+    pub fn start(
+        folder: &Path,
+        program: Option<(String, Vec<String>)>,
+        screen: Screen,
+    ) -> io::Result<(Self, UnboundedReceiver<Event>)> {
+        let (events, receiver) = unbounded();
+        let listener = Listener(events);
+        let env = [
+            // What most programs know, with all colors.
+            ("TERM", "xterm-256color"),
+            ("COLORTERM", "truecolor"),
+            ("TERM_PROGRAM", "mdi"),
+        ];
+        let options = tty::Options {
+            shell: program
+                .or_else(user_shell)
+                .map(|(program, args)| tty::Shell::new(program, args)),
+            working_directory: Some(folder.to_path_buf()),
+            drain_on_exit: true,
+            env: HashMap::from(env.map(|(k, v)| (k.to_string(), v.to_string()))),
+            #[cfg(windows)]
+            escape_args: true,
+        };
+        let pty = tty::new(&options, screen.into(), 0)?;
+        let config = term::Config {
+            scrolling_history: HISTORY,
+            ..Default::default()
+        };
+        let term = Term::new(config, &screen, listener.clone());
+        let term = Arc::new(FairMutex::new(term));
+        let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
+        let loop_ = event_loop.channel();
+        event_loop.spawn();
+        let shell = Self {
+            term,
+            loop_,
+            screen,
+        };
+        Ok((shell, receiver))
+    }
+
+    /// Sends what is typed. Nothing once the shell ended.
+    pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        let bytes = bytes.into();
+        if !bytes.is_empty() {
+            self.loop_.send(Msg::Input(bytes)).ok();
+        }
+    }
+
+    pub fn resize(&mut self, screen: Screen) {
+        if self.screen != screen {
+            self.screen = screen;
+            self.loop_.send(Msg::Resize(screen.into())).ok();
+            self.term.lock().resize(screen);
+        }
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        // The thread then tells the shell, and waits for it to end.
+        self.loop_.send(Msg::Shutdown).ok();
+    }
+}
+
+/// The user's shell without the variables the app set for itself, as
+/// `shared::process::command` does. `None`: nothing to remove, or no `env`.
+fn user_shell() -> Option<(String, Vec<String>)> {
+    let vars = shared::process::vars_of_app();
+    if !cfg!(unix) || vars.is_empty() {
+        return None;
+    }
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    Some(without(vars, shell))
+}
+
+/// `shell` started without these variables: `env` becomes the shell.
+fn without(vars: &[&str], shell: String) -> (String, Vec<String>) {
+    let mut args: Vec<String> = Vec::new();
+    for var in vars {
+        args.extend(["-u".into(), var.to_string()]);
+    }
+    args.push(shell);
+    ("/usr/bin/env".into(), args)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use alacritty_terminal::index::{Column, Line, Point};
+
+    use super::*;
+
+    const SCREEN: Screen = Screen {
+        columns: 40,
+        lines: 5,
+        cell: (8, 16),
+    };
+
+    fn text(shell: &Shell) -> String {
+        let term = shell.term.lock();
+        let end = Point::new(term.bottommost_line(), term.last_column());
+        term.bounds_to_string(Point::new(term.topmost_line(), Column(0)), end)
+    }
+
+    fn wait(what: &str, mut done: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < end, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_shell_runs() {
+        let program = Some(("/bin/sh".to_string(), Vec::new()));
+        let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let (mut shell, mut events) = Shell::start(&dir, program, SCREEN).unwrap();
+        // Not in the text typed: only in what is printed.
+        shell.write(&b"echo \"[$PWD]\" $TERM $((40 + 2))\r"[..]);
+        let printed = format!("[{}]", dir.display());
+        wait("printed", || {
+            let text = text(&shell).replace('\n', "");
+            text.contains(&printed) && text.contains("xterm-256color 42")
+        });
+        shell.resize(Screen {
+            columns: 60,
+            ..SCREEN
+        });
+        shell.write(&b"stty size\r"[..]);
+        wait("resized", || text(&shell).contains("5 60"));
+        assert_eq!(shell.term.lock().columns(), 60);
+        assert!(shell.term.lock().topmost_line() <= Line(0));
+
+        shell.write(&b"exit\r"[..]);
+        let mut ended = false;
+        wait("ended", || {
+            while let Ok(event) = events.try_recv() {
+                ended |= matches!(event, Event::ChildExit(_));
+            }
+            ended
+        });
+    }
+
+    /// As on a computer with two graphics cards.
+    #[test]
+    fn a_shell_without_the_variables_of_the_app() {
+        let program = without(&["TERM_PROGRAM", "NOT_SET"], "/bin/sh".into());
+        let dir = std::env::temp_dir();
+        let (shell, _events) = Shell::start(&dir, Some(program), SCREEN).unwrap();
+        shell.write(&b"echo \"<$TERM_PROGRAM>$TERM\"\r"[..]);
+        wait("printed", || text(&shell).contains("<>xterm-256color"));
+    }
+
+    /// Closing the panel ends the shell and what it runs.
+    #[test]
+    fn dropped_the_shell_ends() {
+        let program = Some(("/bin/sh".to_string(), Vec::new()));
+        let dir = std::env::temp_dir();
+        let (shell, _events) = Shell::start(&dir, program, SCREEN).unwrap();
+        shell.write(&b"echo pid=$$.\r"[..]);
+        let mut pid = None;
+        wait("pid", || {
+            let text = text(&shell);
+            let found = text.split("pid=").skip(1).find_map(|rest| {
+                let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                digits.parse::<u32>().ok()
+            });
+            pid = found;
+            pid.is_some()
+        });
+        let pid = pid.unwrap().to_string();
+        let alive = || {
+            let mut kill = std::process::Command::new("kill");
+            let kill = kill.args(["-0", &pid]).stderr(std::process::Stdio::null());
+            kill.status().unwrap().success()
+        };
+        assert!(alive());
+        drop(shell);
+        wait("the shell ended", || !alive());
+    }
+}

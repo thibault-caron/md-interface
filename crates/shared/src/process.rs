@@ -21,6 +21,12 @@ pub fn app_set_vars() -> bool {
     SET_BY_APP.get().is_some_and(|vars| !vars.is_empty())
 }
 
+/// The variables the app set for itself, for programs not started with
+/// [`command`].
+pub fn vars_of_app() -> &'static [&'static str] {
+    SET_BY_APP.get().map_or(&[], Vec::as_slice)
+}
+
 /// A [`Command`] for `program`, without the app's own variables.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
