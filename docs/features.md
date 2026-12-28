@@ -51,7 +51,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the top fold and unfold all (a lone top heading, the title, stays open).
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
-  `Ctrl+W` closes one.
+  `Ctrl+W` closes one. Files load in the background: the tab shows at
+  once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

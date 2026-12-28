@@ -32,7 +32,7 @@ Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comme
 
 Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)); its few limits: [features.md](features.md).
-Background save done; next: background load ([roadmap.md](roadmap.md)), then replace
+Background load and save done; next: the saved snapshot ([roadmap.md](roadmap.md)), then replace
 in the folder. Terminal (bottom or right), git panel, speech
 ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,

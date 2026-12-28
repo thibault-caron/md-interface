@@ -20,7 +20,7 @@ impl MainArea {
     /// has unsaved changes.
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
-            return;
+            return self.close_loading(window, cx);
         };
         if !tab.document.dirty && !tab.document.is_saving() {
             self.close_tab(self.active, window, cx);
@@ -52,7 +52,7 @@ impl MainArea {
         if ix < self.active {
             self.active -= 1;
         }
-        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+        self.active = self.active.min(self.tab_count().saturating_sub(1));
         self.focus_active(window, cx);
         self.emit_outline(cx);
         cx.notify();

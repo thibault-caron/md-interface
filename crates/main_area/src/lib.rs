@@ -8,6 +8,7 @@ mod lint;
 mod live;
 mod markdown_commands;
 mod markdownlint;
+mod opening;
 mod outline;
 mod place;
 mod preview;
@@ -51,6 +52,8 @@ type Command = fn(&str, Range<usize>) -> Transaction;
 
 pub struct TabItem {
     pub document: Document,
+    /// The file's canonical path when it was read.
+    real_path: PathBuf,
     pub mode: ViewMode,
     /// Live mode takes no edit: it is as the Preview, until unlocked.
     locked: bool,
@@ -96,10 +99,17 @@ struct Preview {
 }
 
 pub struct MainArea {
-    /// Focused when the active view has no editor (no tab),
+    /// Focused when the active view has no editor (no tab, or its file is
+    /// still being read),
     /// so key bindings still reach the workspace.
     focus: FocusHandle,
     tabs: Vec<TabItem>,
+    /// Files being read: their tabs come after `tabs`.
+    loading: Vec<opening::Loading>,
+    /// Counts the files read, to tell them apart.
+    loads: usize,
+    /// The tab shown: an index in `tabs`, or past its end in `loading`, so
+    /// `tabs.get(active)` is `None` while the file is read.
     active: usize,
     /// Undo (`true`) and redo asked in Live mode of this editor, for the
     /// next frame.
@@ -141,6 +151,8 @@ impl MainArea {
             problem_count: cx.new(|_| ProblemCount::new(this)),
             focus: cx.focus_handle(),
             tabs: Vec::new(),
+            loading: Vec::new(),
+            loads: 0,
             active: 0,
             replays: Vec::new(),
             save_after: None,
@@ -153,84 +165,6 @@ impl MainArea {
             section: None,
             colors: Rc::new(Cell::new(colors::markup_colors(cx))),
             _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
-        }
-    }
-
-    /// Opens `path` in a new tab, or focuses its tab if already open.
-    pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let open_ix = self
-            .tabs
-            .iter()
-            .position(|t| shared::path::same_file(&t.document.path, &path));
-        if let Some(ix) = open_ix {
-            self.active = ix;
-        } else {
-            match Document::load(path.clone(), window, cx) {
-                Ok(document) => {
-                    let parse = SharedParse::default();
-                    if document.kind == FileKind::Markdown {
-                        views::highlight::install(
-                            &document.editor,
-                            parse.clone(),
-                            self.colors.clone(),
-                            cx,
-                        );
-                        views::footnote_hover::install(&document.editor, parse.clone(), cx);
-                    }
-                    let changes = cx.subscribe(&document.editor, Self::on_editor_event);
-                    let cursor = (document.kind == FileKind::Markdown).then(|| {
-                        cx.observe(&document.editor, |this, editor, cx| {
-                            this.lint_popup_follow_cursor(editor, cx);
-                            this.update_section(cx);
-                        })
-                    });
-                    self.tabs.push(TabItem {
-                        mode: ViewMode::default_for(document.kind),
-                        locked: false,
-                        seen: document.editor.read(cx).text().clone(),
-                        document,
-                        parse,
-                        preview: None,
-                        source_row: None,
-                        lint: lint::Lint::default(),
-                        outline: outline::Outline::default(),
-                        save: None,
-                        _changes: changes,
-                        _cursor: cursor,
-                    });
-                    self.active = self.tabs.len() - 1;
-                    self.schedule_lint(self.active, false, cx);
-                    self.sync_parse(self.active, false, cx);
-                    self.error = None;
-                }
-                Err(err) => self.error = Some(format!("{}: {err}", path.display()).into()),
-            }
-        }
-        self.focus_active(window, cx);
-        self.emit_outline(cx);
-        cx.notify();
-    }
-
-    /// Opens a search result: selects it in Source, scrolls the Preview to
-    /// it.
-    pub fn open_match(&mut self, found: OpenMatch, window: &mut Window, cx: &mut Context<Self>) {
-        self.open(found.path.clone(), window, cx);
-        let Some(tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        // Another file is still the active one if this one failed to open.
-        if !shared::path::same_file(&tab.document.path, &found.path) {
-            return;
-        }
-        let Some((line, range)) = found.place else {
-            return;
-        };
-        let editor = tab.document.editor.clone();
-        let start = editor.read(cx).text().line_start_offset(line);
-        self.reveal(start + range.start, window, cx);
-        if self.tabs[self.active].mode == ViewMode::Source {
-            let range = start + range.start..start + range.end;
-            editor.update(cx, |state, cx| state.set_selected_range(range, cx));
         }
     }
 
@@ -419,7 +353,7 @@ impl MainArea {
     }
 
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if ix < self.tabs.len() {
+        if ix < self.tab_count() {
             self.active = ix;
             self.drop_replays(cx);
             self.saved_flash = None;
@@ -430,8 +364,8 @@ impl MainArea {
     }
 
     pub fn activate_offset(&mut self, offset: isize, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.tabs.is_empty() {
-            let len = self.tabs.len() as isize;
+        if self.tab_count() > 0 {
+            let len = self.tab_count() as isize;
             let ix = (self.active as isize + offset).rem_euclid(len) as usize;
             self.activate(ix, window, cx);
         }
@@ -490,16 +424,17 @@ impl Render for MainArea {
         let theme = cx.theme();
         let (bg, danger) = (theme.background, theme.danger);
 
-        let content: AnyElement = if self.tabs.is_empty() {
-            let msg = self
-                .error
-                .clone()
-                .unwrap_or_else(|| "Open a file from the tree (Ctrl+B)".into());
-            shared::ui::placeholder(msg, cx).into_any_element()
+        let content: AnyElement = if let Some(tab) = self.tabs.get(self.active) {
+            views::render(tab, self.has_replays(), cx)
         } else {
-            views::render(&self.tabs[self.active], self.has_replays(), cx)
+            let msg = match (self.active_loading(), &self.error) {
+                (Some(loading), _) => loading.message(),
+                (None, Some(err)) => err.clone(),
+                (None, None) => "Open a file from the tree (Ctrl+B)".into(),
+            };
+            shared::ui::placeholder(msg, cx).into_any_element()
         };
-        let banner = (!self.tabs.is_empty())
+        let banner = (self.tab_count() > 0)
             .then(|| self.error.clone())
             .flatten()
             .map(|err| div().px_3().py_1().text_sm().text_color(danger).child(err));
@@ -510,6 +445,7 @@ impl Render for MainArea {
                 let dirty = if t.document.dirty { " •" } else { "" };
                 Tab::new().label(format!("{}{dirty}", t.document.file_name()))
             }))
+            .children(self.loading.iter().map(|l| Tab::new().label(l.file_name())))
             .suffix(self.render_mode_switcher(cx))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));
 

@@ -195,8 +195,10 @@ impl Workspace {
             help.update(cx, |h, cx| h.close(None, window, cx));
         } else {
             let help = cx.new(|cx| HelpPalette::new(window, cx));
-            let sub = cx.subscribe(&help, |this, _, _: &Dismissed, cx| {
+            let sub = cx.subscribe_in(&help, window, |this, _, _: &Dismissed, window, cx| {
                 this.help = None;
+                this.main
+                    .update(cx, |main, cx| main.focus_given_back(window, cx));
                 cx.notify();
             });
             self.help = Some((help, sub));

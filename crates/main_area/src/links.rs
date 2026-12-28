@@ -48,20 +48,6 @@ impl MainArea {
             .parent()
             .unwrap_or(std::path::Path::new("."));
         let target = base.join(&*percent_decode(path));
-        if !target.is_file() {
-            self.error = Some(format!("Link target not found: {}", target.display()).into());
-            cx.notify();
-            return;
-        }
-        self.open(target, window, cx);
-        if let Some(anchor) = anchor
-            && self
-                .tabs
-                .get(self.active)
-                .is_some_and(|t| t.shows_preview())
-        {
-            let view = self.preview(self.active, window, cx);
-            view.update(cx, |view, _| view.scroll_to_anchor(&anchor));
-        }
+        self.open_at(target, anchor.map(opening::Place::Anchor), window, cx);
     }
 }

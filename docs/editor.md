@@ -10,11 +10,15 @@
   compares only the edited window. Undoing back to the saved text clears it.
   The editor's undo   manager is private, so there is no version number to
   compare instead.
-- `Document::load(path, window, cx)` reads the file (UTF-8 only) and creates
-  the editor state. Creating it **needs the `Window`**, which is why
-  `MainArea::open` and the `OpenFile` subscriptions take a window
-  (`cx.subscribe_in`).
-- Line endings and BOM: `mdi_core::FileFormat` (`file_format.rs`). `load`
+- Files load in the background (`main_area/src/opening.rs`):
+  `LoadedFile::read` (UTF-8 only) off the UI thread, then `Document::new`
+  creates the editor state. Creating it **needs the `Window`**, which is
+  why `MainArea::open` and the `OpenFile` subscriptions take a window
+  (`cx.subscribe_in`). Until then the tab is a `Loading`, not a `TabItem`:
+  loading tabs come after the others and `active` counts them too, so
+  `tabs.get(active)` is `None` while the active file loads. Never index
+  `tabs[active]` without that check.
+- Line endings and BOM: `mdi_core::FileFormat` (`file_format.rs`). reading
   turns `\r\n` into `\n` and strips a UTF-8 BOM, so the editor, the dirty
   check and future commands only ever see `\n`. `save` writes the file's
   style back (the first line break decides; mixed files get unified). Text
@@ -30,7 +34,8 @@
   read-only files. On Windows the rename is retried for ~150 ms, since
   antivirus/indexers briefly lock files, and uses `ReplaceFileW` (keeps the
   creation date, ACLs and attributes) instead of a plain rename.
-- `MainArea::open` matches already-open tabs with `shared::path::same_file`
+- `MainArea::open` matches already-open tabs by path as given, then, once
+  the file is read, by `TabItem::real_path`
   (canonical paths: symlinks, `..`, and letter case on Windows).
 - `Document::text(cx)` copies the whole text: use it for saving and the
   preview, not per keystroke.

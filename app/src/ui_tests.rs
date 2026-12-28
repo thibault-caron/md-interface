@@ -62,6 +62,13 @@ impl Drop for TempFile {
 /// The real app (settings, keymap, `Workspace`) in a headless window,
 /// with `file` open.
 fn open(cx: &mut TestAppContext, file: &TempFile) -> WindowHandle<Root> {
+    let window = start_opening(cx, file);
+    cx.run_until_parked();
+    window
+}
+
+/// [`open`], with `file` still being read.
+fn start_opening(cx: &mut TestAppContext, file: &TempFile) -> WindowHandle<Root> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Settings::default());
@@ -224,6 +231,120 @@ fn quit_asks_about_unsaved_changes(cx: &mut TestAppContext) {
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a");
+}
+
+/// The active file's text; `None` without a file, or while it is read.
+fn active_text(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Option<String> {
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    main.read_with(cx, |m, cx| {
+        m.active_editor()
+            .map(|editor| editor.read(cx).text().to_string())
+    })
+}
+
+/// Opens `path` as a click in the file tree does.
+fn open_file(window: WindowHandle<Root>, cx: &mut TestAppContext, path: &std::path::Path) {
+    let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |m, cx| m.open(path.to_path_buf(), window, cx))
+    })
+    .unwrap();
+}
+
+/// What is typed while a file is read goes nowhere, and can't be saved over
+/// it; once read, it has the keyboard.
+#[gpui_kit::test]
+fn typing_while_a_file_loads(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = start_opening(cx, &file);
+    assert_eq!(active_text(window, cx), None, "read in the background");
+    at_once(window, cx, &[Type("x"), Key("ctrl-s")]);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a");
+    at_once(window, cx, &[Type("b"), Key("ctrl-s")]);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "ba");
+}
+
+/// A tab closed while its file is read doesn't come back.
+#[gpui_kit::test]
+fn closing_while_a_file_loads(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let other = TempFile::named("other.txt", "b");
+    let window = open(cx, &file);
+    open_file(window, cx, &other.0);
+    assert_eq!(active_text(window, cx), None);
+    at_once(window, cx, &[Key("ctrl-w")]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+    cx.run_until_parked();
+    at_once(window, cx, &[Key("ctrl-tab")]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("a"), "one tab");
+}
+
+/// Files loading together, in any order: the last one asked is shown. The
+/// tab the user goes to meanwhile stays.
+#[gpui_kit::test(iterations = 20)]
+fn loading_keeps_the_active_tab(cx: &mut TestAppContext) {
+    let [a, b, c] = ["a", "b", "c"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    open_file(window, cx, &b.0);
+    open_file(window, cx, &c.0);
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).as_deref(), Some("c"));
+
+    let [d, e] = ["d", "e"].map(|t| TempFile::named("notes.txt", t));
+    open_file(window, cx, &d.0);
+    open_file(window, cx, &e.0);
+    at_once(window, cx, &[Key("ctrl-tab")]); // Around, to the first.
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+}
+
+/// A file that can't be read leaves the tab shown before.
+#[gpui_kit::test]
+fn a_file_that_does_not_load(cx: &mut TestAppContext) {
+    let [a, b] = ["a", "b"].map(|t| TempFile::named("notes.txt", t));
+    let window = open(cx, &a);
+    open_file(window, cx, &b.0);
+    cx.run_until_parked();
+    open_file(window, cx, &a.0);
+    open_file(window, cx, &a.0.with_file_name("none.txt"));
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+    at_once(window, cx, &[Type("x"), Key("ctrl-s")]);
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(&a.0).unwrap(),
+        "xa",
+        "has the keyboard"
+    );
+}
+
+/// Another spelling of an open file's path: its tab, not a second one.
+#[gpui_kit::test]
+fn one_tab_for_two_spellings(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    at_once(window, cx, &[Type("x")]);
+    let folder = file.0.parent().unwrap();
+    let other = folder.join("..").join(folder.file_name().unwrap());
+    open_file(window, cx, &other.join("notes.txt"));
+    cx.run_until_parked();
+    assert_eq!(active_text(window, cx).as_deref(), Some("xa"));
+}
+
+/// The help palette opened while a file is read gives it the keyboard.
+#[gpui_kit::test]
+fn help_palette_while_a_file_loads(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = start_opening(cx, &file);
+    at_once(window, cx, &[Key("f1")]);
+    cx.run_until_parked();
+    at_once(window, cx, &[Key("f1")]);
+    cx.run_until_parked();
+    at_once(window, cx, &[Type("b"), Key("ctrl-s")]);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "ba");
 }
 
 /// Presses and types `steps` with no background work run in between.
@@ -987,7 +1108,7 @@ fn outline_follows_the_section(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn outline_section_of_a_short_file(cx: &mut TestAppContext) {
     let file = TempFile::new("# A\n\n# B\n");
-    let window = open(cx, &file);
+    let window = start_opening(cx, &file);
     let main = workspace(window, cx).read_with(cx, |ws, _| ws.main.clone());
     let seen = watch_section(window, cx);
     cx.run_until_parked();

@@ -148,12 +148,6 @@ impl SaveJob {
 }
 
 impl Document {
-    /// Reads `path` and opens it in a new editor.
-    pub fn load(path: PathBuf, window: &mut Window, cx: &mut App) -> io::Result<Self> {
-        let file = LoadedFile::read(&path)?;
-        Ok(Self::new(path, file, window, cx))
-    }
-
     /// The editor for a file already read. UI thread (the editor is a GPUI
     /// entity).
     pub fn new(path: PathBuf, file: LoadedFile, window: &mut Window, cx: &mut App) -> Self {
