@@ -198,3 +198,73 @@ fn closing_with_a_program_running(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 1);
 }
+
+/// Moved to the right and back: the same shell, a width of its own, and the
+/// place remembered.
+#[cfg(all(feature = "outline", feature = "git"))]
+#[gpui_kit::test]
+fn moved_to_the_right(cx: &mut TestAppContext) {
+    use gpui_kit::{VisualTestContext, point, px, size};
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let first = window(cx, &file, true);
+    VisualTestContext::from_window(first.into(), cx).simulate_resize(size(px(1500.), px(800.)));
+    let width = |window: WindowHandle<Root>, cx: &mut TestAppContext| {
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        px(1500.) - dock_edge("resize-Right", &mut cx).x + px(3.)
+    };
+    let right = |window: WindowHandle<Root>, cx: &mut TestAppContext| {
+        workspace(window, cx).read_with(cx, |ws, cx| {
+            let shown = |dock: &gpui_kit::Entity<mdi_core::Dock>| {
+                dock.read(cx).is_panel_visible(panel_terminal::PANEL_ID, cx)
+            };
+            (shown(&ws.right), shown(&ws.bottom))
+        })
+    };
+    let side = width(first, cx);
+    keys(first, cx, "ctrl-`");
+    type_line(first, cx, "PS1='$ '; echo $((40 + 2))");
+    wait(first, cx, "42");
+    keys(first, cx, "ctrl-shift-j");
+    assert_eq!(right(first, cx), (true, false));
+    assert_eq!(width(first, cx), px(760.));
+    // The keyboard and the shell came too, and it knows its new size.
+    type_line(first, cx, "stty size; echo $((50 + 5))");
+    wait(first, cx, "55");
+    let text = screen(first, cx);
+    assert!(text.contains("42"), "{text}");
+    let columns = text
+        .lines()
+        .find_map(|l| l.split_once(' ')?.1.trim().parse::<u32>().ok());
+    assert!((60..120).contains(&columns.unwrap()), "{text}");
+
+    let mut vcx = VisualTestContext::from_window(first.into(), cx);
+    let edge = dock_edge("resize-Right", &mut vcx);
+    drag(edge, point(edge.x + px(100.), edge.y), &mut vcx);
+    let narrower = width(first, cx);
+    assert!(narrower < px(670.), "{narrower:?}");
+    // The other panels keep theirs.
+    keys(first, cx, "ctrl-shift-o");
+    assert_eq!(width(first, cx), side);
+    keys(first, cx, "ctrl-`");
+    assert_eq!(width(first, cx), narrower);
+
+    // Another window opens with it there.
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    let other = TempFile::named("b.txt", "abc\n");
+    let second = window(cx, &other, true);
+    VisualTestContext::from_window(second.into(), cx).simulate_resize(size(px(1500.), px(800.)));
+    assert_eq!(right(second, cx), (false, false), "hidden at first");
+    keys(second, cx, "ctrl-`");
+    assert_eq!(right(second, cx), (true, false));
+    assert_eq!(width(second, cx), narrower);
+
+    // Back, from where the outline was.
+    keys(first, cx, "ctrl-shift-j");
+    assert_eq!(right(first, cx), (false, true));
+    assert_eq!(width(first, cx), side);
+    assert!(screen(first, cx).contains("55"));
+    keys(first, cx, "ctrl-`");
+    assert_eq!(right(first, cx), (false, false));
+}

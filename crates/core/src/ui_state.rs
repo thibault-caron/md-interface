@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use gpui_kit::{App, Global};
 use serde_json::{Map, Value};
 
-use crate::{DockPosition, Settings, stored_path::StoredPaths};
+use crate::{Settings, stored_path::StoredPaths};
 
 /// Without this global (tests), nothing is remembered.
 pub struct UiState {
@@ -21,14 +21,7 @@ impl Global for UiState {}
 const RECENT_FOLDERS: &str = "recent_folders";
 const MAX_RECENT: usize = 20;
 const OPEN_FOLDERS: &str = "open_folders";
-
-fn key(dock: DockPosition) -> &'static str {
-    match dock {
-        DockPosition::Left => "left_dock_size",
-        DockPosition::Right => "right_dock_size",
-        DockPosition::Bottom => "bottom_dock_size",
-    }
-}
+const TERMINAL_ON_THE_RIGHT: &str = "terminal_on_the_right";
 
 impl UiState {
     /// `None` without a config folder.
@@ -116,22 +109,46 @@ impl UiState {
         }
     }
 
-    /// The size the user gave this dock, in px.
-    pub(crate) fn dock_size(dock: DockPosition, cx: &App) -> Option<f32> {
-        size(&cx.try_global::<Self>()?.path, dock)
+    /// A size the user gave, in px, under this name.
+    pub(crate) fn size(name: &str, cx: &App) -> Option<f32> {
+        size(&cx.try_global::<Self>()?.path, name)
     }
 
-    /// What remembers this dock's size (`None`: the default). Takes a few
-    /// ms on a slow disk: to call off the UI thread.
-    pub(crate) fn save_dock_size(
-        dock: DockPosition,
-        size: Option<f32>,
+    /// What remembers sizes (`None`: the default). Takes a few ms on a slow
+    /// disk: to call off the UI thread.
+    pub(crate) fn save_sizes(
+        sizes: Vec<(&'static str, Option<f32>)>,
         cx: &App,
+    ) -> impl FnOnce() + Send + 'static {
+        Self::save(cx, move |values| {
+            for (name, size) in sizes {
+                set_size(values, name, size);
+            }
+        })
+    }
+
+    /// Where the user put the terminal: at the bottom until moved.
+    pub fn terminal_on_the_right(cx: &App) -> bool {
+        let state = cx.try_global::<Self>();
+        state
+            .is_some_and(|state| read(&state.path).get(TERMINAL_ON_THE_RIGHT) == Some(&true.into()))
+    }
+
+    /// What remembers it: to call off the UI thread.
+    pub fn save_terminal_on_the_right(right: bool, cx: &App) -> impl FnOnce() + Send + 'static {
+        Self::save(cx, move |values| {
+            values.insert(TERMINAL_ON_THE_RIGHT.into(), right.into());
+        })
+    }
+
+    fn save(
+        cx: &App,
+        values: impl FnOnce(&mut Map<String, Value>) + Send + 'static,
     ) -> impl FnOnce() + Send + 'static {
         let path = cx.try_global::<Self>().map(|s| s.path.clone());
         move || {
             if let Some(path) = path
-                && let Err(err) = set_size(&path, dock, size)
+                && let Err(err) = change(&path, values)
             {
                 eprintln!("{}: {err}", path.display());
             }
@@ -144,15 +161,15 @@ fn read(path: &Path) -> Map<String, Value> {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
-fn size(path: &Path, dock: DockPosition) -> Option<f32> {
-    Some(read(path).get(key(dock))?.as_f64()? as f32)
+fn size(path: &Path, name: &str) -> Option<f32> {
+    Some(read(path).get(name)?.as_f64()? as f32)
 }
 
-fn set_size(path: &Path, dock: DockPosition, size: Option<f32>) -> std::io::Result<()> {
-    change(path, |values| match size {
-        Some(size) => drop(values.insert(key(dock).into(), size.round().into())),
-        None => drop(values.remove(key(dock))),
-    })
+fn set_size(values: &mut Map<String, Value>, name: &str, size: Option<f32>) {
+    match size {
+        Some(size) => drop(values.insert(name.into(), size.round().into())),
+        None => drop(values.remove(name)),
+    }
 }
 
 /// As they are stored.
@@ -199,20 +216,23 @@ mod tests {
 
     #[test]
     fn dock_sizes_survive_a_restart() {
-        use DockPosition::{Bottom, Left, Right};
+        let [left, right, bottom] = ["left", "right", "bottom"];
+        let set_size = |path: &Path, name, size| {
+            change(path, |values| set_size(values, name, size)).unwrap();
+        };
         let dir = std::env::temp_dir().join(format!("mdi-state-{}", std::process::id()));
         let path = dir.join("new").join("state.json");
-        assert_eq!(size(&path, Left), None);
-        set_size(&path, Left, Some(300.4)).unwrap();
+        assert_eq!(size(&path, left), None);
+        set_size(&path, left, Some(300.4));
         // As another window would.
-        set_size(&path, Right, Some(200.)).unwrap();
-        set_size(&path, Bottom, Some(150.)).unwrap();
-        set_size(&path, Bottom, None).unwrap();
-        assert_eq!(size(&path, Left), Some(300.));
-        assert_eq!(size(&path, Right), Some(200.));
-        assert_eq!(size(&path, Bottom), None);
+        set_size(&path, right, Some(200.));
+        set_size(&path, bottom, Some(150.));
+        set_size(&path, bottom, None);
+        assert_eq!(size(&path, left), Some(300.));
+        assert_eq!(size(&path, right), Some(200.));
+        assert_eq!(size(&path, bottom), None);
         std::fs::write(&path, "[ not ours").unwrap();
-        assert_eq!(size(&path, Left), None);
+        assert_eq!(size(&path, left), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -221,7 +241,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mdi-recent-{}", std::process::id()));
         let path = dir.join("state.json");
         let state = UiState::at(path.clone());
-        set_size(&path, DockPosition::Left, Some(300.)).unwrap();
+        change(&path, |values| set_size(values, "left", Some(300.))).unwrap();
         let [a, b] = ["a", "b"].map(|name| dir.join(name));
         std::fs::create_dir(&a).unwrap();
         for folder in [&a, &b, &a] {
@@ -234,7 +254,7 @@ mod tests {
             set_recent(&path, &state.paths, &dir.join(n.to_string()), true).unwrap();
         }
         assert_eq!(state.folders(RECENT_FOLDERS).len(), MAX_RECENT);
-        assert_eq!(size(&path, DockPosition::Left), Some(300.), "kept");
+        assert_eq!(size(&path, "left"), Some(300.), "kept");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

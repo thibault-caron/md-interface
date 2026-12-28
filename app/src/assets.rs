@@ -16,7 +16,9 @@ gpui_kit::assets::icon_assets!(
         ListChevronsDownUp,
         ListChevronsUpDown,
         Lock,
-        LockOpen
+        LockOpen,
+        PanelRight,
+        PanelBottom
     ]
 );
 
@@ -69,6 +71,8 @@ mod tests {
             IconName::ListChevronsUpDown,
             IconName::Lock,
             IconName::LockOpen,
+            IconName::PanelRight,
+            IconName::PanelBottom,
             IconName::Search,
             IconName::Check,
         ] {

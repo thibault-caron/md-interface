@@ -102,27 +102,11 @@
       text to the source.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
       a file's results folded, the selected text as the search.
-6. **Terminal panel:** one shell in the bottom dock *(done:
-   [features.md](features.md#what-works))*. Next: several as tabs, then on
-   the right.
-   **Bottom or right** (asked 2026-12-27; for AI agents such as Claude
-   Code or OpenCode, which want height):
-   - "Move terminal" action, also in its right-click menu: takes the
-     panel out of one `Dock` and adds it to the other (`remove_panel`, new;
-     `add_panel` exists). The view is the same entity, so the shell keeps
-     running. The status bar button and toggle key follow by themselves:
-     they are built from each dock's panels. Place kept in `state.json`.
-   - The right dock's size becomes one per panel: 260 px suits the outline,
-     an agent needs ~80 columns (~640 px). Its 40% limit (`fit`) must be
-     raised for the terminal.
-   - One panel shows per dock: a terminal on the right hides the outline.
-     Accepted at first; two stacked panels if it is missed.
-   - What agents still need from the terminal itself: links, several
-     terminals as tabs. Mouse, `Shift+Enter`, and asking before a program
-     running is ended: *done*.
-   - File watching, for the files an agent edits: *done*
-     ([features.md](features.md#what-works)).
-   About 100-150 lines for the move.
+6. **Terminal panel:** one shell, at the bottom or on the right *(done:
+   [features.md](features.md#what-works))*, with what AI agents need: mouse,
+   `Shift+Enter`, asking before a running program is ended. Next: several
+   as tabs, links. If missed: two panels stacked on the right (the terminal
+   hides the outline), "Move terminal" in a right-click menu.
 7. **Git panel:** `gix` status/diff, stage/unstage, commit.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)

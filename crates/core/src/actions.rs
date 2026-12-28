@@ -23,6 +23,8 @@ gpui_kit::actions!(
         ToggleGitPanel,
         ToggleOutline,
         ToggleTerminal,
+        /// To the right, or back to the bottom.
+        MoveTerminal,
         // Main area
         ShowPreview,
         ShowSource,

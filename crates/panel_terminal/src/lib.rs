@@ -500,6 +500,13 @@ impl Panel for TerminalPanel {
     fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
         Some(self.focus.clone())
     }
+    /// About 80 columns, for programs that count on them.
+    fn side_width(&self) -> Option<(&'static str, f32)> {
+        Some(("terminal_width", 760.))
+    }
+    fn move_action(&self) -> Option<Box<dyn Action>> {
+        Some(Box::new(mdi_core::actions::MoveTerminal))
+    }
     fn running(&self) -> Option<String> {
         match &self.state {
             State::Running(shell, _) => shell.running(),

@@ -85,7 +85,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   deleted and renamed in the folders shown. Drives that tell nothing (some
   network ones): open files are checked when the window is used again, the
   tree is not. Not followed yet: `settings.json`, search results.
-- **Terminal** (`` Ctrl+` ``, bottom dock): your shell (`$SHELL`) in the
+- **Terminal** (`` Ctrl+` ``; at the bottom, or on the right: `Ctrl+Shift+J`
+  or the button in its header moves it, and what runs goes on): your shell (`$SHELL`) in the
   window's folder, started the first time it is shown; hidden, it keeps
   running. All colors, bold, italic, underlines, wide characters, dead keys
   and input methods, 10,000 lines of history (wheel, `Shift+PageUp` /
@@ -100,7 +101,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+Enter` from `Enter`; for others the two are the same. Closing the
   window, quitting or changing folder asks first if a program is running
   (not on Windows, nor for one put in the background with `&`). Not yet:
-  several terminals, on the right, links.
+  several terminals, links. Its place is remembered, for all folders (windows
+  already open keep theirs). On the right it has a width of its own, 760 px
+  (about 80 columns) until resized, at most 60% of the window, and hides the
+  outline while shown.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

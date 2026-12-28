@@ -77,6 +77,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", ToggleOutline, Some(WORKSPACE)),
         #[cfg(feature = "terminal")]
         KeyBinding::new("ctrl-`", ToggleTerminal, Some(WORKSPACE)),
+        #[cfg(feature = "terminal")]
+        KeyBinding::new("ctrl-shift-j", MoveTerminal, Some(WORKSPACE)),
         KeyBinding::new("ctrl-1", ShowPreview, Some(WORKSPACE)),
         KeyBinding::new("ctrl-2", ShowSource, Some(WORKSPACE)),
         KeyBinding::new("ctrl-3", ShowLivePreview, Some(WORKSPACE)),

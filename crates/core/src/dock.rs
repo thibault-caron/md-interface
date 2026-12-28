@@ -1,6 +1,8 @@
 //! Docks are the toggleable side/bottom areas. Each holds one or more panels;
 //! one panel is visible at a time and a small header switches between them.
 
+use std::collections::{HashMap, HashSet};
+
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::{
@@ -22,6 +24,15 @@ pub enum DockPosition {
 }
 
 impl DockPosition {
+    /// What its size is remembered as.
+    fn size_name(self) -> &'static str {
+        match self {
+            Self::Left => "left_dock_size",
+            Self::Right => "right_dock_size",
+            Self::Bottom => "bottom_dock_size",
+        }
+    }
+
     /// The width (sides) or height (bottom) of a dock never resized, in px.
     fn default_size(self) -> f32 {
         match self {
@@ -31,10 +42,12 @@ impl DockPosition {
     }
 
     /// `size` within limits: the panel stays usable, and so does the main
-    /// area in a `window` of this size.
-    fn fit(self, size: f32, window: Size<Pixels>) -> f32 {
+    /// area in a `window` of this size. `wide`: for a panel with a width of
+    /// its own.
+    fn fit(self, size: f32, wide: bool, window: Size<Pixels>) -> f32 {
+        let most = if wide { 0.6 } else { 0.4 };
         let (min, max) = match self {
-            Self::Left | Self::Right => (140., window.width.as_f32() * 0.4),
+            Self::Left | Self::Right => (140., window.width.as_f32() * most),
             Self::Bottom => (80., window.height.as_f32() * 0.7),
         };
         size.min(max).max(min)
@@ -58,6 +71,15 @@ pub trait Panel: Render {
     fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
         None
     }
+    /// The width it has at the side, apart from that of the other panels:
+    /// the name it is remembered as, and the default in px.
+    fn side_width(&self) -> Option<(&'static str, f32)> {
+        None
+    }
+    /// The action that moves it to another dock.
+    fn move_action(&self) -> Option<Box<dyn Action>> {
+        None
+    }
     /// The program running in it, which ends with the window: the user is
     /// asked first.
     fn running(&self) -> Option<String> {
@@ -73,6 +95,8 @@ pub trait PanelHandle: 'static {
     fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle>;
     fn running(&self, cx: &App) -> Option<String>;
+    fn side_width(&self, cx: &App) -> Option<(&'static str, f32)>;
+    fn move_action(&self, cx: &App) -> Option<Box<dyn Action>>;
     fn view(&self) -> AnyView;
 }
 
@@ -95,6 +119,12 @@ impl<T: Panel> PanelHandle for Entity<T> {
     fn running(&self, cx: &App) -> Option<String> {
         self.read(cx).running()
     }
+    fn side_width(&self, cx: &App) -> Option<(&'static str, f32)> {
+        self.read(cx).side_width()
+    }
+    fn move_action(&self, cx: &App) -> Option<Box<dyn Action>> {
+        self.read(cx).move_action()
+    }
     fn view(&self) -> AnyView {
         self.clone().into()
     }
@@ -105,9 +135,12 @@ pub struct Dock {
     panels: Vec<Box<dyn PanelHandle>>,
     active: usize,
     open: bool,
-    /// The user's size, in px. `None`: the default.
-    size: Option<f32>,
-    /// Saves `size` soon; replacing it cancels it.
+    /// The user's sizes, in px, by the name they are remembered as: the
+    /// dock's, and those of the panels with their own. `None`: the default.
+    sizes: HashMap<&'static str, Option<f32>>,
+    /// Those not saved yet.
+    changed: HashSet<&'static str>,
+    /// Saves them soon; replacing it cancels it.
     save: Option<Task<()>>,
     _quit: Subscription,
 }
@@ -119,29 +152,55 @@ impl Dock {
             panels: Vec::new(),
             active: 0,
             open: true,
-            size: UiState::dock_size(position, cx),
+            sizes: HashMap::from([(
+                position.size_name(),
+                UiState::size(position.size_name(), cx),
+            )]),
+            changed: HashSet::new(),
             save: None,
             // Resized just before quitting.
             _quit: cx.on_app_quit(|this, cx| {
                 if this.save.take().is_some() {
-                    UiState::save_dock_size(this.position, this.size, cx)();
+                    this.save_sizes(cx)();
                 }
                 async {}
             }),
         }
     }
 
+    /// The name and the default of the size it has now, and whether it is the
+    /// panel's own.
+    fn size_now(&self, cx: &App) -> (&'static str, f32, bool) {
+        let side = self.position != DockPosition::Bottom;
+        let panel = self.panels.get(self.active).filter(|_| side);
+        match panel.and_then(|panel| panel.side_width(cx)) {
+            Some((name, default)) => (name, default, true),
+            None => (
+                self.position.size_name(),
+                self.position.default_size(),
+                false,
+            ),
+        }
+    }
+
+    fn save_sizes(&mut self, cx: &App) -> impl FnOnce() + Send + 'static {
+        let changed = self.changed.drain();
+        let sizes = changed.map(|name| (name, self.sizes.get(name).copied().flatten()));
+        UiState::save_sizes(sizes.collect(), cx)
+    }
+
     /// Resizes it (`None`: to the default) and remembers it.
     fn set_size(&mut self, size: Option<f32>, cx: &mut Context<Self>) {
-        if self.size == size {
+        let (name, ..) = self.size_now(cx);
+        if self.sizes.insert(name, size) == Some(size) {
             return;
         }
-        self.size = size;
+        self.changed.insert(name);
         self.save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER).await;
             this.update(cx, |this, cx| {
                 this.save = None;
-                let save = UiState::save_dock_size(this.position, this.size, cx);
+                let save = this.save_sizes(cx);
                 cx.background_spawn(async move { save() }).detach();
             })
             .ok();
@@ -194,13 +253,38 @@ impl Dock {
             DockPosition::Right => dock.right() - mouse.x,
             DockPosition::Bottom => dock.bottom() - mouse.y,
         };
-        let size = self.position.fit(size.as_f32(), window.viewport_size());
+        let (.., wide) = self.size_now(cx);
+        let size = (self.position).fit(size.as_f32(), wide, window.viewport_size());
         self.set_size(Some(size), cx);
     }
 
     pub fn add_panel(&mut self, panel: Box<dyn PanelHandle>, cx: &mut Context<Self>) {
+        if let Some((name, _)) = panel.side_width(cx) {
+            self.sizes.insert(name, UiState::size(name, cx));
+        }
         self.panels.push(panel);
         cx.notify();
+    }
+
+    /// Takes the panel out, to add it to another dock.
+    pub fn remove_panel(
+        &mut self,
+        panel_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Box<dyn PanelHandle>> {
+        let ix = self.index_of(panel_id, cx)?;
+        // Before the other dock reads its size.
+        if self.save.take().is_some() {
+            self.save_sizes(cx)();
+        }
+        let panel = self.panels.remove(ix);
+        if ix < self.active {
+            self.active -= 1;
+        } else if ix == self.active {
+            self.active = 0;
+        }
+        cx.notify();
+        Some(panel)
     }
 
     /// What a session keeps of it.
@@ -310,14 +394,26 @@ impl Dock {
         let ready = focus.as_ref().is_none_or(|f| f.is_focused(window));
         if self.open && self.active == ix && ready {
             self.open = false;
+            cx.notify();
         } else {
-            self.open = true;
-            self.active = ix;
-            if let Some(focus) = focus {
-                window.focus(&focus, cx);
-            }
+            self.show_panel(panel_id, window, cx);
+        }
+    }
+
+    /// Opens the dock on this panel, which gets the keyboard if it takes it.
+    pub fn show_panel(&mut self, panel_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.index_of(panel_id, cx) else {
+            return;
+        };
+        (self.open, self.active) = (true, ix);
+        if let Some(focus) = self.panels[ix].keyboard_focus(cx) {
+            window.focus(&focus, cx);
         }
         cx.notify();
+    }
+
+    pub fn has_panel(&self, panel_id: &str, cx: &App) -> bool {
+        self.index_of(panel_id, cx).is_some()
     }
 }
 
@@ -347,6 +443,20 @@ impl Render for Dock {
                         this.active = ix;
                         cx.notify();
                     }))
+            }))
+            .children(self.panels[self.active].move_action(cx).map(|action| {
+                let (icon, tooltip) = match self.position {
+                    DockPosition::Bottom => (IconName::PanelRight, "Move to the right"),
+                    _ => (IconName::PanelBottom, "Move to the bottom"),
+                };
+                let button = Button::new("dock-move")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(icon));
+                let button = button.tooltip_with_action(tooltip, &*action, None);
+                div().ml_auto().child(button.on_click(move |_, window, cx| {
+                    window.dispatch_action(action.boxed_clone(), cx)
+                }))
             }));
 
         let body = div()
@@ -365,9 +475,10 @@ impl Render for Dock {
             .child(self.resize_handle(cx))
             .on_drag_move(cx.listener(Self::edge_dragged));
 
-        let size = self.size.unwrap_or(self.position.default_size());
+        let (name, default, wide) = self.size_now(cx);
+        let size = self.sizes.get(name).copied().flatten().unwrap_or(default);
         // A smaller window shrinks it, but its own size stays.
-        let size = px(self.position.fit(size, window.viewport_size()));
+        let size = px(self.position.fit(size, wide, window.viewport_size()));
         match self.position {
             DockPosition::Left => dock.w(size).h_full().flex_shrink_0().border_r_1(),
             DockPosition::Right => dock.w(size).h_full().flex_shrink_0().border_l_1(),

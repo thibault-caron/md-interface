@@ -8,7 +8,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use main_area::MainArea;
 #[allow(unused_imports)] // `OpenFile` is unused when no panel emits it.
-use mdi_core::{Dock, DockPosition, OpenFile, Settings, ThemeSetting, ViewMode, actions::*};
+use mdi_core::{
+    Dock, DockPosition, OpenFile, Settings, ThemeSetting, UiState, ViewMode, actions::*,
+};
 
 use crate::palette::{Dismissed, Palette};
 use crate::windows;
@@ -151,9 +153,15 @@ impl Workspace {
         #[cfg(feature = "terminal")]
         {
             let terminal = terminal.clone();
-            bottom.update(cx, |dock, cx| {
+            let dock = match UiState::terminal_on_the_right(cx) {
+                true => &right,
+                false => &bottom,
+            };
+            dock.update(cx, |dock, cx| {
+                if dock.is_empty() {
+                    dock.toggle(cx); // start hidden, like Zed
+                }
                 dock.add_panel(Box::new(terminal), cx);
-                dock.toggle(cx); // start hidden, like Zed
             });
         }
         let _ = &root; // Unused when every panel is compiled out.
@@ -258,6 +266,27 @@ impl Workspace {
         self.before_leaving(window, cx, move |window, cx| {
             windows::close(&this, window, cx)
         });
+    }
+
+    /// Moves the terminal to the right, or back to the bottom, and shows it
+    /// there. What runs in it goes on.
+    #[cfg(feature = "terminal")]
+    fn move_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        const ID: &str = panel_terminal::PANEL_ID;
+        let to_the_right = self.bottom.read(cx).has_panel(ID, cx);
+        let (from, to) = match to_the_right {
+            true => (&self.bottom, &self.right),
+            false => (&self.right, &self.bottom),
+        };
+        let Some(panel) = from.update(cx, |dock, cx| dock.remove_panel(ID, cx)) else {
+            return;
+        };
+        to.update(cx, |dock, cx| {
+            dock.add_panel(panel, cx);
+            dock.show_panel(ID, window, cx);
+        });
+        let save = UiState::save_terminal_on_the_right(to_the_right, cx);
+        cx.background_spawn(async move { save() }).detach();
     }
 
     #[cfg(test)]
@@ -439,6 +468,11 @@ impl Render for Workspace {
             });
             this.search.update(cx, |s, cx| s.show_replace(window, cx));
         }));
+
+        #[cfg(feature = "terminal")]
+        let root = root.on_action(
+            cx.listener(|this, _: &MoveTerminal, window, cx| this.move_terminal(window, cx)),
+        );
 
         // Each panel's show/hide action.
         let root = [&self.left, &self.right, &self.bottom]
