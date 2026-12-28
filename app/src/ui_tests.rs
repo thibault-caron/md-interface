@@ -9,6 +9,7 @@
 
 mod live;
 mod session;
+mod windows;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

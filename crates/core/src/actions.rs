@@ -8,6 +8,8 @@ gpui_kit::actions!(
         ShowHelp,
         /// Asks for a folder, to open instead of this one.
         OpenFolder,
+        /// The same, in another window.
+        NewWindow,
         /// The folders opened before, to open one of them.
         RecentFolders,
         // Docks & panels

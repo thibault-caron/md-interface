@@ -129,6 +129,9 @@ pub struct MainArea {
     error: Option<SharedString>,
     /// A save/discard prompt is open: ignore requests that would open another.
     prompting: bool,
+    /// Nothing was left to save when quitting began, and nothing was edited
+    /// since: other windows may still ask.
+    pub settled: bool,
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
     lint_configs: lint::ConfigCache,
@@ -164,6 +167,7 @@ impl MainArea {
             deletes: None,
             error: None,
             prompting: false,
+            settled: false,
             saved_flash: None,
             lint_configs: Default::default(),
             outline_enabled: false,
@@ -255,6 +259,7 @@ impl MainArea {
         after: &Rope,
         cx: &mut Context<Self>,
     ) {
+        self.settled = false;
         let tab = &mut self.tabs[ix];
         tab.seen = after.clone();
         if let Some((start, old_end, new_end)) = edit {

@@ -34,6 +34,7 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, Some(WORKSPACE)),
         KeyBinding::new("ctrl-o", OpenFolder, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-shift-n", NewWindow, Some(WORKSPACE)),
         KeyBinding::new("ctrl-r", RecentFolders, Some(WORKSPACE)),
         KeyBinding::new("f1", ShowHelp, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-p", ShowHelp, Some(WORKSPACE)),
@@ -97,6 +98,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("up", palette::SelectPrev, Some(PALETTE)),
         KeyBinding::new("down", palette::SelectNext, Some(PALETTE)),
         KeyBinding::new("enter", palette::Confirm, Some(PALETTE)),
+        KeyBinding::new("ctrl-enter", palette::ConfirmInWindow, Some(PALETTE)),
         KeyBinding::new("escape", palette::Dismiss, Some(PALETTE)),
         // Folder search: beats its field's own keys, as above.
         #[cfg(feature = "search")]

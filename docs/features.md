@@ -56,17 +56,24 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
   shown, each one's view mode, lock, cursor and scroll (by block in the
-  Preview and Live), and which panels are open. `mdi` alone opens the last
-  folder closed, `mdi .` the current one; `mdi <file>` adds the file to its
+  Preview and Live), and which panels are open. `mdi` alone opens those
+  open at the last quit, `mdi .` the current one; `mdi <file>` adds the file to its
   folder's tabs. Files gone since are left out. Saved a second after a tab
   or panel changes; places in the files only when quitting. Not kept: unsaved
   text, undo, folders expanded in the tree, closed sections, the window's
-  size. The sessions of the 100 folders used last are kept. Every tab is read when the folder opens. Two windows on one folder:
-  the last to quit wins.
+  size. The sessions of the 100 folders used last are kept. Every tab is read when the folder opens.
 - **Changing folder:** `Ctrl+O` asks for a folder and opens it in the window,
   as it was left; `Ctrl+R` lists the last 20 opened (typing filters by name
   or path; `Enter` alone goes back to the one before). Asks about unsaved
-  files first. One window only so far.
+  files first.
+- **Several windows**, one folder each: `Ctrl+Shift+N` asks for a folder and
+  opens it in a new window, as does `Ctrl+Enter` in the recent folders. A
+  folder already open: its window comes to the front. Closing a window leaves
+  the others; `Ctrl+Q` quits them all, after asking about each one's unsaved
+  files ("Cancel" closes none), and `mdi` alone opens them all again. Close
+  them one by one, and only the last one comes back. Each `mdi` started from
+  a terminal is an app of its own: it does not know the other's windows, and
+  on the same folder the last to quit keeps its tabs.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

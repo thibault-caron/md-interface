@@ -6,7 +6,7 @@ use super::*;
 
 /// The folder of `file` in a window, `file` itself opened or not, with what
 /// is remembered kept in the folder.
-fn window(cx: &mut TestAppContext, file: &TempFile, open: bool) -> WindowHandle<Root> {
+pub(super) fn window(cx: &mut TestAppContext, file: &TempFile, open: bool) -> WindowHandle<Root> {
     let root = file.0.parent().unwrap().to_path_buf();
     let state = root.join(".state").join("state.json");
     cx.update(|cx| {
@@ -26,7 +26,7 @@ fn window(cx: &mut TestAppContext, file: &TempFile, open: bool) -> WindowHandle<
     window
 }
 
-fn draw(window: WindowHandle<Root>, cx: &mut TestAppContext) {
+pub(super) fn draw(window: WindowHandle<Root>, cx: &mut TestAppContext) {
     for _ in 0..3 {
         cx.run_until_parked();
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
@@ -35,7 +35,7 @@ fn draw(window: WindowHandle<Root>, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-fn keys(window: WindowHandle<Root>, cx: &mut TestAppContext, keys: &str) {
+pub(super) fn keys(window: WindowHandle<Root>, cx: &mut TestAppContext, keys: &str) {
     for key in keys.split(' ') {
         // `press` draws before the key's effects: Live would not scroll.
         cx.simulate_keystrokes(window.into(), key);
@@ -169,8 +169,7 @@ fn saved_soon_after_a_change(cx: &mut TestAppContext) {
     wait(cx);
     assert_ne!(written().unwrap(), saved, "the dock is closed");
 
-    let last = cx.update(|cx| cx.global::<UiState>().last_folder());
-    assert_eq!(last.as_deref(), file.0.parent());
+    assert_eq!(open_folders(cx), [file.0.parent().unwrap()]);
     let again = window(cx, &file, false);
     let left = workspace(again, cx).read_with(cx, |ws, cx| ws.left.read(cx).state(cx));
     assert!(!left.open);
@@ -189,7 +188,13 @@ fn quitting_saves_the_place(cx: &mut TestAppContext) {
     assert_eq!(load(cx).unwrap().tabs[0].selection, 2..2);
 }
 
-fn folder(window: WindowHandle<Root>, cx: &mut TestAppContext) -> PathBuf {
+/// Those `mdi` alone would open.
+pub(super) fn open_folders(cx: &mut TestAppContext) -> Vec<PathBuf> {
+    cx.run_until_parked();
+    cx.update(|cx| cx.global::<UiState>().open_folders())
+}
+
+pub(super) fn folder(window: WindowHandle<Root>, cx: &mut TestAppContext) -> PathBuf {
     workspace(window, cx).read_with(cx, |ws, _| ws.keeper.folder.clone())
 }
 
@@ -257,25 +262,12 @@ fn a_portable_copy_moved(cx: &mut TestAppContext) {
 
     std::fs::rename(mount("one"), mount("two")).unwrap();
     cx.update(|cx| cx.set_global(state(mount("two"))));
-    let last = cx.update(|cx| cx.global::<UiState>().last_folder());
-    assert_eq!(last, Some(mount("two").join("notes")));
+    assert_eq!(open_folders(cx).last(), Some(&mount("two").join("notes")));
     let moved = TempFile(mount("two").join("notes").join("a.txt"));
     let again = window(cx, &moved, false);
     let (tabs, _) = session(again, cx);
     assert_eq!(tabs[0].path, moved.0);
     assert_eq!(tabs[0].selection, 2..2);
-}
-
-/// The folder closed last is the one opened again.
-#[gpui_kit::test]
-fn the_last_folder_closed(cx: &mut TestAppContext) {
-    let [a, b] = ["a.txt", "b.txt"].map(|name| TempFile::named(name, "abc\n"));
-    let first = window(cx, &a, true);
-    window(cx, &b, true);
-    let last = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<UiState>().last_folder());
-    assert_eq!(last(cx).as_deref(), b.0.parent());
-    save(first, cx);
-    assert_eq!(last(cx).as_deref(), a.0.parent());
 }
 
 /// A recent folder that is gone: nothing changes, and it is forgotten.

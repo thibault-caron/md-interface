@@ -137,30 +137,10 @@
 **Background file load and save**, and asking before overwriting a file
 changed on disk: *done* ([editor.md](editor.md)).
 
-**Sessions: one per folder, several windows** (decided 2026-12-25). *Done*:
-one window, its folder's tabs and docks, `Ctrl+O` and `Ctrl+R` to change
-folder ([features.md](features.md#what-works)). Next: several windows. A
-session is a folder with its open tabs (order,
-active one, view mode, cursor and scroll per tab) and its docks/panels.
-Stored in the config folder next to `settings.json` (one small JSON file
-per folder, keyed by its path; nothing written into the notes folders),
-saved on tab open/close/switch and on quit; restored when the folder
-opens, skipping files that are gone.
-
-- `mdi` with no argument reopens the last session: every window open at
-  the last quit, each with its folder's session. `mdi <folder>` or
-  `mdi <file>` opens that folder's session (adding the file's tab);
-  `mdi .` for the current directory.
-- Several windows at once, one folder each, in one process (GPUI handles
-  several windows). Opening a folder already open focuses its window.
-  "Open Folder" and "Recent Folders" (a key and the help palette) open a
-  new window, or switch the current one.
-- A second `mdi` launch while the app runs: first its own process (each
-  process writes only its windows' sessions); later, hand the folder to
-  the running app (single instance), so "last session" stays one list.
-- About 300-450 lines (app + `mdi_core`); no change to the parse, lint
-  or editor code. Today's state is moved out of the `Workspace` into a
-  per-window session first.
+**Sessions: one per folder, several windows** (decided 2026-12-25): *done*
+([features.md](features.md#what-works)). Next: a single instance. `mdi` run
+again hands its folder to the running app, so there is one list of windows,
+and none is opened twice.
 
 Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
 each tab (a `•` dot while modified, `×` on hover), middle-click, a tab

@@ -54,20 +54,20 @@ impl MainArea {
         self.active_changed(has_keyboard, window, cx);
     }
 
-    /// Quits the app, after the saves going on and asking to save the unsaved
-    /// files, if any. "Cancel" or a failed save doesn't quit.
-    pub fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.before_leaving(window, cx, |_, cx| cx.defer(|cx| cx.quit()));
+    /// Whether a file has changes not saved.
+    pub fn has_unsaved(&self) -> bool {
+        self.tabs.iter().any(|t| t.document.dirty)
     }
 
-    /// Runs `then` once nothing is left to save, as [`Self::quit`] does.
+    /// Runs `then` after the saves going on and asking to save the unsaved
+    /// files, if any. Not after "Cancel" or a failed save.
     pub fn before_leaving(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Window, &mut App) + 'static,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        self.settle(None, window, cx, |_, window, cx| then(window, cx));
+        self.settle(None, window, cx, then);
     }
 
     /// Runs `then` once the tab of `only`, or all, have nothing left to save:

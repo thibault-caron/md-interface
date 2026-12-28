@@ -18,11 +18,21 @@ use mdi_core::actions::OpenFolder;
 pub const KEY_CONTEXT: &str = "Palette";
 pub const INPUT_CONTEXT: &str = "Palette > Input";
 
-actions!(palette, [SelectPrev, SelectNext, Confirm, Dismiss]);
+actions!(
+    palette,
+    [SelectPrev, SelectNext, Confirm, ConfirmInWindow, Dismiss]
+);
 
-/// Emitted once the palette is done: closed, a command ran, or this folder
-/// was chosen.
-pub struct Dismissed(pub Option<PathBuf>);
+/// Emitted once the palette is done: closed, a command ran, or a folder was
+/// chosen.
+pub struct Dismissed(pub Option<Chosen>);
+
+#[derive(Clone)]
+pub struct Chosen {
+    pub folder: PathBuf,
+    /// To open in another window.
+    pub new_window: bool,
+}
 
 enum Run {
     Action(Box<dyn Action>),
@@ -49,6 +59,8 @@ pub struct Palette {
     scroll: ScrollHandle,
     /// Focus before the palette opened; given back on close.
     restore: Option<FocusHandle>,
+    /// A folder chosen opens in another window.
+    new_window: bool,
     _sub: Subscription,
 }
 
@@ -67,7 +79,12 @@ impl Palette {
         let mut rows: Vec<Row> = folders.into_iter().map(folder).collect();
         let open = shortcuts(window, cx).into_iter();
         rows.extend(open.filter(|r| matches!(&r.run, Run::Action(a) if a.partial_eq(&OpenFolder))));
-        Self::new("Search recent folders", rows, window, cx)
+        Self::new(
+            "Recent folders (Ctrl+Enter: in a new window)",
+            rows,
+            window,
+            cx,
+        )
     }
 
     fn new(
@@ -93,6 +110,7 @@ impl Palette {
             selected: 0,
             scroll: ScrollHandle::new(),
             restore,
+            new_window: false,
             _sub: sub,
         };
         this.filter("");
@@ -138,7 +156,12 @@ impl Palette {
         match row.map(|r| &r.run) {
             // Deferred by GPUI: reaches the view focused just above.
             Some(Run::Action(action)) => window.dispatch_action(action.boxed_clone(), cx),
-            Some(Run::Folder(path)) => folder = Some(path.clone()),
+            Some(Run::Folder(path)) => {
+                folder = Some(Chosen {
+                    folder: path.clone(),
+                    new_window: self.new_window,
+                })
+            }
             None => {}
         }
         cx.emit(Dismissed(folder));
@@ -266,6 +289,10 @@ impl Render for Palette {
                     .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.select(-1, cx)))
                     .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select(1, cx)))
                     .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                        this.close(Some(this.selected), window, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &ConfirmInWindow, window, cx| {
+                        this.new_window = true;
                         this.close(Some(this.selected), window, cx)
                     }))
                     .on_action(

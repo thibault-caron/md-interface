@@ -11,6 +11,7 @@ use main_area::MainArea;
 use mdi_core::{Dock, DockPosition, OpenFile, Settings, ThemeSetting, ViewMode, actions::*};
 
 use crate::palette::{Dismissed, Palette};
+use crate::windows;
 
 pub struct Workspace {
     focus: FocusHandle,
@@ -38,7 +39,9 @@ impl Workspace {
         let left = cx.new(|cx| Dock::new(DockPosition::Left, cx));
         let right = cx.new(|cx| Dock::new(DockPosition::Right, cx));
         let bottom = cx.new(|cx| Dock::new(DockPosition::Bottom, cx));
-        window.set_window_title(&crate::folder::title(&root));
+        window.set_window_title(&windows::title(&root));
+        let this = cx.weak_entity();
+        windows::opened(window, &root, this, cx);
         let keeper = crate::session::Keeper::new(root.clone(), cx);
         // The status bar shows which panels are open.
         let dock_changed = |this: &mut Self, _: Entity<Dock>, cx: &mut Context<Self>| {
@@ -50,6 +53,11 @@ impl Workspace {
             cx.observe(&right, dock_changed),
             cx.observe(&bottom, dock_changed),
             cx.observe(&main, |this, _, cx| this.session_changed(cx)),
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    windows::used(window, cx);
+                }
+            }),
             cx.on_app_quit(|this, cx| {
                 this.save_session(cx);
                 async {}
@@ -175,11 +183,11 @@ impl Workspace {
             }));
         }
 
-        // Closing the window quits, after asking about unsaved files.
+        // Closing the window asks about its unsaved files first.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
-            // Never close directly: `quit` closes once the user has answered.
-            this.update(cx, |ws, cx| ws.quit(window, cx))
+            // Never close directly: `close` does once the user has answered.
+            this.update(cx, |ws, cx| ws.close(window, cx))
                 .map(|_| false)
                 .unwrap_or(true)
         });
@@ -223,9 +231,14 @@ impl Workspace {
             .update(cx, |main, cx| main.reveal_heading(event.0, window, cx));
     }
 
-    /// Quits the app, after asking to save unsaved files (if any).
-    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.main.update(cx, |main, cx| main.quit(window, cx));
+    /// Closes the window, after asking to save its unsaved files (if any).
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        self.main.update(cx, |main, cx| {
+            main.before_leaving(window, cx, |_, window, cx| {
+                window.defer(cx, move |window, cx| windows::close(&this, window, cx))
+            })
+        });
     }
 
     /// Opens this palette, or closes the one open.
@@ -244,8 +257,8 @@ impl Workspace {
                 this.palette = None;
                 this.main
                     .update(cx, |main, cx| main.focus_given_back(window, cx));
-                if let Some(folder) = &done.0 {
-                    this.change_folder(folder.clone(), window, cx);
+                if let Some(chosen) = done.0.clone() {
+                    this.change_folder(chosen.folder, chosen.new_window, window, cx);
                 }
                 cx.notify();
             });
@@ -309,12 +322,17 @@ impl Render for Workspace {
             .id("workspace")
             .key_context("Workspace")
             .track_focus(&self.focus)
-            // Asks about unsaved files first, like the window's close button.
-            .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
+            // Asks about the unsaved files of every window first.
+            .on_action(|_: &Quit, _, cx| cx.defer(windows::quit))
             .on_action(cx.listener(|this, _: &ShowHelp, window, cx| {
                 this.toggle_palette(window, cx, Palette::help)
             }))
-            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &NewWindow, window, cx| this.open_folder(true, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(false, window, cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &RecentFolders, window, cx| this.recent_folders(window, cx)),
             )

@@ -1,23 +1,23 @@
-//! Opening another folder in the window, instead of its own.
+//! Opening another folder, in the window instead of its own or in another
+//! one.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui_kit::base::Root;
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::UiState;
 
-use crate::{palette::Palette, workspace::Workspace};
-
-/// The window's title.
-pub(crate) fn title(folder: &Path) -> String {
-    let name = folder.file_name().unwrap_or(folder.as_os_str());
-    format!("{} — md-interface", name.to_string_lossy())
-}
+use crate::{palette::Palette, windows, workspace::Workspace};
 
 impl Workspace {
     /// Asks for a folder with the system's own window, then opens it.
-    pub(crate) fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_folder(
+        &mut self,
+        new_window: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.picking {
             return;
         }
@@ -35,7 +35,7 @@ impl Workspace {
                 match chosen {
                     Ok(Ok(Some(paths))) => {
                         if let Some(path) = paths.into_iter().next() {
-                            this.change_folder(path, window, cx);
+                            this.change_folder(path, new_window, window, cx);
                         }
                     }
                     Ok(Err(err)) => warn(format!("Can't ask for a folder: {err}"), window, cx),
@@ -58,10 +58,11 @@ impl Workspace {
     }
 
     /// Opens `path` as it was left, once the files here have nothing left to
-    /// save. This folder's session is saved.
+    /// save, or in a new window. If a window has it already, shows that one.
     pub(crate) fn change_folder(
         &mut self,
         path: PathBuf,
+        new_window: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -79,12 +80,23 @@ impl Workspace {
                     cx.background_spawn(async move { forget() }).detach();
                     return warn(format!("{}: no such folder", path.display()), window, cx);
                 };
-                if folder == this.keeper.folder {
+                if folder == this.keeper.folder || windows::show(&folder, cx) {
                     return;
+                }
+                if new_window {
+                    let opened = windows::open(folder, None, cx);
+                    return cx
+                        .spawn_in(window, async move |_, cx| {
+                            if let Err(err) = opened.await {
+                                let message = format!("Can't open a window: {err}");
+                                cx.update(|window, cx| warn(message, window, cx)).ok();
+                            }
+                        })
+                        .detach();
                 }
                 let left = cx.weak_entity();
                 this.main.update(cx, |main, cx| {
-                    main.before_leaving(window, cx, move |window, cx| {
+                    main.before_leaving(window, cx, move |_, window, cx| {
                         // Not while the main area, which goes, is in use.
                         window.defer(cx, move |window, cx| replace(left, folder, window, cx));
                     })
