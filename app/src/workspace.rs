@@ -261,6 +261,11 @@ impl Workspace {
         });
     }
 
+    #[cfg(test)]
+    pub(crate) fn palette_open(&self) -> bool {
+        self.palette.is_some()
+    }
+
     /// Opens this palette, or closes the one open.
     pub(crate) fn toggle_palette(
         &mut self,

@@ -286,3 +286,21 @@ fn a_recent_folder_is_gone(cx: &mut TestAppContext) {
     keys(w, cx, "x");
     assert_eq!(active_text(w, cx).unwrap(), "xabc\n");
 }
+
+/// Chosen in the help palette, "Recent folders" opens its own list, as
+/// `Ctrl+R` does.
+#[gpui_kit::test]
+fn recent_folders_from_the_help_palette(cx: &mut TestAppContext) {
+    let [a, b] = ["a.txt", "b.txt"].map(|name| TempFile::named(name, "abc\n"));
+    let in_b = b.0.parent().unwrap().to_path_buf();
+    let window = window(cx, &a, true);
+    cx.update(|cx| UiState::save_recent(&in_b, true, cx)());
+    keys(window, cx, "ctrl-shift-p");
+    cx.simulate_input(window.into(), "recent folders");
+    draw(window, cx);
+    keys(window, cx, "enter");
+    let list = workspace(window, cx).read_with(cx, |ws, _| ws.palette_open());
+    assert!(list, "the folders are listed");
+    keys(window, cx, "enter");
+    assert_eq!(folder(window, cx), in_b);
+}

@@ -152,19 +152,23 @@ impl Palette {
         if let Some(focus) = &self.restore {
             window.focus(focus, cx);
         }
-        let mut folder = None;
-        match row.map(|r| &r.run) {
-            // Deferred by GPUI: reaches the view focused just above.
-            Some(Run::Action(action)) => window.dispatch_action(action.boxed_clone(), cx),
+        let (action, folder) = match row.map(|r| &r.run) {
+            Some(Run::Action(action)) => (Some(action.boxed_clone()), None),
             Some(Run::Folder(path)) => {
-                folder = Some(Chosen {
+                let chosen = Chosen {
                     folder: path.clone(),
                     new_window: self.new_window,
-                })
+                };
+                (None, Some(chosen))
             }
-            None => {}
-        }
+            None => (None, None),
+        };
+        // Before the command runs: it may open a palette itself.
         cx.emit(Dismissed(folder));
+        if let Some(action) = action {
+            // Deferred by GPUI: reaches the view focused just above.
+            window.dispatch_action(action, cx);
+        }
     }
 }
 
