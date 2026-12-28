@@ -6,6 +6,10 @@ gpui_kit::actions!(
         Quit,
         /// The help palette: every shortcut, clickable.
         ShowHelp,
+        /// Asks for a folder, to open instead of this one.
+        OpenFolder,
+        /// The folders opened before, to open one of them.
+        RecentFolders,
         // Docks & panels
         ToggleLeftDock,
         ToggleRightDock,

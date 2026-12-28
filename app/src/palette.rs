@@ -1,34 +1,46 @@
-//! Help palette (`F1`, `Ctrl+Shift+P`): every key binding of the app in a
-//! centered popup, filtered as you type. Enter or a click closes it and runs
-//! the command on the view that had focus (e.g. bold on the Source
-//! selection). Built from the keymap, so new bindings show up by themselves.
+//! A list in a centered popup, filtered as you type; Enter or a click closes
+//! it and runs the row.
+//! - Help (`F1`, `Ctrl+Shift+P`): every key binding of the app. Runs the
+//!   command on the view that had focus (e.g. bold on the Source selection).
+//!   Built from the keymap, so new bindings show up by themselves.
+//! - Recent folders (`Ctrl+R`).
+
+use std::path::PathBuf;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use mdi_core::actions::OpenFolder;
 
-/// Set around the palette; its keys (`keymap.rs`) use `HelpPalette > Input`
+/// Set around the palette; its keys (`keymap.rs`) use `Palette > Input`
 /// so they beat the filter field's own Up/Down/Enter/Escape.
-pub const KEY_CONTEXT: &str = "HelpPalette";
-pub const INPUT_CONTEXT: &str = "HelpPalette > Input";
+pub const KEY_CONTEXT: &str = "Palette";
+pub const INPUT_CONTEXT: &str = "Palette > Input";
 
-actions!(help, [SelectPrev, SelectNext, Confirm, Dismiss]);
+actions!(palette, [SelectPrev, SelectNext, Confirm, Dismiss]);
 
-/// Emitted once the palette is done (closed, or a command ran).
-pub struct Dismissed;
+/// Emitted once the palette is done: closed, a command ran, or this folder
+/// was chosen.
+pub struct Dismissed(pub Option<PathBuf>);
+
+enum Run {
+    Action(Box<dyn Action>),
+    Folder(PathBuf),
+}
 
 struct Row {
     label: SharedString,
-    /// Where it works: empty for everywhere, else "Markdown" / "Preview".
+    /// Where it works: empty for everywhere, else "Markdown" / "Preview". For
+    /// a folder, the one it is in.
     scope: SharedString,
     keys: SharedString,
-    action: Box<dyn Action>,
+    run: Run,
     /// Whether it applies to the view that had focus.
     enabled: bool,
 }
 
-pub struct HelpPalette {
+pub struct Palette {
     input: Entity<InputState>,
     rows: Vec<Row>,
     /// Indexes into `rows` matching the filter.
@@ -40,14 +52,32 @@ pub struct HelpPalette {
     _sub: Subscription,
 }
 
-impl EventEmitter<Dismissed> for HelpPalette {}
+impl EventEmitter<Dismissed> for Palette {}
 
-impl HelpPalette {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let restore = window.focused(cx);
+impl Palette {
+    /// Every shortcut.
+    pub fn help(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Before focusing the filter: availability is read from the focus.
-        let rows = rows(window, cx);
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search shortcuts"));
+        let rows = shortcuts(window, cx);
+        Self::new("Search shortcuts", rows, window, cx)
+    }
+
+    /// These folders, then the command to open another one.
+    pub fn folders(folders: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut rows: Vec<Row> = folders.into_iter().map(folder).collect();
+        let open = shortcuts(window, cx).into_iter();
+        rows.extend(open.filter(|r| matches!(&r.run, Run::Action(a) if a.partial_eq(&OpenFolder))));
+        Self::new("Search recent folders", rows, window, cx)
+    }
+
+    fn new(
+        placeholder: &'static str,
+        rows: Vec<Row>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let restore = window.focused(cx);
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         input.update(cx, |i, cx| i.focus_handle(cx).focus(window, cx));
         let sub = cx.subscribe(&input, |this, input, ev, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -95,26 +125,40 @@ impl HelpPalette {
 
     /// Closes the palette; with `run`, runs the row's command afterwards.
     pub fn close(&mut self, run: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let action = run
+        let row = run
             .and_then(|i| self.rows.get(*self.shown.get(i)?))
-            .filter(|r| r.enabled)
-            .map(|r| r.action.boxed_clone());
-        if run.is_some() && action.is_none() {
+            .filter(|r| r.enabled);
+        if run.is_some() && row.is_none() {
             return; // Disabled row: stay open.
         }
         if let Some(focus) = &self.restore {
             window.focus(focus, cx);
         }
-        if let Some(action) = action {
+        let mut folder = None;
+        match row.map(|r| &r.run) {
             // Deferred by GPUI: reaches the view focused just above.
-            window.dispatch_action(action, cx);
+            Some(Run::Action(action)) => window.dispatch_action(action.boxed_clone(), cx),
+            Some(Run::Folder(path)) => folder = Some(path.clone()),
+            None => {}
         }
-        cx.emit(Dismissed);
+        cx.emit(Dismissed(folder));
+    }
+}
+
+fn folder(path: PathBuf) -> Row {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let parent = path.parent().unwrap_or(&path);
+    Row {
+        label: name.to_string_lossy().into_owned().into(),
+        scope: parent.to_string_lossy().into_owned().into(),
+        keys: "".into(),
+        run: Run::Folder(path),
+        enabled: true,
     }
 }
 
 /// One row per command and scope, its key bindings joined.
-fn rows(window: &Window, cx: &App) -> Vec<Row> {
+fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
     let os = cx.platform_info().os;
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
@@ -141,14 +185,14 @@ fn rows(window: &Window, cx: &App) -> Vec<Row> {
         let name = b.action().name();
         match rows
             .iter_mut()
-            .find(|r| r.scope == scope && r.action.name() == name)
+            .find(|r| r.scope == scope && matches!(&r.run, Run::Action(a) if a.name() == name))
         {
             Some(r) => r.keys = format!("{}  /  {keys}", r.keys).into(),
             None => rows.push(Row {
                 label: humanize(name).into(),
                 scope,
                 keys: keys.into(),
-                action: b.action().boxed_clone(),
+                run: Run::Action(b.action().boxed_clone()),
                 // Checks handlers, not bindings: hides compiled-out panels.
                 enabled: window.is_action_available(b.action(), cx),
             }),
@@ -172,7 +216,7 @@ fn humanize(name: &str) -> String {
     out
 }
 
-impl Render for HelpPalette {
+impl Render for Palette {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let list = self.shown.iter().enumerate().map(|(pos, &i)| {
@@ -190,17 +234,24 @@ impl Render for HelpPalette {
                     d.cursor_pointer().hover(|d| d.bg(theme.accent))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| this.close(Some(pos), window, cx)))
-                .child(div().flex_1().child(r.label.clone()))
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child(r.scope.clone()),
-                )
-                .child(div().w(rems(11.)).text_right().child(r.keys.clone()))
+                .map(|d| {
+                    let scope = div().text_color(theme.muted_foreground);
+                    let scope = scope.child(r.scope.clone());
+                    match r.run {
+                        Run::Action(_) => d
+                            .child(div().flex_1().child(r.label.clone()))
+                            .child(scope)
+                            .child(div().w(rems(11.)).text_right().child(r.keys.clone())),
+                        // A path can be long.
+                        Run::Folder(_) => d
+                            .child(div().flex_shrink_0().child(r.label.clone()))
+                            .child(scope.flex_1().min_w_0().truncate()),
+                    }
+                })
         });
         // Backdrop: a click outside the box closes.
         div()
-            .id("help-backdrop")
+            .id("palette-backdrop")
             .absolute()
             .inset_0()
             .occlude()
@@ -210,7 +261,7 @@ impl Render for HelpPalette {
             .on_click(cx.listener(|this, _, window, cx| this.close(None, window, cx)))
             .child(
                 div()
-                    .id("help-palette")
+                    .id("palette")
                     .key_context(KEY_CONTEXT)
                     .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.select(-1, cx)))
                     .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select(1, cx)))
@@ -237,7 +288,7 @@ impl Render for HelpPalette {
                     .child(Input::new(&self.input))
                     .child(
                         div()
-                            .id("help-list")
+                            .id("palette-list")
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()

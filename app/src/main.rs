@@ -6,12 +6,13 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+mod folder;
 #[cfg(target_os = "linux")]
 mod gpu;
-mod help;
 mod keymap;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod memory;
+mod palette;
 mod session;
 mod theme;
 mod workspace;
@@ -76,12 +77,7 @@ fn main() -> anyhow::Result<()> {
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             memory::trim_after_peaks(cx);
 
-            let title = format!(
-                "{} — md-interface",
-                root.file_name()
-                    .map(|n| n.to_string_lossy())
-                    .unwrap_or_default()
-            );
+            let title = folder::title(&root);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some(title.into()),

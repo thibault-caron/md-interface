@@ -63,6 +63,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   text, undo, folders expanded in the tree, closed sections, the window's
   size. Every tab is read when the folder opens. Two windows on one folder:
   the last to quit wins.
+- **Changing folder:** `Ctrl+O` asks for a folder and opens it in the window,
+  as it was left; `Ctrl+R` lists the last 20 opened (typing filters by name
+  or path; `Enter` alone goes back to the one before). Asks about unsaved
+  files first. One window only so far.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside

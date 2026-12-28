@@ -12,7 +12,7 @@ use crate::workspace::Workspace;
 const SAVE_AFTER: Duration = Duration::from_secs(1);
 
 pub(crate) struct Keeper {
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
     /// As last saved.
     saved: Option<Session>,
     /// Dropping it cancels a save not started.
@@ -21,7 +21,7 @@ pub(crate) struct Keeper {
 
 impl Keeper {
     pub fn new(folder: PathBuf, cx: &App) -> Self {
-        let last = UiState::save_last_folder(&folder, cx);
+        let last = UiState::save_recent(&folder, true, cx);
         cx.background_spawn(async move { last() }).detach();
         Self {
             saved: Session::load(&folder, cx),

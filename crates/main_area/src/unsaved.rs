@@ -57,7 +57,17 @@ impl MainArea {
     /// Quits the app, after the saves going on and asking to save the unsaved
     /// files, if any. "Cancel" or a failed save doesn't quit.
     pub fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settle(None, window, cx, |_, _, cx| cx.defer(|cx| cx.quit()));
+        self.before_leaving(window, cx, |_, cx| cx.defer(|cx| cx.quit()));
+    }
+
+    /// Runs `then` once nothing is left to save, as [`Self::quit`] does.
+    pub fn before_leaving(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Window, &mut App) + 'static,
+    ) {
+        self.settle(None, window, cx, |_, window, cx| then(window, cx));
     }
 
     /// Runs `then` once the tab of `only`, or all, have nothing left to save:

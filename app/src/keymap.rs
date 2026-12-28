@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use crate::help;
+use crate::palette;
 use gpui_kit::component::input;
 use main_area::markdown_view::actions as preview;
 use mdi_core::actions::*;
@@ -19,8 +19,8 @@ const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
 const LIVE: &str = main_area::markdown_view::LIVE_KEY_CONTEXT;
 /// An image opened from the Preview.
 const VIEWER: &str = main_area::markdown_view::VIEWER_KEY_CONTEXT;
-/// The help palette's filter field.
-const HELP: &str = crate::help::INPUT_CONTEXT;
+/// The palette's filter field (help, recent folders).
+const PALETTE: &str = palette::INPUT_CONTEXT;
 /// The folder search's field.
 #[cfg(feature = "search")]
 const SEARCH: &str = panel_search::INPUT_CONTEXT;
@@ -33,6 +33,8 @@ const ENTER: input::Enter = input::Enter {
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-o", OpenFolder, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-r", RecentFolders, Some(WORKSPACE)),
         KeyBinding::new("f1", ShowHelp, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-p", ShowHelp, Some(WORKSPACE)),
         KeyBinding::new("ctrl-b", ToggleLeftDock, Some(WORKSPACE)),
@@ -91,11 +93,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
         KeyBinding::new("ctrl-alt-f", InsertFootnote, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
-        // Help palette: beats its filter field's own keys (same depth, added later).
-        KeyBinding::new("up", help::SelectPrev, Some(HELP)),
-        KeyBinding::new("down", help::SelectNext, Some(HELP)),
-        KeyBinding::new("enter", help::Confirm, Some(HELP)),
-        KeyBinding::new("escape", help::Dismiss, Some(HELP)),
+        // Palette: beats its filter field's own keys (same depth, added later).
+        KeyBinding::new("up", palette::SelectPrev, Some(PALETTE)),
+        KeyBinding::new("down", palette::SelectNext, Some(PALETTE)),
+        KeyBinding::new("enter", palette::Confirm, Some(PALETTE)),
+        KeyBinding::new("escape", palette::Dismiss, Some(PALETTE)),
         // Folder search: beats its field's own keys, as above.
         #[cfg(feature = "search")]
         KeyBinding::new("up", panel_search::SelectPrev, Some(SEARCH)),

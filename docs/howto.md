@@ -40,9 +40,9 @@ the deepest level and beats every context-specific one); check the
 editor's own bindings (`Input` context, in
 `gpui-base-*/src/input/`) for clashes on Linux.
 
-The help palette (`app/src/help.rs`) lists it by itself, from the keymap.
+The help palette (`app/src/palette.rs`) lists it by itself, from the keymap.
 A binding in a new key context (a panel's own keys) is hidden until that
-context gets a scope label in the `match` in `help.rs`'s `rows()`; unknown
+context gets a scope label in the `match` in `palette.rs`'s `shortcuts()`; unknown
 contexts are skipped so the editor's internal keys stay out of the list.
 
 ## Styling

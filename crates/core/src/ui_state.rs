@@ -1,5 +1,5 @@
 //! What the app remembers by itself between launches (the dock sizes, the
-//! last folder; each folder's tabs are in `session.rs`), in `state.json` next to the settings file, which stays the
+//! last folders; each folder's tabs are in `session.rs`), in `state.json` next to the settings file, which stays the
 //! user's own. Not found, unreadable or read-only: the defaults.
 
 use std::path::{Path, PathBuf};
@@ -17,7 +17,8 @@ pub struct UiState {
 
 impl Global for UiState {}
 
-const LAST_FOLDER: &str = "last_folder";
+const RECENT_FOLDERS: &str = "recent_folders";
+const MAX_RECENT: usize = 20;
 
 fn key(dock: DockPosition) -> &'static str {
     match dock {
@@ -44,18 +45,24 @@ impl UiState {
 
     /// The last folder opened, if it still exists.
     pub fn last_folder(&self) -> Option<PathBuf> {
-        let folder = PathBuf::from(read(&self.path).get(LAST_FOLDER)?.as_str()?);
-        folder.is_dir().then_some(folder)
+        let last = folders(&read(&self.path)).into_iter().next()?;
+        last.is_dir().then_some(last)
     }
 
-    /// What remembers `folder` as the last one opened: to call off the UI
-    /// thread.
-    pub fn save_last_folder(folder: &Path, cx: &App) -> impl FnOnce() + Send + use<> {
+    /// The folders opened, the last one first. Some may not exist any more.
+    pub fn recent_folders(cx: &App) -> Vec<PathBuf> {
+        let state = cx.try_global::<Self>();
+        state.map_or(Vec::new(), |state| folders(&read(&state.path)))
+    }
+
+    /// What remembers `folder` as the last one opened, or forgets it: to
+    /// call off the UI thread.
+    pub fn save_recent(folder: &Path, opened: bool, cx: &App) -> impl FnOnce() + Send + use<> {
         let path = cx.try_global::<Self>().map(|s| s.path.clone());
-        let folder = folder.to_str().map(Value::from);
+        let folder = folder.to_path_buf();
         move || {
-            if let (Some(path), Some(folder)) = (path, folder)
-                && let Err(err) = set(&path, LAST_FOLDER, Some(folder))
+            if let Some(path) = path
+                && let Err(err) = set_recent(&path, &folder, opened)
             {
                 eprintln!("{}: {err}", path.display());
             }
@@ -95,19 +102,39 @@ fn size(path: &Path, dock: DockPosition) -> Option<f32> {
 }
 
 fn set_size(path: &Path, dock: DockPosition, size: Option<f32>) -> std::io::Result<()> {
-    set(path, key(dock), size.map(|size| size.round().into()))
+    change(path, |values| match size {
+        Some(size) => drop(values.insert(key(dock).into(), size.round().into())),
+        None => drop(values.remove(key(dock))),
+    })
 }
 
-/// Changes only this value in the file: another window may have saved others
-/// since.
-fn set(path: &Path, key: &str, value: Option<Value>) -> std::io::Result<()> {
+fn folders(values: &Map<String, Value>) -> Vec<PathBuf> {
+    let folders = values.get(RECENT_FOLDERS).and_then(Value::as_array);
+    let folders = folders.into_iter().flatten();
+    folders.filter_map(|f| Some(f.as_str()?.into())).collect()
+}
+
+fn set_recent(path: &Path, folder: &Path, opened: bool) -> std::io::Result<()> {
+    change(path, |values| {
+        let mut all = folders(values);
+        all.retain(|f| f != folder);
+        if opened {
+            all.insert(0, folder.to_path_buf());
+            all.truncate(MAX_RECENT);
+        }
+        // JSON holds only Unicode: another path would come back wrong.
+        let all = all.iter().filter_map(|f| f.to_str());
+        values.insert(RECENT_FOLDERS.into(), all.collect());
+    })
+}
+
+/// Changes only these values in the file: another window may have saved
+/// others since.
+fn change(path: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io::Result<()> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _guard = ONE_AT_A_TIME.lock();
     let mut values = read(path);
-    match value {
-        Some(value) => values.insert(key.into(), value),
-        None => values.remove(key),
-    };
+    change(&mut values);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -133,20 +160,33 @@ mod tests {
         assert_eq!(size(&path, Left), Some(300.));
         assert_eq!(size(&path, Right), Some(200.));
         assert_eq!(size(&path, Bottom), None);
-        let state = UiState::at(path.clone());
-        assert_eq!(state.last_folder(), None);
-        set(&path, LAST_FOLDER, dir.to_str().map(Value::from)).unwrap();
-        assert_eq!(state.last_folder(), Some(dir.clone()));
-        assert_eq!(size(&path, Left), Some(300.));
-        set(
-            &path,
-            LAST_FOLDER,
-            dir.join("gone").to_str().map(Value::from),
-        )
-        .unwrap();
-        assert_eq!(state.last_folder(), None);
         std::fs::write(&path, "[ not ours").unwrap();
         assert_eq!(size(&path, Left), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn recent_folders_come_back_last_first() {
+        let dir = std::env::temp_dir().join(format!("mdi-recent-{}", std::process::id()));
+        let path = dir.join("state.json");
+        let state = UiState::at(path.clone());
+        assert_eq!(state.last_folder(), None);
+        set_size(&path, DockPosition::Left, Some(300.)).unwrap();
+        let [a, b] = ["a", "b"].map(|name| dir.join(name));
+        std::fs::create_dir(&a).unwrap();
+        for folder in [&a, &b, &a] {
+            set_recent(&path, folder, true).unwrap();
+        }
+        assert_eq!(folders(&read(&path)), [a.clone(), b.clone()]);
+        assert_eq!(state.last_folder(), Some(a.clone()));
+        set_recent(&path, &a, false).unwrap();
+        assert_eq!(folders(&read(&path)), [b]);
+        assert_eq!(state.last_folder(), None, "b does not exist");
+        for n in 0..30 {
+            set_recent(&path, &dir.join(n.to_string()), true).unwrap();
+        }
+        assert_eq!(folders(&read(&path)).len(), MAX_RECENT);
+        assert_eq!(size(&path, DockPosition::Left), Some(300.), "kept");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

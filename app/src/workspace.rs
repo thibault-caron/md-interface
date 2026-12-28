@@ -10,7 +10,7 @@ use main_area::MainArea;
 #[allow(unused_imports)] // `OpenFile` is unused when no panel emits it.
 use mdi_core::{Dock, DockPosition, OpenFile, Settings, ThemeSetting, ViewMode, actions::*};
 
-use crate::help::{Dismissed, HelpPalette};
+use crate::palette::{Dismissed, Palette};
 
 pub struct Workspace {
     focus: FocusHandle,
@@ -20,7 +20,9 @@ pub struct Workspace {
     pub(crate) bottom: Entity<Dock>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
-    help: Option<(Entity<HelpPalette>, Subscription)>,
+    palette: Option<(Entity<Palette>, Subscription)>,
+    /// The system's window to choose a folder is open.
+    pub(crate) picking: bool,
     pub(crate) keeper: crate::session::Keeper,
     _subscriptions: Vec<Subscription>,
 }
@@ -36,6 +38,7 @@ impl Workspace {
         let left = cx.new(|cx| Dock::new(DockPosition::Left, cx));
         let right = cx.new(|cx| Dock::new(DockPosition::Right, cx));
         let bottom = cx.new(|cx| Dock::new(DockPosition::Bottom, cx));
+        window.set_window_title(&crate::folder::title(&root));
         let keeper = crate::session::Keeper::new(root.clone(), cx);
         // The status bar shows which panels are open.
         let dock_changed = |this: &mut Self, _: Entity<Dock>, cx: &mut Context<Self>| {
@@ -189,7 +192,8 @@ impl Workspace {
             bottom,
             #[cfg(feature = "search")]
             search,
-            help: None,
+            palette: None,
+            picking: false,
             keeper,
             _subscriptions: subscriptions,
         }
@@ -224,20 +228,28 @@ impl Workspace {
         self.main.update(cx, |main, cx| main.quit(window, cx));
     }
 
-    /// Opens the help palette, or closes it if open.
-    fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((help, _)) = &self.help {
+    /// Opens this palette, or closes the one open.
+    pub(crate) fn toggle_palette(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        new: impl FnOnce(&mut Window, &mut Context<Palette>) -> Palette,
+    ) {
+        if let Some((palette, _)) = &self.palette {
             // Closed by the palette, which gives focus back; `Dismissed` clears it.
-            help.update(cx, |h, cx| h.close(None, window, cx));
+            palette.update(cx, |p, cx| p.close(None, window, cx));
         } else {
-            let help = cx.new(|cx| HelpPalette::new(window, cx));
-            let sub = cx.subscribe_in(&help, window, |this, _, _: &Dismissed, window, cx| {
-                this.help = None;
+            let palette = cx.new(|cx| new(window, cx));
+            let sub = cx.subscribe_in(&palette, window, |this, _, done: &Dismissed, window, cx| {
+                this.palette = None;
                 this.main
                     .update(cx, |main, cx| main.focus_given_back(window, cx));
+                if let Some(folder) = &done.0 {
+                    this.change_folder(folder.clone(), window, cx);
+                }
                 cx.notify();
             });
-            self.help = Some((help, sub));
+            self.palette = Some((palette, sub));
         }
         cx.notify();
     }
@@ -299,7 +311,13 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             // Asks about unsaved files first, like the window's close button.
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
-            .on_action(cx.listener(|this, _: &ShowHelp, window, cx| this.toggle_help(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowHelp, window, cx| {
+                this.toggle_palette(window, cx, Palette::help)
+            }))
+            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &RecentFolders, window, cx| this.recent_folders(window, cx)),
+            )
             // Docks; no toggle for a dock left empty (its panels compiled out).
             .when(!self.left.read(cx).is_empty(), |d| {
                 d.on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
@@ -412,9 +430,9 @@ impl Render for Workspace {
                     .child(self.right.clone()),
             )
             .child(status_bar)
-            .when_some(self.help.as_ref(), |root, (help, _)| {
+            .when_some(self.palette.as_ref(), |root, (palette, _)| {
                 // Over an image opened from the Preview (priority 1).
-                root.child(deferred(help.clone()).with_priority(2))
+                root.child(deferred(palette.clone()).with_priority(2))
             })
     }
 }

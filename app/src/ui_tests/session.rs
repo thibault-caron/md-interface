@@ -188,3 +188,69 @@ fn quitting_saves_the_place(cx: &mut TestAppContext) {
     cx.quit();
     assert_eq!(load(cx).unwrap().tabs[0].selection, 2..2);
 }
+
+fn folder(window: WindowHandle<Root>, cx: &mut TestAppContext) -> PathBuf {
+    workspace(window, cx).read_with(cx, |ws, _| ws.keeper.folder.clone())
+}
+
+/// `Ctrl+O` opens another folder in the window, after asking about unsaved
+/// files; `Ctrl+R`, `Enter` goes back to the one before, as it was left.
+#[gpui_kit::test]
+fn open_another_folder(cx: &mut TestAppContext) {
+    let [a, b] = ["a.txt", "b.txt"].map(|name| TempFile::named(name, "abc\n"));
+    let [in_a, in_b] = [&a, &b].map(|f| f.0.parent().unwrap().to_path_buf());
+    let w = window(cx, &a, true);
+    let old = workspace(w, cx).downgrade();
+    keys(w, cx, "right right x");
+    let choose = |cx: &mut TestAppContext| {
+        keys(w, cx, "ctrl-o ctrl-o");
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files);
+            Some(vec![in_b.clone()])
+        });
+        assert!(!cx.did_prompt_for_paths(), "asked once");
+        draw(w, cx);
+    };
+    choose(cx);
+    assert!(cx.has_pending_prompt(), "a.txt is not saved");
+    cx.simulate_prompt_answer("Cancel");
+    draw(w, cx);
+    assert_eq!(folder(w, cx), in_a);
+    assert_eq!(active_text(w, cx).unwrap(), "abxc\n");
+
+    choose(cx);
+    cx.simulate_prompt_answer("Save");
+    draw(w, cx);
+    assert_eq!(folder(w, cx), in_b);
+    assert_eq!(std::fs::read_to_string(&a.0).unwrap(), "abxc\n");
+    assert_eq!(session(w, cx).0, []);
+    assert!(old.upgrade().is_none(), "the old one is still in memory");
+
+    // The keys reach the new one.
+    keys(w, cx, "ctrl-r enter");
+    assert_eq!(folder(w, cx), in_a);
+    let (tabs, _) = session(w, cx);
+    assert_eq!((names(&tabs), &tabs[0].selection), (vec!["a.txt"], &(3..3)));
+    keys(w, cx, "y");
+    assert_eq!(active_text(w, cx).unwrap(), "abxyc\n");
+    // Closing the window still asks.
+    keys(w, cx, "ctrl-q");
+    assert!(cx.has_pending_prompt());
+}
+
+/// A recent folder that is gone: nothing changes, and it is forgotten.
+#[gpui_kit::test]
+fn a_recent_folder_is_gone(cx: &mut TestAppContext) {
+    let a = TempFile::named("a.txt", "abc\n");
+    let w = window(cx, &a, true);
+    let in_a = a.0.parent().unwrap().to_path_buf();
+    let gone = in_a.join("gone");
+    cx.update(|cx| UiState::save_recent(&gone, true, cx)());
+    let recent = |cx: &mut TestAppContext| cx.update(|cx| UiState::recent_folders(cx));
+    assert_eq!(recent(cx), [gone, in_a.clone()]);
+    keys(w, cx, "ctrl-r enter");
+    assert_eq!(folder(w, cx), in_a);
+    assert_eq!(recent(cx), std::slice::from_ref(&in_a));
+    keys(w, cx, "x");
+    assert_eq!(active_text(w, cx).unwrap(), "xabc\n");
+}
