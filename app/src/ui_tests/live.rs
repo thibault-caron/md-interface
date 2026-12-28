@@ -762,7 +762,7 @@ fn live_lock_before_a_frame(cx: &mut TestAppContext) {
         .update_window(window.into(), |_, window, cx| {
             let input = main.update(cx, |main, cx| main.live_input(Default::default(), cx));
             let mut input = input.expect("Live takes text");
-            main.update(cx, |main, cx| main.toggle_live_lock(cx));
+            main.update(cx, |main, cx| main.toggle_live_lock(window, cx));
             input.replace_text_in_range(None, "y", window, cx);
             input.replace_and_mark_text_in_range(None, "z", None, window, cx);
         })

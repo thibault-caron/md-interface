@@ -319,7 +319,7 @@ impl MainArea {
         {
             if mode != tab.mode {
                 self.carry_place(window, cx);
-                self.drop_replays(cx);
+                self.drop_replays(window, cx);
                 // Selected before: the cursor may be elsewhere now.
                 self.live_unselect(cx);
             }
@@ -332,10 +332,10 @@ impl MainArea {
 
     /// Locks the active tab's Live mode against edits, or unlocks it; does
     /// nothing in another mode.
-    pub fn toggle_live_lock(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_live_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_deletes(cx);
         // An undo asked for just before must not wait for the unlocking.
-        self.drop_replays(cx);
+        self.drop_replays(window, cx);
         let live = |tab: &&mut TabItem| tab.mode == ViewMode::LivePreview;
         if let Some(tab) = self.active_tab().filter(live) {
             tab.locked = !tab.locked;
@@ -355,7 +355,7 @@ impl MainArea {
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tab_count() {
             self.active = ix;
-            self.drop_replays(cx);
+            self.drop_replays(window, cx);
             self.saved_flash = None;
             self.focus_active(window, cx);
             self.emit_outline(cx);
@@ -391,7 +391,7 @@ impl MainArea {
                 .icon(Icon::new(icon))
                 .selected(tab.locked)
                 .tooltip_with_action(tooltip, &ToggleLiveLock, None)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_live_lock(cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_live_lock(window, cx)))
         });
         div()
             .flex()

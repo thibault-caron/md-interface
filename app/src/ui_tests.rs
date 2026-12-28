@@ -424,6 +424,58 @@ fn quitting_during_a_save(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+/// A file changed by another program since it was read is not overwritten
+/// without asking, by `Ctrl+S` nor when closing.
+#[gpui_kit::test]
+fn saving_a_file_changed_on_disk(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    let on_disk = || std::fs::read_to_string(&file.0).unwrap();
+    std::fs::write(&file.0, "theirs").unwrap();
+    at_once(window, cx, &[Type("b"), Key("ctrl-s")]);
+    cx.run_until_parked();
+    assert_eq!(on_disk(), "theirs");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(on_disk(), "theirs");
+
+    at_once(window, cx, &[Key("ctrl-w")]);
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Save");
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(on_disk(), "theirs");
+    assert_eq!(active_text(window, cx).as_deref(), Some("ba"), "still open");
+
+    // Two saves: asks once, the second one is over our own text.
+    let save = Key("ctrl-s");
+    at_once(window, cx, &[Type("c"), save, Type("d"), save]);
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Overwrite");
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(on_disk(), "bcda");
+}
+
+/// A file written again with the same text, or deleted, is saved without
+/// asking.
+#[gpui_kit::test]
+fn saving_a_file_touched_or_deleted(cx: &mut TestAppContext) {
+    let file = TempFile::named("notes.txt", "a");
+    let window = open(cx, &file);
+    let touched = std::fs::File::options().write(true).open(&file.0);
+    let touched = touched.unwrap().set_modified(std::time::UNIX_EPOCH);
+    touched.unwrap();
+    for (typed, expected) in [("b", "ba"), ("c", "bca")] {
+        at_once(window, cx, &[Type(typed), Key("ctrl-s")]);
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        assert_eq!(std::fs::read_to_string(&file.0).unwrap(), expected);
+        std::fs::remove_file(&file.0).unwrap();
+    }
+}
+
 /// A save that fails keeps the tab open, its text unsaved.
 #[gpui_kit::test]
 fn closing_after_a_failed_save(cx: &mut TestAppContext) {

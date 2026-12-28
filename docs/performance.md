@@ -74,9 +74,8 @@ App, release, the book opened (Preview): 0.3 s CPU in total, two frames
 
 File I/O (2026-12-19, dev build, 8.5 MB, warm cache, ext4 on the NVMe):
 read + decode (`LoadedFile::read`) ~9 ms; save (`SaveJob::write`:
-encode, write, flush, rename) ~19 ms, over one frame. Both still run on
-the UI thread; moving them off is the roadmap's "Background file load and
-save" step.
+encode, write, flush, rename) ~19 ms, over one frame. Both run off
+the UI thread since 2026-12-28.
 
 ## Lint against other linters
 

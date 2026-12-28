@@ -460,12 +460,12 @@ impl MainArea {
     }
 
     /// What was asked is not done; a save that waited for it is.
-    pub(crate) fn drop_replays(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn drop_replays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.replays.clear();
         if let Some(editor) = self.save_after.take() {
             let mut tabs = self.tabs.iter();
             if let Some(ix) = tabs.position(|t| t.document.editor.entity_id() == editor) {
-                let _ = self.save_tab(ix, cx);
+                let _ = self.save_tab(ix, window, cx);
             }
         }
     }

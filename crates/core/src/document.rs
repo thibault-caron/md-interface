@@ -1,7 +1,9 @@
 use std::{
     collections::VecDeque,
+    fs::Metadata,
     io,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use gpui_kit::component::input::{EditorState, Rope};
@@ -70,6 +72,8 @@ pub struct Document {
     /// Line endings and BOM of the file on disk, restored when saving.
     pub format: FileFormat,
     saved: SavedText,
+    /// The file on disk when `saved` was read from it or written to it.
+    stamp: Stamp,
     /// The texts of the saves not finished yet, oldest first.
     saving: VecDeque<SavedText>,
 }
@@ -115,17 +119,74 @@ impl SavedText {
     }
 }
 
+/// Tells cheaply that a file has not changed. If it differs, the content
+/// may still be the same: compare it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    /// `None` where the system has no such time.
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(meta: &Metadata) -> Self {
+        Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        }
+    }
+}
+
+/// The file as we last read or wrote it, to tell whether another program
+/// changed it since.
+pub struct OnDisk {
+    stamp: Stamp,
+    text: Rope,
+    format: FileFormat,
+}
+
+impl OnDisk {
+    /// Whether `path` now holds another text, or line endings, than ours. A
+    /// file that is gone holds nothing to lose: not changed. Reads the disk:
+    /// off the UI thread.
+    pub fn is_changed(&self, path: &Path) -> io::Result<bool> {
+        let file = std::fs::metadata(path).and_then(|meta| {
+            if meta.modified().is_ok() && Stamp::of(&meta) == self.stamp {
+                return Ok(None);
+            }
+            LoadedFile::read(path).map(Some)
+        });
+        match file {
+            Ok(None) => Ok(false),
+            Ok(Some(file)) => {
+                Ok(file.format != self.format || Rope::from_str(&file.text) != self.text)
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+            // Not UTF-8 any more.
+            Err(err) if err.kind() == io::ErrorKind::InvalidData => Ok(true),
+            Err(err) => Err(err),
+        }
+    }
+}
+
 /// A file read and decoded (UTF-8, BOM, line endings). Plain I/O, no
 /// GPUI: can run off the UI thread.
 pub struct LoadedFile {
     pub text: String,
     pub format: FileFormat,
+    stamp: Stamp,
 }
 
 impl LoadedFile {
     pub fn read(path: &Path) -> io::Result<Self> {
+        // Before the text: a change in between then shows as one.
+        let stamp = Stamp::of(&std::fs::metadata(path)?);
         let (text, format) = FileFormat::decode(std::fs::read(path)?)?;
-        Ok(Self { text, format })
+        Ok(Self {
+            text,
+            format,
+            stamp,
+        })
     }
 }
 
@@ -138,10 +199,16 @@ pub struct SaveJob {
 }
 
 impl SaveJob {
+    /// Whether writing would lose what another program put in the file since
+    /// `known`.
+    pub fn would_lose(&self, known: &OnDisk) -> io::Result<bool> {
+        known.is_changed(&self.path)
+    }
+
     /// Writes the text to disk, through a temporary file renamed over the
     /// original, so a crash never leaves a half-written file. Line endings
     /// and BOM are written back as the file had them.
-    pub fn write(&self) -> io::Result<()> {
+    pub fn write(&self) -> io::Result<Stamp> {
         let text = self.text.to_string();
         write_atomic(&self.path, self.format.encode(&text).as_bytes())
     }
@@ -165,6 +232,7 @@ impl Document {
             dirty: false,
             format: file.format,
             saved,
+            stamp: file.stamp,
             saving: VecDeque::new(),
         }
     }
@@ -182,13 +250,24 @@ impl Document {
         }
     }
 
-    /// The oldest save started is over. If it worked, its text is the one on
-    /// disk: the document is clean unless edited since.
-    pub fn finish_save(&mut self, written: bool, cx: &App) {
+    /// The file as last read or written, for [`SaveJob::would_lose`] (cheap:
+    /// the rope is shared). A save not finished is not in it.
+    pub fn on_disk(&self) -> OnDisk {
+        OnDisk {
+            stamp: self.stamp,
+            text: self.saved.rope.clone(),
+            format: self.format,
+        }
+    }
+
+    /// The oldest save started is over. If it worked (`written`), its text
+    /// is the one on disk: the document is clean unless edited since.
+    pub fn finish_save(&mut self, written: Option<Stamp>, cx: &App) {
         let Some(text) = self.saving.pop_front() else {
             return;
         };
-        if written {
+        if let Some(stamp) = written {
+            self.stamp = stamp;
             self.saved = text;
             self.dirty = !self.saved.matches(self.editor.read(cx).text());
         }
@@ -224,7 +303,8 @@ impl Document {
 /// The temporary file gets a new name and is created fresh (never opened
 /// if it exists, so a planted symlink is not followed), private until it
 /// gets the original's permissions, and flushed to disk before the rename.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Returns the stamp of the file written.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
     use std::io::Write as _;
 
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -244,12 +324,14 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         }
         file.write_all(bytes)?;
         file.sync_all()?;
+        // The rename doesn't change it.
+        let stamp = Stamp::of(&file.metadata()?);
         drop(file);
         rename_over(&tmp, &target)?;
         // Makes the rename itself durable (best effort).
         #[cfg(unix)]
         let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
-        Ok(())
+        Ok(stamp)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -336,7 +418,7 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, Rope, SavedText, ViewMode, write_atomic};
+    use super::{FileKind, LoadedFile, OnDisk, Rope, SavedText, ViewMode, write_atomic};
 
     /// Applies `text[start..end] = new` like the editor would, recording it.
     fn edit(saved: &mut SavedText, text: &mut Rope, start: usize, end: usize, new: &str) {
@@ -421,6 +503,44 @@ mod tests {
         #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
         std::fs::set_permissions(&file, perms).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_changed_file_is_told_from_a_touched_one() {
+        let dir = std::env::temp_dir().join(format!("mdi-test-disk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.md");
+        // Mixed line endings: not what we would write.
+        let text = "a\r\nb\nc";
+        std::fs::write(&path, text).unwrap();
+        let file = LoadedFile::read(&path).unwrap();
+        let mut known = OnDisk {
+            stamp: file.stamp,
+            text: Rope::from_str(&file.text),
+            format: file.format,
+        };
+        let changed = |known: &OnDisk| known.is_changed(&path).unwrap();
+        assert!(!changed(&known));
+
+        let touch = || {
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH).unwrap();
+        };
+        touch();
+        assert!(!changed(&known), "same content, another date");
+        std::fs::write(&path, "a\r\nB\nc").unwrap();
+        touch();
+        assert!(changed(&known), "same length");
+        std::fs::write(&path, "a\nb\nc").unwrap();
+        assert!(changed(&known), "other line endings");
+        std::fs::write(&path, b"\xff").unwrap();
+        assert!(changed(&known), "not text");
+        known.stamp = write_atomic(&path, text.as_bytes()).unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        assert_eq!(super::Stamp::of(&meta), known.stamp, "ours");
+        std::fs::remove_file(&path).unwrap();
+        assert!(!changed(&known), "gone");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

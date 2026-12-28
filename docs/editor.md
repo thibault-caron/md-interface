@@ -18,7 +18,7 @@
   loading tabs come after the others and `active` counts them too, so
   `tabs.get(active)` is `None` while the active file loads. Never index
   `tabs[active]` without that check.
-- Line endings and BOM: `mdi_core::FileFormat` (`file_format.rs`). reading
+- Line endings and BOM: `mdi_core::FileFormat` (`file_format.rs`). Reading
   turns `\r\n` into `\n` and strips a UTF-8 BOM, so the editor, the dirty
   check and future commands only ever see `\n`. `save` writes the file's
   style back (the first line break decides; mixed files get unified). Text
@@ -29,6 +29,12 @@
   made meanwhile are noted against that snapshot too, so they leave the
   tab dirty. `TabItem::save` is the last one, which closing and quitting
   wait for (`MainArea::settle`).
+- Files changed by another program: `Document::on_disk` is the file as we
+  last read or wrote it, a `Stamp` (date, size) and its text (the dirty
+  check's rope, so no copy or hash). `OnDisk::is_changed` compares the
+  stamp, then the content if it differs. `save_tab` checks it just before
+  writing and asks to overwrite. It is also how a file watcher can tell
+  our own saves.
 - `SaveJob::write` goes through a temporary file `.<name>.<process id>-<n>.mdi-tmp` renamed
   over the original; follows symlinks and keeps permissions. Refuses
   read-only files. On Windows the rename is retried for ~150 ms, since

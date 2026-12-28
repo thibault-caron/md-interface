@@ -2,6 +2,8 @@
 
 use futures::{FutureExt as _, future::Shared};
 
+use mdi_core::{SaveJob, Stamp};
+
 use super::*;
 
 /// A save going on: resolves to whether it worked. Shared, so that the next
@@ -12,6 +14,9 @@ pub(crate) type Save = Shared<Task<bool>>;
 const PROMPT_SAVE: usize = 0;
 const PROMPT_DISCARD: usize = 1;
 const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them.";
+/// Button of the prompt about a file changed by another program.
+const PROMPT_OVERWRITE: usize = 0;
+const CHANGED_DETAIL: &str = "What it holds now will be lost if you overwrite it.";
 /// How long "Saved" stays visible after `Ctrl+S`.
 const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
@@ -115,9 +120,9 @@ impl MainArea {
                     return false;
                 };
                 for editor in editors {
-                    let save = this.update(cx, |this, cx| {
+                    let save = this.update_in(cx, |this, window, cx| {
                         let ix = this.tab_of(&editor)?;
-                        this.save_tab(ix, cx)
+                        this.save_tab(ix, window, cx)
                     });
                     if let Ok(Some(save)) = save
                         && !save.await
@@ -178,17 +183,24 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<Option<usize>>> {
+        self.ask(message, detail, &[save, "Don't Save", "Cancel"], window, cx)
+    }
+
+    /// Asks with these buttons; resolves to the index of the one chosen.
+    /// `None` if a prompt is already open.
+    fn ask(
+        &mut self,
+        message: &str,
+        detail: &str,
+        buttons: &[&str],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<usize>>> {
         if self.prompting {
             return None;
         }
         self.prompting = true;
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            message,
-            Some(detail),
-            &[save, "Don't Save", "Cancel"],
-            cx,
-        );
+        let answer = window.prompt(PromptLevel::Warning, message, Some(detail), buttons, cx);
         Some(cx.spawn(async move |this, cx| {
             let answer = answer.await.ok();
             this.update(cx, |this, _| this.prompting = false).ok();
@@ -209,15 +221,20 @@ impl MainArea {
         if crate::lint::fixes_on_save(tab, cx) && !tab.is_locked() {
             self.fix_and_save(window, cx);
         } else {
-            self.save_and_flash(self.active, cx);
+            self.save_and_flash(self.active, window, cx);
         }
     }
 
     /// Saves tab `ix`, then shows "Saved" for a moment if it is still the
     /// active one and was not edited meanwhile.
-    pub(crate) fn save_and_flash(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(crate) fn save_and_flash(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.saved_flash = None;
-        let Some(save) = self.save_tab(ix, cx) else {
+        let Some(save) = self.save_tab(ix, window, cx) else {
             return;
         };
         let editor = self.tabs[ix].document.editor.clone();
@@ -249,26 +266,32 @@ impl MainArea {
     }
 
     /// Saves the text tab `ix` has now, in the background, after its saves
-    /// already going on. On failure shows the error. `None` without such a
-    /// tab. The tab keeps the save alive: close it only once it is done.
-    pub(crate) fn save_tab(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Save> {
+    /// already going on. Asks first if another program changed the file. On
+    /// failure shows the error. `None` without such a tab. The tab keeps the
+    /// save alive: close it only once it is done.
+    pub(crate) fn save_tab(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Save> {
         let tab = self.tabs.get_mut(ix)?;
         let job = tab.document.start_save(cx);
         let editor = tab.document.editor.clone();
         let before = tab.save.take();
         let save = cx
-            .spawn(async move |this, cx| {
+            .spawn_in(window, async move |this, cx| {
                 if let Some(before) = before {
                     before.await;
                 }
-                let result = cx.background_spawn(async move { job.write() }).await;
-                let written = result.is_ok();
+                let result = Self::write(&this, &editor, job, cx).await;
+                let stamp = result.as_ref().ok().copied().flatten();
                 this.update(cx, |this, cx| {
                     let Some(ix) = this.tab_of(&editor) else {
                         return;
                     };
                     let document = &mut this.tabs[ix].document;
-                    document.finish_save(written, cx);
+                    document.finish_save(stamp, cx);
                     if let Err(err) = result {
                         let path = document.path.display();
                         this.error = Some(format!("Save failed: {path}: {err}").into());
@@ -276,12 +299,62 @@ impl MainArea {
                     cx.notify();
                 })
                 .ok();
-                written
+                stamp.is_some()
             })
             .shared();
         tab.save = Some(save.clone());
         self.error = None;
         cx.notify();
         Some(save)
+    }
+
+    /// Writes `job`, of `editor`'s tab; `None` if the user would rather keep
+    /// the file as another program changed it.
+    async fn write(
+        this: &WeakEntity<Self>,
+        editor: &Entity<EditorState>,
+        job: SaveJob,
+        cx: &mut AsyncWindowContext,
+    ) -> std::io::Result<Option<Stamp>> {
+        // Now, not when the save was asked: the saves before it changed it.
+        let known = this.read_with(cx, |this, _| {
+            let ix = this.tab_of(editor)?;
+            Some(this.tabs[ix].document.on_disk())
+        });
+        let Ok(Some(known)) = known else {
+            return Ok(None);
+        };
+        let write = cx.background_spawn(async move {
+            Ok::<_, std::io::Error>(match job.would_lose(&known)? {
+                true => Err(job),
+                false => Ok(job.write()?),
+            })
+        });
+        let job = match write.await? {
+            Ok(stamp) => return Ok(Some(stamp)),
+            Err(job) => job,
+        };
+        let answer = this.update_in(cx, |this, window, cx| {
+            let ix = this.tab_of(editor)?;
+            let name = this.tabs[ix].document.file_name();
+            let message = format!("{name} was changed by another program. Overwrite it?");
+            this.ask(
+                &message,
+                CHANGED_DETAIL,
+                &["Overwrite", "Cancel"],
+                window,
+                cx,
+            )
+        });
+        let Ok(Some(answer)) = answer else {
+            return Err(std::io::Error::other(
+                "the file was changed by another program",
+            ));
+        };
+        if answer.await != Some(PROMPT_OVERWRITE) {
+            return Ok(None);
+        }
+        let write = cx.background_spawn(async move { job.write() });
+        write.await.map(Some)
     }
 }

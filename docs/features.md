@@ -122,6 +122,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the mode switcher for 1.5 s. Save errors show in red above the editor.
   Saves run in the background: a slow disk doesn't freeze the window, and
   what you type during a save stays unsaved until the next one.
+  If another program changed the file since, saving asks before
+  overwriting it. Limit: nothing shows before you save, and there is no
+  reload yet (close the tab and open the file again).
 - **Source mode colors for markdown:** headings, bold, italic,
   strikethrough, inline code and code blocks, links (text and url apart),
   HTML, list markers and task boxes, quote markers, rules, table header

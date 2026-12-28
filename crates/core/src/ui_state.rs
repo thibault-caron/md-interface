@@ -82,7 +82,7 @@ fn set_size(path: &Path, dock: DockPosition, size: Option<f32>) -> std::io::Resu
         std::fs::create_dir_all(dir)?;
     }
     let text = format!("{:#}\n", Value::Object(values));
-    crate::document::write_atomic(path, text.as_bytes())
+    crate::document::write_atomic(path, text.as_bytes()).map(drop)
 }
 
 #[cfg(test)]

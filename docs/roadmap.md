@@ -134,11 +134,8 @@
    tested): [speech.md](speech.md). After Live mode; dictating to an agent
    needs the terminal.
 
-**Background file load and save** (before file watching and saved
-tabs below; decided 2026-12-19). Load and save: *done*
-([editor.md](editor.md)). Left: the saved snapshot that the file watcher
-needs to ignore our own saves and to warn before overwriting a file
-changed on disk. Also serves reopen-closed-tab and autosave.
+**Background file load and save**, and asking before overwriting a file
+changed on disk: *done* ([editor.md](editor.md)).
 
 **Sessions: one per folder, several windows** (decided 2026-12-25; after
 background load/save). A session is a folder with its open tabs (order,
@@ -169,8 +166,8 @@ context menu (Close, Close Others, Close to the Right, Close Saved, Close
 All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
 context menus on the panels (file tree, git, terminal), the tab bar and
 the editor/preview (cut/copy/paste, markdown commands, ...);
-file watching (size+mtime first, then an
-xxh3 hash of the content to ignore same-content changes and our own saves), settings reload on save, multiple cursors,
+file watching (`OnDisk::is_changed` already
+ignores same-content changes and our own saves), reload, settings reload on save, multiple cursors,
 low-priority markdown extensions (`math`, `wikilinks`); help palette:
 list commands without a shortcut (a hand-written list, the step to a
 full command palette).

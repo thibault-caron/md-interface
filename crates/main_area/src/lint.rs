@@ -429,9 +429,9 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) {
         cx.spawn_in(window, async move |this, cx| {
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 if let Some(ix) = this.tab_of(&editor) {
-                    this.save_and_flash(ix, cx);
+                    this.save_and_flash(ix, window, cx);
                 }
             })
             .ok();

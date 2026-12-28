@@ -12,7 +12,7 @@ pub mod settings;
 mod ui_state;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};
-pub use document::{Document, LoadedFile, SaveJob, ViewMode};
+pub use document::{Document, LoadedFile, SaveJob, Stamp, ViewMode};
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{Heading, OpenFile, OpenMatch, OutlineChanged, RevealOffset, SectionChanged};
 pub use file_format::FileFormat;
