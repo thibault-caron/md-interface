@@ -141,17 +141,22 @@ impl Settings {
     /// The settings file: the portable one if there is one, else the
     /// user's config folder.
     pub fn path() -> Option<PathBuf> {
-        // An AppImage runs from a read-only mount: use the image's folder.
-        let program = std::env::var_os("APPIMAGE")
-            .map(PathBuf::from)
-            .or_else(|| std::env::current_exe().ok());
-        program.as_deref().and_then(portable_path).or_else(|| {
+        Self::portable().or_else(|| {
             Some(
                 dirs::config_dir()?
                     .join("md-interface")
                     .join("settings.json"),
             )
         })
+    }
+
+    /// The settings file next to the program, if there is one.
+    pub(crate) fn portable() -> Option<PathBuf> {
+        // An AppImage runs from a read-only mount: use the image's folder.
+        let program = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok());
+        portable_path(&program?)
     }
 
     /// Loads the settings file. Returns the settings (defaults for anything

@@ -215,7 +215,9 @@ user's `settings.json`. Without that global (tests), nothing is remembered.
 Each folder's session (`mdi_core::Session`: tabs, docks) is a file in
 `sessions/` next to it. `app/src/session.rs` saves it, `MainArea::session`
 and `restore` give and take the tabs. A restored tab goes to its place only
-when first shown (`TabItem::restored`). Changing folder
+when first shown (`TabItem::restored`). In
+portable mode, paths on the program's drive are stored relative to it
+(`stored_path.rs`). Changing folder
 (`app/src/folder.rs`) saves the session, then puts a new `Workspace` in the
 window: nothing of the old one is reused. `TabItem::id` keeps tabs in the order
 they were opened, whichever file is read first.

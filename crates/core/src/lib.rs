@@ -10,6 +10,7 @@ pub mod events;
 pub mod file_format;
 pub mod session;
 pub mod settings;
+mod stored_path;
 mod ui_state;
 
 pub use dock::{Dock, DockPosition, Panel, PanelHandle};

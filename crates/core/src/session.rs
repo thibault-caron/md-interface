@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::App;
 use serde_json::{Value, json};
 
-use crate::{UiState, ViewMode};
+use crate::{UiState, ViewMode, stored_path::StoredPaths};
 
 /// Sessions kept: those of the folders used last.
 const MAX_SESSIONS: usize = 100;
@@ -56,17 +56,28 @@ impl Session {
 
     /// The session of this folder, as last saved.
     pub fn load(folder: &Path, cx: &App) -> Option<Self> {
-        read(&file_of(folder, cx)?, folder)
+        let state = cx.try_global::<UiState>()?;
+        let folder = state.paths.store(folder)?;
+        read(
+            &file_of(&folder, &state.sessions_dir()),
+            &folder,
+            &state.paths,
+        )
     }
 
     /// What saves it as the session of this folder. Writes to the disk: to
     /// call off the UI thread, or when quitting.
     pub fn save(self, folder: &Path, cx: &App) -> impl FnOnce() + Send + use<> {
-        let (path, folder) = (file_of(folder, cx), folder.to_path_buf());
+        let state = cx.try_global::<UiState>();
+        let state = state.map(|s| (s.sessions_dir(), s.paths.clone()));
+        let folder = folder.to_path_buf();
         move || {
-            if let Some(path) = path
-                && let Err(err) = write(&path, &folder, &self)
-            {
+            let Some((dir, paths)) = state else { return };
+            let Some(folder) = paths.store(&folder) else {
+                return;
+            };
+            let path = file_of(&folder, &dir);
+            if let Err(err) = write(&path, &folder, &self, &paths) {
                 eprintln!("{}: {err}", path.display());
             }
         }
@@ -75,26 +86,23 @@ impl Session {
 
 /// Where this folder's session is kept: named after the folder, for the
 /// user, and its whole path, hashed (FNV-1a, the same in every version).
-fn file_of(folder: &Path, cx: &App) -> Option<PathBuf> {
-    let state = cx.try_global::<UiState>()?;
-    let hash = (folder.to_string_lossy().bytes()).fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+fn file_of(folder: &str, sessions: &Path) -> PathBuf {
+    let hash = folder
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    let name = Path::new(folder).file_name().unwrap_or_default();
     // Some systems allow 255 bytes.
-    let name: String = name.chars().take(40).collect();
-    Some(
-        state
-            .sessions_dir()
-            .join(format!("{name}-{hash:016x}.json")),
-    )
+    let name: String = name.to_string_lossy().chars().take(40).collect();
+    sessions.join(format!("{name}-{hash:016x}.json"))
 }
 
-fn write(path: &Path, folder: &Path, session: &Session) -> io::Result<()> {
+fn write(path: &Path, folder: &str, session: &Session, paths: &StoredPaths) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let new = !path.exists();
-    let text = format!("{:#}\n", to_json(folder, session));
+    let text = format!("{:#}\n", to_json(folder, session, paths));
     crate::write_atomic(path, text.as_bytes())?;
     if new {
         drop_oldest(dir, MAX_SESSIONS)?;
@@ -128,17 +136,17 @@ fn is_session(name: &str) -> bool {
     hash.is_some_and(|(_, hash)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn read(path: &Path, folder: &Path) -> Option<Session> {
+fn read(path: &Path, folder: &str, paths: &StoredPaths) -> Option<Session> {
     let text = std::fs::read_to_string(path).ok()?;
-    from_json(&serde_json::from_str(&text).ok()?, folder)
+    from_json(&serde_json::from_str(&text).ok()?, folder, paths)
 }
 
-fn to_json(folder: &Path, session: &Session) -> Value {
+fn to_json(folder: &str, session: &Session, paths: &StoredPaths) -> Value {
     let mut active = session.active;
     let mut tabs = Vec::new();
     for (ix, tab) in session.tabs.iter().enumerate() {
         // JSON holds only Unicode: another path would come back wrong.
-        let Some(path) = tab.path.to_str() else {
+        let Some(path) = paths.store(&tab.path) else {
             active -= usize::from(ix < session.active);
             continue;
         };
@@ -155,7 +163,7 @@ fn to_json(folder: &Path, session: &Session) -> Value {
         .map(|dock| json!({ "open": dock.open, "panel": dock.panel }))
         .collect();
     json!({
-        "folder": folder.to_string_lossy(),
+        "folder": folder,
         "tabs": tabs,
         "active": active,
         "docks": docks,
@@ -164,8 +172,8 @@ fn to_json(folder: &Path, session: &Session) -> Value {
 
 /// `None` if it is not a session of `folder`. A tab that makes no sense is
 /// left out; any other value, as if not given.
-fn from_json(value: &Value, folder: &Path) -> Option<Session> {
-    if value.get("folder")?.as_str()? != folder.to_string_lossy() {
+fn from_json(value: &Value, folder: &str, paths: &StoredPaths) -> Option<Session> {
+    if value.get("folder")?.as_str()? != folder {
         return None;
     }
     let number = |value: &Value| value.as_u64().unwrap_or(0) as usize;
@@ -173,7 +181,7 @@ fn from_json(value: &Value, folder: &Path) -> Option<Session> {
         let mode = tab["mode"].as_str();
         let (start, end) = (number(&tab["selection"][0]), number(&tab["selection"][1]));
         Some(TabState {
-            path: tab["path"].as_str()?.into(),
+            path: paths.read(tab["path"].as_str()?),
             mode: ViewMode::ALL.into_iter().find(|m| Some(m.label()) == mode),
             locked: tab["locked"].as_bool().unwrap_or(false),
             selection: start..end.max(start),
@@ -232,13 +240,13 @@ mod tests {
     fn comes_back_the_same() {
         let dir = std::env::temp_dir().join(format!("mdi-session-{}", std::process::id()));
         let path = dir.join("sessions").join("notes.json");
-        let folder = Path::new("/notes");
-        assert_eq!(read(&path, folder), None);
-        write(&path, folder, &session()).unwrap();
-        assert_eq!(read(&path, folder), Some(session()));
-        assert_eq!(read(&path, Path::new("/other")), None, "same hash");
+        let (folder, paths) = ("/notes", &StoredPaths::default());
+        assert_eq!(read(&path, folder, paths), None);
+        write(&path, folder, &session(), paths).unwrap();
+        assert_eq!(read(&path, folder, paths), Some(session()));
+        assert_eq!(read(&path, "/other", paths), None, "same hash");
         std::fs::write(&path, "[ not ours").unwrap();
-        assert_eq!(read(&path, folder), None);
+        assert_eq!(read(&path, folder, paths), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -258,7 +266,8 @@ mod tests {
             make(&name(n), n);
         }
         make("notes.json", 5000);
-        write(&dir.join(name(500)), Path::new("/notes"), &session()).unwrap();
+        let paths = StoredPaths::default();
+        write(&dir.join(name(500)), "/notes", &session(), &paths).unwrap();
         let left = |name: &str| dir.join(name).exists();
         assert!(left(&name(500)) && left(&name(0)) && left(&name(98)));
         assert!(!left(&name(99)), "the oldest");
@@ -275,7 +284,7 @@ mod tests {
                 { "path": "/notes/a.md", "mode": "?", "selection": [9, -1], "top": "x" },
             ],
         });
-        let read = from_json(&value, Path::new("/notes")).unwrap();
+        let read = from_json(&value, "/notes", &StoredPaths::default()).unwrap();
         assert_eq!(read.tabs.len(), 1);
         assert_eq!((read.tabs[0].mode, read.tabs[0].top), (None, 0));
         assert_eq!(read.tabs[0].selection, 9..9);

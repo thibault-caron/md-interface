@@ -231,7 +231,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   or, **portable mode**, a `settings.json` next to the executable (for an
-  AppImage, next to the `.AppImage` file), which then wins,
+  AppImage, next to the `.AppImage` file), which then wins (sessions, recent
+  folders and dock sizes are kept there too; folders on the program's drive
+  are found again if it is mounted elsewhere, but not if the program alone is
+  moved),
   has six keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).

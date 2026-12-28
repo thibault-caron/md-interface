@@ -238,6 +238,34 @@ fn open_another_folder(cx: &mut TestAppContext) {
     assert!(cx.has_pending_prompt());
 }
 
+/// Portable mode: the program, its files and the notes move together, as on
+/// a USB stick mounted elsewhere.
+#[gpui_kit::test]
+fn a_portable_copy_moved(cx: &mut TestAppContext) {
+    let stick = TempFile::named("unused", "");
+    let mount = |name: &str| stick.0.with_file_name(name);
+    std::fs::create_dir_all(mount("one").join("mdi")).unwrap();
+    std::fs::create_dir_all(mount("one").join("notes")).unwrap();
+    let state = |stick: PathBuf| UiState::portable(stick.join("mdi").join("state.json"));
+    let note = TempFile(mount("one").join("notes").join("a.txt"));
+    std::fs::write(&note.0, "abc\n").unwrap();
+    window(cx, &stick, false);
+    cx.update(|cx| cx.set_global(state(mount("one"))));
+    let first = window(cx, &note, true);
+    keys(first, cx, "right right");
+    save(first, cx);
+
+    std::fs::rename(mount("one"), mount("two")).unwrap();
+    cx.update(|cx| cx.set_global(state(mount("two"))));
+    let last = cx.update(|cx| cx.global::<UiState>().last_folder());
+    assert_eq!(last, Some(mount("two").join("notes")));
+    let moved = TempFile(mount("two").join("notes").join("a.txt"));
+    let again = window(cx, &moved, false);
+    let (tabs, _) = session(again, cx);
+    assert_eq!(tabs[0].path, moved.0);
+    assert_eq!(tabs[0].selection, 2..2);
+}
+
 /// The folder closed last is the one opened again.
 #[gpui_kit::test]
 fn the_last_folder_closed(cx: &mut TestAppContext) {
