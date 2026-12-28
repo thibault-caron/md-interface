@@ -3,11 +3,11 @@
 //! `Transaction`.
 
 use super::*;
-use mdi_markdown::commands::TableEdit;
+use mdi_markdown::commands::{TableCommand, TableEdit};
 
-/// Lines above and below the cursor that list and table commands see:
-/// enough to find a nested item's parent, renumber an ordered list or
-/// format a table (longer ones are handled only that far).
+/// Lines above and below the cursor that list commands see: enough to find
+/// a nested item's parent or renumber an ordered list (longer ones are
+/// handled only that far).
 const CONTEXT_LINES: usize = 200;
 
 impl MainArea {
@@ -44,26 +44,67 @@ impl MainArea {
         } else {
             commands::indent_list
         };
-        let command = |text: &str, sel: Range<usize>| {
-            commands::next_cell(text, sel.clone(), back).or_else(|| list(text, sel))
+        self.run_table(TableCommand::NextCell { back }, window, cx)
+            || self.run_command_with(CONTEXT_LINES, list, window, cx)
+    }
+
+    /// Runs `command` on the table at the cursor, however long: reads and
+    /// writes its lines only. False if there is none.
+    pub(crate) fn run_table(
+        &mut self,
+        command: TableCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.end_deletes(cx);
+        if !self.live_selection_to_editor(cx) {
+            return false;
+        }
+        let Some(tab) = self.tabs.get(self.active) else {
+            return false;
         };
-        self.run_command_with(CONTEXT_LINES, command, window, cx)
+        let editor = tab.document.editor.clone();
+        let tx = {
+            let state = editor.read(cx);
+            // `None` while a whole parse runs.
+            let parsed = tab
+                .parse
+                .current()
+                .filter(|_| tab.seen.len() == state.text().len());
+            let source = rope_text::RopeText(state.text().clone());
+            let selection = state.selected_range();
+            parsed.and_then(|parsed| {
+                // Live's cursor may be in a cell that its row does not have.
+                let pos = (tab.edits_live() && selection.is_empty())
+                    .then(|| parsed.text_pos_at(selection.start))
+                    .flatten();
+                let table = pos
+                    .and_then(|pos| parsed.table_with_cell(pos, &source))
+                    .or_else(|| parsed.table_at(selection.start, &source))?;
+                let lines = state.text().slice(table.range.clone()).to_string();
+                table.run(&lines, selection.start, command)
+            })
+        };
+        let Some(tx) = tx else {
+            return false;
+        };
+        tx.apply(&editor, window, cx);
+        self.live_edited(cx);
+        true
     }
 
     pub(crate) fn format_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_command_with(CONTEXT_LINES, commands::format_table, window, cx);
+        self.run_table(TableCommand::Format, window, cx);
     }
 
-    /// Adds or deletes a row or a column. Sees the whole document: a column
-    /// changed in a part of a long table would break the rest.
+    /// Adds or deletes a row or a column.
     pub(crate) fn edit_table(
         &mut self,
         edit: TableEdit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let command = |text: &str, sel| commands::edit_table(text, sel, edit);
-        self.run_command_with(usize::MAX, command, window, cx);
+        self.run_table(TableCommand::Edit(edit), window, cx);
     }
 
     /// Needs every heading: sees the whole document.

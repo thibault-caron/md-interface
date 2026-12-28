@@ -22,7 +22,7 @@ pub use footnote::insert_footnote;
 pub use heading::{heading_down, heading_up};
 pub use indent::{indent_list, outdent_list};
 pub use list::continue_list;
-pub use table::{TableEdit, edit_table, format_table, next_cell};
+pub use table::{TableAt, TableCommand, TableEdit, edit_table, format_table, next_cell};
 pub use task::toggle_task;
 pub use toc::toc;
 

@@ -137,9 +137,10 @@ pub(crate) fn markers(line: &str) -> Vec<Range<usize>> {
         } else if ["[ ]", "[x]", "[X]"].iter().any(|t| rest.starts_with(t)) {
             3
         } else if rest.starts_with("[^") {
-            match rest.find("]:") {
-                Some(end) => end + 2,
-                None => return found,
+            // The first `]`: not one further in the line.
+            match rest.find(']') {
+                Some(end) if rest[end..].starts_with("]:") => end + 2,
+                _ => return found,
             }
         } else {
             return found;
@@ -162,6 +163,11 @@ pub(crate) fn is_prose(block: &Block) -> bool {
         block.kind,
         Paragraph | ListItem(_) | Heading(_) | Footnote(_)
     ) && block.takes_cursor()
+}
+
+/// Only a marker: `- `, `# `.
+fn is_empty_text(block: &Block) -> bool {
+    block.text(0).is_some_and(|t| t.text.is_empty())
 }
 
 impl Parsed {
@@ -1010,7 +1016,15 @@ impl Parsed {
                 let text = format!("{} {}", "#".repeat(level), lines.join(" "));
                 (heading.start..range.end, text)
             }
-            None => (range, String::new()),
+            // An empty item or heading: its marker needs a space after it.
+            None => {
+                let empty = self
+                    .block(from.block)
+                    .is_some_and(|b| is_empty_text(b.block));
+                let before = range.start.checked_sub(1).and_then(|i| source.byte(i));
+                let bare = empty && before.is_some_and(|b| !b.is_ascii_whitespace());
+                (range, String::from(if bare { " " } else { "" }))
+            }
         };
         match cut {
             Some(cut) => DrawnEdit::ReplaceAndCut(range, text, cut),
@@ -1032,7 +1046,12 @@ impl Parsed {
         if !joined {
             return None;
         }
-        let start = self.content_end(from.block, source)?;
+        let mut start = self.content_end(from.block, source)?;
+        // The end of an empty item or heading is before the space of its
+        // marker, which stays.
+        if is_empty_text(self.block(from.block)?.block) {
+            start = start.max(self.source_of(TextPos::new(from.block, 0, 0), Side::After)?);
+        }
         let written = self.written_end(from.block, source)?;
         let (line_start, line) = line_before(source, self.source_of(to, Side::After)?)?;
         let indent = line.len() - line.trim_start().len();
@@ -1353,6 +1372,14 @@ mod tests {
         assert_eq!(back("a\n\n|b\n"), "a|b\n");
         assert_eq!(back("**a**\n\n|**b**\n"), "**a**|**b**\n");
         assert_eq!(back("# a\n\n|b\n"), "# a|b\n");
+        // Into an empty item or heading: the space of its marker stays.
+        assert_eq!(back("- a\n- \n\n|z\n"), "- a\n- |z\n");
+        assert_eq!(back("- a\n-\n\n|z\n"), "- a\n- |z\n");
+        assert_eq!(back("# \n\n|z\n"), "# |z\n");
+        assert_eq!(back("##\n\n|z\n"), "## |z\n");
+        assert_eq!(back("1. \n\n|z\n"), "1. |z\n");
+        assert_eq!(back("- [ ] \n\n|z\n"), "- [ ] |z\n");
+        assert_eq!(del("- |\n\nz\n"), "- |z\n");
         // Not into code, over a definition, nor out of a cell.
         assert_eq!(back("```\nx\n```\n\n|b\n"), "Nothing");
         // Into what is not drawn, which shows then.

@@ -13,7 +13,7 @@ reviewer. (new): came with this range. `¦`: the cursor.
 One commit each, in this order:
 
 1. Opening and saving: F1-F8, L1, with the tests T1. *(done)*
-2. Edits that damage tables and lists: E1-E5, with the tests T2.
+2. Edits that damage tables and lists: E1-E5, with the tests T2. *(done)*
 3. Less code and docs: L2-L8, D1.
 
 ## Opening and saving (`crates/main_area/src`)
@@ -47,21 +47,21 @@ One commit each, in this order:
 
 ## Edits (`crates/markdown/src`)
 
-- **E1** [ ] (R) Table commands from a cell its row does not have act on the
+- **E1** [x] (R) Table commands from a cell its row does not have act on the
   next row or another column: `|a|b|`, `|-|-|`, `|1|¦`, `|3|4|`:
   `Alt+T Backspace` deletes `3 | 4` (`table.rs`, `cell_at`).
-- **E2** [ ] (R) They take the block right under the table as a row if it
+- **E2** [x] (R) They take the block right under the table as a row if it
   has a `|`: `# x | y`, a fence, `<div>|`; also a line outside the list item.
-- **E3** [ ] (R) They stop at a row with no `|`, the parser does not: a new
+- **E3** [x] (R) They stop at a row with no `|`, the parser does not: a new
   column is missing from the rows below, which shift under other headers.
   E2 and E3: take the table's range from the parser.
-- **E4** [ ] (R) `Backspace` joining to an empty item or heading eats the
+- **E4** [x] (R) `Backspace` joining to an empty item or heading eats the
   space after its marker: `- a\n- \n\n¦z` -> `- a\n-z`, no longer an item.
-- **E5** [ ] (R, new) A row like `[^1] | [x]: y` is not seen as a row: its
+- **E5** [x] (R, new) A row like `[^1] | [x]: y` is not seen as a row: its
   footnote label runs across cells (`drawn_edit.rs:140`).
 - Harmless: `Parsed::lists()` can differ from a full parse for a list
   followed by a definition (new); its only user trims it. Trim it in the parser.
-- **T2** [ ] Tests: E1-E5; random: table commands against the parser's cells.
+- **T2** [x] Tests: E1-E5; random: table commands against the parser's cells.
 
 ## Less code and docs
 

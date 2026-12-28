@@ -259,6 +259,10 @@ format_table, next_cell, edit_table, toggle_task, toc, insert_footnote}`. Each t
 selection; tests use `|` / `«...»` notation
 (`commands::test_util::run`). `MainArea::run_command` reads the active
 editor's text and selection, runs the command and applies the transaction.
+Tables go through `MainArea::run_table`: the tab's parse tells which lines
+are the table's and, in Live, which cell the cursor is in (`Parsed::table_at`,
+`table_with_cell`), then `TableAt::run` works on those lines only. Don't
+guess a table from its text: a row needs no `|`, and a heading can have one.
 
 ### Keys: `Ctrl+B` and key contexts
 

@@ -161,7 +161,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   After `Enter`, `Tab` and `Shift+Tab`, ordered lists around are
   **renumbered** (a nested list starts at 1, a top-level one keeps its
   first number). **Tables:** `Alt+Shift+F` formats the GFM table at the
-  cursor (pipes aligned, cells padded, `:---:` alignment kept, cursor
+  cursor, whatever its length (pipes aligned, cells padded, `:---:` alignment kept, cursor
   stays in its cell); `Tab` / `Shift+Tab` in a table format it and move
   to the next/previous cell, `Tab` in the last cell adds a row. `Alt+T` then
   an arrow adds a row or a column on that side of the cursor's cell;

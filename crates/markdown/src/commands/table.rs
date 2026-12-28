@@ -1,36 +1,138 @@
 //! GFM tables: format (align the pipes, pad the cells), move between cells
 //! with `Tab` / `Shift+Tab`, add and delete rows and columns.
 //!
-//! A table is the run of non-blank lines containing `|` around the cursor
-//! whose second line is a delimiter row (`| --- | :-: |`). Cells are split
-//! on unescaped `|` (as GFM does, even inside code spans). CJK characters
-//! and emoji count as two columns, as in the lint (MD060). Rows get
-//! empty cells up to the header's count; extra cells are kept.
+//! The parser tells which lines are a table's ([`Parsed::table_at`]). Cells
+//! are split on unescaped `|` (as GFM does, even inside code spans). CJK
+//! characters and emoji count as two columns, as in the lint (MD060). Rows
+//! get empty cells up to the header's count; extra cells are kept.
 //! What its lines start with (`> `, the indent of a list item) stays; on the
 //! line of a list marker, the next rows are indented as its text.
 
-use crate::{drawn_edit::markers, lines, tables};
+use crate::{
+    Parsed, TextSource,
+    drawn_edit::markers,
+    lines::{line_end, line_start},
+    parse,
+    selection::TextPos,
+    tables,
+};
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
 
-use crate::model::Align;
+use crate::model::{Align, BlockKind};
 
 /// Formats the table at the cursor, keeping the cursor in its cell.
-/// `None` outside a table.
+/// `None` outside a table. Parses `text`; with its parse at hand, use
+/// [`TableAt::run`].
 pub fn format_table(text: &str, selection: Range<usize>) -> Option<Transaction> {
-    let table = Table::find(text, selection.start)?;
-    let at = table.cell_at(text, selection.start);
-    Some(table.write(at, Target::Same))
+    run(text, selection, TableCommand::Format)
 }
 
 /// Formats the table and moves to the next cell (`back`: the previous one),
 /// with the cursor at the end of its text. `Tab` in the last cell adds a
 /// row. `None` outside a table.
 pub fn next_cell(text: &str, selection: Range<usize>, back: bool) -> Option<Transaction> {
-    let table = Table::find(text, selection.start)?;
-    let at = table.cell_at(text, selection.start);
-    Some(table.write(at, if back { Target::Prev } else { Target::Next }))
+    run(text, selection, TableCommand::NextCell { back })
+}
+
+/// Changes the table at the cursor, and formats it. The cursor goes to the
+/// new cell, or to the one that takes the place of the deleted one. `None`
+/// outside a table, or if the edit can't be done there.
+pub fn edit_table(text: &str, selection: Range<usize>, edit: TableEdit) -> Option<Transaction> {
+    run(text, selection, TableCommand::Edit(edit))
+}
+
+fn run(text: &str, selection: Range<usize>, command: TableCommand) -> Option<Transaction> {
+    let at = parse(text).table_at(selection.start, text)?;
+    at.run(&text[at.range.clone()], selection.start, command)
+}
+
+/// What to do with a table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableCommand {
+    /// See [`format_table`].
+    Format,
+    /// See [`next_cell`].
+    NextCell { back: bool },
+    /// See [`edit_table`].
+    Edit(TableEdit),
+}
+
+/// A table in the source, found by the parser.
+#[derive(Clone, Debug)]
+pub struct TableAt {
+    /// Its lines, whole, without the last line break.
+    pub range: Range<usize>,
+    /// Where the header starts in them: after `> `, `- `...
+    header: usize,
+    /// The row (in lines: 1 is the delimiter row) and the column to act on,
+    /// if not those of a byte of the source.
+    cell: Option<(usize, usize)>,
+}
+
+impl Parsed {
+    /// The table that has byte `cursor` in its lines.
+    pub fn table_at(&self, cursor: usize, source: &(impl TextSource + ?Sized)) -> Option<TableAt> {
+        // The header may start after the cursor: `¦> | a |`.
+        let ix = self.block_ix_before(line_end(source, cursor))?;
+        let table = self.table(ix, None, source)?;
+        (table.range.start <= cursor && cursor <= line_end(source, table.range.end))
+            .then_some(table)
+    }
+
+    /// The table of `pos`, to act on its cell: even one that its row does
+    /// not have, which has no place of its own in the source.
+    pub fn table_with_cell(
+        &self,
+        pos: TextPos,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<TableAt> {
+        self.table(pos.block, Some(pos.cell), source)
+    }
+
+    fn table(
+        &self,
+        ix: usize,
+        cell: Option<usize>,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<TableAt> {
+        let block = self.block(ix)?;
+        let BlockKind::Table(table) = &block.kind else {
+            return None;
+        };
+        let columns = table.rows.first()?.len().max(1);
+        let start = line_start(source, block.range.start);
+        let mut end = line_end(source, self.written_end(ix, source)?);
+        if end > start && source.byte(end - 1) == Some(b'\r') {
+            end -= 1;
+        }
+        Some(TableAt {
+            range: start..end,
+            header: block.range.start - start,
+            cell: cell.map(|cell| match cell / columns {
+                0 => (0, cell),
+                row => (row + 1, cell % columns),
+            }),
+        })
+    }
+}
+
+impl TableAt {
+    /// `lines`: the source of [`Self::range`]. The cursor and the transaction
+    /// are in the whole source.
+    pub fn run(&self, lines: &str, cursor: usize, command: TableCommand) -> Option<Transaction> {
+        let table = Table::new(lines, self.header)?;
+        let cursor = cursor.clamp(self.range.start, self.range.end) - self.range.start;
+        let at = table.cell_at(lines, cursor, self.cell);
+        let tx = match command {
+            TableCommand::Format => table.write(at, Target::Same),
+            TableCommand::NextCell { back: true } => table.write(at, Target::Prev),
+            TableCommand::NextCell { back: false } => table.write(at, Target::Next),
+            TableCommand::Edit(edit) => table.edit(at, edit)?,
+        };
+        Some(tx.shifted(self.range.start as isize))
+    }
 }
 
 /// A change to the table's shape, from the cell at the cursor.
@@ -45,61 +147,6 @@ pub enum TableEdit {
     DeleteRow,
     /// Not the only one.
     DeleteColumn,
-}
-
-/// Changes the table at the cursor, and formats it. The cursor goes to the
-/// new cell, or to the one that takes the place of the deleted one. `text`
-/// must hold the whole table: a column changes in all its rows. `None`
-/// outside a table, or if the edit can't be done there.
-pub fn edit_table(text: &str, selection: Range<usize>, edit: TableEdit) -> Option<Transaction> {
-    let mut table = Table::find(text, selection.start)?;
-    let mut at = table.cell_at(text, selection.start);
-    let columns = table.aligns.len();
-    // A cell past the header's is in no column.
-    let col = at.col.min(columns - 1);
-    match edit {
-        TableEdit::RowAbove | TableEdit::RowBelow => {
-            let row = match edit {
-                TableEdit::RowAbove if at.row < 2 => return None,
-                TableEdit::RowAbove => at.row,
-                _ => (at.row + 1).max(2),
-            };
-            table.rows.insert(row, Vec::new());
-            at.row = row;
-            at.col = col;
-        }
-        TableEdit::ColumnLeft | TableEdit::ColumnRight => {
-            let new = col + usize::from(edit == TableEdit::ColumnRight);
-            table.aligns.insert(new, Align::None);
-            for row in table.rows.iter_mut().filter(|row| row.len() >= new) {
-                row.insert(new, String::new());
-            }
-            at.col = new;
-        }
-        TableEdit::DeleteRow => {
-            if at.row < 2 {
-                return None;
-            }
-            table.rows.remove(at.row);
-            at.row = at.row.min(table.rows.len() - 1);
-            at.col = col;
-        }
-        TableEdit::DeleteColumn => {
-            if columns == 1 || at.col >= columns {
-                return None;
-            }
-            table.aligns.remove(col);
-            for row in table.rows.iter_mut().filter(|row| row.len() > col) {
-                row.remove(col);
-            }
-            at.col = col.min(columns - 2);
-        }
-    }
-    if at.row == 1 {
-        at.row = 0; // From the delimiter row to the header.
-    }
-    at.offset = usize::MAX;
-    Some(table.write(at, Target::Same))
 }
 
 /// Where the cursor goes after formatting.
@@ -120,13 +167,12 @@ struct CellPos {
 }
 
 struct Table {
-    /// Bytes of the table lines (without the final `\n`).
-    range: Range<usize>,
+    /// Bytes of its lines (without the final `\n`).
+    len: usize,
     /// Trimmed cell texts per line; the delimiter row is `rows[1]`.
     rows: Vec<Vec<String>>,
     aligns: Vec<Align>,
-    /// For each line: its start, and the byte ranges of its cells (trimmed).
-    cells: Vec<(usize, Vec<Range<usize>>)>,
+    cells: Vec<Line>,
     /// What is before the first row (`> - `), and before the others (`>   `).
     first: String,
     indent: String,
@@ -134,34 +180,21 @@ struct Table {
     eol: &'static str,
 }
 
-/// What a line starts with, before a table's row.
-struct Prefix {
-    len: usize,
-    quotes: usize,
-    /// A list marker or a footnote's label: nothing above goes on here.
-    item: bool,
+/// Where the row of `line` starts, after `quotes` quote markers.
+fn row_start(line: &str, quotes: usize) -> usize {
+    let mut row = line.trim_start();
+    for _ in 0..quotes {
+        row = row.strip_prefix('>').unwrap_or(row).trim_start();
+    }
+    line.len() - row.len()
 }
 
-impl Prefix {
-    fn of(line: &str) -> Prefix {
-        let mut prefix = Prefix {
-            len: line.len() - line.trim_start().len(),
-            quotes: 0,
-            item: false,
-        };
-        for marker in markers(line) {
-            match &line[marker.clone()] {
-                m if m.starts_with('>') => prefix.quotes += 1,
-                // Text of the cell: a heading or a task holds no table.
-                m if m.starts_with('#') || (m.starts_with('[') && !m.starts_with("[^")) => break,
-                // `- | -`: the row under the header.
-                _ if is_delimiters(&line[prefix.len..]) => break,
-                _ => prefix.item = true,
-            }
-            prefix.len = marker.end;
-        }
-        prefix
-    }
+struct Line {
+    start: usize,
+    /// Where the row starts in the line, after `> `.
+    row: usize,
+    /// The bytes of the cells in the line (trimmed).
+    cells: Vec<Range<usize>>,
 }
 
 /// What starts the lines after the one that starts with `first`, in the same
@@ -184,93 +217,123 @@ fn next_indent(first: &str) -> String {
 }
 
 impl Table {
-    fn find(text: &str, pos: usize) -> Option<Table> {
-        let is_row = |line: &str| !line.trim().is_empty() && line.contains('|');
-        let prefix = |start: usize| Prefix::of(lines::at(text, start));
-        let line = |start: usize| start..lines::end(text, start);
-
-        let mut start = lines::start(text, pos);
-        if !is_row(lines::at(text, start)) {
-            return None;
+    /// The table of these lines, the first row starting at `header`.
+    fn new(lines: &str, header: usize) -> Option<Table> {
+        let first = &lines[..header];
+        let quotes = markers(first)
+            .into_iter()
+            .filter(|m| first[m.clone()].starts_with('>'))
+            .count();
+        let mut start = 0;
+        let mut cells = Vec::new();
+        let mut rows = Vec::new();
+        for (ix, line) in lines.split('\n').enumerate() {
+            let before = match ix {
+                0 => header,
+                _ => row_start(line, quotes),
+            };
+            let row = &line[before..];
+            let found = split_cells(row);
+            rows.push(found.iter().map(|c| row[c.clone()].to_string()).collect());
+            cells.push(Line {
+                start,
+                row: before,
+                cells: found
+                    .into_iter()
+                    .map(|c| c.start + before..c.end + before)
+                    .collect(),
+            });
+            start += line.len() + 1;
         }
-        let quotes = prefix(start).quotes;
-        while !prefix(start).item
-            && let Some(prev) = lines::prev(text, start)
-            && is_row(lines::at(text, prev))
-            && prefix(prev).quotes == quotes
-        {
-            start = prev;
-        }
-        let mut ranges = vec![line(start)];
-        while let Some(next) = lines::next(text, ranges[ranges.len() - 1].start)
-            && is_row(lines::at(text, next))
-            && prefix(next).quotes == quotes
-            && !prefix(next).item
-        {
-            ranges.push(line(next));
-        }
-        let end = ranges[ranges.len() - 1].end;
-        let eol = if text[ranges[0].end..].starts_with("\r\n") {
-            "\r\n"
-        } else {
-            "\n"
-        };
-
-        let cells: Vec<(usize, Vec<Range<usize>>)> = ranges
-            .iter()
-            .map(|r| {
-                let before = prefix(r.start).len;
-                let cells = split_cells(&text[r.start + before..r.end]).into_iter();
-                let cells = cells.map(|c| c.start + before..c.end + before);
-                (r.start, cells.collect())
-            })
-            .collect();
-        let rows: Vec<Vec<String>> = cells
-            .iter()
-            .map(|(s, cs)| {
-                cs.iter()
-                    .map(|c| text[s + c.start..s + c.end].to_string())
-                    .collect()
-            })
-            .collect();
-        let aligns = rows.get(1).and_then(|r| delimiter_row(r))?;
+        let aligns = rows.get(1).and_then(|r: &Vec<String>| delimiter_row(r))?;
         if rows[0].len() != aligns.len() {
             return None;
         }
-        let first = text[start..start + prefix(start).len].to_string();
-        let indent = next_indent(&first);
-        // The cursor must be in the table (a later run of `|` lines that is
-        // not a table, e.g. a paragraph after it, is not formatted).
-        (pos <= end).then_some(Table {
-            range: start..end,
+        let crlf = lines.split('\n').next().is_some_and(|l| l.ends_with('\r'));
+        Some(Table {
+            len: lines.len(),
             rows,
             aligns,
             cells,
-            first,
-            indent,
-            eol,
+            first: first.to_string(),
+            indent: next_indent(first),
+            eol: if crlf { "\r\n" } else { "\n" },
         })
     }
 
-    /// The cell holding byte `pos` of the text.
-    fn cell_at(&self, text: &str, pos: usize) -> CellPos {
-        let row = self
+    /// The cell holding byte `pos` of the lines, or `cell` (row and column).
+    fn cell_at(&self, lines: &str, pos: usize, cell: Option<(usize, usize)>) -> CellPos {
+        let row = cell.map(|(row, _)| row.min(self.cells.len() - 1));
+        let row = row.unwrap_or_else(|| {
+            let after = self.cells.partition_point(|line| line.start <= pos);
+            after.saturating_sub(1)
+        });
+        let line = &self.cells[row];
+        let rel = pos.saturating_sub(line.start);
+        let col = cell.map(|(_, col)| col).unwrap_or_else(|| {
+            let text = lines[line.start..].split('\n').next().unwrap_or_default();
+            let text = &text[line.row..];
+            let before = rel.saturating_sub(line.row).min(text.len());
+            tables::pipes(&text[..before])
+                .count()
+                .saturating_sub(text.starts_with('|') as usize)
+                .min(line.cells.len().saturating_sub(1))
+        });
+        let offset = line
             .cells
-            .iter()
-            .rposition(|(start, _)| *start <= pos)
-            .unwrap_or(0);
-        let (start, cells) = &self.cells[row];
-        let rel = pos - start;
-        let line = lines::at(text, *start);
-        let leading_pipe = line[Prefix::of(line).len..].starts_with('|');
-        let col = tables::pipes(&line[..rel])
-            .count()
-            .saturating_sub(leading_pipe as usize)
-            .min(cells.len().saturating_sub(1));
-        let offset = cells
             .get(col)
             .map_or(0, |c| rel.clamp(c.start, c.end) - c.start);
         CellPos { row, col, offset }
+    }
+
+    /// See [`edit_table`].
+    fn edit(mut self, mut at: CellPos, edit: TableEdit) -> Option<Transaction> {
+        let columns = self.aligns.len();
+        // A cell past the header's is in no column.
+        let col = at.col.min(columns - 1);
+        match edit {
+            TableEdit::RowAbove | TableEdit::RowBelow => {
+                let row = match edit {
+                    TableEdit::RowAbove if at.row < 2 => return None,
+                    TableEdit::RowAbove => at.row,
+                    _ => (at.row + 1).max(2),
+                };
+                self.rows.insert(row, Vec::new());
+                at.row = row;
+                at.col = col;
+            }
+            TableEdit::ColumnLeft | TableEdit::ColumnRight => {
+                let new = col + usize::from(edit == TableEdit::ColumnRight);
+                self.aligns.insert(new, Align::None);
+                for row in self.rows.iter_mut().filter(|row| row.len() >= new) {
+                    row.insert(new, String::new());
+                }
+                at.col = new;
+            }
+            TableEdit::DeleteRow => {
+                if at.row < 2 {
+                    return None;
+                }
+                self.rows.remove(at.row);
+                at.row = at.row.min(self.rows.len() - 1);
+                at.col = col;
+            }
+            TableEdit::DeleteColumn => {
+                if columns == 1 || at.col >= columns {
+                    return None;
+                }
+                self.aligns.remove(col);
+                for row in self.rows.iter_mut().filter(|row| row.len() > col) {
+                    row.remove(col);
+                }
+                at.col = col.min(columns - 2);
+            }
+        }
+        if at.row == 1 {
+            at.row = 0; // From the delimiter row to the header.
+        }
+        at.offset = usize::MAX;
+        Some(self.write(at, Target::Same))
     }
 
     fn write(&self, at: CellPos, target: Target) -> Transaction {
@@ -351,9 +414,7 @@ impl Table {
                 out.push_str(" |");
             }
         }
-        let start = self.range.start;
-        Transaction::new(vec![Edit::new(self.range.clone(), out)])
-            .with_selection(start + cursor..start + cursor)
+        Transaction::new(vec![Edit::new(0..self.len, out)]).with_selection(cursor..cursor)
     }
 }
 
@@ -407,12 +468,6 @@ fn delimiter_row(cells: &[String]) -> Option<Vec<Align>> {
             })
         })
         .collect()
-}
-
-fn is_delimiters(row: &str) -> bool {
-    let cells = split_cells(row).into_iter();
-    let cells: Vec<String> = cells.map(|c| row[c].to_string()).collect();
-    row.contains('|') && delimiter_row(&cells).is_some()
 }
 
 fn delimiter(align: Option<&Align>, width: usize) -> String {
@@ -603,6 +658,90 @@ mod tests {
         assert_eq!(edit(DeleteColumn, "a^ b"), "none");
     }
 
+    /// What is around a table for the parser is not in it for the commands,
+    /// and a row needs no pipe.
+    #[test]
+    fn the_lines_of_the_parser() {
+        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let head = "| a   | b   |\n| --- | --- |\n";
+        for next in [
+            "# x | y",
+            "```sh | x\n```",
+            "<div>|",
+            "- x | y",
+            "> x | y",
+            "***",
+        ] {
+            assert_eq!(
+                edit(
+                    TableEdit::RowBelow,
+                    &format!("|a|b|\n|-|-|\n|1^|2|\n{next}\n")
+                ),
+                format!("{head}| 1   | 2   |\n| ^    |     |\n{next}\n")
+            );
+        }
+        // Out of the item.
+        assert_eq!(
+            format("- |a^|\n  |-|\n  |1|\n|2|\n"),
+            "- | a^   |\n  | --- |\n  | 1   |\n|2|\n"
+        );
+        // Text right above: not the header.
+        assert_eq!(
+            format("x | y\n|a|b|\n|-|-|\n|1^|2|"),
+            format!("x | y\n{head}| 1^   | 2   |")
+        );
+        assert_eq!(format("x^ | y\n|a|b|\n|-|-|\n|1|2|"), "none");
+        let rows = "| a   | b   |     |\n| --- | --- | --- |\n";
+        assert_eq!(
+            edit(
+                TableEdit::ColumnRight,
+                "|a|b|\n|-|-|\nfoo\n|3|4^|\n[^1] | [x]: y\n"
+            ),
+            format!("{rows}| foo |     |     |\n| 3   | 4   | ^    |\n| [^1] | [x]: y |     |\n")
+                .replace("| a   | b   |     |", "| a    | b      |     |")
+                .replace("| --- | --- | --- |", "| ---- | ------ | --- |")
+                .replace("| foo |     |", "| foo  |        |")
+                .replace("| 3   | 4   |", "| 3    | 4      |")
+        );
+    }
+
+    /// Live mode's cursor in a cell that its row does not have: that cell,
+    /// not the next line's.
+    #[test]
+    fn acts_on_a_missing_cell() {
+        use TableCommand::*;
+        let run = |text: &str, cell, command| {
+            let at = parse(text).table_with_cell(TextPos::new(0, cell, 0), text);
+            let at = at.unwrap();
+            // Where the parser puts it.
+            let cursor = text.find("|1|").unwrap() + 4;
+            let tx = at.run(&text[at.range.clone()], cursor.min(text.len()), command);
+            let tx = tx.unwrap();
+            let (span, new) = tx.compose(text).unwrap();
+            let mut out = format!("{}{new}{}", &text[..span.start], &text[span.end..]);
+            out.insert(tx.selection.unwrap().start, '^');
+            out
+        };
+        let text = "|a|b|\n|-|-|\n|1|\n|3|4|\n";
+        let head = "| a   | b   |\n| --- | --- |\n";
+        assert_eq!(
+            run(text, 3, Edit(TableEdit::DeleteRow)),
+            format!("{head}| 3   | 4^   |\n")
+        );
+        assert_eq!(
+            run(text, 3, Edit(TableEdit::DeleteColumn)),
+            "| a   |\n| --- |\n| 1^   |\n| 3   |\n"
+        );
+        assert_eq!(
+            run(text, 3, NextCell { back: false }),
+            format!("{head}| 1   |     |\n| 3^   | 4   |\n")
+        );
+        assert_eq!(
+            run("|a|b|\n|-|-|\n|1|", 3, Format),
+            format!("{head}| 1   | ^    |")
+        );
+    }
+
     /// In a list item, the table stays in it.
     #[test]
     fn keeps_the_indent() {
@@ -615,8 +754,8 @@ mod tests {
     #[test]
     fn in_quotes_and_items() {
         assert_eq!(
-            format("> |a|b|\n>|-|-|\n> |lo^ng|2|\n> x"),
-            "> | a    | b   |\n> | ---- | --- |\n> | lo^ng | 2   |\n> x"
+            format("> |a|b|\n>|-|-|\n> |lo^ng|2|\n>\n> x"),
+            "> | a    | b   |\n> | ---- | --- |\n> | lo^ng | 2   |\n>\n> x"
         );
         assert_eq!(
             format("- a | b\n- |a|b|\n  |-|-|\n  |1^|2|\n- c | d"),
@@ -679,6 +818,101 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Random blocks around a table, in quotes and items: adding a row or a
+    /// column changes nothing else for the parser.
+    #[test]
+    fn random_neighbours() {
+        let mut seed = 7u64;
+        let mut pick = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        let lines = [
+            "x | y",
+            "foo",
+            "|1|2|",
+            "|1|",
+            "# x | y",
+            "```",
+            "<div>|",
+            "- a | b",
+            "2. x|y",
+            "> q | r",
+            "[^1] | [x]: y",
+            "",
+            "  |3|4|",
+            "    a | b",
+            "---",
+            "|-|-|",
+            "\\| z",
+            "[r]: u",
+            "漢|👍|",
+        ];
+        let mut found = 0;
+        for _ in 0..20_000 {
+            let start = ["", "> ", "- ", "1. ", "> - ", "  "][pick(6)];
+            let next = next_indent(start);
+            let mut text = String::new();
+            for _ in 0..pick(3) {
+                text += &format!("{next}{}\n", lines[pick(lines.len())]);
+            }
+            text += &format!("{start}|a|b|\n{next}|-|-|\n");
+            for _ in 0..pick(5) {
+                let indent = if pick(5) == 0 { "" } else { &next };
+                text += &format!("{indent}{}\n", lines[pick(lines.len())]);
+            }
+            let before = parse(&text);
+            let tables = |p: &Parsed| -> Vec<(usize, Vec<Vec<String>>)> {
+                p.blocks()
+                    .enumerate()
+                    .filter_map(|(ix, b)| match &b.kind {
+                        BlockKind::Table(t) => {
+                            let cells =
+                                |r: &Vec<_>| r.iter().map(crate::model::Inlines::plain).collect();
+                            Some((ix, t.rows.iter().map(cells).collect()))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            };
+            let old = tables(&before);
+            for (n, (ix, rows)) in old.iter().enumerate() {
+                found += 1;
+                let (row, col) = (pick(rows.len()), pick(rows[0].len()));
+                let pos = TextPos::new(*ix, row * rows[0].len() + col, 0);
+                let at = before.table_with_cell(pos, &*text).unwrap();
+                let lines = &text[at.range.clone()];
+                let column = pick(2) == 0;
+                let edit = if column {
+                    TableEdit::ColumnLeft
+                } else {
+                    TableEdit::RowBelow
+                };
+                let tx = at.run(lines, at.range.start, TableCommand::Edit(edit));
+                let (span, new) = tx.unwrap().compose(&text).unwrap();
+                let after = format!("{}{new}{}", &text[..span.start], &text[span.end..]);
+                let mut expected = rows.clone();
+                if column {
+                    expected
+                        .iter_mut()
+                        .for_each(|r| r.insert(col, String::new()));
+                } else {
+                    expected.insert(row + 1, vec![String::new(); rows[0].len()]);
+                }
+                let parsed = parse(&after);
+                assert_eq!(
+                    parsed.block_count(),
+                    before.block_count(),
+                    "{text:?}\n{after:?}"
+                );
+                assert_eq!(tables(&parsed)[n].1, expected, "{text:?}\n{after:?}");
+            }
+        }
+        assert!(found > 10_000, "{found}");
     }
 
     /// Not an item, for the parser either.

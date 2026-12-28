@@ -489,6 +489,26 @@ fn a_column_in_a_long_table(cx: &mut TestAppContext) {
     assert_eq!(text.lines().count(), 602);
 }
 
+/// With the cursor in a cell that its row does not have, the commands act on
+/// that row, not on the next one.
+#[gpui_kit::test]
+fn live_table_commands_in_a_missing_cell(cx: &mut TestAppContext) {
+    let text = "|a|b|\n|-|-|\n|1|\n|3|4|\n";
+    let head = "| a   | b   |\n| --- | --- |\n";
+    for (key, expected) in [
+        ("alt-t backspace", format!("{head}| 3   | 4|   |\n")),
+        ("tab", format!("{head}| 1   |     |\n| 3|   | 4   |\n")),
+        (
+            "alt-shift-f",
+            format!("{head}| 1   | |    |\n| 3   | 4   |\n"),
+        ),
+    ] {
+        let mut live = LiveMode::new(text, cx);
+        live.keys("down right right");
+        assert_eq!(live.keys(key), expected, "{key}");
+    }
+}
+
 /// Before a cell's markup is in that cell, not at the end of the one before.
 #[gpui_kit::test]
 fn live_types_before_the_markup_of_a_cell(cx: &mut TestAppContext) {
