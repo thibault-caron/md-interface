@@ -77,6 +77,7 @@ impl MainArea {
 /// The Preview's colors and fonts, from the app theme.
 fn preview_style(cx: &App) -> PreviewStyle {
     let theme = cx.theme();
+    let settings = cx.try_global::<mdi_core::Settings>();
     PreviewStyle {
         text: theme.foreground,
         colors: crate::colors::preview_colors(cx),
@@ -87,14 +88,14 @@ fn preview_style(cx: &App) -> PreviewStyle {
         link: theme.link,
         selection: theme.selection,
         cursor: theme.caret,
-        font_family: theme.font_family.clone(),
+        font_family: settings.map_or(theme.font_family.clone(), |s| {
+            SharedString::from(s.text_font().to_string())
+        }),
         mono_font_family: theme.mono_font_family.clone(),
-        // The document's size, like Source; unset, the UI size as before
-        // (the Source default, 13 px monospace, is too small for prose).
-        font_size: cx
-            .try_global::<mdi_core::Settings>()
-            .map_or(theme.font_size, |s| {
-                px(s.content_size(theme.font_size.as_f32()))
-            }),
+        // The document's size, like Source; unset, a little larger than the
+        // interface (Source's own, for monospace, is too small for prose).
+        font_size: settings.map_or(theme.font_size, |s| {
+            px(s.content_size(theme.font_size.as_f32() + 1.0))
+        }),
     }
 }

@@ -52,12 +52,16 @@ pub enum PreviewColors {
 pub struct Settings {
     pub theme: ThemeSetting,
     pub preview_colors: PreviewColors,
+    /// Font families; `None`: those in the app ([`Settings::ui_font`]...).
+    /// The app drops at startup those not installed.
+    pub ui_font: Option<String>,
+    pub text_font: Option<String>,
+    pub code_font: Option<String>,
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
     /// size is based on. `None`: the theme's default (16).
     pub ui_font_size: Option<f32>,
     /// The document's text in px: the Source editor, the Preview (and Live).
-    /// `None`: the theme's defaults (13 monospace in Source, the UI size in
-    /// Preview).
+    /// `None`: [`SOURCE_SIZE`] in Source, the UI size + 1 in Preview.
     pub content_font_size: Option<f32>,
     /// `Ctrl+=` / `Ctrl+-`: px added to the content size, this session only
     /// (`Ctrl+0` resets it; the file is not changed).
@@ -108,6 +112,9 @@ impl Global for Settings {}
 const KNOWN_KEYS: &[&str] = &[
     "theme",
     "preview_colors",
+    "ui_font",
+    "text_font",
+    "code_font",
     "ui_font_size",
     "content_font_size",
     "gpu_drivers",
@@ -118,7 +125,39 @@ const KNOWN_KEYS: &[&str] = &[
 /// make the window unusable.
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 6.0..=72.0;
 
+/// The Source text size when `content_font_size` is unset.
+pub const SOURCE_SIZE: f32 = 15.0;
+
+/// The fonts in the app (`app/assets/fonts`).
+const TEXT_FONT: &str = "Inter";
+/// "NL", no ligatures: `->` shows as the two characters it is.
+const CODE_FONT: &str = "JetBrains Mono NL";
+
 impl Settings {
+    /// The interface's font.
+    pub fn ui_font(&self) -> &str {
+        self.ui_font.as_deref().unwrap_or(TEXT_FONT)
+    }
+
+    /// The font of the text in Preview and Live.
+    pub fn text_font(&self) -> &str {
+        self.text_font.as_deref().unwrap_or(TEXT_FONT)
+    }
+
+    /// The font of Source, and of the code in Preview and Live.
+    pub fn code_font(&self) -> &str {
+        self.code_font.as_deref().unwrap_or(CODE_FONT)
+    }
+
+    /// The font settings, by key.
+    pub fn fonts_mut(&mut self) -> [(&'static str, &mut Option<String>); 3] {
+        [
+            ("ui_font", &mut self.ui_font),
+            ("text_font", &mut self.text_font),
+            ("code_font", &mut self.code_font),
+        ]
+    }
+
     /// The content text size: `content_font_size` (else `default`) plus the
     /// zoom, kept within the allowed font sizes.
     pub fn content_size(&self, default: f32) -> f32 {
@@ -239,6 +278,23 @@ impl Settings {
                     Value::Object(lint) => read_lint(lint, &mut settings.lint, &mut warnings),
                     _ => warnings.push(bad("true, false or { ... }")),
                 },
+                "ui_font" | "text_font" | "code_font" => {
+                    let font = match value {
+                        Value::Null => None,
+                        Value::String(name) if !name.trim().is_empty() => {
+                            Some(name.trim().to_string())
+                        }
+                        _ => {
+                            warnings.push(bad("a font name"));
+                            continue;
+                        }
+                    };
+                    for (name, setting) in settings.fonts_mut() {
+                        if name == key {
+                            *setting = font.clone();
+                        }
+                    }
+                }
                 "ui_font_size" | "content_font_size" => {
                     let size = match value {
                         Value::Null => None,
@@ -408,6 +464,16 @@ mod tests {
             ]
         );
         assert_eq!(warnings.len(), 1, "{warnings:?}"); // MD022: 3
+    }
+
+    #[test]
+    fn reads_fonts() {
+        let text = r#"{ "ui_font": " Noto Sans ", "text_font": null, "code_font": 3 }"#;
+        let (settings, warnings) = Settings::parse(text);
+        assert_eq!(settings.ui_font(), "Noto Sans");
+        assert_eq!(settings.text_font(), "Inter");
+        assert_eq!(settings.code_font(), "JetBrains Mono NL");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 
     #[test]

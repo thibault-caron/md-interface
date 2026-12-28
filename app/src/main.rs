@@ -38,7 +38,7 @@ fn main() -> anyhow::Result<()> {
 
     // Before anything else: the GPU choice sets environment variables,
     // which is only sound while the process has one thread.
-    let (settings, warnings) = Settings::load();
+    let (settings, mut warnings) = Settings::load();
     #[cfg(target_os = "linux")]
     if settings.gpu_drivers == mdi_core::GpuDrivers::Display {
         gpu::keep_display_driver_only();
@@ -70,10 +70,11 @@ fn main() -> anyhow::Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
 
+            cx.set_global(settings);
+            warnings.extend(theme::load_fonts(cx));
             for warning in &warnings {
                 eprintln!("settings: {warning}");
             }
-            cx.set_global(settings);
             cx.set_global(mdi_core::WatchFiles);
             if let Some(state) = state {
                 cx.set_global(state);

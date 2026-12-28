@@ -1,5 +1,5 @@
 //! The app's assets: gpui-kit's default icons plus the few extra Lucide
-//! icons we use (status bar), embedded one by one.
+//! icons we use (status bar), embedded one by one; and our default fonts.
 
 use std::borrow::Cow;
 
@@ -19,6 +19,20 @@ gpui_kit::assets::icon_assets!(
         LockOpen
     ]
 );
+
+/// Inter and JetBrains Mono (both under the SIL Open Font License, next to
+/// them), one file per face: GPUI on Linux can't draw bold from a variable
+/// font.
+pub const FONTS: [&[u8]; 8] = [
+    include_bytes!("../assets/fonts/inter/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-Italic.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-Bold.ttf"),
+    include_bytes!("../assets/fonts/inter/Inter-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMonoNL-Regular.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMonoNL-Italic.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMonoNL-Bold.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMonoNL-BoldItalic.ttf"),
+];
 
 pub struct AppAssets;
 

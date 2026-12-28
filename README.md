@@ -128,3 +128,7 @@ GPL-3.0-or-later, see [LICENSE.md](LICENSE.md). The markdown core
 (`crates/text`, `crates/markdown`, `crates/lint`, `crates/markdown_view`) is also
 available under a commercial licence for closed-source use; ask the
 author.
+
+The fonts in the app, Inter and JetBrains Mono, are under the SIL Open Font
+License ([Inter](app/assets/fonts/inter/LICENSE.txt),
+[JetBrains Mono](app/assets/fonts/jetbrains-mono/OFL.txt)).

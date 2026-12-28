@@ -252,12 +252,17 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has six keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has nine keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
+  `"ui_font"`, `"text_font"` (Preview and Live), `"code_font"` (Source, and
+  code in the others): names of installed fonts, read at startup. Unset:
+  Inter, Inter and JetBrains Mono NL (no ligatures: `->` stays two
+  characters), which are in the app. A font not installed: a warning, and the
+  default.
   `"content_font_size"` (px): the document's text in Source, Preview
-  and Live; unset, Source keeps 13 px monospace, Preview and Live the UI
-  size. Headings and code blocks in Preview scale from it. Font sizes
+  and Live; unset, 15 px in Source, and the UI size + 1 (17) in
+  Preview and Live. Headings and code blocks in Preview scale from it. Font sizes
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.
@@ -314,10 +319,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `http(s)`/`mailto` go to the system, relative files open in a tab
   (`other.md#heading` too). Keys: arrows, `PageUp`/`PageDown`,
   `Space`/`Shift+Space`, `Home`/`End` (or `Ctrl+Home`/`Ctrl+End`).
-- **Bold with variable UI fonts:** GPUI on Linux ignores the weight axis of
-  variable fonts, so with Adwaita Sans (one file for all weights) bold drew
-  as regular. `app/src/theme.rs` switches the UI font to an installed family
-  with a real bold face (Noto Sans, DejaVu Sans, ...) when needed.
+- **Bold with variable fonts:** GPUI on Linux ignores the weight axis of
+  variable fonts, so with Adwaita Sans (one file for all weights) bold draws
+  as regular. Our fonts have a file per face; a font of the settings that
+  can't draw bold gives a warning at startup (`app/src/theme.rs`).
 
 ## Images (Preview)
 
