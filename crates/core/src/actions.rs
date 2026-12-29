@@ -34,6 +34,9 @@ gpui_kit::actions!(
         /// Visual or Source, the lock as it was.
         SwitchViewMode,
         ToggleLock,
+        /// Starts, pauses, goes on.
+        ReadAloud,
+        StopReading,
         NextTab,
         PreviousTab,
         CloseTab,

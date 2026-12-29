@@ -23,6 +23,7 @@ mod parse;
 mod reveal;
 pub mod selection;
 mod source_map;
+mod spoken;
 pub mod tables;
 
 pub use blocks::{BlockRef, Definition};

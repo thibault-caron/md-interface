@@ -1,0 +1,180 @@
+//! The sounds made and not played yet, between the thread that makes them
+//! and the one of the sound card.
+
+use std::collections::VecDeque;
+use std::process::Child;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use crate::Event;
+use crate::wav::Sound;
+
+/// Sound made ahead: enough for a slow engine to start again.
+const AHEAD: f64 = 10.0;
+/// Between two texts, and after the last one, which the sound card has not
+/// played yet when it takes it.
+const PAUSE: f64 = 0.4;
+/// An engine with nothing to do for this long is ended.
+const IDLE: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct State {
+    /// With the index of their text. The first one is playing.
+    sounds: VecDeque<(usize, Sound)>,
+    /// Where in the first one, in samples.
+    at: f64,
+    /// The text last told of.
+    told: Option<usize>,
+    paused: bool,
+    stopped: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Queue {
+    state: Mutex<State>,
+    changed: Condvar,
+    process: Mutex<Option<Child>>,
+}
+
+/// What a thread that panicked left is still good to stop.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Queue {
+    pub(crate) fn pause(&self, paused: bool) {
+        lock(&self.state).paused = paused;
+    }
+
+    /// Ends the reading and the engine's process.
+    pub(crate) fn stop(&self) {
+        lock(&self.state).stopped = true;
+        self.changed.notify_all();
+        if let Some(process) = &mut *lock(&self.process) {
+            process.kill().ok();
+        }
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        lock(&self.state).stopped
+    }
+
+    /// The engine's process, in place of the one before, which is ended.
+    pub(crate) fn set_process(&self, process: Option<Child>) {
+        let mut current = lock(&self.process);
+        if let Some(mut old) = std::mem::replace(&mut *current, process) {
+            old.kill().ok();
+            old.wait().ok();
+        }
+        // Stopped while it started.
+        if let Some(new) = &mut *current
+            && self.is_stopped()
+        {
+            new.kill().ok();
+        }
+    }
+
+    /// Waits until more sound is needed; calls `idle` if that is long.
+    /// False: stopped.
+    pub(crate) fn wait_for_room(&self, mut idle: impl FnMut()) -> bool {
+        let full = |s: &mut State| {
+            let made: f64 = s.sounds.iter().map(|(_, sound)| sound.seconds()).sum();
+            let rate = s.sounds.front().map_or(1, |(_, sound)| sound.rate.max(1));
+            !s.stopped && made - s.at / f64::from(rate) > AHEAD
+        };
+        let state = lock(&self.state);
+        let waited = self.changed.wait_timeout_while(state, IDLE, full);
+        let (mut state, waited) = waited.unwrap_or_else(PoisonError::into_inner);
+        if waited.timed_out() {
+            drop(state);
+            idle();
+            state = lock(&self.state);
+        }
+        let waited = self.changed.wait_while(state, full);
+        !waited.unwrap_or_else(PoisonError::into_inner).stopped
+    }
+
+    pub(crate) fn push(&self, text: usize, mut sound: Sound) {
+        let pause = (PAUSE * f64::from(sound.rate)) as usize;
+        sound.samples.resize(sound.samples.len() + pause, 0);
+        lock(&self.state).sounds.push_back((text, sound));
+    }
+
+    /// Waits until all is played. False: stopped.
+    pub(crate) fn wait_for_end(&self) -> bool {
+        let state = lock(&self.state);
+        let playing = |s: &mut State| !s.stopped && !s.sounds.is_empty();
+        let waited = self.changed.wait_while(state, playing);
+        !waited.unwrap_or_else(PoisonError::into_inner).stopped
+    }
+
+    /// The next sound for the card: `out`, `channels` samples for each of
+    /// `rate` moments per second. Tells which text it comes to.
+    pub(crate) fn fill<T: Copy>(
+        &self,
+        out: &mut [T],
+        channels: usize,
+        rate: u32,
+        convert: impl Fn(f32) -> T,
+        tell: &dyn Fn(Event),
+    ) {
+        let mut state = lock(&self.state);
+        let state = &mut *state;
+        for frame in out.chunks_mut(channels.max(1)) {
+            let mut value = 0.0;
+            while !state.paused && !state.stopped {
+                let Some((text, sound)) = state.sounds.front() else {
+                    break;
+                };
+                if state.told != Some(*text) {
+                    state.told = Some(*text);
+                    tell(Event::Reading(*text));
+                }
+                let ix = state.at as usize;
+                let Some(&here) = sound.samples.get(ix) else {
+                    state.sounds.pop_front();
+                    state.at = 0.0;
+                    continue;
+                };
+                // On the line between two samples.
+                let next = sound.samples.get(ix + 1).copied().unwrap_or(here);
+                let (here, next) = (f32::from(here), f32::from(next));
+                value = (here + (next - here) * state.at.fract() as f32) / 32768.0;
+                state.at += f64::from(sound.rate) / f64::from(rate.max(1));
+                break;
+            }
+            frame.fill(convert(value));
+        }
+        // For more sound, or the end.
+        self.changed.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn plays_at_the_rate_of_the_card() {
+        let queue = Queue::default();
+        let told = RefCell::new(Vec::new());
+        let tell = |event| told.borrow_mut().push(event);
+        let fill = |frames: usize| {
+            let mut out = vec![9.0; frames * 2];
+            queue.fill(&mut out, 2, 20, |v| v * 32768.0, &tell);
+            out
+        };
+        assert_eq!(fill(1), [0.0, 0.0], "nothing made yet");
+        let samples = vec![10, 20];
+        queue.push(3, Sound { rate: 10, samples });
+        assert_eq!(fill(3), [10.0, 10.0, 15.0, 15.0, 20.0, 20.0]);
+        queue.pause(true);
+        assert_eq!(fill(1), [0.0, 0.0]);
+        queue.pause(false);
+        assert_eq!(fill(1)[0], 10.0, "on to the silence after");
+        assert_eq!(*told.borrow(), [Event::Reading(3)]);
+        fill(100);
+        assert!(queue.wait_for_end());
+    }
+}

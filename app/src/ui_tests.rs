@@ -11,6 +11,7 @@ mod disk;
 #[cfg(feature = "git")]
 mod git;
 mod session;
+mod speech;
 mod templates;
 #[cfg(all(unix, feature = "terminal"))]
 mod terminal;

@@ -16,6 +16,7 @@ mod problem_count;
 mod problems;
 mod rope_text;
 mod session;
+mod spoken;
 mod tab_view;
 mod unsaved;
 mod views;
@@ -48,6 +49,7 @@ pub use colors::visual_colors;
 /// The view's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
+pub use spoken::Spoken;
 pub use visual_edit::VisualInput;
 
 /// A markdown command: `(text, selection) -> Transaction`.

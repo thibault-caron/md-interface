@@ -25,7 +25,9 @@ pub use events::{
 };
 pub use file_format::FileFormat;
 pub use session::{DockState, Session, TabState};
-pub use settings::{GpuDrivers, LintSettings, Settings, ThemeSetting, VisualColors};
+pub use settings::{
+    GpuDrivers, LintSettings, Settings, SpeechSettings, ThemeSetting, VisualColors,
+};
 pub use ui_state::{Choice, UiState};
 pub use watch::{Change, FolderWatcher};
 

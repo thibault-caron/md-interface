@@ -111,6 +111,7 @@ md-interface/
     ├── lint/               # crate `mdi_lint`: lint rules + fixes on the parse
     ├── markdown_view/      # crate `mdi_markdown_view`: the view (GPUI)
     ├── search/             # crate `mdi_search`: folder search, no index (no UI)
+    ├── speech/             # crate `mdi_speech`: reading aloud (no UI)
     ├── panel_search/       # its panel
     ├── panel_tree/         # folder tree
     ├── panel_outline/      # headings of the active file
@@ -127,6 +128,7 @@ main_area ──► mdi_markdown   └──► gpui-kit
 main_area ──► mdi_lint ──► mdi_markdown, mdi_text
 mdi_core ──► mdi_text
 panel_search ──► mdi_search
+app ──► mdi_speech
 ```
 
 - **`shared`** knows nothing about the app. Generic, reusable code only: pure
@@ -154,6 +156,9 @@ panel_search ──► mdi_search
   (`find`, then `replace` if the `fingerprint` is the same; the panel writes
   closed files, open ones go to `MainArea` as `EditOpenFiles`). Depends only on `ignore`, `regex` and
   `memchr`, never on GPUI. Time it with its example `time`.
+- **`mdi_speech`** (folder `crates/speech`): runs the speech programs and
+  plays what they make ([speech.md](speech.md)). Knows nothing of the app or
+  GPUI.
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
   dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`
   (the GPUI part).
@@ -176,15 +181,16 @@ alone use, or a second version of one, adds build time and size.
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `image` | `mdi_markdown_view` | decodes the view's images at the size shown | yes |
 | `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
-| `serde_json` | `app`, `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
+| `serde_json` | `app`, `mdi_core`, `main_area`, `mdi_speech`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
 | `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |
 | `notify` | `mdi_core` | files changed by other programs | yes |
 | `similar` | `main_area`, `panel_git` | comparing texts by line, by word | yes |
 | `alacritty_terminal` | `panel_terminal` | the terminal: pty, escape codes, screen | no (only ours) |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
+| `cpal` | `mdi_speech` | the sound card | no (four small crates on Linux) |
 | `jiff` | `app` | the date and time in templates | yes |
-| `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
+| `dirs` 6 | `mdi_core`, `mdi_speech` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
 | `libc` | `app` (Linux, glibc), `panel_terminal`, `panel_git` (Unix) | giving freed memory back (`memory.rs`); the programs running in the terminal; stopping a push or pull | yes |
@@ -237,10 +243,11 @@ Later: reload when the file changes, a command to open the file.
 ### Optional panels (Cargo features)
 
 Each panel is a Cargo feature of the `app` crate: `file-tree`, `search`, `outline`,
-`git`, `terminal` (all on by default). `cargo build --no-default-features` builds core,
+`git`, `terminal` (all on by default). So is reading aloud, `speech`, off
+by default: on Linux it needs ALSA's headers to build. `cargo build --no-default-features` builds core,
 shared and the main area only. The panels' `#[cfg(feature = ...)]` lines
 live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`
-(their keys), plus the UI tests of the panels (`app/src/ui_tests.rs`), which is why feature crates must never depend on each other.
+(their keys), plus `main.rs` for the module of `speech` and the UI tests of the panels (`app/src/ui_tests.rs`), which is why feature crates must never depend on each other.
 Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
 task lists, strikethrough, footnotes) and `html` (`<details>`, `<kbd>`,
 `<a id>`..., comments hidden), both on by default.

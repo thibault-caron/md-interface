@@ -71,6 +71,25 @@ pub struct Settings {
     /// Where the templates are. A full path (`~/` read as the home folder).
     pub template_folder: Option<PathBuf>,
     pub lint: LintSettings,
+    pub speech: SpeechSettings,
+}
+
+/// The `"speech"` key: `{ "tts", "language" }`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeechSettings {
+    /// What reads aloud: `"auto"`, or a command (text in, WAV out).
+    pub tts: String,
+    /// The language of texts whose front matter gives none (`fr`...).
+    pub language: Option<String>,
+}
+
+impl Default for SpeechSettings {
+    fn default() -> Self {
+        Self {
+            tts: "auto".into(),
+            language: None,
+        }
+    }
 }
 
 /// The `"lint"` key: `false`, or `{ "enabled", "rules", "fix_on_save" }`.
@@ -122,6 +141,7 @@ const KNOWN_KEYS: &[&str] = &[
     "gpu_drivers",
     "template_folder",
     "lint",
+    "speech",
 ];
 
 /// Font sizes outside this range (px) are refused: a typo like `140` would
@@ -284,6 +304,12 @@ impl Settings {
                     },
                     _ => warnings.push(bad("a folder's path")),
                 },
+                "speech" => match value {
+                    Value::Object(speech) => {
+                        read_speech(speech, &mut settings.speech, &mut warnings)
+                    }
+                    _ => warnings.push(bad("{ ... }")),
+                },
                 "lint" => match value {
                     Value::Bool(on) => settings.lint.enabled = *on,
                     Value::Object(lint) => read_lint(lint, &mut settings.lint, &mut warnings),
@@ -343,6 +369,25 @@ fn full_path(path: &str) -> Option<PathBuf> {
         None => PathBuf::from(path),
     };
     path.is_absolute().then_some(path)
+}
+
+/// The `"speech"` object.
+fn read_speech(
+    speech: &serde_json::Map<String, Value>,
+    out: &mut SpeechSettings,
+    warnings: &mut Vec<String>,
+) {
+    for (key, value) in speech {
+        let text = value.as_str().map(str::trim).filter(|v| !v.is_empty());
+        match (key.as_str(), text) {
+            ("tts", Some(tts)) => out.tts = tts.into(),
+            ("language", Some(language)) => out.language = Some(language.into()),
+            ("tts" | "language", None) => warnings.push(format!(
+                "invalid value for \"speech\": \"{key}\" (expected a text); using default"
+            )),
+            _ => warnings.push(format!("unknown setting \"speech\": \"{key}\" (ignored)")),
+        }
+    }
 }
 
 /// The keys of a `"lint": { ... }` object.
@@ -472,6 +517,18 @@ mod tests {
         assert_eq!(warnings.len(), 2);
         let (settings, warnings) = Settings::parse(r#"{ "lint": 0 }"#);
         assert!(settings.lint.enabled);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn reads_speech() {
+        let text = r#"{ "speech": { "tts": "say", "language": "fr", "stt": "x" } }"#;
+        let (settings, warnings) = Settings::parse(text);
+        let (tts, language) = ("say".into(), Some("fr".into()));
+        assert_eq!(settings.speech, SpeechSettings { tts, language });
+        assert_eq!(warnings.len(), 1);
+        let (settings, warnings) = Settings::parse(r#"{ "speech": { "tts": 1 } }"#);
+        assert_eq!(settings.speech, SpeechSettings::default());
         assert_eq!(warnings.len(), 1);
     }
 

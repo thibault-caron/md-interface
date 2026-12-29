@@ -20,6 +20,8 @@ pub struct Workspace {
     pub(crate) left: Entity<Dock>,
     pub(crate) right: Entity<Dock>,
     pub(crate) bottom: Entity<Dock>,
+    #[cfg(feature = "speech")]
+    pub(crate) speech: Entity<crate::speech::Speech>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
     #[cfg(all(test, feature = "terminal"))]
@@ -252,6 +254,8 @@ impl Workspace {
 
         Self {
             focus,
+            #[cfg(feature = "speech")]
+            speech: cx.new(|_| crate::speech::Speech::new(main.clone())),
             main,
             left,
             right,
@@ -390,8 +394,10 @@ impl Workspace {
             .flex()
             .items_center()
             .children(buttons(&self.left))
-            .child(self.main.read(cx).problem_count())
-            .children(pending);
+            .child(self.main.read(cx).problem_count());
+        #[cfg(feature = "speech")]
+        let left = left.child(self.speech.clone());
+        let left = left.children(pending);
         let right = div()
             .flex()
             .items_center()
@@ -508,6 +514,15 @@ impl Render for Workspace {
             });
             this.search.update(cx, |s, cx| s.show_replace(window, cx));
         }));
+
+        #[cfg(feature = "speech")]
+        let root = root
+            .on_action(cx.listener(|this, _: &ReadAloud, window, cx| {
+                this.speech.update(cx, |s, cx| s.read_or_pause(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &StopReading, _, cx| {
+                this.speech.update(cx, |s, cx| s.stop(cx))
+            }));
 
         #[cfg(feature = "terminal")]
         let root = root.on_action(

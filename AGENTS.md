@@ -14,7 +14,7 @@ depth. Don't re-read docs unless needed:
 | Commands (bold, lists, tables...), lint rules and fixes, key contexts | `docs/commands-and-lint.md` |
 | Add a panel/setting/action, styling, gotchas | `docs/howto.md` |
 | Toolchain, build/test commands, disk space, samples | `docs/development.md` |
-| Read aloud, dictation (plan, engines tested) | `docs/speech.md` |
+| Read aloud (built), dictation (plan) | `docs/speech.md` |
 | What comes after the next step | `docs/roadmap.md` |
 | App logo, `.desktop` launcher, desktop icon, dual-GPU drivers | `docs/desktop-integration.md` |
 | Touching `crates/markdown`/`text`/`lint`/`markdown_view` deps, API or licence | `docs/portability.md` |
@@ -31,19 +31,20 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 ## Layout & rules
 
 - `app/` = binary `mdi` and the only place crates are wired together.
-- `crates/{shared,text,core,markdown,lint,search,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
-  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`, `search` = `mdi_search`.
+- `crates/{shared,text,core,markdown,lint,search,speech,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
+  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`, `search` = `mdi_search`, `speech` = `mdi_speech`.
 - Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
   `mdi_markdown`, `mdi_core` -> `mdi_text` (no deps). Feature crates never
   depend on each other. `shared` knows nothing of the app.
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
-- `mdi_markdown`, `mdi_lint`, `mdi_text` and `mdi_search` never depend on GPUI or `mdi_core`;
+- `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search` and `mdi_speech` never depend on GPUI or `mdi_core`;
   `mdi_markdown_view` (the view) only on `gpui-kit` + `mdi_markdown` (+ `image`)
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `search`, `outline`, `git`, `terminal`);
   `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`
-  (and the panels' UI tests in `ui_tests.rs`).
+  (and the panels' UI tests in `ui_tests.rs`). `speech` (reading aloud) too, off by default,
+  its module declared in `main.rs`: check it with `--features md-interface/speech`.
 
 ## Commands (keep output small)
 

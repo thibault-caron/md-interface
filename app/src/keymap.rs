@@ -94,6 +94,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-3", EditVisual, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-v", SwitchViewMode, Some(WORKSPACE)),
         KeyBinding::new("ctrl-shift-l", ToggleLock, Some(WORKSPACE)),
+        #[cfg(feature = "speech")]
+        KeyBinding::new("ctrl-alt-r", ReadAloud, Some(WORKSPACE)),
+        #[cfg(feature = "speech")]
+        KeyBinding::new("ctrl-alt-shift-r", StopReading, Some(WORKSPACE)),
         // As in VS Code and Zed.
         KeyBinding::new("f8", NextProblem, Some(WORKSPACE)),
         KeyBinding::new("shift-f8", PreviousProblem, Some(WORKSPACE)),

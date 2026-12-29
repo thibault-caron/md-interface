@@ -17,6 +17,8 @@ mod leaving;
 mod memory;
 mod palette;
 mod session;
+#[cfg(feature = "speech")]
+mod speech;
 mod templates;
 mod theme;
 mod windows;

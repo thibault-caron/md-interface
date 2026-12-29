@@ -19,7 +19,10 @@ gpui_kit::assets::icon_assets!(
         Lock,
         LockOpen,
         PanelRight,
-        PanelBottom
+        PanelBottom,
+        Pause,
+        Play,
+        Square
     ]
 );
 
@@ -76,6 +79,9 @@ mod tests {
             IconName::LockOpen,
             IconName::PanelRight,
             IconName::PanelBottom,
+            IconName::Pause,
+            IconName::Play,
+            IconName::Square,
             IconName::Search,
             IconName::Check,
         ] {

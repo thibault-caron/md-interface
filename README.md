@@ -65,6 +65,8 @@ are allowed; every key is optional. Read at startup.
   // Sizes in px: the interface, and the documents
   "ui_font_size": 16,
   "content_font_size": 16,
+  // Reading aloud (a build with `-F speech`): when the file has no `lang:`
+  "speech": { "language": "en" },
   // false turns linting off
   "lint": { "fix_on_save": false, "rules": { "MD013": false, "MD033": false } },
 }
@@ -91,6 +93,7 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3`                          | Visual locked / Source / Visual unlocked |
 | `Ctrl+Shift+V`                                          | Visual / Source, lock kept  |
 | `Ctrl+Shift+L`                                          | Lock / unlock Visual        |
+| `Ctrl+Alt+R` / `Ctrl+Alt+Shift+R`                       | Read aloud or pause / stop (`-F speech`) |
 | `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab         |
 | `Ctrl+S`                                                | Save                        |
 | `Ctrl+W`                                                | Close tab (asks if unsaved) |

@@ -19,6 +19,7 @@ serde_json.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
 main_area.workspace = true
+mdi_speech = { workspace = true, optional = true }
 panel_tree = { workspace = true, optional = true }
 panel_search = { workspace = true, optional = true }
 panel_git = { workspace = true, optional = true }
@@ -39,6 +40,8 @@ search = ["dep:panel_search"]
 git = ["dep:panel_git"]
 outline = ["dep:panel_outline"]
 terminal = ["dep:panel_terminal"]
+# Reading aloud. Not in `default`: on Linux, building it needs ALSA's headers.
+speech = ["dep:mdi_speech"]
 
 # Windows icon of mdi.exe (`build.rs`).
 [build-dependencies]

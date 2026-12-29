@@ -1,0 +1,210 @@
+//! One reading: a thread makes the sounds a little ahead, the sound card
+//! takes them.
+
+use std::sync::Arc;
+
+use crate::engine::{Engine, Voice};
+use crate::output;
+use crate::queue::Queue;
+
+/// What happens in a reading. Told from other threads.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// The text of this index starts.
+    Reading(usize),
+    /// All was read.
+    Done,
+    /// It ends here: no engine works, or no sound output.
+    Failed(String),
+}
+
+pub(crate) type Tell = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Texts being read aloud; dropped, it stops at once.
+pub struct Reader(Arc<Queue>);
+
+impl Reader {
+    /// Reads `texts` one after the other, with the first of `engines` that
+    /// works.
+    pub fn start(
+        engines: Vec<Engine>,
+        texts: Vec<String>,
+        tell: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_on(output::open, engines, texts, Arc::new(tell))
+    }
+
+    fn start_on<O: 'static>(
+        open: fn(&Arc<Queue>, &Tell) -> Result<O, String>,
+        engines: Vec<Engine>,
+        texts: Vec<String>,
+        tell: Tell,
+    ) -> Self {
+        let queue = Arc::new(Queue::default());
+        let reader = Self(queue.clone());
+        std::thread::spawn(move || {
+            if let Err(why) = read(open, engines, &texts, &queue, &tell)
+                && !queue.is_stopped()
+            {
+                tell(Event::Failed(why));
+            }
+            // Its process, if one is left.
+            queue.set_process(None);
+        });
+        reader
+    }
+
+    pub fn pause(&self, paused: bool) {
+        self.0.pause(paused);
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+fn read<O>(
+    open: fn(&Arc<Queue>, &Tell) -> Result<O, String>,
+    engines: Vec<Engine>,
+    texts: &[String],
+    queue: &Arc<Queue>,
+    tell: &Tell,
+) -> Result<(), String> {
+    let mut voices = engines.into_iter().map(Voice::new);
+    let mut voice = voices.next().ok_or("no voice found")?;
+    // Opened with the first sound, held until the end.
+    let mut output = None;
+    for (ix, text) in texts.iter().enumerate() {
+        if !queue.wait_for_room(|| voice.rest(queue)) {
+            return Ok(());
+        }
+        let sound = loop {
+            match voice.say(text, queue) {
+                Ok(sound) => break sound,
+                Err(_) if queue.is_stopped() => return Ok(()),
+                Err(err) => {
+                    let why = format!("{}: {err}", voice.name());
+                    eprintln!("reading aloud: {why}");
+                    voice = voices.next().ok_or(why)?;
+                }
+            }
+        };
+        if output.is_none() {
+            output = Some(open(queue, tell)?);
+        }
+        queue.push(ix, sound);
+    }
+    voice.rest(queue);
+    if queue.wait_for_end() {
+        tell(Event::Done);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::{Duration, Instant};
+
+    /// A card that plays as fast as it can.
+    fn fast(queue: &Arc<Queue>, tell: &Tell) -> Result<(), String> {
+        let (queue, tell) = (queue.clone(), tell.clone());
+        std::thread::spawn(move || {
+            while !queue.is_stopped() {
+                queue.fill(&mut [0.0; 512], 1, 100, |v| v, &*tell);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        Ok(())
+    }
+
+    fn start(commands: &[&str], texts: &[&str]) -> (Reader, Receiver<Event>) {
+        let engines = commands.iter().flat_map(|c| crate::engines(c, None));
+        let texts = texts.iter().map(|t| t.to_string()).collect();
+        let (tx, rx) = channel();
+        let tell = move |event| drop(tx.send(event));
+        let reader = Reader::start_on(fast, engines.collect(), texts, Arc::new(tell));
+        (reader, rx)
+    }
+
+    fn next(events: &Receiver<Event>) -> Event {
+        events.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    /// A command that says the same sound for any text.
+    fn wav_command(name: &str) -> (std::path::PathBuf, String) {
+        let file = std::env::temp_dir().join(format!("mdi-{name}-{}.wav", std::process::id()));
+        std::fs::write(&file, crate::wav::write(100, 1, &[1; 50])).unwrap();
+        let command = format!("cat > /dev/null; cat '{}'", file.display());
+        (file, command)
+    }
+
+    #[test]
+    fn reads_each_text_with_the_engine_that_works() {
+        let (file, command) = wav_command("reads");
+        let (_reader, events) = start(&["exit 1", &command], &["a", "b"]);
+        assert_eq!(next(&events), Event::Reading(0));
+        assert_eq!(next(&events), Event::Reading(1));
+        assert_eq!(next(&events), Event::Done);
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn says_why_none_works() {
+        let (_reader, events) = start(&["exit 1"], &["a"]);
+        assert!(matches!(next(&events), Event::Failed(why) if why.starts_with("exit 1: ")));
+        let (_reader, events) = start(&[], &["a"]);
+        assert_eq!(next(&events), Event::Failed("no voice found".into()));
+    }
+
+    #[test]
+    fn stops_an_engine_that_is_working() {
+        let (reader, events) = start(&["exec sleep 60"], &["a"]);
+        std::thread::sleep(Duration::from_millis(200));
+        let start = Instant::now();
+        drop(reader);
+        // The thread ends, and `tell` with it.
+        let ended = events.recv_timeout(Duration::from_secs(10));
+        assert!(ended.is_err() && start.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Needs Calibre with a voice, or eSpeak NG: `cargo test -p mdi_speech
+    /// -- --ignored --nocapture`. Not heard.
+    #[test]
+    #[ignore = "uses the programs of this machine"]
+    fn the_engines_installed() {
+        for engine in crate::engines("auto", None) {
+            let name = Voice::new(engine.clone()).name().to_string();
+            let texts = ["Hello.", "", "Two; it's \"é\".\nThree."].map(String::from);
+            let (tx, rx) = channel();
+            let tell: Tell = Arc::new(move |event| drop(tx.send(event)));
+            let start = Instant::now();
+            let _reader = Reader::start_on(fast, vec![engine], texts.into(), tell);
+            assert_eq!(next(&rx), Event::Reading(0), "{name}");
+            println!("{name}: first sound after {:?}", start.elapsed());
+            assert_eq!(next(&rx), Event::Reading(1), "{name}");
+            assert_eq!(next(&rx), Event::Reading(2), "{name}");
+            assert_eq!(next(&rx), Event::Done, "{name}");
+        }
+    }
+
+    /// Half a second of silence.
+    #[test]
+    #[ignore = "uses the sound card"]
+    fn the_sound_card() {
+        let queue = Arc::new(Queue::default());
+        let (tx, rx) = channel();
+        let tell: Tell = Arc::new(move |event| drop(tx.send(event)));
+        let _output = output::open(&queue, &tell).unwrap();
+        let samples = vec![0; 2205];
+        let rate = 22050;
+        queue.push(0, crate::wav::Sound { rate, samples });
+        let start = Instant::now();
+        assert!(queue.wait_for_end());
+        println!("played in {:?}", start.elapsed());
+        assert_eq!(next(&rx), Event::Reading(0));
+    }
+}

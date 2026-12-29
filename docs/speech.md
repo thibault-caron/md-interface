@@ -1,6 +1,7 @@
-# Speech: read aloud and dictation (plan)
+# Speech: read aloud and dictation
 
-Not built. Investigated 2026-12-27; order in [roadmap.md](roadmap.md),
+Read aloud: first stage built 2026-12-29 ([below](#built)). Dictation: a
+plan. Investigated 2026-12-27; order in [roadmap.md](roadmap.md),
 step 10. Both optional, local only (no text or sound leaves the machine),
 and free when unused: no model in our memory, nothing at startup.
 
@@ -16,17 +17,60 @@ the user's installed programs are reused.
   takes from it the text to read (as `panel_search` gets the open texts).
 - Sound: `cpal` (Apache-2.0) for speakers and microphone, on Linux and
   Windows. A new dependency; on Linux it needs ALSA's headers to build.
-- Settings: `"speech": { "tts": "auto", "stt": "auto", "voice": "",
-  "language": "" }`; `tts`/`stt` also take a command, for any other engine
-  (text on stdin -> sound on stdout, and the reverse).
+- Settings: `"speech": { "tts": "auto", "language": "fr" }`, later `stt`;
+  `tts`/`stt` also take a command, for any other engine
+  (text on stdin -> WAV on stdout, and the reverse).
+
+### Changing engine later
+
+A better engine must not change the rest of the app. `mdi_speech` keeps one
+small boundary: start, send sound (or text), receive text (or sound), stop.
+
+- **By the user:** `tts`/`stt` take any command; a wrapper script adapts one
+  that works differently. A new model for the same engine: only its file.
+- **By us:** one more engine in `mdi_speech`, and what `"auto"` picks.
+- **Word by word** (dictation): text received is marked final or may still
+  change. Whisper only sends final text; an engine that corrects itself
+  needs the other, and it is the one thing that would change the design.
+- **Only a library:** in a small helper program of ours, never linked into
+  `mdi` (memory, crashes, size).
+
+No plugin system, and one engine at first besides the user's command.
 
 ## Read aloud (text to speech)
+
+### Built
+
+`cargo run -F speech` (not a default feature: ALSA's headers).
+`Ctrl+Alt+R` reads, pauses, goes on; `Ctrl+Alt+Shift+R` stops.
+
+- `mdi_markdown`'s `spoken.rs`: what is said of a parse, one text per block,
+  and the front matter's `lang`.
+- `main_area/src/spoken.rs`: from the selection, the cursor or the top.
+- `mdi_speech`: `engine.rs` finds and runs the engines (Calibre's Piper
+  stays running, one text per line, through `calibre.py`; the others are run
+  for each text), `reader.rs` is the thread that makes sound 10 s ahead,
+  `queue.rs` what the sound card takes from it, `output.rs` the card.
+- `app/src/speech.rs`: the keys, the status bar's buttons, the messages.
+
+An engine that fails: the next one goes on from the same text (told only on
+stderr). Its process ends when all is made, on stop, or after 30 s without
+use. Checks with the real engines and sound card, not heard:
+`cargo test -p mdi_speech -- --ignored --nocapture` (first sound: Calibre
+0.41 s, eSpeak 0.02 s).
+
+Not yet: the block read is not highlighted nor followed; no speed setting;
+`piper` alone is not looked for (its options to check; a command does it);
+a very long paragraph is made whole before it is heard; only Markdown files;
+not tried on Windows.
+
+### Engines
 
 Engines, the first one found:
 
 | Engine | Found by | State on the user's machine |
 |---|---|---|
-| Piper (GPL-3.0) | `piper` in `PATH` | not installed |
+| Piper (GPL-3.0) | not looked for yet | not installed |
 | Calibre's own Piper | `calibre-debug` + a voice in `~/.cache/calibre/piper-voices/` | works, tested; one voice, **English** (`en_US-hfc_female-medium`, 61 MB) |
 | `espeak-ng` | `PATH` | installed, French and English; robotic, instant |
 
@@ -58,7 +102,7 @@ Calibre is in `~/.config/calibre/tts.json`. French voices (`fr_FR-siwis`,
 `fr_FR-upmc`, `fr_FR-tom`...) are downloaded from Calibre's Read aloud
 settings, or by hand from Piper's list.
 
-How it works in the app:
+The plan for the app (1, 2, 4 and 5 done; 3 is next):
 
 1. Text from the parsed blocks, not the source: no markup, link text
    without the URL, headings with a pause; code blocks, front matter and

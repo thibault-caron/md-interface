@@ -12,7 +12,9 @@ panel, a setting, an action), styling and gotchas:
   `rustup update stable`. There is deliberately no `rust-toolchain.toml`,
   because pinning a version would install a second toolchain.
 - Linux system libraries for GPUI: Vulkan, Wayland and/or X11 (xcb,
-  xkbcommon), fontconfig.
+  xkbcommon), fontconfig. For the `speech` feature and for any `--workspace`
+  command, which builds `mdi_speech`: ALSA's headers (`alsa-lib` on Arch,
+  `libasound2-dev` on Debian).
 
 ## Building and running
 
@@ -21,6 +23,7 @@ panel, a setting, an action), styling and gotchas:
 | `cargo run -- .` | Run the debug build on the current folder (without `.`: the last one) |
 | `cargo run -- path/to/file.md` | Open a file (its folder becomes the project) |
 | `./target/debug/mdi README.md` | Run the last debug build without checking for changes |
+| `cargo run -F speech -- .` | The same with reading aloud |
 | `cargo build --release` | Optimized binary at `target/release/mdi` |
 | `cargo check` | Fastest way to find compile errors |
 

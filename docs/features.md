@@ -289,7 +289,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has ten keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has eleven keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and
@@ -305,6 +305,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   size; the zoom lasts for the session and is not saved.
   `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
   `"template_folder"`: a full path or one from `~/` (see [Templates](#templates)).
+  `"speech"`: see [Reading aloud](#reading-aloud).
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
   underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
   { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`
@@ -405,6 +406,20 @@ message instead. Try it: `samples/images/test.md`.
   a heading with that id wins.
 - Any other tag, or one not closed, is shown as text. Try it:
   `samples/html/test.md`.
+
+## Reading aloud
+
+Only in a build with the `speech` feature. `Ctrl+Alt+R` reads the Markdown
+file aloud: the selection, else from the cursor, or from the top of the
+screen when locked. Again: pauses, goes on. `Ctrl+Alt+Shift+R` stops; both
+are buttons in the status bar while it reads. Code blocks, front matter,
+HTML, images and footnote numbers are not said.
+
+The voice is a program of the machine, nothing is sent out: the one of
+Calibre's Read aloud if it has one for the language, else `espeak-ng`.
+`"speech": { "language": "fr", "tts": "auto" }`: the language when the front
+matter has no `lang:`; `tts` can be a command that reads text and writes WAV.
+Limits: [speech.md](speech.md#built).
 
 ## Templates
 

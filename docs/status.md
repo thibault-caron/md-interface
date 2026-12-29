@@ -35,8 +35,9 @@ Visual mode edits the text and shows the markup at the cursor
 Background load and save, and the check for files changed on disk, done
 ([editor.md](editor.md)). Sessions, several windows, a single instance and
 file watching done; a terminal and a git panel (stage, commit, diffs, history, push/pull, discard) too.
-Templates done, but for completing TOML front matter. Then speech ([speech.md](speech.md))
-([roadmap.md](roadmap.md)). Outline fold all and current section,
+Templates done, but for completing TOML front matter. Speech started:
+read aloud works (feature `speech`); next, show and follow the block read
+([speech.md](speech.md)). Outline fold all and current section,
 resizable docks, Visual colors, folder search and replace: done ([features.md](features.md)).
 
 On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
