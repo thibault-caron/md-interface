@@ -416,7 +416,8 @@ are buttons in the status bar while it reads. Code blocks, front matter,
 HTML, images and footnote numbers are not said.
 
 The voice is a program of the machine, nothing is sent out: the one of
-Calibre's Read aloud if it has one for the language, else `espeak-ng`.
+Calibre's Read aloud, with the voice, speed and pause set there, if it has one
+for the language, else `espeak-ng`.
 `"speech": { "language": "fr", "tts": "auto" }`: the language when the front
 matter has no `lang:`; `tts` can be a command that reads text and writes WAV.
 Limits: [speech.md](speech.md#built).

@@ -59,7 +59,7 @@ use. Checks with the real engines and sound card, not heard:
 `cargo test -p mdi_speech -- --ignored --nocapture` (first sound: Calibre
 0.41 s, eSpeak 0.02 s).
 
-Not yet: the block read is not highlighted nor followed; no speed setting;
+Not yet: the block read is not highlighted nor followed; no speed setting of ours (Calibre's is followed);
 `piper` alone is not looked for (its options to check; a command does it);
 a very long paragraph is made whole before it is heard; only Markdown files;
 not tried on Windows.
