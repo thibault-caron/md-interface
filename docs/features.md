@@ -507,13 +507,25 @@ field):
   double click on a line open the file as it is now. A merge shows what it
   brought to the branch. Over 50,000 lines changed, the biggest files are
   only named.
+- **Fetch, pull, push:** the buttons next to the branch, in both tabs.
+  "Fetch" looks for new commits without taking them, `↓` takes them, `↑`
+  sends yours; "Publish" pushes a branch for the first time. What was done,
+  or what git says when it refuses, is shown under them. "Stop" ends one
+  that takes too long. Closing the window while pulling or pushing asks.
+  - Pull merges when both sides have commits, unless your settings say
+    otherwise (`pull.rebase`, `pull.ff`). Conflicts are listed: solve them
+    in the files, stage, commit. During a rebase, go on from the terminal.
+  - Push never forces, and sends nothing if the branch or its commits are
+    not those shown any more.
+  - Git can't ask for a password here: it uses your SSH agent or password
+    helper, else the panel says to do it once from the terminal.
 - Files are taken as they are on disk: save first. With a diff shown,
   `Ctrl+S` saves the tab under it.
 - Read again every 2 seconds while the panel is shown and the window used
   (less often if git takes over 100 ms); nothing runs while it and the diff
   are hidden.
 - Not yet: copying from a diff, editing in it, syntax colors in it, staging
-  only some lines, discarding changes, push and pull,
+  only some lines, discarding changes,
   changing branch, choosing files with the keyboard. The message is lost
   when the window closes.
 

@@ -175,11 +175,7 @@ impl GitPanel {
             }))
             .flex_1()
             .min_h_0();
-        let failed = match &self.status {
-            Some(Err(Error::Failed(said))) => Some(said.clone().into()),
-            _ => history.failed.clone(),
-        };
-        let list = match (failed, count) {
+        let list = match (history.failed.clone(), count) {
             (Some(said), _) => list.child(shared::ui::placeholder(said, cx)),
             (None, 0) => {
                 let said = if history.all { "No commits yet" } else { "" };

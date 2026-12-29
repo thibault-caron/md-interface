@@ -187,7 +187,7 @@ alone use, or a second version of one, adds build time and size.
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
-| `libc` | `app` (Linux, glibc), `panel_terminal` (Unix) | giving freed memory back (`memory.rs`); the programs running in the terminal | yes |
+| `libc` | `app` (Linux, glibc), `panel_terminal`, `panel_git` (Unix) | giving freed memory back (`memory.rs`); the programs running in the terminal; stopping a push or pull | yes |
 | `embed-resource` | `app` (build) | Windows icon | yes |
 
 Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists

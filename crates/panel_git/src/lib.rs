@@ -12,6 +12,7 @@ mod git;
 mod history;
 mod log;
 mod patch;
+mod remote;
 mod tree;
 
 use std::{
@@ -34,6 +35,7 @@ use mdi_core::{Choice, Panel, UiState, actions::ToggleGitPanel};
 
 use git::{Change, Error, Kind, Status};
 use history::History;
+use remote::{Action as Remote, Running};
 use tree::Node;
 
 pub use commit_view::CommitView;
@@ -164,12 +166,28 @@ pub struct GitPanel {
     history: History,
     /// Staging or committing.
     busy: bool,
+    /// Pushing, pulling or fetching.
+    doing: Option<Doing>,
+    /// What the last one did.
+    done: Option<SharedString>,
     /// Why the last one failed.
     failed: Option<SharedString>,
     shown: bool,
     /// Reads the status, until dropped.
     following: Option<Task<()>>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
+}
+
+struct Doing {
+    what: Remote,
+    running: Arc<Running>,
+}
+
+/// The panel goes away: so does the program.
+impl Drop for Doing {
+    fn drop(&mut self) {
+        self.running.stop();
+    }
 }
 
 impl EventEmitter<OpenDiff> for GitPanel {}
@@ -195,6 +213,10 @@ impl GitPanel {
                 this.follow(cx);
             }
         });
+        let quit = cx.on_app_quit(|this, _| {
+            this.doing = None;
+            async {}
+        });
         // Known at once: no field to show for a moment.
         let in_repository = root.ancestors().any(|dir| dir.join(".git").exists());
         Self {
@@ -207,10 +229,12 @@ impl GitPanel {
             message,
             history: History::new(cx),
             busy: false,
+            doing: None,
+            done: None,
             failed: None,
             shown: false,
             following: None,
-            _subscriptions: [typed, activated],
+            _subscriptions: [typed, activated, quit],
         }
     }
 
@@ -306,6 +330,12 @@ impl GitPanel {
         self.diff.upgrade().map(|diff| diff.read(cx).text())
     }
 
+    /// What the last action did, or why not, for the UI tests.
+    #[doc(hidden)]
+    pub fn said(&self) -> Option<SharedString> {
+        self.failed.clone().or_else(|| self.done.clone())
+    }
+
     #[doc(hidden)]
     pub fn message(&self, cx: &App) -> SharedString {
         self.message.read(cx).value()
@@ -327,7 +357,7 @@ impl GitPanel {
             return;
         }
         self.busy = true;
-        self.failed = None;
+        (self.failed, self.done) = (None, None);
         cx.notify();
         let work = cx.background_spawn(async move { work(&top) });
         cx.spawn_in(window, async move |this, cx| {
@@ -344,6 +374,57 @@ impl GitPanel {
             .ok();
         })
         .detach();
+    }
+
+    /// Pushes, pulls or fetches. Files can be staged and committed meanwhile,
+    /// but not while pulling, which changes them.
+    fn act(&mut self, what: Remote, cx: &mut Context<Self>) {
+        let Some(shown) = self.status().cloned() else {
+            return;
+        };
+        if self.busy || self.doing.is_some() {
+            return;
+        }
+        let running = Arc::new(Running::default());
+        self.busy = what == Remote::Pull;
+        (self.failed, self.done) = (None, None);
+        self.doing = Some(Doing {
+            what,
+            running: running.clone(),
+        });
+        cx.notify();
+        let work = cx.background_spawn(async move { remote::act(what, &shown, &running) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |this, cx| {
+                this.doing = None;
+                if what == Remote::Pull {
+                    this.busy = false;
+                }
+                match result {
+                    Ok(said) => this.done = Some(said.into()),
+                    Err(said) => this.failed = Some(said.into()),
+                }
+                this.follow(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Asks the push, pull or fetch to end; it then says so.
+    #[doc(hidden)]
+    pub fn stop(&self) {
+        if let Some(doing) = &self.doing {
+            doing.running.stop();
+        }
+    }
+
+    /// For the UI tests, which can't click while it goes on.
+    #[doc(hidden)]
+    pub fn push(&mut self, cx: &mut Context<Self>) {
+        self.act(Remote::Push, cx);
     }
 
     /// Moves files to the other list.
@@ -522,21 +603,98 @@ impl GitPanel {
             .collect()
     }
 
-    /// The branch, and the commits to push and to pull.
-    fn branch(&self) -> String {
+    /// The branch, then what goes to and comes from the remote repository,
+    /// with the count of commits.
+    fn render_branch(&self, cx: &mut Context<Self>) -> Div {
+        let row = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .pb_2()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground);
         let Some(status) = self.status() else {
-            return String::new();
+            return row;
         };
-        let mut text = status.branch.clone();
-        for (arrow, count) in [("↑", status.ahead), ("↓", status.behind)] {
-            if count > 0 {
-                text += &format!(" {arrow}{count}");
-            }
+        let name = |text: String| div().flex_1().min_w_0().pl_1().truncate().child(text);
+        if let Some(doing) = &self.doing {
+            let stop = Button::new("git-stop")
+                .debug_selector(|| "git-stop".into())
+                .xsmall()
+                .label("Stop")
+                .on_click(cx.listener(|this, _, _, _| this.stop()));
+            return row.child(name(doing.what.going_on().into())).child(stop);
         }
-        text
+        let on_a_branch = !status.detached && !status.head.is_empty();
+        let count = |arrow: &str, count: usize| match count {
+            0 => arrow.to_string(),
+            _ => format!("{arrow}{count}"),
+        };
+        let button = |what: Remote, id: &'static str, label: String, tooltip, enabled: bool| {
+            Button::new(id)
+                .debug_selector(move || id.into())
+                .ghost()
+                .xsmall()
+                .label(label)
+                .tooltip(tooltip)
+                .disabled(!enabled || self.busy)
+                .on_click(cx.listener(move |this, _, _, cx| this.act(what, cx)))
+        };
+        let push = match status.published {
+            true => (count("↑", status.ahead), "Push the commits"),
+            false => ("Publish".into(), "Push this branch for the first time"),
+        };
+        let can_push = on_a_branch && (status.ahead > 0 || !status.published);
+        let there = status.remote.is_some();
+        row.child(name(status.branch.clone()))
+            .when(there, |row| {
+                let look = "Fetch: look for new commits, without taking them";
+                let take = "Pull: take the new commits";
+                let down = count("↓", status.behind);
+                row.child(button(
+                    Remote::Fetch,
+                    "git-fetch",
+                    "Fetch".into(),
+                    look,
+                    true,
+                ))
+                .child(button(
+                    Remote::Pull,
+                    "git-pull",
+                    down,
+                    take,
+                    status.published,
+                ))
+            })
+            .child(button(Remote::Push, "git-push", push.0, push.1, can_push))
     }
 
-    /// The two tabs, then the branch.
+    /// Why the last action failed, or what it did.
+    fn render_said(&self, cx: &App) -> Option<Stateful<Div>> {
+        let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+        let failed = match &self.status {
+            Some(Err(Error::Failed(said))) => Some(said.clone().into()),
+            _ => self.failed.clone(),
+        };
+        let color = if failed.is_some() { danger } else { muted };
+        let said = failed.or_else(|| self.done.clone())?;
+        // A hook can say a lot.
+        let said = div()
+            .id("git-said")
+            .flex_shrink_0()
+            .max_h(px(160.))
+            .overflow_y_scroll()
+            .px_3()
+            .pb_2()
+            .text_xs()
+            .text_color(color)
+            .child(said);
+        Some(said)
+    }
+
+    /// The two tabs.
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tab = |label: &'static str, history: bool| {
             Button::new(label)
@@ -557,20 +715,11 @@ impl GitPanel {
             .p_2()
             .child(tab("Changes", false))
             .child(tab("History", true))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pl_1()
-                    .truncate()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(self.branch()),
-            )
     }
 
     fn commit_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let label = match (self.busy, self.list(true).len()) {
+        let working = self.busy && self.doing.is_none();
+        let label = match (working, self.list(true).len()) {
             (true, _) => "Working…".to_string(),
             (_, 0) if self.only_a_merge() => "Commit the merge".to_string(),
             (_, 0) => "Commit".to_string(),
@@ -613,6 +762,16 @@ impl Panel for GitPanel {
             .on_click(cx.listener(|this, _, _, cx| this.set_as_list(!this.as_list, cx)));
         Some(button.into_any_element())
     }
+    /// A fetch can end with the window: nothing is lost.
+    fn running(&self, _: &App) -> Vec<String> {
+        let what = self.doing.as_ref().map(|doing| doing.what);
+        let name = match what {
+            Some(Remote::Pull) => "git pull",
+            Some(Remote::Push) => "git push",
+            Some(Remote::Fetch) | None => return Vec::new(),
+        };
+        vec![name.into()]
+    }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         Some(match self.history.shown {
             true => self.history.focus.clone(),
@@ -627,21 +786,23 @@ impl Render for GitPanel {
         let hide = |_: &Dismiss, window: &mut Window, cx: &mut App| {
             window.dispatch_action(Box::new(ToggleGitPanel), cx)
         };
-        let said = match &self.status {
-            Some(Err(Error::NotARepository)) => {
-                // In place of the field, which may have the keyboard: with
-                // nothing there to have it, no key would work.
-                let focus = self.keyboard_focus(cx).unwrap_or_else(|| cx.focus_handle());
-                return shared::ui::placeholder("Not a git repository", cx)
-                    .key_context(KEY_CONTEXT)
-                    .track_focus(&focus)
-                    .on_action(hide)
-                    .into_any_element();
-            }
-            Some(Err(Error::Failed(said))) => Some(said.clone().into()),
-            _ => self.failed.clone(),
-        };
-        let tabs = self.render_tabs(cx);
+        if self.status == Some(Err(Error::NotARepository)) {
+            // In place of the field, which may have the keyboard: with
+            // nothing there to have it, no key would work.
+            let focus = self.keyboard_focus(cx).unwrap_or_else(|| cx.focus_handle());
+            return shared::ui::placeholder("Not a git repository", cx)
+                .key_context(KEY_CONTEXT)
+                .track_focus(&focus)
+                .on_action(hide)
+                .into_any_element();
+        }
+        let top = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .child(self.render_tabs(cx))
+            .child(self.render_branch(cx))
+            .children(self.render_said(cx));
         if self.history.shown {
             return div()
                 .key_context(KEY_CONTEXT)
@@ -649,11 +810,10 @@ impl Render for GitPanel {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(tabs)
+                .child(top)
                 .child(self.render_history(cx))
                 .into_any_element();
         }
-        let danger = cx.theme().danger;
         let clean = self.rows.is_empty() && self.status().is_some();
         div()
             .id("git-panel")
@@ -663,7 +823,7 @@ impl Render for GitPanel {
             .size_full()
             .flex()
             .flex_col()
-            .child(tabs)
+            .child(top)
             .child(
                 div()
                     .flex()
@@ -680,19 +840,6 @@ impl Render for GitPanel {
                             .child(self.commit_button(cx)),
                     ),
             )
-            // A hook can say a lot.
-            .children(said.map(|said: SharedString| {
-                div()
-                    .id("git-failed")
-                    .flex_shrink_0()
-                    .max_h(px(160.))
-                    .overflow_y_scroll()
-                    .px_2()
-                    .pb_2()
-                    .text_xs()
-                    .text_color(danger)
-                    .child(said)
-            }))
             .child(match clean {
                 true if self.only_a_merge() => {
                     shared::ui::placeholder("A merge to commit, without changes", cx)

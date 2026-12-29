@@ -1,5 +1,5 @@
 //! Before a window closes or changes folder: asks about the programs running
-//! in its terminal, which end with it. The files come after (`MainArea`).
+//! in its panels, which end with it. The files come after (`MainArea`).
 
 use gpui_kit::*;
 use main_area::MainArea;
@@ -47,11 +47,8 @@ pub(crate) fn before_ending(
 ) {
     let message = match &programs[..] {
         [] => return then(window, cx),
-        [one] => format!("{one} is still running in the terminal. End it?"),
-        all => format!(
-            "{} programs are still running in terminals. End them?",
-            all.len()
-        ),
+        [one] => format!("{one} is still running. End it?"),
+        all => format!("{} programs are still running. End them?", all.len()),
     };
     let detail = match programs.len() {
         1 => "What it is doing will stop.".into(),

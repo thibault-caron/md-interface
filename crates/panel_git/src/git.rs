@@ -64,9 +64,14 @@ pub struct Status {
     pub head: String,
     /// The branch, or the commit when on none.
     pub branch: String,
+    pub detached: bool,
     /// Commits to push and to pull, as of the last fetch.
     pub ahead: usize,
     pub behind: usize,
+    /// It follows a branch of a remote repository, that is there.
+    pub published: bool,
+    /// Where to push it when it is not.
+    pub remote: Option<String>,
     /// A merge is to be committed, even with nothing staged.
     pub merging: bool,
     /// What a commit takes. A file staged then changed is in both lists.
@@ -89,7 +94,7 @@ const COUNTED_SIZE: u64 = 1 << 20;
 const SHOWN_SIZE: u64 = 8 << 20;
 
 /// `git` in `folder`, ready to be given arguments.
-fn git(folder: &Path) -> Command {
+pub(crate) fn git(folder: &Path) -> Command {
     let mut command = shared::process::command("git");
     command.current_dir(folder);
     // Set when the app is started by git itself (as its editor, a hook).
@@ -159,13 +164,13 @@ fn run_for(mut command: Command, input: &[u8], end: Option<Duration>) -> Result<
 }
 
 /// What a program prints, read on a thread of its own.
-struct Printed {
+pub(crate) struct Printed {
     text: Arc<Mutex<Vec<u8>>>,
     /// Closed at the end.
     ended: Receiver<()>,
 }
 
-fn read_aside(mut from: impl io::Read + Send + 'static) -> Printed {
+pub(crate) fn read_aside(mut from: impl io::Read + Send + 'static) -> Printed {
     let text = Arc::new(Mutex::new(Vec::new()));
     let (open, ended) = mpsc::channel();
     let to = text.clone();
@@ -189,7 +194,7 @@ fn lock(text: &Mutex<Vec<u8>>) -> MutexGuard<'_, Vec<u8>> {
 
 impl Printed {
     /// All of it, or what there is after `end`.
-    fn all(self, end: Option<Duration>) -> Vec<u8> {
+    pub fn all(self, end: Option<Duration>) -> Vec<u8> {
         match end {
             Some(end) => self.ended.recv_timeout(end).ok(),
             None => self.ended.recv().ok(),
@@ -214,15 +219,20 @@ pub(crate) fn reading(folder: &Path, args: &[&str]) -> Command {
 const NOT_INSIDE: &str = "--ignore-submodules=dirty";
 
 /// Settings, by name.
-type Settings = Vec<(Vec<u8>, Vec<u8>)>;
+pub(crate) type Settings = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// What to change in the settings so that reading runs no filter named by
 /// the repository's own (`.git/config`): showing a folder must not run what
 /// is in it. The user's own (Git LFS) go on. Staging and committing use them
 /// all, as in a terminal: the text stored would be another one.
 fn without_filters(folder: &Path) -> Result<Settings, String> {
+    settings(folder).map(|output| filters_to_change(&output))
+}
+
+/// All the settings, with where each comes from.
+fn settings(folder: &Path) -> Result<Vec<u8>, String> {
     let args = ["config", "--list", "--show-scope", "-z"];
-    run(reading(folder, &args), b"").map(|output| filters_to_change(&output))
+    run(reading(folder, &args), b"")
 }
 
 /// Reads `git config --list --show-scope -z`.
@@ -264,6 +274,41 @@ fn filters_to_change(output: &[u8]) -> Settings {
     settings
 }
 
+/// The remote repository `branch` goes to, as git chooses it; or the only one.
+fn remote_for(output: &[u8], branch: &str) -> Option<String> {
+    let output = String::from_utf8_lossy(output);
+    let mut remotes = BTreeSet::new();
+    let (mut of_branch, mut by_default, mut followed) = (None, None, None);
+    for setting in output.split('\0').skip(1).step_by(2) {
+        let Some((key, value)) = setting.split_once('\n') else {
+            continue;
+        };
+        if let Some(name) = key
+            .strip_prefix("remote.")
+            .and_then(|k| k.strip_suffix(".url"))
+        {
+            remotes.insert(name);
+        } else if key == "remote.pushdefault" {
+            by_default = Some(value);
+        } else if let Some(what) = key
+            .strip_prefix("branch.")
+            .and_then(|k| k.strip_prefix(branch))
+        {
+            match what {
+                ".pushremote" => of_branch = Some(value),
+                ".remote" => followed = Some(value),
+                _ => {}
+            }
+        }
+    }
+    let one = match remotes.len() {
+        1 => remotes.first().copied(),
+        _ => remotes.get("origin").copied(),
+    };
+    let chosen = of_branch.or(by_default).or(followed).or(one);
+    chosen.map(Into::into)
+}
+
 /// Runs `command` with these settings above all others.
 fn set(command: &mut Command, settings: &Settings) {
     // The user may have some there too.
@@ -296,7 +341,7 @@ pub fn status(folder: &Path) -> Result<Status, Error> {
 }
 
 /// The same, without the lines counted; and the settings to read more with.
-fn read(folder: &Path) -> Result<(Status, Settings), Error> {
+pub(crate) fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     let command = |args: &[&str]| reading(folder, args);
     let failed = |said: String| match said.contains("not a git repository") {
         true => Error::NotARepository,
@@ -309,7 +354,8 @@ fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     let mut places = places.lines();
     let mut place = || places.next().unwrap_or_default();
     let (top, merge) = (place(), folder.join(place()));
-    let settings = without_filters(folder).map_err(Error::Failed)?;
+    let listed = settings(folder).map_err(Error::Failed)?;
+    let settings = filters_to_change(&listed);
     let args = [
         "status",
         "--porcelain=v2",
@@ -325,6 +371,7 @@ fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     let mut status = parse(&run(command, b"").map_err(failed)?);
     status.top = shared::path::canonical(Path::new(top));
     status.merging = merge.exists();
+    status.remote = remote_for(&listed, &status.branch);
     Ok((status, settings))
 }
 
@@ -497,6 +544,7 @@ fn parse(output: &[u8]) -> Status {
         }
     }
     if status.branch == "(detached)" {
+        status.detached = true;
         let short = commit.get(..8).unwrap_or(&commit);
         status.branch = format!("detached at {short}");
     }
@@ -519,6 +567,7 @@ fn header(line: &str, status: &mut Status, commit: &mut String) {
         let mut counts = counts.split(' ').map(|n| n[1..].parse().unwrap_or(0));
         status.ahead = counts.next().unwrap_or(0);
         status.behind = counts.next().unwrap_or(0);
+        status.published = true;
     }
 }
 
@@ -666,7 +715,7 @@ pub(crate) mod tests {
             std::fs::set_permissions(self.0.join(name), run).unwrap();
         }
 
-        fn status(&self) -> Status {
+        pub fn status(&self) -> Status {
             status(&self.0).unwrap()
         }
 

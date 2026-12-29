@@ -11,3 +11,7 @@ gpui-kit.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
 similar.workspace = true
+
+# To stop git; already built by gpui-kit.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

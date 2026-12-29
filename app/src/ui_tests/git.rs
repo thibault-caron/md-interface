@@ -404,3 +404,76 @@ fn a_long_history(cx: &mut TestAppContext) {
     let all = commits(cx);
     assert_eq!((all.len(), &*all[0], &*all[449]), (450, "c450", "c1"));
 }
+
+/// Publish, push, fetch and pull, from the panel's buttons.
+#[gpui_kit::test]
+fn push_and_pull(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    let commit = |folder: &Path, text: &str| {
+        std::fs::write(folder.join("a.md"), text).unwrap();
+        git(folder, &["add", "a.md"]);
+        git(folder, &["commit", "--quiet", "--message", text]);
+    };
+    commit(folder, "one\n");
+    let elsewhere = TempFile::named("x", "");
+    let elsewhere = elsewhere.0.parent().unwrap();
+    git(elsewhere, &["init", "--quiet", "--bare", "up"]);
+    let up = elsewhere.join("up").display().to_string();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    let ws = workspace(window, cx);
+    let said = |cx: &mut TestAppContext| {
+        let said = ws.read_with(cx, |ws, cx| ws.git.read(cx).said());
+        said.map(|said| said.to_string()).unwrap_or_default()
+    };
+    click(window, cx, "git-push");
+    assert!(said(cx).contains("git remote add"), "{}", said(cx));
+
+    git(folder, &["remote", "add", "origin", &up]);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    click(window, cx, "git-push");
+    assert_eq!(said(cx), "Pushed");
+    // One going on: the window knows it, to ask before it closes.
+    commit(folder, "one more\n");
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    cx.update(|cx| {
+        let git = ws.read(cx).git.clone();
+        git.update(cx, |git, cx| git.push(cx));
+        assert_eq!(ws.read(cx).running(cx), ["git push"]);
+        git.read(cx).stop();
+    });
+    draw(window, cx);
+    assert_eq!(said(cx), "Stopped");
+    assert!(ws.read_with(cx, |ws, cx| ws.running(cx).is_empty()));
+    click(window, cx, "git-push");
+    assert_eq!(said(cx), "Pushed");
+    // Nothing to push: not enabled.
+    click(window, cx, "git-fetch");
+    click(window, cx, "git-push");
+    assert_eq!(said(cx), "Fetched: nothing new to pull");
+
+    // Someone else, then us; also from the other tab.
+    let branch = git(folder, &["branch", "--show-current"]);
+    git(
+        elsewhere,
+        &["clone", "--quiet", "--branch", &branch, &up, "b"],
+    );
+    let other = elsewhere.join("b");
+    for (key, value) in [("user.name", "B"), ("user.email", "b@example.com")] {
+        git(&other, &["config", key, value]);
+    }
+    git(&other, &["config", "commit.gpgsign", "false"]);
+    commit(&other, "two\n");
+    git(&other, &["push", "--quiet"]);
+    click(window, cx, "History");
+    click(window, cx, "git-fetch");
+    assert_eq!(said(cx), "Fetched: 1 commit to pull");
+    click(window, cx, "git-pull");
+    assert_eq!(said(cx), "Pulled");
+    let commits = ws.read_with(cx, |ws, cx| ws.git.read(cx).commits());
+    assert_eq!(commits, ["two", "one more", "one"]);
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "two\n");
+}

@@ -5253,6 +5253,7 @@ name = "panel_git"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "libc",
  "mdi_core",
  "shared",
  "similar",
