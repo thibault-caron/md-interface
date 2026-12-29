@@ -14,9 +14,9 @@ UI framework behind Zed.
 > Early stage. What works today: the window, docks and panel switching, the
 > folder tree, the outline, tabs, the mode switcher, editing, linting and
 > saving in Source mode (with a prompt before losing unsaved changes), and
-> the Preview (images, footnotes and a few HTML tags included), Live mode
-> and the folder search.
-> The git panel and the terminal are placeholders. See
+> the Preview (images, footnotes and a few HTML tags included), Live mode,
+> search and replace in the folder, the terminal, and the git panel (stage,
+> commit, diffs). See
 > [docs/status.md](docs/status.md) for the current state,
 > [docs/architecture.md](docs/architecture.md) for the design and
 > [docs/roadmap.md](docs/roadmap.md) for what comes next.
@@ -77,9 +77,11 @@ More: [docs/features.md](docs/features.md).
 | Keys                                                    | Action                      |
 | ------------------------------------------------------- | --------------------------- |
 | `Ctrl+B`                                                | Toggle left dock            |
+| `Ctrl+Alt+B`                                            | Toggle right dock           |
 | `Ctrl+J`                                                | Toggle bottom dock          |
 | `Ctrl+Shift+E`                                          | Toggle file tree            |
 | `Ctrl+Shift+F`                                          | Search in the folder        |
+| `Ctrl+Shift+H`                                          | Replace in the folder       |
 | `Ctrl+F` / `Ctrl+H`                                     | Find / replace in the file  |
 | `Ctrl+Shift+G`                                          | Toggle git panel            |
 | `Ctrl+Shift+O`                                          | Toggle outline              |
@@ -89,6 +91,8 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab         |
 | `Ctrl+S`                                                | Save                        |
 | `Ctrl+W`                                                | Close tab (asks if unsaved) |
+| `Ctrl+O` / `Ctrl+R`                                     | Open / recent folders       |
+| `Ctrl+Shift+N`                                          | Folder in a new window      |
 | `Ctrl+Q`                                                | Quit (asks if unsaved)      |
 | `F8`                                                    | Next lint problem           |
 | `Alt+Shift+L`                                           | Fix all lint problems       |

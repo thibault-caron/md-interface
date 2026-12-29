@@ -7,8 +7,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 ## What works
 
 - **Help palette** (`F1` or `Ctrl+Shift+P`): a centered popup that lists
-  every shortcut, built from the keymap, with where it works (Markdown,
-  Preview, or everywhere). Typing filters it by name, scope or key.
+  the shortcuts, built from the keymap, with where they work (Markdown,
+  Preview, Live, Image, Terminal, or everywhere). Not those inside the
+  search, the git panel and a diff. Typing filters it by name, scope or key.
   `Up`/`Down` + `Enter`, or a click, closes the popup and runs the command
   on the view that had focus (for example bold on the Source selection).
   Commands that don't apply to that view are grayed out. `Escape`, the same
@@ -20,7 +21,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   - `Ctrl+B`: left dock. `Ctrl+Alt+B`: right dock. `Ctrl+J`: bottom dock.
   - `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
     tree / search / outline / git / terminal.
-    Pressing the shortcut of the panel already shown hides its dock, like Zed (Search and Git: only if it has the keyboard,
+    Pressing the shortcut of the panel already shown hides its dock, like Zed (Search, Git and Terminal: only if it has the keyboard,
     else it gets it).
   - **Status bar** (bottom of the window): one small icon button per panel,
     Files and Search on the left; Terminal, then Outline / Git on the right. Click shows or
@@ -114,7 +115,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   place is remembered, for all folders (windows
   already open keep theirs). On the right it has a width of its own, 760 px
   (about 80 columns) until resized, at most 60% of the window, and hides the
-  outline while shown.
+  outline and the git panel while shown.
 - **View modes:** the Preview / Source / Live switcher changes the view inside
   the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside
@@ -483,7 +484,8 @@ field):
 - **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
   is staged, with your hooks, signing and settings; what git or a hook says
   when it refuses is shown, and the message stays. `Escape` hides the panel.
-- Files are taken as they are on disk: save first.
+- Files are taken as they are on disk: save first. With a diff shown,
+  `Ctrl+S` saves the tab under it.
 - Read again every 2 seconds while the panel is shown and the window used
   (less often if git takes over 100 ms); nothing runs while it and the diff
   are hidden.
@@ -518,8 +520,7 @@ field):
 - **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
 - **Settings are read at startup only**: restart after editing the file.
-- **Docks:** resizing needs the mouse; which panels are open is not kept
-  between launches.
+- **Docks:** resizing needs the mouse.
 - **The project folder** is the folder given on the command line, the parent
   folder of a file given on the command line, or else the current folder.
 

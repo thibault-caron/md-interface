@@ -81,8 +81,8 @@
    mode, which keeps the place too) serves that need with the whole
    width.
    **Resizable docks:** drag an edge, sizes kept between launches
-   (`core/src/dock.rs`, `ui_state.rs`) *(done)*; per folder once sessions
-   exist. Our own handle, not gpui-component's `resizable`: that one owns
+   (`core/src/dock.rs`, `ui_state.rs`) *(done)*, the same for
+   every folder. Our own handle, not gpui-component's `resizable`: that one owns
    the whole row's layout and rescales every panel with the window.
    **Markup colors in the Preview** (`"preview_colors"`) *(done)*, in
    Live mode too (`PreviewStyle::colors`).
@@ -145,14 +145,12 @@ cursor moves don't redraw the whole workspace):
   off-thread pass after typing stops, not on the UI thread.
 - Line ending (`LF`/`CRLF`) and `BOM` of the file (~20 lines; already
   known, kept when saving).
-- Remember which docks and panels were open (~80 lines; part of
-  sessions, above).
 
 Windows (builds via CI, not yet run by hand):
 - Run the app on Windows and review: window, IME, dialogs, DPI scaling.
 - `main()` errors (e.g. a bad path argument) are invisible in Windows
   release builds (no console): show them in a message box.
-- Terminal panel (step 6): default shell `pwsh`/`cmd.exe`, not `$SHELL`.
+- Terminal panel (step 6): check which shell starts by default.
 - Packaging: app icon and version info in the `.exe` (`embed-resource`),
   then an installer or a zip.
 

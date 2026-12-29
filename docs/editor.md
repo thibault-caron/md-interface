@@ -69,8 +69,11 @@
 - Whatever changes the active tab ends with `MainArea::active_changed`. What
   ends late (a load, a close after a save) gives the tab the keyboard only
   if `has_keyboard`: the user may be typing in a panel.
-- Unsaved changes: `MainArea::close_active` and `MainArea::quit` (used by `Workspace::quit` for `Ctrl+Q` and the window close button) ask
-  through `window.prompt`. On Linux GPUI draws that dialog itself.
+- Unsaved changes: `MainArea::close_active` for a tab;
+  `Workspace::before_leaving` (`app/src/leaving.rs`: the programs running,
+  then `MainArea::before_leaving`) for the window's close button, another
+  folder, and `Ctrl+Q` (`windows::quit`, every window). They ask through
+  `window.prompt`. On Linux GPUI draws that dialog itself.
 
 ## Source mode: gpui-component's editor
 

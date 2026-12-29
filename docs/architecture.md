@@ -177,14 +177,17 @@ alone use, or a second version of one, adds build time and size.
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `image` | `mdi_markdown_view` | decodes the Preview's images at the size shown | yes |
 | `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
-| `serde_json` | `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
+| `serde_json` | `app`, `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
-| `futures` | `main_area` | `Shared`: several waiters on one save | yes |
+| `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |
+| `notify` | `mdi_core` | files changed by other programs | yes |
+| `similar` | `main_area`, `panel_git` | comparing texts by line, by word | yes |
+| `alacritty_terminal` | `panel_terminal` | the terminal: pty, escape codes, screen | no (only ours) |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
-| `libc` | `app` (Linux, glibc) | giving freed memory back (`memory.rs`) | yes |
+| `libc` | `app` (Linux, glibc), `panel_terminal` (Unix) | giving freed memory back (`memory.rs`); the programs running in the terminal | yes |
 | `embed-resource` | `app` (build) | Windows icon | yes |
 
 Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
@@ -240,6 +243,6 @@ Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
 task lists, strikethrough, footnotes) and `html` (`<details>`, `<kbd>`,
 `<a id>`..., comments hidden), both on by default.
 
-Today the panels are tiny, so leaving them out saves little: most of the build
-time and binary size is GPUI. The terminal (`alacritty_terminal`) is the exception. Further markdown extensions will be
+Leaving panels out saves little: most of the build time and binary size is
+GPUI. Only the terminal brings a crate of its own (`alacritty_terminal`). Further markdown extensions will be
 features of `mdi_markdown` too, like `gfm`.
