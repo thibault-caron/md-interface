@@ -57,8 +57,10 @@ No plugin system, and one engine at first besides the user's command.
   `queue.rs` what the sound card takes from it, `output.rs` the card.
 - `app/src/speech.rs`: the keys, the status bar's buttons, the messages.
 
-An engine that fails: the next one goes on from the same text (told only on
-stderr). Its process ends when all is made, on stop, or after 30 s without
+An engine that fails (an exit status other than 0 for one run per text, or no
+sound at all at first): the next one goes on from the same text (told only on
+stderr); after the last one, what is made is heard, then a message says why.
+Its process, with all it started, ends when all is made, on stop, or after 30 s without
 use. Checks with the real engines and sound card, not heard:
 `cargo test -p mdi_speech -- --ignored --nocapture` (first sound: Calibre
 0.41 s, eSpeak 0.02 s).

@@ -86,7 +86,7 @@ fn read<O>(
     // Opened with the first sound, held until the end.
     let mut output = None;
     let mut ix = first;
-    loop {
+    'texts: loop {
         let ready = match ix < texts.len() {
             true => queue.wait_for_room(|| voice.rest(queue)),
             false => {
@@ -109,7 +109,16 @@ fn read<O>(
                 Err(err) => {
                     let why = format!("{}: {err}", voice.name());
                     eprintln!("reading aloud: {why}");
-                    voice = voices.next().ok_or(why)?;
+                    if let Some(next) = voices.next() {
+                        voice = next;
+                        continue;
+                    }
+                    // What is made already is heard first.
+                    if !queue.wait_for_end() {
+                        return Ok(());
+                    }
+                    ix = queue.take_jump().ok_or(why)?;
+                    continue 'texts;
                 }
             }
         };
@@ -140,7 +149,7 @@ mod tests {
     }
 
     fn start(commands: &[&str], texts: &[&str]) -> (Reader, Receiver<Event>) {
-        let engines = commands.iter().flat_map(|c| crate::engines(c, None));
+        let engines = commands.iter().flat_map(|c| crate::engines(c, None, &[]));
         let texts = texts.iter().map(|t| t.to_string()).collect();
         let (tx, rx) = channel();
         let tell = move |event| drop(tx.send(event));
@@ -193,15 +202,58 @@ mod tests {
         assert_eq!(next(&events), Event::Failed("no voice found".into()));
     }
 
+    /// It breaks after the start of its sound, or makes none.
+    #[test]
+    fn a_broken_sound_is_a_failure() {
+        let (file, command) = wav_command("broken", 50);
+        let (none, no_sound) = wav_command("none", 0);
+        for bad in [format!("{command}; exit 3"), no_sound] {
+            let (_reader, events) = start(&[&bad, &command], &["a"]);
+            assert_eq!(next(&events), Event::Reading(0), "{bad}");
+            assert_eq!(next(&events), Event::Done, "the one after it: {bad}");
+            let (_reader, events) = start(&[&bad], &["a"]);
+            assert!(matches!(next(&events), Event::Failed(_)), "{bad}");
+        }
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_file(none).unwrap();
+    }
+
+    #[test]
+    fn what_is_made_is_heard_before_a_failure() {
+        let (file, _) = wav_command("before", 50);
+        // Only "a" and "b".
+        let command = format!("grep -q '[ab]' && cat '{}'", file.display());
+        let (_reader, events) = start(&[&command], &["a", "b", "c"]);
+        assert_eq!(next(&events), Event::Reading(0));
+        assert_eq!(next(&events), Event::Reading(1));
+        assert!(matches!(next(&events), Event::Failed(_)));
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn does_not_get_the_variables_taken_away() {
+        let (file, command) = wav_command("env", 50);
+        let command = format!("test -z \"$HOME\" && {{ {command}; }}");
+        assert!(std::env::var_os("HOME").is_some());
+        let said = |without| {
+            let mut voice = Voice::new(crate::engines(&command, None, without).remove(0));
+            voice.say("a", &Queue::default()).is_ok()
+        };
+        assert!(said(&["HOME"]) && !said(&[]));
+        std::fs::remove_file(file).unwrap();
+    }
+
     #[test]
     fn stops_an_engine_that_is_working() {
-        let (reader, events) = start(&["exec sleep 60"], &["a"]);
-        std::thread::sleep(Duration::from_millis(200));
-        let start = Instant::now();
-        drop(reader);
-        // The thread ends, and `tell` with it.
-        let ended = events.recv_timeout(Duration::from_secs(10));
-        assert!(ended.is_err() && start.elapsed() < Duration::from_secs(5));
+        for command in ["exec sleep 60", "cat | (sleep 60; echo) | cat"] {
+            let (reader, events) = start(&[command], &["a"]);
+            std::thread::sleep(Duration::from_millis(200));
+            let start = Instant::now();
+            drop(reader);
+            // The thread ends, and `tell` with it.
+            let ended = events.recv_timeout(Duration::from_secs(10));
+            assert!(ended.is_err() && start.elapsed() < Duration::from_secs(5));
+        }
     }
 
     /// Needs Calibre with a voice, or eSpeak NG: `cargo test -p mdi_speech
@@ -209,7 +261,7 @@ mod tests {
     #[test]
     #[ignore = "uses the programs of this machine"]
     fn the_engines_installed() {
-        for engine in crate::engines("auto", None) {
+        for engine in crate::engines("auto", None, &[]) {
             let name = Voice::new(engine.clone()).name().to_string();
             let texts = ["Hello.", "", "Two; it's \"é\".\nThree."].map(String::from);
             let (tx, rx) = channel();

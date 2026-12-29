@@ -10,3 +10,7 @@ rust-version.workspace = true
 cpal.workspace = true
 dirs.workspace = true
 serde_json.workspace = true
+
+# To stop an engine; already built by gpui-kit.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

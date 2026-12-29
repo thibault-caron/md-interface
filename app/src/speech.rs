@@ -65,7 +65,11 @@ impl Speech {
     fn start(&mut self, spoken: Spoken, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &cx.global::<Settings>().speech;
         let language = spoken.language.or_else(|| settings.language.clone());
-        let engines = mdi_speech::engines(&settings.tts, language.as_deref());
+        let engines = mdi_speech::engines(
+            &settings.tts,
+            language.as_deref(),
+            shared::process::vars_of_app(),
+        );
         self.main
             .update(cx, |main, cx| main.set_reading(Some(spoken.places), cx));
         let (tell, mut events) = unbounded();

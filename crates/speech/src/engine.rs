@@ -15,6 +15,8 @@ pub struct Engine {
     program: OsString,
     args: Vec<OsString>,
     env: Option<(&'static str, PathBuf)>,
+    /// Variables it does not get.
+    without: &'static [&'static str],
     /// Goes on from one text to the next, one per line: its start is slow.
     /// Else it is run for each.
     stays: bool,
@@ -22,9 +24,10 @@ pub struct Engine {
 
 /// The engines to try, the best first. `tts`: `"auto"`, or a command of the
 /// user's. `language`: that of the text (`fr`, `en-GB`...), if known.
-pub fn engines(tts: &str, language: Option<&str>) -> Vec<Engine> {
+/// `without`: the environment variables to take away from them.
+pub fn engines(tts: &str, language: Option<&str>, without: &'static [&'static str]) -> Vec<Engine> {
     if tts != "auto" {
-        return vec![Engine::command(tts)];
+        return vec![Engine::command(tts, without)];
     }
     let language = language.map(|l| l.replace('-', "_"));
     let language = language.as_deref();
@@ -39,6 +42,7 @@ pub fn engines(tts: &str, language: Option<&str>) -> Vec<Engine> {
             program: program.into(),
             args: vec!["-c".into(), include_str!("calibre.py").into()],
             env: Some(("MDI_VOICE", voices.join(voice))),
+            without,
             stays: true,
         })
     };
@@ -53,6 +57,7 @@ pub fn engines(tts: &str, language: Option<&str>) -> Vec<Engine> {
             program: in_path("espeak-ng")?.into(),
             args,
             env: None,
+            without,
             stays: false,
         })
     };
@@ -61,7 +66,7 @@ pub fn engines(tts: &str, language: Option<&str>) -> Vec<Engine> {
 
 impl Engine {
     /// A command line, run by the shell for each text.
-    fn command(line: &str) -> Self {
+    fn command(line: &str, without: &'static [&'static str]) -> Self {
         let (program, flag) = match cfg!(windows) {
             true => ("cmd", "/C"),
             false => ("sh", "-c"),
@@ -71,6 +76,7 @@ impl Engine {
             program: program.into(),
             args: vec![flag.into(), line.into()],
             env: None,
+            without,
             stays: false,
         }
     }
@@ -124,6 +130,8 @@ fn calibre_voice(files: &[String], settings: &str, language: Option<&str>) -> Op
 pub(crate) struct Voice {
     engine: Engine,
     pipes: Option<(ChildStdin, BufReader<ChildStdout>)>,
+    /// It has made some sound.
+    works: bool,
 }
 
 impl Voice {
@@ -131,6 +139,7 @@ impl Voice {
         Self {
             engine,
             pipes: None,
+            works: false,
         }
     }
 
@@ -141,7 +150,14 @@ impl Voice {
     /// The sound of `text`. The process is given to `queue`, which ends it
     /// when the reading is stopped: this then fails.
     pub(crate) fn say(&mut self, text: &str, queue: &Queue) -> Result<Sound> {
-        let said = self.try_say(text, queue);
+        let said = self.try_say(text, queue).and_then(|sound| {
+            // Later, only a text it can't say.
+            self.works |= !sound.samples.is_empty();
+            match self.works {
+                true => Ok(sound),
+                false => Err(Error::other("it made no sound")),
+            }
+        });
         if said.is_err() || !self.engine.stays {
             self.rest(queue);
         }
@@ -165,7 +181,13 @@ impl Voice {
             return Ok(sound);
         }
         drop(input);
-        wav::read(&mut output, false)
+        let sound = wav::read(&mut output, false)?;
+        // To the end: it would fail if it could not write it all.
+        std::io::copy(&mut output, &mut std::io::sink())?;
+        match queue.wait_for_process()? {
+            status if status.success() => Ok(sound),
+            status => Err(Error::other(status.to_string())),
+        }
     }
 
     fn start(&self, queue: &Queue) -> Result<(ChildStdin, BufReader<ChildStdout>)> {
@@ -175,6 +197,12 @@ impl Voice {
             .envs(self.engine.env.clone())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        for var in self.engine.without {
+            command.env_remove(var);
+        }
+        // To end it with all it starts: a shell's command may be several.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         #[cfg(windows)]
         {
             // No console window.
@@ -221,7 +249,7 @@ mod tests {
 
     #[test]
     fn a_command_of_the_user_is_the_only_one() {
-        let engines = engines("say it", Some("fr"));
-        assert_eq!(engines, [Engine::command("say it")]);
+        let engines = engines("say it", Some("fr"), &[]);
+        assert_eq!(engines, [Engine::command("say it", &[])]);
     }
 }

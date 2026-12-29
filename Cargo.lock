@@ -4542,6 +4542,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "dirs 6.0.0",
+ "libc",
  "serde_json",
 ]
 
