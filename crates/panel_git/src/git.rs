@@ -288,7 +288,8 @@ fn filters_to_change(output: &[u8]) -> Settings {
 }
 
 /// The remote repository `branch` goes to, as git chooses it; or the only one.
-fn remote_for(output: &[u8], branch: &str) -> Option<String> {
+/// And whether what it follows is a local branch.
+fn remote_for(output: &[u8], branch: &str) -> (Option<String>, bool) {
     let output = String::from_utf8_lossy(output);
     let mut remotes = BTreeSet::new();
     let (mut of_branch, mut by_default, mut followed) = (None, None, None);
@@ -318,8 +319,11 @@ fn remote_for(output: &[u8], branch: &str) -> Option<String> {
         1 => remotes.first().copied(),
         _ => remotes.get("origin").copied(),
     };
-    let chosen = of_branch.or(by_default).or(followed).or(one);
-    chosen.map(Into::into)
+    // `.` is this repository: a branch that follows a local one.
+    let elsewhere = |remote: Option<&'_ str>| remote.filter(|name| *name != ".").map(String::from);
+    let chosen = [of_branch, by_default, followed, one].into_iter();
+    let remote = chosen.map(elsewhere).find_map(|remote| remote);
+    (remote, followed == Some("."))
 }
 
 /// Runs `command` with these settings above all others.
@@ -384,7 +388,9 @@ pub(crate) fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     let mut status = parse(&run(command, b"").map_err(failed)?);
     status.top = shared::path::canonical(Path::new(top));
     status.merging = merge.exists();
-    status.remote = remote_for(&listed, &status.branch);
+    let (remote, follows_local) = remote_for(&listed, &status.branch);
+    status.remote = remote;
+    status.published &= !follows_local;
     Ok((status, settings))
 }
 

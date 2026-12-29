@@ -190,6 +190,7 @@ pub struct GitPanel {
 
 struct Doing {
     what: Remote,
+    can_stop: bool,
     running: Arc<Running>,
 }
 
@@ -402,12 +403,36 @@ impl GitPanel {
         (self.failed, self.done) = (None, None);
         self.doing = Some(Doing {
             what,
+            can_stop: true,
             running: running.clone(),
         });
         cx.notify();
-        let work = cx.background_spawn(async move { remote::act(what, &shown, &running) });
+        let work = cx.background_spawn({
+            let shown = shown.clone();
+            async move { remote::act(what, &shown, &running) }
+        });
         cx.spawn(async move |this, cx| {
-            let result = work.await;
+            let mut result = work.await;
+            if what == Remote::Pull && result.is_ok() {
+                let going_on = this.update(cx, |this, cx| {
+                    let doing = this.doing.as_mut()?;
+                    // Stopped after git had ended.
+                    if doing.running.is_stopped() {
+                        return None;
+                    }
+                    doing.can_stop = false;
+                    cx.notify();
+                    Some(())
+                });
+                result = match going_on {
+                    Err(_) => return,
+                    Ok(None) => Err("Stopped".into()),
+                    Ok(Some(())) => {
+                        let join = async move { remote::join(&shown) };
+                        cx.background_spawn(join).await
+                    }
+                };
+            }
             this.update(cx, |this, cx| {
                 this.doing = None;
                 if what == Remote::Pull {
@@ -733,7 +758,9 @@ impl GitPanel {
                 .xsmall()
                 .label("Stop")
                 .on_click(cx.listener(|this, _, _, _| this.stop()));
-            return row.child(name(doing.what.going_on().into())).child(stop);
+            return row
+                .child(name(doing.what.going_on().into()))
+                .when(doing.can_stop, |row| row.child(stop));
         }
         let on_a_branch = !status.detached && !status.head.is_empty();
         let count = |arrow: &str, count: usize| match count {

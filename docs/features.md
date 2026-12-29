@@ -518,12 +518,13 @@ field):
   "Fetch" looks for new commits without taking them, `↓` takes them, `↑`
   sends yours; "Publish" pushes a branch for the first time. What was done,
   or what git says when it refuses, is shown under them. "Stop" ends one
-  that takes too long. Closing the window while pulling or pushing asks.
+  that takes too long; not a pull once it changes your files. Closing the window while pulling or pushing asks.
   - Pull merges when both sides have commits, unless your settings say
     otherwise (`pull.rebase`, `pull.ff`). Conflicts are listed: solve them
     in the files, stage, commit. During a rebase, go on from the terminal.
-  - Push never forces, and sends nothing if the branch or its commits are
-    not those shown any more.
+  - Push never forces and sends only the branch shown, whatever the git
+    settings say; nothing if the branch or its commits are not those shown
+    any more. `push.default` and `remote.<name>.push` choose where to.
   - Git can't ask for a password here: it uses your SSH agent or password
     helper, else the panel says to do it once from the terminal.
 - Files are taken as they are on disk: save first. With a diff shown,

@@ -12,7 +12,8 @@ a real server, the real trash from the panel.
 
 One commit each, in this order, each fix with its test:
 
-1. What push and pull do that the user did not see: P1-P5.
+1. What push and pull do that the user did not see: P1-P5, and M1. *(done; P5
+   not run on Windows)*
 2. Discard and leaving: X1-X4.
 3. The commit view: H1-H3.
 4. The small ones: M1-M5.
@@ -27,8 +28,8 @@ One commit each, in this order, each fix with its test:
   another branch too. Fix: always an explicit `<commit shown>:<destination>`,
   the destination from `for-each-ref` (`%(push:remotename)`,
   `%(push:remoteref)`), "Publish" too. (R2: with an explicit destination
-  git refuses, as it should.) Until then `features.md` is wrong: it says
-  push never forces and sends only what is shown.
+  git refuses, as it should.) Done with the branch's name, not the commit's id: hooks and
+  submodules get what they expect.
 - **P2** (R) important: "Stop" during the merge half of a pull leaves their
   files staged with no `MERGE_HEAD`: a commit would record them as the
   user's own. With `merge.autoStash` the user's edits are left only in
@@ -41,7 +42,7 @@ One commit each, in this order, each fix with its test:
   `branch.X.remote=.`: "Publish" pushes to itself and says "Pushed". Fix:
   `remote_for` skips `.`.
 - **P5** important on Windows: "Stop" ends `git.exe` only; what it started
-  may finish the push. Fix: a job object.
+  may finish the push. Fix: `taskkill /T`.
 
 ## Discard, and leaving the window
 
