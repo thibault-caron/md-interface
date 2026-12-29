@@ -433,8 +433,19 @@ fn push_and_pull(cx: &mut TestAppContext) {
     git(folder, &["remote", "add", "origin", &up]);
     cx.executor().advance_clock(Duration::from_secs(60));
     draw(window, cx);
+    let branch = git(folder, &["branch", "--show-current"]);
+    let refs = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.git.read(cx).last_refs());
+    click(window, cx, "History");
+    assert_eq!(refs(cx), [&*branch]);
     click(window, cx, "git-push");
     assert_eq!(said(cx), "Pushed");
+    assert_eq!(refs(cx), [&*branch, &format!("origin/{branch}")]);
+    // Made elsewhere: seen when the tab is shown again.
+    git(folder, &["tag", "v1"]);
+    click(window, cx, "Changes");
+    click(window, cx, "History");
+    assert!(refs(cx).contains(&"v1".to_string()));
+    click(window, cx, "Changes");
     // One going on: the window knows it, to ask before it closes.
     commit(folder, "one more\n");
     cx.executor().advance_clock(Duration::from_secs(60));

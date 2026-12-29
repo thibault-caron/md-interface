@@ -515,7 +515,8 @@ field):
   changed with its lines. `Escape` or `Ctrl+W` closes it. "Open file" and a
   double click on a line open the file as it is now. A merge shows what it
   brought to the branch. Over 50,000 lines changed, the biggest files are
-  only named.
+  only named, and renamed files show as deleted and added. In a commit with
+  very long lines, the words that changed are not all marked.
 - **Fetch, pull, push:** the buttons next to the branch, in both tabs.
   "Fetch" looks for new commits without taking them, `↓` takes them, `↑`
   sends yours; "Publish" pushes a branch for the first time. What was done,

@@ -1,7 +1,7 @@
 //! The commits, and what one of them changed, from the `git` program. As in
 //! `git.rs`: no GPUI, everything blocks.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use crate::{
     git::{Kind, kind, name_arg, parse_counts, reading, run},
@@ -67,7 +67,15 @@ fn printing(top: &Path, args: &[&str]) -> std::process::Command {
 
 /// The commits of the current branch, the last one first.
 pub fn log(top: &Path, skip: usize, count: usize) -> Result<Vec<Entry>, String> {
-    let mut command = printing(top, &["log", "-z", "--date=format-local:%Y-%m-%d"]);
+    let mut command = printing(
+        top,
+        &[
+            "log",
+            "-z",
+            "--decorate=short",
+            "--date=format-local:%Y-%m-%d",
+        ],
+    );
     command.args([format!("--skip={skip}"), format!("--max-count={count}")]);
     command.arg("--format=tformat:%H%x00%an%x00%at%x00%ad%x00%D%x00%s");
     let output = run(command, b"")?;
@@ -135,57 +143,84 @@ fn files(top: &Path, id: &str) -> Result<Vec<File>, String> {
     let show = |args: &[&str]| {
         let mut command = printing(top, &["show", "--format=", "--diff-merges=first-parent"]);
         command.args(["--no-ext-diff", "--no-textconv", "--no-color"]);
-        command.args(["--no-relative", "--find-renames", "--submodule=short"]);
+        command.args(["--no-relative", "--submodule=short", "--raw", "-z"]);
         command.args(args).arg(id);
         command
     };
-    let (mut files, names) = parse_files(&run(show(&["--raw", "--numstat", "-z"]), b"")?);
+    let list = |renames| {
+        let listed = run(show(&[renames, "--numstat"]), b"")?;
+        let (mut listed, counts) = parse_list(&listed);
+        let counts = parse_counts(counts);
+        for one in &mut listed {
+            one.file.lines = counts.get(&one.names[0]).copied();
+        }
+        Ok::<_, String>(listed)
+    };
+    let changed = |one: &Listed| one.file.lines.map_or(0, |(added, removed)| added + removed);
+    let total = |list: &[Listed]| list.iter().map(changed).sum::<usize>();
+    let mut renames = "--find-renames";
+    let mut listed = list(renames)?;
+    if total(&listed) > MAX_CHANGED {
+        // With files left out, git would find other renames than these.
+        renames = "--no-renames";
+        listed = list(renames)?;
+    }
 
     // The biggest ones are left out until the others are few enough.
-    let changed = |file: &File| file.lines.map_or(0, |(added, removed)| added + removed);
-    let mut left: usize = files.iter().map(changed).sum();
-    let mut by_size: Vec<_> = (0..files.len()).collect();
-    by_size.sort_by_key(|&ix| std::cmp::Reverse(changed(&files[ix])));
-    let mut left_out = vec![false; files.len()];
-    let mut count = 0;
+    let mut left = total(&listed);
+    let mut by_size: Vec<_> = (0..listed.len()).collect();
+    by_size.sort_by_key(|&ix| std::cmp::Reverse(changed(&listed[ix])));
+    let mut left_out = Vec::new();
     for ix in by_size {
         if left <= MAX_CHANGED {
             break;
         }
-        left -= changed(&files[ix]);
-        (left_out[ix], count) = (true, count + 1);
+        left -= changed(&listed[ix]);
+        left_out.push(ix);
     }
-    let too_many = count > MAX_LEFT_OUT;
 
-    let mut patches = Vec::new();
-    if !too_many && count < files.len() {
-        let mut command = show(&["--patch", "--unified=3"]);
+    // By name: leaving a file out can leave others out, those of a folder
+    // that took its name.
+    let mut patches = Some(HashMap::new());
+    if left_out.len() <= MAX_LEFT_OUT && left_out.len() < listed.len() {
+        let mut command = show(&[renames, "--patch", "--unified=3"]);
         command.args(["--", ":(top)"]);
-        for name in (names.iter().zip(&left_out)).filter_map(|(names, out)| out.then_some(names)) {
-            for name in name {
-                command.arg(name_arg(&[b":(top,exclude,literal)", &name[..]].concat()));
-            }
+        for name in left_out.iter().flat_map(|&ix| &listed[ix].names) {
+            command.arg(name_arg(&[b":(top,exclude,literal)", &name[..]].concat()));
         }
-        patches = Patch::parse_files(&String::from_utf8_lossy(&run(command, b"")?));
+        patches = parse_patches(&run(command, b"")?);
     }
-    // In the same order.
-    let mut patches = patches.into_iter();
-    for (file, left_out) in files.iter_mut().zip(left_out) {
-        file.patch = match left_out || too_many {
-            true => Patch::note("Too many changes to show"),
-            false => patches.next().unwrap_or_default(),
+    let files = listed.into_iter().map(|one| {
+        let mut file = one.file;
+        file.patch = match &mut patches {
+            None => Patch::note("Git's answer was not understood: no line is shown"),
+            Some(patches) => match patches.remove(&one.names[0]) {
+                Some(patch) => patch,
+                None if left_out.is_empty() => Patch::note("No changed lines"),
+                None => Patch::note("Too many changes to show"),
+            },
         };
-        if file.patch.lines.is_empty() && file.old.is_some() && !left_out {
+        if file.old.is_some() && file.lines == Some((0, 0)) {
             file.patch.note = Some("Renamed, without changes");
         }
-    }
-    Ok(files)
+        file
+    });
+    Ok(files.collect())
 }
 
-/// Reads `git show --raw --numstat -z`: the files, and the names of each to
-/// give git (the old one too).
-fn parse_files(output: &[u8]) -> (Vec<File>, Vec<Vec<Vec<u8>>>) {
-    let (mut files, mut names) = (Vec::new(), Vec::new());
+/// A file as `git show --raw -z` lists it.
+struct Listed {
+    file: File,
+    /// To give git; the old one too.
+    names: Vec<Vec<u8>>,
+    /// Patches it has: one to remove it and one to add it, when a file
+    /// became a link for instance.
+    parts: usize,
+}
+
+/// Reads `git show --raw -z`: the files, and what comes after them.
+fn parse_list(output: &[u8]) -> (Vec<Listed>, &[u8]) {
+    let mut listed = Vec::new();
     let mut rest = output;
     let next = |rest: &mut &[u8]| {
         let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
@@ -201,20 +236,30 @@ fn parse_files(output: &[u8]) -> (Vec<File>, Vec<Vec<Vec<u8>>>) {
         let old = matches!(letter, b'R' | b'C').then(|| next(&mut rest));
         let path = next(&mut rest);
         let text = |name: &Vec<u8>| String::from_utf8_lossy(name).into_owned();
-        files.push(File {
-            kind: kind(letter).unwrap_or(Kind::Modified),
-            path: text(&path),
-            old: old.as_ref().map(text),
-            lines: None,
-            patch: Patch::default(),
+        listed.push(Listed {
+            file: File {
+                kind: kind(letter).unwrap_or(Kind::Modified),
+                path: text(&path),
+                old: old.as_ref().map(text),
+                lines: None,
+                patch: Patch::default(),
+            },
+            names: [path].into_iter().chain(old).collect(),
+            parts: if letter == b'T' { 2 } else { 1 },
         });
-        names.push([path].into_iter().chain(old).collect::<Vec<_>>());
     }
-    let counts = parse_counts(rest);
-    for (file, names) in files.iter_mut().zip(&names) {
-        file.lines = counts.get(&names[0]).copied();
-    }
-    (files, names)
+    (listed, rest)
+}
+
+/// Reads `git show --raw -z --patch`: the patches by name. The list says
+/// whose they are: they come in the same order.
+fn parse_patches(output: &[u8]) -> Option<HashMap<Vec<u8>, Patch>> {
+    let (listed, rest) = parse_list(output);
+    let rest = rest.strip_prefix(b"\0").unwrap_or(rest);
+    let parts: Vec<_> = listed.iter().map(|one| one.parts).collect();
+    let patches = Patch::parse_files(&String::from_utf8_lossy(rest), &parts)?;
+    let names = listed.into_iter().map(|mut one| one.names.swap_remove(0));
+    Some(names.zip(patches).collect())
 }
 
 #[cfg(test)]
@@ -233,6 +278,7 @@ mod tests {
         repo.git(&["tag", "v1", "HEAD~1"]);
         // Would run a program, and print more.
         repo.git(&["config", "log.showSignature", "true"]);
+        repo.git(&["config", "log.decorate", "full"]);
         let all = log(&repo.0, 0, 10).unwrap();
         let subjects: Vec<_> = all.iter().map(|c| &*c.subject).collect();
         assert_eq!(subjects, ["É", "Two, three", "One"]);
@@ -388,5 +434,118 @@ mod tests {
         assert_eq!(added, [1, 0, 1]);
         assert_eq!(files[1].patch.note, Some("Too many changes to show"));
         assert_eq!(files[1].lines, Some((60_000, 0)));
+    }
+
+    /// The lines added, by file.
+    fn added(repo: &Repo) -> Vec<(String, String)> {
+        let details = details(&repo.0, &repo.status().head).unwrap();
+        let files = details.files.iter().map(|file| {
+            let lines = file.patch.lines.iter();
+            let lines = lines.filter(|line| line.old.is_none() && line.new.is_some());
+            let lines: Vec<_> = lines.map(|line| &*line.text).collect();
+            let text = match lines.is_empty() {
+                true => file.patch.note.unwrap_or_default().to_string(),
+                false => lines.join(" "),
+            };
+            (file.path.clone(), text)
+        });
+        files.collect()
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        let own = |&(a, b): &(&str, &str)| (a.to_string(), b.to_string());
+        list.iter().map(own).collect()
+    }
+
+    /// Each patch is the one of its file, also when some are missing.
+    #[test]
+    fn whose_patch() {
+        let repo = Repo::new("log-whose");
+        let big = |word: &str| format!("{word}\n").repeat(60_000);
+        repo.write("notes", &big("big"));
+        repo.write("same", "1\n2\n3\n4\n5\n6\n");
+        repo.write("same2", "a\nb\nc\nd\ne\nf\n");
+        repo.write("z", "z\n");
+        repo.stage_all();
+        repo.commit("One").unwrap();
+        // A folder takes the name of the file left out.
+        std::fs::remove_file(repo.0.join("notes")).unwrap();
+        repo.write("notes/x", "x\n");
+        // Two renames, more than git may look for.
+        repo.git(&["config", "diff.renameLimit", "1"]);
+        repo.git(&["mv", "same", "new"]);
+        repo.git(&["mv", "same2", "new2"]);
+        repo.write("new", "1\n2\n3\n4\n5\n6\n7\n");
+        repo.write("z", "zz\n");
+        repo.stage_all();
+        repo.commit("Two").unwrap();
+        let many = "Too many changes to show";
+        let expected = [
+            ("new", "1 2 3 4 5 6 7"),
+            ("new2", "a b c d e f"),
+            ("notes", many),
+            ("notes/x", many),
+            ("same", ""),
+            ("same2", ""),
+            ("z", "zz"),
+        ];
+        assert_eq!(added(&repo), pairs(&expected));
+    }
+
+    /// The same once made text, and a file that became a link.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn whose_patch_with_odd_names() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _};
+        let repo = Repo::new("log-odd");
+        let write = |name: &[u8], text: &str| {
+            std::fs::write(repo.0.join(OsStr::from_bytes(name)), text).unwrap()
+        };
+        let names: [&[u8]; 4] = [b"\xe8", b"\xe9", b"a\nb", b"link"];
+        repo.git(&["config", "core.quotePath", "false"]);
+        for (name, text) in names.iter().zip(["1", "2", "3", "4"]) {
+            write(name, text);
+        }
+        repo.stage_all();
+        repo.commit("One").unwrap();
+        for (name, text) in names.iter().zip(["one", "two", "three"]) {
+            write(name, text);
+        }
+        std::fs::remove_file(repo.0.join("link")).unwrap();
+        std::os::unix::fs::symlink("target", repo.0.join("link")).unwrap();
+        repo.write("z", "z\n");
+        repo.stage_all();
+        repo.commit("Two").unwrap();
+        let expected = [
+            ("a\nb", "three"),
+            ("link", "target"),
+            ("z", "z"),
+            ("\u{fffd}", "one"),
+            ("\u{fffd}", "two"),
+        ];
+        assert_eq!(added(&repo), pairs(&expected));
+    }
+
+    /// Long lines took a minute to compare word by word.
+    #[test]
+    fn long_lines() {
+        let repo = Repo::new("log-long");
+        let text = |step: usize| {
+            let line = |ix: usize| {
+                let words = (0..900).map(|n| ((n * step + ix) % 997).to_string());
+                words.collect::<Vec<_>>().join(" ") + "\n"
+            };
+            (0..1000).map(line).collect::<String>()
+        };
+        for step in [1, 7] {
+            repo.write("a.md", &text(step));
+            repo.stage_all();
+            repo.commit("One").unwrap();
+        }
+        let start = std::time::Instant::now();
+        let details = details(&repo.0, &repo.status().head).unwrap();
+        assert_eq!(details.files[0].patch.lines.len(), 2000);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(10), "{took:?}");
     }
 }

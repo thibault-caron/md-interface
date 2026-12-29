@@ -15,7 +15,7 @@ One commit each, in this order, each fix with its test:
 1. What push and pull do that the user did not see: P1-P5, and M1. *(done; P5
    not run on Windows)*
 2. Discard and leaving: X1-X4, and L1. *(done)*
-3. The commit view: H1-H3.
+3. The commit view: H1-H3, and M3. *(done)*
 4. The small ones: M1-M5.
 5. Less code: L1-L2.
 
@@ -71,10 +71,12 @@ One commit each, in this order, each fix with its test:
   patch to its file by name, as bytes; no patch rather than a wrong one.
 - **H2** (R) important: a commit with 1,000 lines of ~3,800 characters each
   changed takes 43 s of one core (optimized), and closing it does not stop
-  it. Fix: a limit for the whole patch, and stop when the view is closed.
+  it. Fix: at most half a second of comparing for all the files, so no need
+  to stop it.
 - **H3**: the list is not read again after "Publish" (`origin/main` is
   missing), nor for a tag or a branch made elsewhere. Fix: `published` in
-  what it was read for, and read again after a push, pull or fetch.
+  what it was read for, and read again after a push, pull or fetch, and when
+  the tab is shown.
 
 ## Small ones
 

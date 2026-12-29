@@ -475,6 +475,9 @@ impl GitPanel {
                     Ok(said) => this.done = Some(said.into()),
                     Err(said) => this.failed = Some(said.into()),
                 }
+                // The branches of the remote moved.
+                this.history.read_for = None;
+                this.update_history(cx);
                 this.follow(cx);
                 cx.notify();
             })

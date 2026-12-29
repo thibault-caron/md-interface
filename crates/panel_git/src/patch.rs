@@ -1,6 +1,9 @@
 //! A file's changes, line by line, from what `git diff` prints.
 
-use std::ops::Range;
+use std::{
+    ops::Range,
+    time::{Duration, Instant},
+};
 
 use similar::{ChangeTag, TextDiff};
 
@@ -10,6 +13,9 @@ const MAX_LINES: usize = 50_000;
 const MAX_CHARS: usize = 5_000;
 /// Longer lines, in bytes, are not compared word by word.
 const MAX_COMPARED: usize = 4_000;
+/// Nor any line after this time, for all the files of a commit: long lines
+/// can take a minute.
+const COMPARING: Duration = Duration::from_millis(500);
 /// Lines with less in common than this are just another text.
 const ALIKE: f32 = 0.4;
 
@@ -61,12 +67,35 @@ impl Patch {
 
     /// Reads the output of `git diff` for one file.
     pub fn parse(output: &str) -> Self {
-        let last = Self::parse_files(output).pop();
+        // The same header twice: a file that became a link, or the other way.
+        let last = Self::split(output, |last, header| last == Some(header)).pop();
         last.unwrap_or_else(|| Self::note("No changed lines"))
     }
 
-    /// Reads the output of `git diff`: a patch by file, in its order.
-    pub fn parse_files(output: &str) -> Vec<Self> {
+    /// Reads the patches of several files. `parts`: how many each file has,
+    /// in order. `None` if they are not as many: better none than those of
+    /// another file.
+    pub fn parse_files(output: &str, parts: &[usize]) -> Option<Vec<Self>> {
+        let mut expected = parts.iter();
+        let (mut left, mut extra) = (0, false);
+        let patches = Self::split(output, |_, _| {
+            let same_file = left > 0;
+            if !same_file {
+                left = *expected.next().unwrap_or(&0);
+                extra |= left == 0;
+            }
+            left = left.saturating_sub(1);
+            same_file
+        });
+        (!extra && left == 0 && patches.len() == parts.len()).then_some(patches)
+    }
+
+    /// `same_file`: whether a header, after the last one, is of the same file.
+    fn split<'a>(
+        output: &'a str,
+        mut same_file: impl FnMut(Option<&'a str>, &'a str) -> bool,
+    ) -> Vec<Self> {
+        let mut to_compare = COMPARING;
         let mut patches = Vec::new();
         let mut patch = Self::default();
         let mut header = None;
@@ -76,13 +105,15 @@ impl Patch {
         let mut binary = false;
         for line in output.split_terminator('\n') {
             if old_left == 0 && new_left == 0 {
-                // The same one twice: a file that became a link, or the
-                // other way.
-                if line.starts_with("diff --git ") && header != Some(line) {
-                    if header.replace(line).is_some() {
-                        patches.push(std::mem::take(&mut patch).end(binary));
+                if line.starts_with("diff --git ") {
+                    let last = header.replace(line);
+                    if !same_file(last, line) {
+                        if last.is_some() {
+                            let patch = std::mem::take(&mut patch);
+                            patches.push(patch.end(binary, &mut to_compare));
+                        }
+                        binary = false;
                     }
-                    binary = false;
                     continue;
                 }
                 if let Some(hunk) = hunk(line) {
@@ -112,13 +143,13 @@ impl Patch {
             }
         }
         if header.is_some() || !patch.lines.is_empty() || binary {
-            patches.push(patch.end(binary));
+            patches.push(patch.end(binary, &mut to_compare));
         }
         patches
     }
 
-    fn end(mut self, binary: bool) -> Self {
-        self.compare_words();
+    fn end(mut self, binary: bool, to_compare: &mut Duration) -> Self {
+        self.compare_words(to_compare);
         self.finish(match binary {
             true => "Not a text file",
             false => "No changed lines",
@@ -163,7 +194,7 @@ impl Patch {
     }
 
     /// Lines removed, then as many added: each is the new text of the other.
-    fn compare_words(&mut self) {
+    fn compare_words(&mut self, left: &mut Duration) {
         let mut ix = 0;
         while ix < self.lines.len() {
             let run = |from: usize, tag| {
@@ -174,8 +205,13 @@ impl Patch {
             let added = run(ix + removed, Tag::Added);
             if removed == added {
                 for old in ix..ix + removed {
+                    if left.is_zero() {
+                        return;
+                    }
+                    let start = Instant::now();
                     let new = old + removed;
-                    let (a, b) = words(&self.lines[old].text, &self.lines[new].text);
+                    let (a, b) = words(&self.lines[old].text, &self.lines[new].text, *left);
+                    *left = left.saturating_sub(start.elapsed());
                     self.lines[old].words = a;
                     self.lines[new].words = b;
                 }
@@ -186,13 +222,13 @@ impl Patch {
 }
 
 /// The parts of each line that are not in the other; none if they have
-/// little in common.
-fn words(old: &str, new: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+/// little in common, or if it takes longer than `most`.
+fn words(old: &str, new: &str, most: Duration) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut found = (Vec::new(), Vec::new());
     if old.len().max(new.len()) > MAX_COMPARED {
         return found;
     }
-    let diff = TextDiff::from_words(old, new);
+    let diff = TextDiff::configure().timeout(most).diff_words(old, new);
     if diff.ratio() < ALIKE {
         return found;
     }

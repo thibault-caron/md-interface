@@ -28,7 +28,7 @@ pub(crate) struct History {
     all: bool,
     failed: Option<SharedString>,
     /// What it was read for: another commit, branch, push or fetch.
-    read_for: Option<(String, String, usize, usize)>,
+    pub read_for: Option<(String, String, usize, usize, bool)>,
     reading: Option<Task<()>>,
     selected: usize,
     scroll: UniformListScrollHandle,
@@ -62,6 +62,8 @@ impl GitPanel {
         cx: &mut Context<Self>,
     ) {
         self.history.shown = shown;
+        // The status does not tell of a tag or a branch made elsewhere.
+        self.history.read_for = None;
         self.update_history(cx);
         if let Some(focus) = self.keyboard_focus(cx) {
             window.focus(&focus, cx);
@@ -75,7 +77,8 @@ impl GitPanel {
             return;
         };
         let (head, branch) = (status.head.clone(), status.branch.clone());
-        let read_for = Some((head, branch, status.ahead, status.behind));
+        let (ahead, behind) = (status.ahead, status.behind);
+        let read_for = Some((head, branch, ahead, behind, status.published));
         if self.history.read_for != read_for {
             self.history.read_for = read_for;
             self.read_commits(true, cx);
@@ -152,6 +155,13 @@ impl GitPanel {
     pub fn commits(&self) -> Vec<String> {
         let commits = self.history.commits.iter();
         commits.map(|commit| commit.subject.clone()).collect()
+    }
+
+    /// The branches and tags on the last one, for the UI tests.
+    #[doc(hidden)]
+    pub fn last_refs(&self) -> Vec<String> {
+        let last = self.history.commits.first();
+        last.map(|commit| commit.refs.clone()).unwrap_or_default()
     }
 
     /// The commit shown, for the UI tests.
