@@ -141,32 +141,61 @@ changed on disk: *done* ([editor.md](editor.md)).
 **Sessions: one per folder, several windows** (decided 2026-12-25): *done*
 ([features.md](features.md#what-works)). A single instance too.
 
-Later: more ways to close a tab (only `Ctrl+W` today): a `×` button on
-each tab (a `•` dot while modified, `×` on hover), middle-click, a tab
-context menu (Close, Close Others, Close to the Right, Close Saved, Close
-All), and reopen the last closed tab (`Ctrl+Shift+T`); right-click
-context menus on the panels (file tree, git, terminal), the tab bar and
-the editor/preview (cut/copy/paste, markdown commands, ...);
-settings reload on save, multiple cursors,
-low-priority markdown extensions (`math`, `wikilinks`); help palette:
-list commands without a shortcut (a hand-written list, the step to a
-full command palette).
+## Left, for later
 
-Status bar, more items (estimates; keep the status bar its own entity so
-cursor moves don't redraw the whole workspace):
+Nothing here is promised; the order to start with is in
+[status.md](status.md#next-step). More detail in the steps above.
 
+**Everyday use**
+- Tabs: a `×` button on each (a `•` dot while modified, `×` on hover),
+  middle-click, a menu (Close, Close Others, Close to the Right, Close
+  Saved, Close All).
+- Reopen the last closed tab. `Ctrl+Shift+T` already opens a terminal when
+  the keyboard is there: one meaning per place, or another key.
+- Right-click menus: panels (file tree, git, terminal), tab bar, editor
+  (cut/copy/paste, markdown commands).
+- Settings reload on save.
+- Help palette: list commands without a shortcut (a hand-written list, the
+  step to a full command palette).
+
+**Status bar** (estimates; keep it its own entity, so cursor moves don't
+redraw the whole workspace)
 - Cursor `Ln:Col` in Source (~40 lines; updates on each cursor move).
 - Word and character count (~40 lines), computed in the outline's
   off-thread pass after typing stops, not on the UI thread.
 - Line ending (`LF`/`CRLF`) and `BOM` of the file (~20 lines; already
   known, kept when saving).
 
-Windows (builds via CI, not yet run by hand):
+**Writing**
+- Folding headings and code blocks in Source; multiple cursors.
+- Alerts (`> [!NOTE]`); `math`. No wikilinks (step 9).
+- Search and replace in Visual.
+- Lint: the options left and rumdl's own rules
+  ([commands-and-lint.md](commands-and-lint.md), "Not yet"), a language
+  server ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
+
+**Panels and features**
+- Outline: filter, keyboard, moving or promoting a whole section (step 5).
+- Git: stage some lines (step 7).
+- Images: URLs, reload on file change, `<img>`, JPEG XL, AVIF (step 3).
+- Templates: complete TOML front matter (step 9).
+- Speech: choose the microphone, our own reading speed, mark the sentence
+  read ([speech.md](speech.md)).
+
+**Big files**
+- Memory in Source and Visual, and the scrollbar in Source to measure again
+  ([performance.md](performance.md)).
+
+**Windows** (builds via CI, not yet run by hand)
 - Run the app on Windows and review: window, IME, dialogs, DPI scaling.
 - `main()` errors (e.g. a bad path argument) are invisible in Windows
   release builds (no console): show them in a message box.
-- Terminal panel (step 6): check which shell starts by default.
+- Terminal panel (step 6): check which shell starts by default. Speech: try it.
 - Packaging: app icon and version info in the `.exe` (`embed-resource`),
   then an installer or a zip.
+
+**Decided against** (2026-12-29): splitting `lint/src/rules.rs` (moves code,
+saves none), and generating the panels' `cfg` lines in `workspace.rs` (harder
+to read, for few lines).
 
 Current state and the immediate next step: [status.md](status.md).

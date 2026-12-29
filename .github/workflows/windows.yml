@@ -39,3 +39,7 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      # Those that need a panel are left out by their `cfg`.
+      - name: Test (no panels)
+        run: cargo test -p md-interface --no-default-features

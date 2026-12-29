@@ -34,6 +34,18 @@ panel, a setting, an action), styling and gotchas:
 - Judge **speed, memory and binary size only on a release build**. Its first
   build is slow because it fully optimizes GPUI; later builds are quick.
 
+### A release copy for daily use
+
+The `mdi` command is a copy, so that no build changes it and `cargo clean`
+does not remove it. To update it:
+
+```sh
+cargo build --release -F speech
+install -m755 target/release/mdi ~/.local/bin/mdi
+```
+
+While developing: `cargo run -F speech -- .`.
+
 **App icon, launcher:** see [desktop-integration.md](desktop-integration.md).
 
 ## Disk space (`target/`)
@@ -86,7 +98,7 @@ Before committing a change to `app/src/workspace.rs` or `app/src/keymap.rs`,
 check at least the default build and `--no-default-features`, since the
 `#[cfg(feature = ...)]` code lives there. A UI test that needs a panel says
 so with the same `cfg`: `cargo test -q -p md-interface --no-default-features`
-(add `-F` and one panel) must pass too; CI only checks that it compiles.
+(add `-F` and one panel) must pass too; CI tests it with no panels.
 
 `cargo build -p <crate>` compiles one crate alone, e.g. `-p mdi_core`.
 

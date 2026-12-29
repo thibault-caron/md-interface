@@ -14,31 +14,18 @@ _Last updated: 2026-12-29_
 
 ## Next step
 
-Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
-stage 3's per-block cache on hold, 4-5 not needed now). Images in the
-Visual done ([features.md](features.md#images-visual)); footnotes
-done: Visual, hover pop-up, `Ctrl+Alt+F`
-([features.md](features.md#footnotes-visual)); a few HTML tags
-([features.md](features.md#html-visual)).
+The roadmap's ten steps are done. Use the app for a while (release build,
+[development.md](development.md#a-release-copy-for-daily-use)), then choose in
+[what is left](roadmap.md#left-for-later). Suggested first:
 
-Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comments, the status bar count and
-`F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
-([roadmap.md](roadmap.md) step 5):
+1. Close tabs with the mouse (only `Ctrl+W` today).
+2. Word count, line and column in the status bar.
+3. Alerts (`> [!NOTE]`), if used in the notes.
+4. Right-click menus.
 
-1. To choose: rumdl's own rules and the options left
-   ([commands-and-lint.md](commands-and-lint.md), "Not yet"), or a
-   language server for other editors
-   ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
-
-Visual mode edits the text and shows the markup at the cursor
-([editor.md](editor.md)); its few limits: [features.md](features.md).
-Background load and save, and the check for files changed on disk, done
-([editor.md](editor.md)). Sessions, several windows, a single instance and
-file watching done; a terminal and a git panel (stage, commit, diffs, history, push/pull, discard) too.
-Templates done, but for completing TOML front matter. Speech done:
-read aloud, dictation in files and the terminal (feature `speech`)
-([speech.md](speech.md)). Outline fold all and current section,
-resizable docks, Visual colors, folder search and replace: done ([features.md](features.md)).
+Put off: rumdl's own rules, a language server for the lint. On hold: the
+core redesign's per-block cache and stages 4-5
+([core-redesign.md](core-redesign.md)).
 
 On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 (#5230) big files ([gpui-kit-upstream.md](gpui-kit-upstream.md)).
