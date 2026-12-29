@@ -61,13 +61,30 @@ impl Patch {
 
     /// Reads the output of `git diff` for one file.
     pub fn parse(output: &str) -> Self {
+        let last = Self::parse_files(output).pop();
+        last.unwrap_or_else(|| Self::note("No changed lines"))
+    }
+
+    /// Reads the output of `git diff`: a patch by file, in its order.
+    pub fn parse_files(output: &str) -> Vec<Self> {
+        let mut patches = Vec::new();
         let mut patch = Self::default();
+        let mut header = None;
         // The next line's numbers, and how many lines the hunk still has.
         let (mut old, mut new) = (0, 0);
         let (mut old_left, mut new_left) = (0, 0);
         let mut binary = false;
         for line in output.split_terminator('\n') {
             if old_left == 0 && new_left == 0 {
+                // The same one twice: a file that became a link, or the
+                // other way.
+                if line.starts_with("diff --git ") && header != Some(line) {
+                    if header.replace(line).is_some() {
+                        patches.push(std::mem::take(&mut patch).end(binary));
+                    }
+                    binary = false;
+                    continue;
+                }
                 if let Some(hunk) = hunk(line) {
                     ((old, old_left), (new, new_left)) = hunk;
                     if !patch.lines.is_empty() || new > 1 {
@@ -94,11 +111,27 @@ impl Patch {
                 (new, new_left) = (new + 1, new_left.saturating_sub(1));
             }
         }
-        patch.compare_words();
-        patch.finish(match binary {
+        if header.is_some() || !patch.lines.is_empty() || binary {
+            patches.push(patch.end(binary));
+        }
+        patches
+    }
+
+    fn end(mut self, binary: bool) -> Self {
+        self.compare_words();
+        self.finish(match binary {
             true => "Not a text file",
             false => "No changed lines",
         })
+    }
+
+    /// The line of the new text to go to, from 1.
+    pub fn first_change(&self) -> usize {
+        let mut lines = self.lines.iter();
+        // Where lines are only removed: the next one.
+        let changed = lines.position(|l| matches!(l.tag, Tag::Added | Tag::Removed));
+        let after = &self.lines[changed.unwrap_or(0)..];
+        after.iter().find_map(|line| line.new).unwrap_or(1)
     }
 
     fn finish(mut self, empty: &'static str) -> Self {

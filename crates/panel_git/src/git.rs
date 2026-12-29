@@ -60,6 +60,8 @@ impl Change {
 pub struct Status {
     /// The repository's top folder.
     pub top: PathBuf,
+    /// The last commit; empty before the first one.
+    pub head: String,
     /// The branch, or the commit when on none.
     pub branch: String,
     /// Commits to push and to pull, as of the last fetch.
@@ -112,7 +114,7 @@ fn literal(command: &mut Command) {
 }
 
 /// Runs it with `input`, and returns what it printed.
-fn run(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn run(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
     run_for(command, input, None)
 }
 
@@ -199,7 +201,7 @@ impl Printed {
 /// `git` only to read, again and again: never holds the lock another git may
 /// need, nor runs the programs a repository may name: its monitor, or those
 /// to connect with for the parts of it not downloaded.
-fn reading(folder: &Path, args: &[&str]) -> Command {
+pub(crate) fn reading(folder: &Path, args: &[&str]) -> Command {
     let mut command = git(folder);
     command.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
     command.args(args).env("LC_ALL", "C");
@@ -349,7 +351,7 @@ fn count_lines(status: &mut Status, settings: &Settings) {
 
 /// Reads `git diff --numstat -z`: lines added and removed, by file. Not
 /// those that are no text.
-fn parse_counts(output: &[u8]) -> HashMap<Vec<u8>, (usize, usize)> {
+pub(crate) fn parse_counts(output: &[u8]) -> HashMap<Vec<u8>, (usize, usize)> {
     let mut counts = HashMap::new();
     let mut records = output.split(|&b| b == 0);
     while let Some(record) = records.next() {
@@ -428,12 +430,12 @@ fn is_known(top: &Path, change: &Change) -> Result<bool, String> {
 }
 
 #[cfg(unix)]
-fn name_arg(name: &[u8]) -> &OsStr {
+pub(crate) fn name_arg(name: &[u8]) -> &OsStr {
     std::os::unix::ffi::OsStrExt::from_bytes(name)
 }
 
 #[cfg(not(unix))]
-fn name_arg(name: &[u8]) -> String {
+pub(crate) fn name_arg(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
 
@@ -498,6 +500,9 @@ fn parse(output: &[u8]) -> Status {
         let short = commit.get(..8).unwrap_or(&commit);
         status.branch = format!("detached at {short}");
     }
+    if commit != "(initial)" {
+        status.head = commit;
+    }
     // Files not known to git come last: put them among the others.
     for list in [&mut status.staged, &mut status.unstaged] {
         list.sort_by(|a, b| a.path.cmp(&b.path));
@@ -517,7 +522,7 @@ fn header(line: &str, status: &mut Status, commit: &mut String) {
     }
 }
 
-fn kind(letter: u8) -> Option<Kind> {
+pub(crate) fn kind(letter: u8) -> Option<Kind> {
     Some(match letter {
         b'.' => return None,
         b'A' | b'C' => Kind::Added,
@@ -614,16 +619,16 @@ pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{Error, Kind, Status, commit, diff, git, parse, run, stage, status};
 
     /// A repository in a temp folder, removed on drop.
-    struct Repo(PathBuf);
+    pub(crate) struct Repo(pub PathBuf);
 
     impl Repo {
-        fn new(name: &str) -> Self {
+        pub fn new(name: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("mdi-git-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let repo = Self(shared::path::canonical(&dir));
@@ -640,13 +645,13 @@ mod tests {
             repo
         }
 
-        fn git(&self, args: &[&str]) -> String {
+        pub fn git(&self, args: &[&str]) -> String {
             let mut command = git(&self.0);
             command.args(args);
             String::from_utf8(run(command, b"").unwrap()).unwrap()
         }
 
-        fn write(&self, name: &str, text: &str) {
+        pub fn write(&self, name: &str, text: &str) {
             let path = self.0.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
@@ -666,11 +671,11 @@ mod tests {
         }
 
         /// As the panel does, just after it read the status.
-        fn commit(&self, message: &str) -> Result<(), String> {
+        pub fn commit(&self, message: &str) -> Result<(), String> {
             commit(&self.status(), message)
         }
 
-        fn stage_all(&self) {
+        pub fn stage_all(&self) {
             stage(&self.0, &self.status().unstaged, true).unwrap();
         }
     }

@@ -1,13 +1,16 @@
 //! Git panel: the branch, the files changed (staged or not, a tick to go
 //! from one to the other), a message and a commit. A click on a file shows
-//! its changes in the main area.
+//! its changes in the main area. Another tab lists the commits.
 //!
 //! While it is shown and the window is used, the status is read again every
 //! few seconds: the changes come from anywhere in the folder (an agent in
 //! the terminal, another program), and watching every folder costs more.
 
+mod commit_view;
 mod diff_view;
 mod git;
+mod history;
+mod log;
 mod patch;
 mod tree;
 
@@ -21,7 +24,7 @@ use std::{
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Theme,
     button::{Button, ButtonVariants as _},
     input::{InputEvent, Textarea, TextareaState},
 };
@@ -30,9 +33,12 @@ use gpui_kit::*;
 use mdi_core::{Choice, Panel, UiState, actions::ToggleGitPanel};
 
 use git::{Change, Error, Kind, Status};
+use history::History;
 use tree::Node;
 
+pub use commit_view::CommitView;
 pub use diff_view::{Close, DIFF_CONTEXT, DiffView, PageDown, PageUp, ScrollDown, ScrollUp};
+pub use history::{HISTORY_CONTEXT, OpenSelected, SelectNext, SelectPrev};
 
 pub const PANEL_ID: &str = "git";
 /// Set around the panel; its keys use `GitPanel > Input` so they beat the
@@ -87,6 +93,9 @@ impl Ticked {
 /// Emitted to show a file's changes in the main area.
 pub struct OpenDiff(pub Entity<DiffView>);
 
+/// Emitted to show a commit there.
+pub struct OpenCommit(pub Entity<CommitView>);
+
 /// Calls `read` off the UI thread and gives `show` the result, now and then
 /// every few seconds, until dropped.
 fn read_again_and_again<V: 'static, T: Send + 'static>(
@@ -110,6 +119,18 @@ fn read_again_and_again<V: 'static, T: Send + 'static>(
             cx.background_executor().timer(rest).await;
         }
     })
+}
+
+/// What stands for a kind of change, and its color.
+fn kind_letter(kind: Kind, theme: &Theme) -> (&'static str, Hsla) {
+    match kind {
+        Kind::Modified => ("M", theme.warning),
+        Kind::Added => ("A", theme.success),
+        Kind::Deleted => ("D", theme.danger),
+        Kind::Renamed => ("R", theme.warning),
+        Kind::New => ("?", theme.success),
+        Kind::Conflict => ("!", theme.danger),
+    }
 }
 
 /// `+3 −1`, in their colors.
@@ -140,6 +161,7 @@ pub struct GitPanel {
     /// The last diff opened: its file is highlighted while it is shown.
     diff: WeakEntity<DiffView>,
     message: Entity<TextareaState>,
+    history: History,
     /// Staging or committing.
     busy: bool,
     /// Why the last one failed.
@@ -151,6 +173,8 @@ pub struct GitPanel {
 }
 
 impl EventEmitter<OpenDiff> for GitPanel {}
+
+impl EventEmitter<OpenCommit> for GitPanel {}
 
 impl GitPanel {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -181,6 +205,7 @@ impl GitPanel {
             closed: HashSet::new(),
             diff: WeakEntity::new_invalid(),
             message,
+            history: History::new(cx),
             busy: false,
             failed: None,
             shown: false,
@@ -214,6 +239,7 @@ impl GitPanel {
             return;
         }
         self.status = status;
+        self.update_history(cx);
         self.list_rows(cx);
     }
 
@@ -458,14 +484,7 @@ impl GitPanel {
                         node: Node::File { ix, depth },
                     } => {
                         let change = self.list(staged).get(ix)?;
-                        let (letter, color) = match change.kind {
-                            Kind::Modified => ("M", theme.warning),
-                            Kind::Added => ("A", theme.success),
-                            Kind::Deleted => ("D", theme.danger),
-                            Kind::Renamed => ("R", theme.warning),
-                            Kind::New => ("?", theme.success),
-                            Kind::Conflict => ("!", theme.danger),
-                        };
+                        let (letter, color) = kind_letter(change.kind, theme);
                         let path = change.path.clone();
                         let folder = path.strip_suffix(change.name()).filter(|_| self.as_list);
                         let folder = folder.unwrap_or_default().trim_end_matches('/').to_string();
@@ -517,6 +536,39 @@ impl GitPanel {
         text
     }
 
+    /// The two tabs, then the branch.
+    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tab = |label: &'static str, history: bool| {
+            Button::new(label)
+                .debug_selector(move || label.into())
+                .ghost()
+                .xsmall()
+                .label(label)
+                .selected(self.history.shown == history)
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.show_history(history, window, cx)),
+                )
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .p_2()
+            .child(tab("Changes", false))
+            .child(tab("History", true))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl_1()
+                    .truncate()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(self.branch()),
+            )
+    }
+
     fn commit_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let label = match (self.busy, self.list(true).len()) {
             (true, _) => "Working…".to_string(),
@@ -551,7 +603,7 @@ impl Panel for GitPanel {
     }
     /// The button for a tree or a list.
     fn header(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.status()?;
+        self.status().filter(|_| !self.history.shown)?;
         let button = Button::new("git-tree")
             .ghost()
             .xsmall()
@@ -562,7 +614,10 @@ impl Panel for GitPanel {
         Some(button.into_any_element())
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
-        Some(self.message.read(cx).focus_handle(cx))
+        Some(match self.history.shown {
+            true => self.history.focus.clone(),
+            false => self.message.read(cx).focus_handle(cx),
+        })
     }
 }
 
@@ -576,7 +631,7 @@ impl Render for GitPanel {
             Some(Err(Error::NotARepository)) => {
                 // In place of the field, which may have the keyboard: with
                 // nothing there to have it, no key would work.
-                let focus = self.message.read(cx).focus_handle(cx);
+                let focus = self.keyboard_focus(cx).unwrap_or_else(|| cx.focus_handle());
                 return shared::ui::placeholder("Not a git repository", cx)
                     .key_context(KEY_CONTEXT)
                     .track_focus(&focus)
@@ -586,8 +641,19 @@ impl Render for GitPanel {
             Some(Err(Error::Failed(said))) => Some(said.clone().into()),
             _ => self.failed.clone(),
         };
-        let theme = cx.theme();
-        let (muted, danger) = (theme.muted_foreground, theme.danger);
+        let tabs = self.render_tabs(cx);
+        if self.history.shown {
+            return div()
+                .key_context(KEY_CONTEXT)
+                .on_action(hide)
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(tabs)
+                .child(self.render_history(cx))
+                .into_any_element();
+        }
+        let danger = cx.theme().danger;
         let clean = self.rows.is_empty() && self.status().is_some();
         div()
             .id("git-panel")
@@ -597,19 +663,14 @@ impl Render for GitPanel {
             .size_full()
             .flex()
             .flex_col()
+            .child(tabs)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .p_2()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(self.branch()),
-                    )
+                    .px_2()
+                    .pb_2()
                     .child(Textarea::new(&self.message))
                     .child(
                         div()

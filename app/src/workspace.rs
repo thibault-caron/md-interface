@@ -137,12 +137,16 @@ impl Workspace {
                 &git,
                 window,
                 |this, _, panel_git::OpenDiff(diff): &panel_git::OpenDiff, window, cx| {
-                    // Until the diff is closed.
-                    cx.subscribe_in(diff, window, Self::on_open).detach();
-                    let (title, focus) = (diff.read(cx).title(), diff.focus_handle(cx));
-                    let view = diff.clone().into();
-                    this.main
-                        .update(cx, |m, cx| m.show_guest(title, view, focus, window, cx));
+                    let title = diff.read(cx).title();
+                    this.show_guest(diff, title, window, cx)
+                },
+            ));
+            subscriptions.push(cx.subscribe_in(
+                &git,
+                window,
+                |this, _, panel_git::OpenCommit(commit): &panel_git::OpenCommit, window, cx| {
+                    let title = commit.read(cx).title();
+                    this.show_guest(commit, title, window, cx)
                 },
             ));
             // It follows the changes only while shown.
@@ -265,6 +269,22 @@ impl Workspace {
     ) {
         self.main
             .update(cx, |main, cx| main.open_match(event.clone(), window, cx));
+    }
+
+    /// Shows a view of the git panel in the main area.
+    #[cfg(feature = "git")]
+    fn show_guest<V: Render + Focusable + EventEmitter<OpenMatch>>(
+        &mut self,
+        view: &Entity<V>,
+        title: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Until it is closed.
+        cx.subscribe_in(view, window, Self::on_open).detach();
+        let (view, focus) = (view.clone().into(), view.focus_handle(cx));
+        self.main
+            .update(cx, |m, cx| m.show_guest(title, view, focus, window, cx));
     }
 
     #[allow(dead_code)] // Unused without the outline panel.

@@ -498,6 +498,15 @@ field):
   use them all, as in a terminal.
 - A repository inside this one (a submodule) is listed when its commit
   changed, not for the files changed in it.
+- **History** (the tab next to "Changes"): the commits of the current
+  branch, the last one first, with their branches and tags, author and age.
+  More are read as you scroll, and new ones show by themselves. A click, or
+  `Up`/`Down` then `Enter`, shows one in the main area as a diff is: its
+  message, author, date and id (a click copies it), then each file it
+  changed with its lines. `Escape` or `Ctrl+W` closes it. "Open file" and a
+  double click on a line open the file as it is now. A merge shows what it
+  brought to the branch. Over 50,000 lines changed, the biggest files are
+  only named.
 - Files are taken as they are on disk: save first. With a diff shown,
   `Ctrl+S` saves the tab under it.
 - Read again every 2 seconds while the panel is shown and the window used

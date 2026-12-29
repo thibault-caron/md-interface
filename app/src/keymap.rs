@@ -28,7 +28,10 @@ const SEARCH: &str = panel_search::INPUT_CONTEXT;
 /// The git panel's message field.
 #[cfg(feature = "git")]
 const GIT: &str = panel_git::INPUT_CONTEXT;
-/// A file's changes, in the main area.
+/// Its list of commits.
+#[cfg(feature = "git")]
+const HISTORY: &str = panel_git::HISTORY_CONTEXT;
+/// A file's changes or a commit, in the main area.
 #[cfg(feature = "git")]
 const DIFF: &str = panel_git::DIFF_CONTEXT;
 
@@ -150,6 +153,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", panel_git::Dismiss, Some(GIT)),
         // Without a repository, there is no field.
         KeyBinding::new("escape", panel_git::Dismiss, Some(panel_git::KEY_CONTEXT)),
+        KeyBinding::new("up", panel_git::SelectPrev, Some(HISTORY)),
+        KeyBinding::new("down", panel_git::SelectNext, Some(HISTORY)),
+        KeyBinding::new("enter", panel_git::OpenSelected, Some(HISTORY)),
         KeyBinding::new("escape", panel_git::Close, Some(DIFF)),
         KeyBinding::new("up", panel_git::ScrollUp, Some(DIFF)),
         KeyBinding::new("down", panel_git::ScrollDown, Some(DIFF)),

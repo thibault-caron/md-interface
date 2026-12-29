@@ -121,79 +121,18 @@ impl DiffView {
     }
 
     fn first_change(&self) -> usize {
-        let Some(Ok(patch)) = &self.patch else {
-            return 1;
-        };
-        let mut lines = patch.lines.iter();
-        // Where lines are only removed: the next one.
-        let changed = lines.position(|l| matches!(l.tag, Tag::Added | Tag::Removed));
-        let after = &patch.lines[changed.unwrap_or(0)..];
-        after.iter().find_map(|line| line.new).unwrap_or(1)
-    }
-
-    fn scroll(&mut self, by: impl Fn(Pixels) -> Pixels, cx: &mut Context<Self>) {
-        let height = self.list.viewport_bounds().size.height;
-        self.list.scroll_by(by(height));
-        cx.notify();
+        match &self.patch {
+            Some(Ok(patch)) => patch.first_change(),
+            _ => 1,
+        }
     }
 
     fn render_line(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(line) = self.line(ix) else {
             return div().into_any_element();
         };
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        if line.tag == Tag::Gap {
-            return div()
-                .w_full()
-                .px_3()
-                .bg(theme.muted)
-                .text_color(muted)
-                .child("⋯")
-                .into_any_element();
-        }
-        let color = match line.tag {
-            Tag::Added => Some(theme.success),
-            Tag::Removed => Some(theme.danger),
-            _ => None,
-        };
-        let number = |number: Option<usize>| {
-            div()
-                .flex_shrink_0()
-                .w(theme.mono_font_size * 3.2)
-                .text_right()
-                .text_color(muted)
-                .child(number.map(|n| n.to_string()).unwrap_or_default())
-        };
-        let highlight = HighlightStyle {
-            background_color: color.map(|color| color.opacity(0.3)),
-            ..Default::default()
-        };
-        let marks = line.words.iter().map(|range| (range.clone(), highlight));
-        // An empty text would have no height.
-        let text = match line.text.is_empty() {
-            true => " ".to_string(),
-            false => line.text.clone(),
-        };
-        let text = StyledText::new(text).with_highlights(marks.collect::<Vec<_>>());
         let at = line.new;
-        div()
-            .id(ix)
-            .flex()
-            .w_full()
-            .items_start()
-            .gap_2()
-            .pr_3()
-            .when_some(color, |d, color| d.bg(color.opacity(0.12)))
-            .child(number(line.old))
-            .child(number(line.new))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(color.unwrap_or(muted))
-                    .child(sign(line.tag)),
-            )
-            .child(div().flex_1().min_w_0().child(text))
+        line_row(ix, line, cx)
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 if let Some(at) = at.filter(|_| event.click_count() == 2) {
                     this.open(at, cx);
@@ -207,7 +146,85 @@ impl DiffView {
     }
 }
 
-fn sign(tag: Tag) -> &'static str {
+/// A line of a patch.
+pub(crate) fn line_row(ix: usize, line: &Line, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let row = div()
+        .id(ix)
+        .w_full()
+        .font_family(theme.mono_font_family.clone())
+        .text_size(theme.mono_font_size);
+    if line.tag == Tag::Gap {
+        return row.px_3().bg(theme.muted).text_color(muted).child("⋯");
+    }
+    let color = match line.tag {
+        Tag::Added => Some(theme.success),
+        Tag::Removed => Some(theme.danger),
+        _ => None,
+    };
+    let number = |number: Option<usize>| {
+        div()
+            .flex_shrink_0()
+            .w(theme.mono_font_size * 3.2)
+            .text_right()
+            .text_color(muted)
+            .child(number.map(|n| n.to_string()).unwrap_or_default())
+    };
+    let highlight = HighlightStyle {
+        background_color: color.map(|color| color.opacity(0.3)),
+        ..Default::default()
+    };
+    let marks = line.words.iter().map(|range| (range.clone(), highlight));
+    // An empty text would have no height.
+    let text = match line.text.is_empty() {
+        true => " ".to_string(),
+        false => line.text.clone(),
+    };
+    let text = StyledText::new(text).with_highlights(marks.collect::<Vec<_>>());
+    row.flex()
+        .items_start()
+        .gap_2()
+        .pr_3()
+        .when_some(color, |d, color| d.bg(color.opacity(0.12)))
+        .child(number(line.old))
+        .child(number(line.new))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_color(color.unwrap_or(muted))
+                .child(sign(line.tag)),
+        )
+        .child(div().flex_1().min_w_0().child(text))
+}
+
+/// A view of the main area made of one list: its keys scroll it, or close it.
+pub(crate) fn page<V: 'static>(
+    id: &'static str,
+    focus: &FocusHandle,
+    list: fn(&V) -> &ListState,
+    cx: &mut Context<V>,
+) -> Stateful<Div> {
+    let scroll = move |this: &V, by: fn(Pixels) -> Pixels, cx: &mut Context<V>| {
+        let list = list(this);
+        list.scroll_by(by(list.viewport_bounds().size.height));
+        cx.notify();
+    };
+    div()
+        .id(id)
+        .key_context(DIFF_CONTEXT)
+        .track_focus(focus)
+        .on_action(cx.listener(move |this, _: &ScrollUp, _, cx| scroll(this, |_| px(-40.), cx)))
+        .on_action(cx.listener(move |this, _: &ScrollDown, _, cx| scroll(this, |_| px(40.), cx)))
+        .on_action(cx.listener(move |this, _: &PageUp, _, cx| scroll(this, |h| h * -0.9, cx)))
+        .on_action(cx.listener(move |this, _: &PageDown, _, cx| scroll(this, |h| h * 0.9, cx)))
+        .on_action(|_: &Close, window, cx| window.dispatch_action(Box::new(CloseTab), cx))
+        .size_full()
+        .flex()
+        .flex_col()
+}
+
+pub(crate) fn sign(tag: Tag) -> &'static str {
     match tag {
         Tag::Added => "+",
         Tag::Removed => "-",
@@ -219,7 +236,6 @@ impl Render for DiffView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (muted, border) = (theme.muted_foreground, theme.border);
-        let (font, size) = (theme.mono_font_family.clone(), theme.mono_font_size);
         let patch = self.patch.as_ref();
         let (lines, note) = match patch {
             None => (None, None),
@@ -260,26 +276,13 @@ impl Render for DiffView {
                         })),
                 )
             });
-        div()
-            .id("git-diff")
-            .key_context(DIFF_CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &ScrollUp, _, cx| this.scroll(|_| px(-40.), cx)))
-            .on_action(cx.listener(|this, _: &ScrollDown, _, cx| this.scroll(|_| px(40.), cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.scroll(|h| h * -0.9, cx)))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.scroll(|h| h * 0.9, cx)))
-            .on_action(|_: &Close, window, cx| window.dispatch_action(Box::new(CloseTab), cx))
-            .size_full()
-            .flex()
-            .flex_col()
+        page("git-diff", &self.focus, |this: &Self| &this.list, cx)
             .child(header)
             .child(match empty {
                 true => shared::ui::placeholder(note.unwrap_or_default(), cx).into_any_element(),
                 false => div()
                     .flex_1()
                     .min_h_0()
-                    .font_family(font)
-                    .text_size(size)
                     .child(
                         list(
                             self.list.clone(),

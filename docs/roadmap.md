@@ -107,7 +107,7 @@
    `Shift+Enter`, links, asking before a running program is ended.
    If missed: two panels stacked on the right (the terminal hides the outline),
    "Move terminal" in a right-click menu.
-7. **Git panel:** status, stage/unstage, commit, tree, diff of a file
+7. **Git panel:** status, stage/unstage, commit, tree, diff of a file, history
    *(done, with the `git` program)*. Then: discard, stage some lines, push/pull, branches.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)

@@ -298,3 +298,109 @@ fn a_merge_without_changes(cx: &mut TestAppContext) {
     keys(window, cx, "ctrl-enter");
     assert_eq!(parents(), 2);
 }
+
+/// The History tab: the commits, one shown in the main area, the keyboard.
+#[gpui_kit::test]
+fn history(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-2 ctrl-end ctrl-shift-g");
+    let ws = workspace(window, cx);
+    let commits = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.git.read(cx).commits());
+    let shown = |cx: &mut TestAppContext| {
+        ws.read_with(cx, |ws, cx| {
+            let guest = ws.main.read(cx).guest_title();
+            guest.and_then(|_| ws.git.read(cx).commit_shown(cx))
+        })
+    };
+    click(window, cx, "History");
+    assert!(commits(cx).is_empty(), "none yet");
+
+    // Made while it is shown, as from the terminal.
+    git(folder, &["add", "a.md"]);
+    git(folder, &["commit", "--quiet", "-m", "First\n\nWhy."]);
+    std::fs::write(folder.join("b.md"), "b\n").unwrap();
+    std::fs::write(&file.0, "# B\n").unwrap();
+    git(folder, &["add", "a.md", "b.md"]);
+    git(folder, &["commit", "--quiet", "-m", "Second"]);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    assert_eq!(commits(cx), ["Second", "First"]);
+
+    click(window, cx, "commit-0");
+    let second = "Second\n\n== a.md\n-# A\n+# B\n== b.md\n+b\n";
+    assert_eq!(shown(cx).as_deref(), Some(second));
+    // `Escape` goes back to the file; the tab stays for the next time.
+    keys(window, cx, "pagedown escape");
+    assert_eq!(shown(cx), None);
+    keys(window, cx, "ctrl-shift-g down enter");
+    let first = "First\nWhy.\n== a.md\n+# A\n";
+    assert_eq!(shown(cx).as_deref(), Some(first));
+    keys(window, cx, "ctrl-w");
+
+    // Hidden with its key or `Escape`: the file has the keyboard.
+    for close in ["ctrl-shift-g", "escape"] {
+        keys(window, cx, "ctrl-shift-g");
+        keys(window, cx, close);
+        cx.simulate_input(window.into(), close);
+        assert!(active_text(window, cx).unwrap().ends_with(close));
+    }
+
+    // The message begun is still there in the other tab.
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "Changes");
+    cx.simulate_input(window.into(), "Mess");
+    click(window, cx, "History");
+    click(window, cx, "Changes");
+    cx.simulate_input(window.into(), "age");
+    let message = ws.read_with(cx, |ws, cx| ws.git.read(cx).message(cx));
+    assert_eq!(message, "Message");
+
+    // The repository goes away: the keys still work.
+    click(window, cx, "History");
+    std::fs::remove_dir_all(folder.join(".git")).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    keys(window, cx, "escape");
+    cx.simulate_input(window.into(), "typed");
+    assert!(active_text(window, cx).unwrap().ends_with("typed"));
+}
+
+/// More commits are read as the list is scrolled.
+#[gpui_kit::test]
+fn a_long_history(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    let mut import = String::new();
+    for n in 1..=450 {
+        import += &format!(
+            "commit refs/heads/long\ncommitter T <t@example.com> {} +0000\ndata <<E\nc{n}\nE\n",
+            1_700_000_000 + n
+        );
+    }
+    let path = folder.join(".git/import");
+    std::fs::write(&path, import).unwrap();
+    let mut command = std::process::Command::new("git");
+    command.current_dir(folder).args(["fast-import", "--quiet"]);
+    command.stdin(std::fs::File::open(path).unwrap());
+    assert!(command.status().unwrap().success());
+    git(folder, &["checkout", "--quiet", "long"]);
+
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "History");
+    let ws = workspace(window, cx);
+    let commits = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.git.read(cx).commits());
+    assert_eq!(commits(cx).len(), 200);
+    for _ in 0..449 {
+        cx.simulate_keystrokes(window.into(), "down");
+    }
+    draw(window, cx);
+    for _ in 0..449 {
+        cx.simulate_keystrokes(window.into(), "down");
+    }
+    draw(window, cx);
+    let all = commits(cx);
+    assert_eq!((all.len(), &*all[0], &*all[449]), (450, "c450", "c1"));
+}
