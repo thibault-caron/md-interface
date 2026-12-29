@@ -255,7 +255,7 @@ impl Workspace {
         Self {
             focus,
             #[cfg(feature = "speech")]
-            speech: cx.new(|_| crate::speech::Speech::new(main.clone())),
+            speech: cx.new(|cx| crate::speech::Speech::new(main.clone(), cx)),
             main,
             left,
             right,

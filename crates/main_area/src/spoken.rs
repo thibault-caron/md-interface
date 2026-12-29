@@ -18,6 +18,8 @@ pub struct Places {
     editor: EntityId,
     /// Each text's; they follow the edits.
     starts: Vec<usize>,
+    /// The last text read while its tab was the one shown.
+    seen: Option<usize>,
 }
 
 impl MainArea {
@@ -34,7 +36,7 @@ impl MainArea {
         let editor = tab.document.editor.read(cx);
         let view = self.shown_view().map(|view| {
             let view = view.read(cx);
-            (view.selected_blocks(), view.current_offset().unwrap_or(0))
+            (view.spoken_selection(), view.current_offset().unwrap_or(0))
         });
         let all = |from| {
             tab.parse.read(|p| {
@@ -61,7 +63,11 @@ impl MainArea {
         Some(Spoken {
             texts,
             first: starts.partition_point(|&at| at < from),
-            places: Places { editor, starts },
+            places: Places {
+                editor,
+                starts,
+                seen: None,
+            },
             language: tab.parse.read(|p| p.language()),
         })
     }
@@ -74,6 +80,12 @@ impl MainArea {
         }
     }
 
+    /// Whether something is read, and its tab still open.
+    pub fn is_reading(&self) -> bool {
+        let places = self.reading.as_ref();
+        places.is_some_and(|p| self.tab_with(p.editor).is_some())
+    }
+
     /// The reading comes to text `text`: marks its block, and scrolls to it
     /// if the user was following, or `asked` for it.
     pub fn reads(&mut self, text: usize, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -84,12 +96,17 @@ impl MainArea {
             return;
         };
         if ix == self.active && self.guest.is_none() {
+            let seen = places.seen.filter(|_| !asked);
+            let before = seen.map(|text| places.starts[text]);
+            if let Some(places) = &mut self.reading {
+                places.seen = Some(text);
+            }
             match self.tabs[ix].mode {
                 ViewMode::Visual => {
                     let view = self.tab_view(ix, window, cx);
-                    view.update(cx, |view, cx| view.follow_spoken(at, asked, cx));
+                    view.update(cx, |view, cx| view.follow_spoken(before, at, cx));
                 }
-                ViewMode::Source => self.follow_in_source(ix, at, asked, cx),
+                ViewMode::Source => self.follow_in_source(ix, before, at, cx),
             }
         }
         self.show_spoken(ix, Some(at), cx);
@@ -104,25 +121,39 @@ impl MainArea {
     }
 
     /// As [`MarkdownView::follow_spoken`].
-    fn follow_in_source(&self, ix: usize, at: usize, asked: bool, cx: &mut Context<Self>) {
+    fn follow_in_source(
+        &self,
+        ix: usize,
+        before: Option<usize>,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) {
         let tab = &self.tabs[ix];
         let range = |at| tab.parse.read(|p| Some(p.block_at(at)?.range));
-        let (before, now) = (tab.spoken.get().and_then(range), range(at));
+        let (before, now) = (before.and_then(range), range(at));
         tab.document.editor.update(cx, |state, cx| {
-            let Some((now, screen)) = now.zip(state.visible_row_range()) else {
+            let Some((now, height)) = now.zip(state.line_height()) else {
                 return;
             };
+            // In rows on screen: a long line takes several.
+            let height = f64::from(height.as_f32());
+            let top = -state.scroll_y_f64() / height;
+            let bottom = top + f64::from(state.input_bounds().size.height.as_f32()) / height;
+            let line = |at| state.text().offset_to_point(at).row;
             let rows = |block: Range<usize>| {
-                let row = |at| state.text().offset_to_point(at).row;
+                let map = state.display_map();
+                let start = map.buffer_line_to_display_row(line(block.start));
                 // Its end may be the start of the next line.
-                row(block.start)..row(block.end.max(block.start + 1) - 1) + 1
+                let last = line(block.end.max(block.start + 1) - 1);
+                let end = map.buffer_line_to_display_row_range(last);
+                (start as f64, end.map_or(start + 1, |rows| rows.end) as f64)
             };
             let left = before.map(rows);
-            let left =
-                !asked && left.is_some_and(|r| r.end <= screen.start || r.start >= screen.end);
-            let now = rows(now);
-            if !left && (now.start < screen.start || now.end > screen.end) {
-                place::scroll_to_row(state, now.start, cx);
+            let left = left.is_some_and(|(start, end)| end <= top || start >= bottom);
+            let (start, end) = rows(now.clone());
+            // `scroll_to_row` goes a little further than the row.
+            if !left && (start + 0.1 < top || end > bottom + 0.1) {
+                place::scroll_to_row(state, line(now.start), cx);
             }
         });
     }

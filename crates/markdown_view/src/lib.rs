@@ -412,8 +412,8 @@ impl MarkdownView {
 
     /// The same as the reading goes on to `offset`: scrolls there if the
     /// block is not all on screen, unless the user has scrolled away from
-    /// the one before and has not `asked` for this one.
-    pub fn follow_spoken(&mut self, offset: usize, asked: bool, cx: &mut Context<Self>) {
+    /// the one at `before`.
+    pub fn follow_spoken(&mut self, before: Option<usize>, offset: usize, cx: &mut Context<Self>) {
         self.catch_up();
         let block = |offset| self.doc.read(|p| p.block_ix_at(offset));
         let screen = self.list.viewport_bounds();
@@ -422,9 +422,8 @@ impl MarkdownView {
             let row = shown.then(|| self.folds.row_of(ix))?;
             self.list.bounds_for_item(row)
         };
-        let (before, now) = (self.spoken.map(block), block(offset));
-        let left =
-            !asked && before.is_some_and(|ix| !bounds(ix).is_some_and(|b| b.intersects(&screen)));
+        let (before, now) = (before.map(block), block(offset));
+        let left = before.is_some_and(|ix| !bounds(ix).is_some_and(|b| b.intersects(&screen)));
         let all_shown =
             bounds(now).is_some_and(|b| b.top() >= screen.top() && b.bottom() <= screen.bottom());
         if !left && !all_shown {
@@ -551,19 +550,11 @@ impl MarkdownView {
         Some(self.parsed().text_between(a, b, shown))
     }
 
-    /// The selection as plain text, block by block, with where each starts.
-    pub fn selected_blocks(&self) -> Option<Vec<(usize, String)>> {
+    /// What to say of the selection ([`Parsed::spoken`]).
+    pub fn spoken_selection(&self) -> Option<Vec<(usize, String)>> {
         let (a, b) = self.ordered_selection()?;
-        let parsed = self.parsed();
-        let blocks = (a.block..=b.block).filter(|&ix| self.folds.is_shown(ix));
-        let part = |ix| {
-            let start = a.max(TextPos::new(ix, 0, 0));
-            let end = b.min(TextPos::new(ix, usize::MAX, usize::MAX));
-            let text = parsed.text_between(start, end, |_| true);
-            let at = parsed.block(ix)?.range.start;
-            (!text.trim().is_empty()).then_some((at, text))
-        };
-        Some(blocks.filter_map(part).collect())
+        let shown = |ix| self.folds.is_shown(ix);
+        Some(self.parsed().spoken_between(a, b, shown))
     }
 
     /// What copying the selection gives: in Visual mode, its markdown.

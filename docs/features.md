@@ -416,7 +416,8 @@ screen when locked. Again: pauses, goes on. `Ctrl+Alt+Shift+R` stops;
 before where it started, but for a selection). All
 are buttons in the status bar while it reads. The block read is marked, and
 kept on screen until you scroll away from it; scroll back to it to be
-followed again. Code blocks, front matter,
+followed again. A closed section opens when the reading comes to it. Closing
+the tab ends the reading. Code blocks, front matter,
 HTML, images and footnote numbers are not said.
 
 The voice is a program of the machine, nothing is sent out: the one of

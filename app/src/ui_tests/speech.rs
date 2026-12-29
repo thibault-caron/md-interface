@@ -55,7 +55,11 @@ fn reads(ix: usize, window: WindowHandle<Root>, cx: &mut TestAppContext) -> (Str
     })
     .unwrap();
     draw(window, cx);
-    main.read_with(cx, |m, cx| {
+    place(window, cx)
+}
+
+fn place(window: WindowHandle<Root>, cx: &mut TestAppContext) -> (String, usize) {
+    main_area(window, cx).read_with(cx, |m, cx| {
         let marked = m.marked_as_read(cx).unwrap();
         (marked.trim().to_string(), m.session(cx).0[0].top)
     })
@@ -159,4 +163,87 @@ fn the_keys_go_from_one_to_the_next(cx: &mut TestAppContext) {
         assert_eq!(marked.trim(), text);
     }
     keys(window, cx, "ctrl-alt-shift-r");
+}
+
+/// Not what is never said, though selected.
+#[gpui_kit::test]
+fn a_selection_leaves_out_code(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, "---\nlang: en\n---\n\none\n\n```\ncode\n```\n\ntwo\n");
+    for mode in ["ctrl-1", "ctrl-2", "ctrl-3"] {
+        keys(window, cx, mode);
+        keys(window, cx, "ctrl-a");
+        assert_eq!(texts(window, cx), ["one", "two"], "{mode}");
+    }
+}
+
+/// Read on while another tab is shown: followed again when back.
+#[gpui_kit::test]
+fn followed_after_another_tab(cx: &mut TestAppContext) {
+    let text: String = (0..300).map(|n| format!("para {n}\n\n")).collect();
+    let other = TempFile::new("other\n");
+    for mode in ["ctrl-1", "ctrl-2"] {
+        let (_file, window) = start(cx, &text);
+        keys(window, cx, mode);
+        read(window, cx);
+        reads(1, window, cx);
+        open_file(window, cx, &other.0);
+        draw(window, cx);
+        let main = main_area(window, cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            main.update(cx, |m, cx| {
+                (2..150).for_each(|ix| m.reads(ix, false, window, cx))
+            })
+        })
+        .unwrap();
+        keys(window, cx, "ctrl-tab");
+        draw(window, cx);
+        assert_eq!(place(window, cx), ("para 149".into(), 0), "{mode}");
+        let (marked, top) = reads(150, window, cx);
+        assert_eq!(marked, "para 150");
+        assert!(top > 200, "{mode}: {top}");
+    }
+}
+
+/// In Source, long lines take several rows (of many heights, for some to end
+/// just below the screen): each paragraph is all on screen
+/// when it is read.
+#[gpui_kit::test]
+fn long_lines_are_shown_whole(cx: &mut TestAppContext) {
+    let text: String = (0..40)
+        .map(|n| format!("para {n} {}\n\n", "word ".repeat(100 + n * 37 % 150)))
+        .collect();
+    let (_file, window) = start(cx, &text);
+    keys(window, cx, "ctrl-2 ctrl-home");
+    read(window, cx);
+    for ix in 0..30 {
+        reads(ix, window, cx);
+        let editor = main_area(window, cx).read_with(cx, |m, _| m.active_editor().unwrap().clone());
+        editor.read_with(cx, |state, _| {
+            let height = f64::from(state.line_height().unwrap().as_f32());
+            let top = -state.scroll_y_f64() / height;
+            let rows = f64::from(state.input_bounds().size.height.as_f32()) / height;
+            let row = |line| state.display_map().buffer_line_to_display_row(line) as f64;
+            let (start, end) = (row(2 * ix), row(2 * ix + 1));
+            assert!(end - start > 1., "wraps");
+            assert!(
+                start + 0.1 >= top && end <= top + rows + 0.1,
+                "{ix}: {start}..{end}, {top} + {rows}"
+            );
+        });
+    }
+}
+
+#[cfg(all(unix, feature = "speech"))]
+#[gpui_kit::test]
+fn closing_the_tab_ends_it(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, "one\n\ntwo\n");
+    cx.update(|cx| cx.global_mut::<Settings>().speech.tts = "exec sleep 60".into());
+    let speech = workspace(window, cx).read_with(cx, |ws, _| ws.speech.clone());
+    let other = TempFile::new("other\n");
+    keys(window, cx, "ctrl-alt-r");
+    open_file(window, cx, &other.0);
+    keys(window, cx, "ctrl-w");
+    assert!(speech.read_with(cx, |s, _| s.is_reading()), "another tab");
+    keys(window, cx, "ctrl-w");
+    assert!(!speech.read_with(cx, |s, _| s.is_reading()));
 }

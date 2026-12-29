@@ -29,13 +29,20 @@ struct Reading {
 pub struct Speech {
     main: Entity<MainArea>,
     reading: Option<Reading>,
+    _tab_closed: Subscription,
 }
 
 impl Speech {
-    pub fn new(main: Entity<MainArea>) -> Self {
+    pub fn new(main: Entity<MainArea>, cx: &mut Context<Self>) -> Self {
+        let tab_closed = cx.observe(&main, |this, main, cx| {
+            if this.reading.is_some() && !main.read(cx).is_reading() {
+                this.stop(cx);
+            }
+        });
         Self {
             main,
             reading: None,
+            _tab_closed: tab_closed,
         }
     }
 
