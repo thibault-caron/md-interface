@@ -90,6 +90,16 @@ impl TabItem {
         matches!(self.mode, ViewMode::Preview | ViewMode::LivePreview)
     }
 
+    /// Its file was deleted: the tab has the only copy.
+    fn is_deleted(&self) -> bool {
+        self.disk.notice == Some(disk::Notice::Gone)
+    }
+
+    /// Closing it would lose something.
+    fn is_unsaved(&self) -> bool {
+        self.document.dirty || self.is_deleted()
+    }
+
     /// In Live mode, locked: only looked at.
     fn is_locked(&self) -> bool {
         self.mode == ViewMode::LivePreview && self.locked
@@ -473,14 +483,6 @@ impl Render for MainArea {
         self.update_preview(window, cx);
         // Tab switches, closes, mode changes all redraw this.
         self.sync_problem_count(cx);
-        if self.notice_is_over() {
-            let ix = self.active;
-            cx.defer_in(window, move |this, window, cx| {
-                if ix < this.tabs.len() {
-                    this.check_disk(ix, window, cx);
-                }
-            });
-        }
         let notice = match self.guest {
             Some(_) => None,
             None => self.render_notice(cx),

@@ -148,8 +148,8 @@ impl MainArea {
     }
 
     /// Brings the tab of `editor` up to date with its file, if it has no
-    /// unsaved changes or is `forced` to. False if the tab changed meanwhile:
-    /// to do again.
+    /// unsaved changes or is `forced` to. False if the tab changed meanwhile,
+    /// or text is being composed in it: to do again.
     async fn reload(
         this: &WeakEntity<Self>,
         editor: &Entity<EditorState>,
@@ -181,6 +181,11 @@ impl MainArea {
             if document.version() != version || document.is_saving() || this.has_replays() {
                 return false;
             }
+            // The editor says nothing of it (`version` is the same), and
+            // would put any edit in its place.
+            if editor.read(cx).is_composing() {
+                return false;
+            }
             this.found_on_disk(ix, known, found, edits, forced, window, cx);
             true
         })
@@ -199,6 +204,9 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) {
         let tab = &mut self.tabs[ix];
+        // Once told, the user chooses, even with the changes undone since:
+        // the file as an edit would leave nothing to redo.
+        let kept = tab.document.dirty || tab.disk.notice == Some(Notice::Changed);
         let notice = match found {
             Ok(DiskState::Same(stamp)) => {
                 tab.document.restamp(&known, stamp);
@@ -207,7 +215,7 @@ impl MainArea {
             Ok(DiskState::Gone) => Some(Notice::Gone),
             Err(_) => Some(Notice::Unreadable),
             Ok(DiskState::Changed(file)) => {
-                if tab.document.dirty && !forced && !edits.is_empty() {
+                if kept && !forced && !edits.is_empty() {
                     Some(Notice::Changed)
                 } else {
                     self.take_file(ix, file, edits, window, cx);
@@ -217,6 +225,8 @@ impl MainArea {
         };
         let tab = &mut self.tabs[ix];
         if std::mem::replace(&mut tab.disk.notice, notice) != notice {
+            // Deleted: something to save again.
+            self.settled = false;
             cx.notify();
         }
     }
@@ -256,21 +266,18 @@ impl MainArea {
         cx.notify();
     }
 
-    /// The changes the active tab kept from its file were undone.
-    pub(crate) fn notice_is_over(&self) -> bool {
-        self.tabs.get(self.active).is_some_and(|t| {
-            t.disk.notice == Some(Notice::Changed) && !t.document.dirty && t.disk.going.is_none()
-        })
-    }
-
     /// Above the active tab's text: what happened to its file.
     pub(crate) fn render_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
         let tab = self.tabs.get(self.active)?;
         let name = tab.document.file_name();
         let (message, button) = match tab.disk.notice? {
-            Notice::Changed => (
+            Notice::Changed if tab.document.dirty => (
                 format!("{name} was changed by another program. Your unsaved changes are kept."),
                 Some("Reload, dropping mine"),
+            ),
+            Notice::Changed => (
+                format!("{name} was changed by another program."),
+                Some("Reload"),
             ),
             Notice::Gone => (
                 format!("{name} was deleted or moved. Ctrl+S writes it again."),

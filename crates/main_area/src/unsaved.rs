@@ -22,7 +22,7 @@ const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
 impl MainArea {
     /// Closes the active tab, once its saves are done, asking first if it
-    /// has unsaved changes.
+    /// has unsaved changes or its file was deleted.
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.leave_guest(window, cx) {
             return;
@@ -30,7 +30,7 @@ impl MainArea {
         let Some(tab) = self.tabs.get(self.active) else {
             return self.close_loading(window, cx);
         };
-        if !tab.document.dirty && !tab.document.is_saving() {
+        if !tab.is_unsaved() && !tab.document.is_saving() {
             self.close_tab(self.active, window, cx);
             return;
         }
@@ -58,9 +58,9 @@ impl MainArea {
         self.active_changed(has_keyboard, window, cx);
     }
 
-    /// Whether a file has changes not saved.
+    /// Whether a file has changes not saved, or was deleted.
     pub fn has_unsaved(&self) -> bool {
-        self.tabs.iter().any(|t| t.document.dirty)
+        self.tabs.iter().any(TabItem::is_unsaved)
     }
 
     /// Runs `then` after the saves going on and asking to save the unsaved
@@ -98,8 +98,14 @@ impl MainArea {
                 let asked = this.update_in(cx, |this, window, cx| {
                     let (editors, names): (Vec<_>, Vec<_>) = this
                         .tabs_among(only.as_ref())
-                        .filter(|t| t.document.dirty && !discarded.contains(&t.document.editor))
-                        .map(|t| (t.document.editor.clone(), t.document.file_name()))
+                        .filter(|t| t.is_unsaved() && !discarded.contains(&t.document.editor))
+                        .map(|t| {
+                            let mut name = t.document.file_name();
+                            if t.is_deleted() {
+                                name += " (deleted)";
+                            }
+                            (t.document.editor.clone(), name)
+                        })
                         .unzip();
                     if names.is_empty() {
                         // In the same update: no key can come in between.

@@ -81,8 +81,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Files changed by another program** (an AI agent, git, another editor):
   an open file is read again within a moment, as one undo step; the cursor
   and the scroll stay on their text. With unsaved changes, the tab keeps them
-  and a notice offers to reload (undo brings them back). A file deleted keeps
-  its tab, and `Ctrl+S` writes it again. The file tree follows files added,
+  and a notice offers to reload (undo brings them back); it stays if they
+  are undone, so they can be redone. While a dead key or an input method
+  composes text, the reload waits. A file deleted keeps its tab, `Ctrl+S`
+  writes it again, and closing or quitting asks first. The file tree follows files added,
   deleted and renamed in the folders shown. Drives that tell nothing (some
   network ones): open files are checked when the window is used again, the
   tree is not. Not followed yet: `settings.json`, search results.

@@ -1,6 +1,8 @@
 //! A shell and what its terminal holds: `alacritty_terminal` runs both, on a
 //! thread of its own.
 
+#[cfg(unix)]
+use std::io::ErrorKind;
 use std::{borrow::Cow, collections::HashMap, io, path::Path, sync::Arc};
 
 use alacritty_terminal::{
@@ -15,6 +17,9 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 /// Lines kept above the screen.
 const HISTORY: usize = 10_000;
+/// How long a shell closed can take to end.
+#[cfg(unix)]
+const DRAIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Sends the terminal's events to the panel.
 #[derive(Clone)]
@@ -169,6 +174,46 @@ impl Drop for Shell {
     fn drop(&mut self) {
         // The thread then tells the shell, and waits for it to end.
         self.loop_.send(Msg::Shutdown).ok();
+        #[cfg(unix)]
+        if let Ok(file) = self.process.0.try_clone() {
+            let term = Arc::downgrade(&self.term);
+            // The thread drops its terminal after the shell has ended.
+            let ended = move || term.strong_count() == 0;
+            let drain = move || drain(file, ended);
+            std::thread::Builder::new()
+                .name("PTY drain".into())
+                .spawn(drain)
+                .ok();
+        }
+    }
+}
+
+/// Reads what is still printed, for nobody, until the shell has `ended`: with
+/// no one to read it, a program that prints a lot blocks, and fish and zsh
+/// never end.
+#[cfg(unix)]
+fn drain(mut file: std::fs::File, ended: impl Fn() -> bool) {
+    use std::{io::Read as _, os::fd::AsRawFd as _, time::Instant};
+
+    // A shell that won't end is left alone after a while.
+    let start = Instant::now();
+    let mut buffer = vec![0; 1 << 16];
+    while !ended() && start.elapsed() < DRAIN {
+        let mut poll = libc::pollfd {
+            fd: file.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one entry, about a file open as long as `file` lives.
+        if unsafe { libc::poll(&mut poll, 1, 50) } <= 0 {
+            continue;
+        }
+        match file.read(&mut buffer) {
+            Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
+            // No program has the terminal any more.
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
     }
 }
 
@@ -297,5 +342,42 @@ mod tests {
         assert!(alive());
         drop(shell);
         wait("the shell ended", || !alive());
+    }
+
+    /// Closed while its program prints without end: the shell must not wait
+    /// for someone to read it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ends_while_printing() {
+        // Without the user's settings.
+        for (name, arg) in [("fish", "--no-config"), ("zsh", "-f"), ("sh", "-i")] {
+            let there = |dir: &str| Path::new(dir).join(name).exists();
+            if !["/bin", "/usr/bin"].into_iter().any(there) {
+                continue;
+            }
+            let program = Some((name.to_string(), vec![arg.to_string()]));
+            let started = Shell::start(&std::env::temp_dir(), program, SCREEN);
+            let (shell, mut events) = started.unwrap();
+            shell.write(&b"yes\n"[..]);
+            wait(&format!("{name}: `yes` started"), || {
+                // It may ask what the terminal is, and wait.
+                while let Ok(event) = events.try_recv() {
+                    if let Event::PtyWrite(answer) = event {
+                        shell.write(answer.into_bytes());
+                    }
+                }
+                shell.running().as_deref() == Some("yes")
+            });
+            let shell_id = shell.process.1;
+            // SAFETY: only asks, as `running` does.
+            let yes = unsafe { libc::tcgetpgrp(std::os::fd::AsRawFd::as_raw_fd(&shell.process.0)) };
+            drop(shell);
+            for id in [shell_id, yes as u32] {
+                let place = format!("/proc/{id}");
+                wait(&format!("{name}: {id} ended"), || {
+                    !Path::new(&place).exists()
+                });
+            }
+        }
     }
 }

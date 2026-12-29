@@ -11,7 +11,7 @@ was run on Windows.
 
 One commit each, in this order, each fix with its test:
 
-1. Text lost and crashes: F1, F2, F3, T1, T3.
+1. Text lost and crashes: F1, F2, F3, T1, T3. *(done)*
 2. What git and pastes do that the user did not see: G1, G2, G3, G4, T2.
 3. Keyboard lost: G5, G6.
 4. The rest of the terminal and the git panel: T4-T7, G7-G13.
@@ -24,17 +24,17 @@ in the repository's own config are blocked; the user's global settings
 
 ## Files and windows
 
-- **F1** [ ] (s) Source, a dead key or an IME word being composed, and
+- **F1** [x] (s) Source, a dead key or an IME word being composed, and
   another program writes the file: the reload puts the new text in place of
   the composed character only (`replace` prefers the marked range), and
   `adopt` calls the result saved. `a\nb\n^` with `A\nb\n` on disk gives
   `a\nb\nA\nb\n`; `Ctrl+S` then writes it. `disk.rs`, `reload`: try again
   later while `is_composing()`; `adopt` compares with the file's text.
-- **F2** [ ] (s) "Changed by another program", then `Ctrl+Z` back to the
+- **F2** [x] (s) "Changed by another program", then `Ctrl+Z` back to the
   saved text: the file is reloaded and the redo is gone, with all that was
   typed. `notice_is_over`: keep the notice and its button instead. A test
   asserts the reload: change it.
-- **F3** [ ] A file deleted by another program: its tab holds the only copy,
+- **F3** [x] A file deleted by another program: its tab holds the only copy,
   and `Ctrl+W` or `Ctrl+Q` closes it without a question. Count
   `Notice::Gone` as unsaved.
 - **F4** [ ] A folder deleted then back (another git branch, from our
@@ -52,14 +52,14 @@ in the repository's own config are blocked; the user's global settings
 
 ## Terminal (`crates/panel_terminal/src`)
 
-- **T1** [ ] (R) A tab closed while its program prints a lot (`yes`): fish
+- **T1** [x] (R) A tab closed while its program prints a lot (`yes`): fish
   and zsh stay alive, for fish the program too. The pty is no longer read,
   so the shell blocks while ending, and our thread waits for it. Keep
   reading until it has gone. `shell.rs`, `Drop`.
 - **T2** [ ] (R, s) A paste with a `^C` in it runs what follows, in spite of
   the bracketed paste: only escapes are taken out. Take out every control
   character but `\n`, `\r`, `\t`. `keys.rs`, `pasted`.
-- **T3** [ ] (s) Crash: `Ctrl` held over a word near the right edge, and the
+- **T3** [x] (s) Crash: `Ctrl` held over a word near the right edge, and the
   terminal gets narrower: `link_at` checks the line, not the column.
 - **T4** [ ] (s) A click anywhere in the window copies the terminal's old
   selection to the primary one (middle click), over another app's.

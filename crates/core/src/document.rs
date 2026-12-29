@@ -306,13 +306,22 @@ impl Document {
         self.version
     }
 
-    /// The editor now holds what `file` does.
+    /// The editor now holds what `file` does. If it doesn't, the difference
+    /// is an unsaved change.
     pub fn adopt(&mut self, file: LoadedFile, cx: &App) {
         self.version += 1;
-        self.saved = SavedText::new(self.editor.read(cx).text().clone());
+        let text = self.editor.read(cx).text();
+        self.dirty = *text != *file.text;
+        self.saved = match self.dirty {
+            false => SavedText::new(text.clone()),
+            true => SavedText {
+                head: 0,
+                tail: 0,
+                ..SavedText::new(Rope::from(file.text))
+            },
+        };
         self.format = file.format;
         self.stamp = file.stamp;
-        self.dirty = false;
     }
 
     /// The file was only written again, the same as `known`.

@@ -83,15 +83,17 @@ fn unsaved_changes_are_kept(cx: &mut TestAppContext) {
     // Changed back.
     write(window, cx, &file.0, "abc\n");
     assert_eq!(notice(window, cx), None);
-    // Ours undone: theirs is taken.
+    // Ours undone, to look: it can be redone, whatever is told meanwhile.
     write(window, cx, &file.0, "theirs\n");
     keys(window, cx, "ctrl-z");
     settle(window, cx);
-    assert_eq!(text(cx), "theirs\n");
-    assert!(!unsaved(window, cx) && notice(window, cx).is_none());
+    write(window, cx, &file.0, "theirs again\n");
+    assert_eq!(text(cx), "abc\n");
+    assert_eq!(notice(window, cx).as_deref(), Some("Changed"));
+    keys(window, cx, "ctrl-shift-z");
+    assert_eq!(text(cx), "xabc\n");
 
     // The button, then undo: ours is back.
-    keys(window, cx, "y");
     let ours = text(cx);
     write(window, cx, &file.0, "again\n");
     let main = main_area(window, cx);
@@ -127,6 +129,70 @@ fn a_file_gone_or_unreadable(cx: &mut TestAppContext) {
     changed(window, cx, &file.0);
     assert_eq!(notice(window, cx).as_deref(), Some("Unreadable"));
     assert_eq!(active_text(window, cx).as_deref(), Some("abc\n"));
+}
+
+/// The tab holds the only copy: closing it asks, as quitting does.
+#[gpui_kit::test]
+fn closing_a_deleted_file(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    std::fs::remove_file(&file.0).unwrap();
+    changed(window, cx, &file.0);
+    let message = |cx: &mut TestAppContext| cx.pending_prompt().map(|(message, _)| message);
+    cx.update(crate::windows::quit);
+    cx.run_until_parked();
+    assert_eq!(
+        message(cx).as_deref(),
+        Some("Save changes to a.txt (deleted)?")
+    );
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+
+    keys(window, cx, "ctrl-w");
+    assert!(message(cx).is_some());
+    cx.simulate_prompt_answer("Save");
+    draw(window, cx);
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "abc\n");
+    assert_eq!(active_text(window, cx), None, "saved, then closed");
+}
+
+/// A dead key or an input method in Source: the file is read again only once
+/// the text composed is done.
+#[gpui_kit::test]
+fn not_while_composing(cx: &mut TestAppContext) {
+    use gpui_kit::EntityInputHandler as _;
+    let file = TempFile::named("a.txt", "a\nb\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-end");
+    let editor = main_area(window, cx).read_with(cx, |m, _| m.active_editor().unwrap().clone());
+    let compose = |cx: &mut TestAppContext, text: &str, done: bool| {
+        cx.update_window(window.into(), |_, window, cx| {
+            editor.update(cx, |editor, cx| match done {
+                false => editor.replace_and_mark_text_in_range(None, text, None, window, cx),
+                true => editor.replace_text_in_range(None, text, window, cx),
+            })
+        })
+        .unwrap();
+        draw(window, cx);
+    };
+    let text = |cx: &mut TestAppContext| active_text(window, cx).unwrap();
+    compose(cx, "^", false);
+    write(window, cx, &file.0, "A\nb\n");
+    assert_eq!(text(cx), "a\nb\n^");
+
+    // Given up: theirs is taken.
+    compose(cx, "", false);
+    settle(window, cx);
+    assert_eq!(text(cx), "A\nb\n");
+    assert!(!unsaved(window, cx));
+
+    // Done: it is an unsaved change.
+    compose(cx, "^", false);
+    write(window, cx, &file.0, "B\nb\n");
+    compose(cx, "ê", true);
+    settle(window, cx);
+    assert_eq!(text(cx), "A\nb\nê");
+    assert_eq!(notice(window, cx).as_deref(), Some("Changed"));
 }
 
 /// Lines added above, and the cursor out of sight: what is on screen stays,

@@ -402,3 +402,37 @@ fn links(cx: &mut TestAppContext) {
         assert_eq!(opened(cx), "x\n");
     }
 }
+
+/// `Ctrl` held over a word at the right, and the terminal gets narrower.
+#[gpui_kit::test]
+fn narrower_than_the_word_pointed_at(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, VisualTestContext, px, size};
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    let resize = |cx: &mut TestAppContext, width: f32| {
+        VisualTestContext::from_window(window.into(), cx)
+            .simulate_resize(size(px(width), px(800.)));
+        draw(window, cx);
+    };
+    resize(cx, 1500.);
+    keys(window, cx, "ctrl-`");
+    let show =
+        r"PS1='$ '; clear; set -- $(stty size); printf '%*s\n' $(($2 - 1)) word; echo do''ne";
+    type_line(window, cx, show);
+    wait(window, cx, "done");
+    let first = screen(window, cx).lines().next().unwrap().to_string();
+    assert!(first.ends_with("word"), "{first:?}");
+    let at = workspace(window, cx).read_with(cx, |ws, cx| {
+        let terminal = ws.terminal.read(cx);
+        terminal.cell_place(first.len() - 2, 0, cx).unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_mouse_move(at, None, Modifiers::none());
+    type_line(window, cx, "sleep 0.3; echo la''ter");
+    let ctrl = cx.update(|cx| Modifiers::secondary_key(cx));
+    VisualTestContext::from_window(window.into(), cx).simulate_modifiers_change(ctrl);
+    draw(window, cx);
+    resize(cx, 900.);
+    wait(window, cx, "later");
+}

@@ -140,7 +140,13 @@ impl Terminal {
     /// Laid out with room for `screen`: starts the shell, or tells it.
     pub(crate) fn fit(&mut self, screen: Screen, cx: &mut Context<Self>) {
         match &mut self.state {
-            State::Running(shell, _) | State::Ended(shell) => shell.resize(screen),
+            State::Running(shell, _) | State::Ended(shell) => {
+                if shell.screen != screen {
+                    // Its cells are elsewhere now, or gone.
+                    self.pointed = None;
+                }
+                shell.resize(screen)
+            }
             // UI tests start no shell, but the one that asks for it.
             State::Waiting => {
                 if let Some(app) = cx.try_global::<mdi_core::InApp>() {
@@ -337,7 +343,8 @@ impl Terminal {
     fn link_at(&self, at: Cell) -> Option<Link> {
         let term = self.shell()?.term.lock();
         let grid = term.grid();
-        if at.line < term.topmost_line() || at.line > term.bottommost_line() {
+        let lines = term.topmost_line()..=term.bottommost_line();
+        if !lines.contains(&at.line) || at.column > term.last_column() {
             return None;
         }
         let wraps = |line: Line| {
