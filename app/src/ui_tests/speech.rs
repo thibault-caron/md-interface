@@ -243,3 +243,86 @@ fn closing_the_tab_ends_it(cx: &mut TestAppContext) {
     keys(window, cx, "ctrl-w");
     assert!(!speech.read_with(cx, |s, _| s.is_reading()));
 }
+
+/// Each phrase at the cursor, corrected, undone at once; the end of what was
+/// said goes to its file though another is shown.
+#[cfg(feature = "speech")]
+#[gpui_kit::test]
+fn dictates_in_its_file(cx: &mut TestAppContext) {
+    use crate::dictation::State;
+    use mdi_speech::Dictated;
+    let other = TempFile::new("other\n");
+    for mode in ["ctrl-2", "ctrl-3"] {
+        let (_file, window) = start(cx, "one\n\nend\n");
+        let fixed = vec![("cloud code".to_string(), "Claude Code".to_string())];
+        cx.update(|cx| cx.global_mut::<Settings>().speech.corrections = fixed);
+        keys(window, cx, mode);
+        keys(window, cx, "ctrl-home end");
+        let dictation = workspace(window, cx).read_with(cx, |ws, _| ws.dictation.clone());
+        let state = |cx: &mut TestAppContext| dictation.read_with(cx, |d, _| d.state());
+        let told = |event: Dictated, cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| {
+                dictation.update(cx, |d, cx| d.told(event, window, cx))
+            })
+            .unwrap();
+            draw(window, cx);
+        };
+        dictation.update(cx, |d, cx| d.pretend(cx));
+        told(Dictated::Text("With cloud code.".into()), cx);
+        told(Dictated::Text("Two.".into()), cx);
+        let text = |cx: &mut TestAppContext| active_text(window, cx).unwrap();
+        assert_eq!(text(cx), "one With Claude Code. Two.\n\nend\n", "{mode}");
+        keys(window, cx, "ctrl-z");
+        assert_eq!(text(cx), "one With Claude Code.\n\nend\n", "{mode}");
+        assert_eq!(state(cx), Some(State::Listening));
+        open_file(window, cx, &other.0);
+        draw(window, cx);
+        assert_eq!(state(cx), Some(State::Writing), "off: another file");
+        told(Dictated::Text("Late.".into()), cx);
+        told(Dictated::Done, cx);
+        assert_eq!((state(cx), text(cx)), (None, "other\n".into()));
+        keys(window, cx, "ctrl-tab");
+        assert_eq!(text(cx), "one With Claude Code. Late.\n\nend\n", "{mode}");
+    }
+}
+
+/// Never the microphone where the text can't go, or with no command.
+#[cfg(feature = "speech")]
+#[gpui_kit::test]
+fn does_not_dictate_when_it_cannot(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, "one\n");
+    let dictation = workspace(window, cx).read_with(cx, |ws, _| ws.dictation.clone());
+    let off = |cx: &mut TestAppContext| dictation.read_with(cx, |d, _| d.state().is_none());
+    keys(window, cx, "ctrl-2 ctrl-alt-d");
+    assert!(off(cx), "no command set");
+    cx.update(|cx| cx.global_mut::<Settings>().speech.stt = Some("cat".into()));
+    keys(window, cx, "ctrl-1 ctrl-alt-d");
+    assert!(off(cx), "locked");
+}
+
+/// In Visual, as what is typed: on an empty line it does not join the
+/// paragraph below; over a selection it takes its place.
+#[cfg(feature = "speech")]
+#[gpui_kit::test]
+fn dictates_a_paragraph_of_its_own(cx: &mut TestAppContext) {
+    let say = |window, cx: &mut TestAppContext, said: &str| {
+        let main = main_area(window, cx);
+        let editor = main.read_with(cx, |m, _| m.takes_dictation().unwrap());
+        in_main(window, cx, |m, window, cx| {
+            m.insert_dictated(editor, said, window, cx)
+        });
+        draw(window, cx);
+        active_text(window, cx).unwrap()
+    };
+    let (_file, window) = start(cx, "one\n\ntwo\n");
+    keys(window, cx, "ctrl-3 ctrl-home end enter");
+    let before = active_text(window, cx).unwrap();
+    assert_eq!(say(window, cx, "Said."), "one\n\nSaid.\n\ntwo\n");
+    assert_eq!(say(window, cx, "More."), "one\n\nSaid. More.\n\ntwo\n");
+    keys(window, cx, "ctrl-z");
+    assert_eq!(active_text(window, cx).unwrap(), "one\n\nSaid.\n\ntwo\n");
+    keys(window, cx, "ctrl-z");
+    assert_eq!(active_text(window, cx).unwrap(), before);
+    keys(window, cx, "ctrl-home shift-end");
+    assert!(say(window, cx, "First.").starts_with("First.\n\n"));
+}

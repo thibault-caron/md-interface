@@ -427,6 +427,17 @@ for the language, else `espeak-ng`.
 matter has no `lang:`; `tts` can be a command that reads text and writes WAV.
 Limits: [speech.md](speech.md#built).
 
+## Dictation
+
+Only in a build with the `speech` feature. `Ctrl+Alt+D` turns the microphone
+on, in a Markdown file that is not locked; a red button shows it is on. What
+you say is written at the cursor each time you pause, one undo step per
+phrase. `Ctrl+Alt+D` again, the button, or another file turns it off; the end
+is still written. All on the machine, by the program that
+`"speech": { "stt": "..." }` names, which must be set; `"corrections"`
+replaces words it gets wrong. Setup and limits:
+[speech.md](speech.md#dictation-built).
+
 ## Templates
 
 `Alt+Shift+I` in a Markdown file (Source, or Visual unlocked) lists the `.md`

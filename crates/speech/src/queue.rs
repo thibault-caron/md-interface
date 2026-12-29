@@ -2,12 +2,11 @@
 //! and the one of the sound card.
 
 use std::collections::VecDeque;
-use std::io::{ErrorKind, Result};
-use std::process::{Child, ExitStatus};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::Event;
+use crate::process::Process;
 use crate::wav::Sound;
 
 /// Sound made ahead: enough for a slow engine to start again.
@@ -36,32 +35,13 @@ struct State {
 pub(crate) struct Queue {
     state: Mutex<State>,
     changed: Condvar,
-    process: Mutex<Option<Child>>,
+    /// The engine's.
+    pub(crate) process: Process,
 }
 
 /// What a thread that panicked left is still good to stop.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Ends an engine's process with all it started, without waiting.
-fn kill(process: &mut Child) {
-    // SAFETY: no memory involved. It leads its group, and its number is still
-    // its own: it was not waited for.
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(process.id() as i32), libc::SIGKILL);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        let mut command = std::process::Command::new("taskkill");
-        command.args(["/T", "/F", "/PID", &process.id().to_string()]);
-        // No console window.
-        if command.creation_flags(0x0800_0000).spawn().is_err() {
-            process.kill().ok();
-        }
-    }
 }
 
 impl Queue {
@@ -94,44 +74,11 @@ impl Queue {
     pub(crate) fn stop(&self) {
         lock(&self.state).stopped = true;
         self.changed.notify_all();
-        if let Some(process) = &mut *lock(&self.process) {
-            kill(process);
-        }
+        self.process.stop();
     }
 
     pub(crate) fn is_stopped(&self) -> bool {
         lock(&self.state).stopped
-    }
-
-    /// The engine's process, in place of the one before, which is ended.
-    pub(crate) fn set_process(&self, process: Option<Child>) {
-        let mut current = lock(&self.process);
-        if let Some(mut old) = std::mem::replace(&mut *current, process) {
-            kill(&mut old);
-            old.wait().ok();
-        }
-        // Stopped while it started.
-        if let Some(new) = &mut *current
-            && self.is_stopped()
-        {
-            kill(new);
-        }
-    }
-
-    /// Waits for the engine's process to end by itself, or by [`Self::stop`].
-    pub(crate) fn wait_for_process(&self) -> Result<ExitStatus> {
-        loop {
-            let mut process = lock(&self.process);
-            let running = process.as_mut().ok_or(ErrorKind::NotFound)?;
-            if let Some(status) = running.try_wait()? {
-                // Its number may be another's from now on.
-                *process = None;
-                return Ok(status);
-            }
-            drop(process);
-            // Not long: its output has ended.
-            std::thread::sleep(Duration::from_millis(2));
-        }
     }
 
     /// Waits until more sound is needed; calls `idle` if that is long.

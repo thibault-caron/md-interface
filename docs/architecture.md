@@ -156,8 +156,8 @@ app ──► mdi_speech
   (`find`, then `replace` if the `fingerprint` is the same; the panel writes
   closed files, open ones go to `MainArea` as `EditOpenFiles`). Depends only on `ignore`, `regex` and
   `memchr`, never on GPUI. Time it with its example `time`.
-- **`mdi_speech`** (folder `crates/speech`): runs the speech programs and
-  plays what they make ([speech.md](speech.md)). Knows nothing of the app or
+- **`mdi_speech`** (folder `crates/speech`): runs the speech programs,
+  plays what they make, gives them what the microphone hears ([speech.md](speech.md)). Knows nothing of the app or
   GPUI.
 - **`mdi_text`** (folder `crates/text`): `Edit` and `Transaction` with no
   dependencies. `mdi_core` re-exports them and adds `TransactionExt::apply`

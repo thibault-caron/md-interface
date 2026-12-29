@@ -22,6 +22,7 @@ gpui_kit::assets::icon_assets!(
         LockOpen,
         PanelRight,
         PanelBottom,
+        Mic,
         Pause,
         Play,
         Square
@@ -83,6 +84,7 @@ mod tests {
             IconName::LockOpen,
             IconName::PanelRight,
             IconName::PanelBottom,
+            IconName::Mic,
             IconName::Pause,
             IconName::Play,
             IconName::Square,

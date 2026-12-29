@@ -1,7 +1,7 @@
 # Speech: read aloud and dictation
 
-Read aloud: first stage built 2026-12-29 ([below](#built)). Dictation: a
-plan. Investigated 2026-12-27; order in [roadmap.md](roadmap.md),
+Read aloud ([below](#built)) and dictation ([below](#dictation-built)) built
+2026-12-29. Investigated 2026-12-27; order in [roadmap.md](roadmap.md),
 step 10. Both optional, local only (no text or sound leaves the machine),
 and free when unused: no model in our memory, nothing at startup.
 
@@ -125,32 +125,71 @@ The plan for the app (done, but for 3's sentences):
 
 ## Dictation (speech to text)
 
-| Engine | For | Against |
-|---|---|---|
-| **whisper.cpp** (MIT), a program: `whisper-cli` or `whisper-server` | French and English in one model, runs on the GPU with Vulkan, silence detection built in | not installed here; whole phrases, not word by word |
-| `sherpa-onnx` crate (Apache-2.0, 2.0.4) | word by word, also does text to speech; links statically | a large library in our build, which downloads it: only in a helper program of ours |
-| Moonshine (already here: `~/.local/share/obsidian-local-stt/models`, from an Obsidian plugin) | small, streaming | English only; model without its program, so needs a runtime |
+### Dictation: built
 
-Choice: whisper.cpp first. Models: `base` 142 MB on disk, ~390 MB in
-memory; `small` 466 MB, ~850 MB (start with this one for French);
-`large-v3-turbo` quantized ~550 MB (from a third-party guide), best in
-French, to try on the GPU. Not timed here yet.
+`Ctrl+Alt+D` turns the microphone on or off (a red button in the status bar
+while it is on). At each silence the phrase goes to the command of the
+settings, and its text to the cursor, as one undo step. Another file shown,
+or this one locked or closed, turns it off; what was said is still written
+in its file.
 
-1. A key starts and stops recording (16 kHz mono, what Whisper takes);
-   a clear red mark in the status bar while the microphone is on.
-2. At each silence the phrase goes to `whisper-server`, on `127.0.0.1`
-   only (`POST /inference`; language set at its start with `-l`). It is
-   started on first use and stopped after a few minutes without use.
-3. The text goes in at the cursor as one `Transaction` (one undo step per
-   phrase), or to the terminal when it has the keyboard: dictating to an
-   AI agent. Never presses Enter there.
-4. Later: spoken commands ("new line", "heading two").
+```json
+"speech": {
+  "stt": "parakeet-cli-official -np -m ~/.local/share/speech-models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin -f - 2>/dev/null",
+  "corrections": { "cloud code": "Claude Code" }
+}
+```
+
+`stt`: a command run by the shell for each phrase, WAV on its input (16 kHz,
+one channel), text on its output. No default: none is installed with a
+model. `corrections`: whole words, in any case. With Whisper instead:
+`whisper-cli -np -nt -dev 1 -l fr -m .../ggml-small.bin -f -` (`-dev`: the
+graphics card, 0 is the Intel one here).
+
+- `crates/speech`: `microphone.rs` (`cpal`), `phrases.rs` cuts at silences of
+  0.8 s (speech is 8 dB over the softest moment of the last 3 s; at most
+  25 s), `listener.rs` one thread that hears, one that has phrases written,
+  `process.rs` the running program, shared with reading aloud.
+- `main_area/src/dictated.rs`: where the text goes, the spaces around it.
+- `app/src/dictation.rs`: the key, the button, the messages.
+
+The sound is never written to disk. Checks with a real engine or the
+microphone: `a_real_one` (`MDI_STT`, `MDI_WAV`) and `the_microphone`, with
+`cargo test -p mdi_speech -- --ignored --nocapture`.
+
+Not yet: the terminal (line breaks as spaces, never Enter), only Markdown
+files, no choice of microphone, two windows can both listen, reading aloud
+is heard if it goes on; not tried on Windows.
+
+### Engines for dictation
+
+Measured 2026-12-29 (i5-11400H, RTX 3050), whisper.cpp 1.9.5, program start
+and model load included, but for the last two rows:
+
+| Engine | 4 s phrase | 20 s | Memory |
+|---|---|---|---|
+| **Parakeet v3** q8 (669 MB), CPU | 0.6 s | 1.9 s | 787 MB, for the phrase |
+| Whisper `large-v3-turbo` q5 (574 MB), NVIDIA | 1.1 s | 1.5-1.8 s | ~240 MB + 900 on the card |
+| Whisper `small` (488 MB), NVIDIA | 0.9 s | 1.1-1.5 s | ~230 MB + 840 on the card |
+| Whisper `large-v3-turbo` q5, CPU | - | 12.6 s | 910 MB |
+| `whisper-server`, turbo, NVIDIA | 0.6 s | 0.6 s | 332 MB + 900, kept |
+| `whisper-server`, `small`, NVIDIA | 0.2 s | 0.3 s | 294 MB + 800, kept |
+
+Choice: Parakeet. On two French recordings it was as good as turbo and better
+than `small`; it wrote nothing for a recording of noise, where Whisper made
+up sentences; no graphics card, nothing kept between phrases. Names are its
+weak point (it takes no hint, Whisper has `--prompt`): `corrections`.
+
+The packaged `parakeet-cli` (whisper-cpp 1.9.5-2.1 with ggml 1.3.0) crashes
+on every file; one built from the v1.9.5 source, with its own ggml, works:
+`~/.local/bin/parakeet-cli-official`. To try again after updates.
+
+`whisper-server` has no Parakeet; not needed while a run per phrase is fast.
+Word by word (Moonshine, `sherpa-onnx`) would need text that still changes.
 
 ## To check when building
 
-- Speed of `small` and `large-v3-turbo` on this machine (i5-11400H, RTX
-  3050), CPU and Vulkan, before choosing the default.
-- Exact options of `piper` and `whisper-cli` (`--help`): not in their docs.
+- Exact options of `piper` (`--help`): not in its docs.
 - Can `sherpa-onnx` read Piper voices as they are? If so one helper could
   replace both engines, for users with nothing installed.
 

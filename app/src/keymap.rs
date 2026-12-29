@@ -97,6 +97,8 @@ pub fn bind(cx: &mut App) {
         #[cfg(feature = "speech")]
         KeyBinding::new("ctrl-alt-r", ReadAloud, Some(WORKSPACE)),
         #[cfg(feature = "speech")]
+        KeyBinding::new("ctrl-alt-d", Dictate, Some(WORKSPACE)),
+        #[cfg(feature = "speech")]
         KeyBinding::new("ctrl-alt-shift-r", StopReading, Some(WORKSPACE)),
         #[cfg(feature = "speech")]
         KeyBinding::new("ctrl-alt-n", ReadNext, Some(WORKSPACE)),

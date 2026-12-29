@@ -22,6 +22,8 @@ pub struct Workspace {
     pub(crate) bottom: Entity<Dock>,
     #[cfg(feature = "speech")]
     pub(crate) speech: Entity<crate::speech::Speech>,
+    #[cfg(feature = "speech")]
+    pub(crate) dictation: Entity<crate::dictation::Dictation>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
     #[cfg(all(test, feature = "terminal"))]
@@ -247,6 +249,8 @@ impl Workspace {
         Self {
             focus,
             #[cfg(feature = "speech")]
+            dictation: cx.new(|cx| crate::dictation::Dictation::new(main.clone(), cx)),
+            #[cfg(feature = "speech")]
             speech: cx.new(|cx| crate::speech::Speech::new(main.clone(), cx)),
             main,
             left,
@@ -394,7 +398,9 @@ impl Workspace {
             .children(buttons(&self.left))
             .child(self.main.read(cx).problem_count());
         #[cfg(feature = "speech")]
-        let left = left.child(self.speech.clone());
+        let left = left
+            .child(self.speech.clone())
+            .child(self.dictation.clone());
         let left = left.children(pending);
         let right = div()
             .flex()
@@ -515,6 +521,9 @@ impl Render for Workspace {
 
         #[cfg(feature = "speech")]
         let root = root
+            .on_action(on(&self.dictation, |d, _: &Dictate, window, cx| {
+                d.toggle(window, cx)
+            }))
             .on_action(on(&self.speech, |s, _: &ReadAloud, window, cx| {
                 s.read_or_pause(window, cx)
             }))

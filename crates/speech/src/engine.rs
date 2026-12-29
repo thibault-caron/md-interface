@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::io::{BufReader, Error, Result, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command};
 
 use crate::queue::Queue;
 use crate::wav::{self, Sound};
@@ -65,8 +65,18 @@ pub fn engines(tts: &str, language: Option<&str>, without: &'static [&'static st
 }
 
 impl Engine {
-    /// A command line, run by the shell for each text.
-    fn command(line: &str, without: &'static [&'static str]) -> Self {
+    pub(crate) fn run(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.args(&self.args).envs(self.env.clone());
+        for var in self.without {
+            command.env_remove(var);
+        }
+        command
+    }
+
+    /// A command line, run by the shell for each text, or for each phrase of
+    /// a dictation. `without`: as [`engines`].
+    pub fn command(line: &str, without: &'static [&'static str]) -> Self {
         let (program, flag) = match cfg!(windows) {
             true => ("cmd", "/C"),
             false => ("sh", "-c"),
@@ -166,7 +176,7 @@ impl Voice {
 
     fn try_say(&mut self, text: &str, queue: &Queue) -> Result<Sound> {
         if self.pipes.is_none() {
-            self.pipes = Some(self.start(queue)?);
+            self.pipes = Some(queue.process.start(&mut self.engine.run())?);
         }
         let Some((mut input, mut output)) = self.pipes.take() else {
             return Err(Error::other("not started"));
@@ -184,42 +194,14 @@ impl Voice {
         let sound = wav::read(&mut output, false)?;
         // To the end: it would fail if it could not write it all.
         std::io::copy(&mut output, &mut std::io::sink())?;
-        match queue.wait_for_process()? {
-            status if status.success() => Ok(sound),
-            status => Err(Error::other(status.to_string())),
-        }
-    }
-
-    fn start(&self, queue: &Queue) -> Result<(ChildStdin, BufReader<ChildStdout>)> {
-        let mut command = Command::new(&self.engine.program);
-        command
-            .args(&self.engine.args)
-            .envs(self.engine.env.clone())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
-        for var in self.engine.without {
-            command.env_remove(var);
-        }
-        // To end it with all it starts: a shell's command may be several.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        #[cfg(windows)]
-        {
-            // No console window.
-            use std::os::windows::process::CommandExt as _;
-            command.creation_flags(0x0800_0000);
-        }
-        let mut child = command.spawn()?;
-        let pipes = child.stdin.take().zip(child.stdout.take());
-        queue.set_process(Some(child));
-        let (input, output) = pipes.ok_or_else(|| Error::other("no pipes"))?;
-        Ok((input, BufReader::new(output)))
+        queue.process.wait()?;
+        Ok(sound)
     }
 
     /// Ends the process; the next text starts another.
     pub(crate) fn rest(&mut self, queue: &Queue) {
         self.pipes = None;
-        queue.set_process(None);
+        queue.process.end();
     }
 }
 

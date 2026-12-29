@@ -7,6 +7,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
+#[cfg(feature = "speech")]
+mod dictation;
 mod folder;
 #[cfg(target_os = "linux")]
 mod gpu;

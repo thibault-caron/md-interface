@@ -74,13 +74,17 @@ pub struct Settings {
     pub speech: SpeechSettings,
 }
 
-/// The `"speech"` key: `{ "tts", "language" }`.
+/// The `"speech"` key: `{ "tts", "language", "stt", "corrections" }`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpeechSettings {
     /// What reads aloud: `"auto"`, or a command (text in, WAV out).
     pub tts: String,
     /// The language of texts whose front matter gives none (`fr`...).
     pub language: Option<String>,
+    /// The command that writes what is dictated (WAV in, text out).
+    pub stt: Option<String>,
+    /// What it writes wrong, and what to put instead.
+    pub corrections: Vec<(String, String)>,
 }
 
 impl Default for SpeechSettings {
@@ -88,6 +92,8 @@ impl Default for SpeechSettings {
         Self {
             tts: "auto".into(),
             language: None,
+            stt: None,
+            corrections: Vec::new(),
         }
     }
 }
@@ -358,14 +364,24 @@ fn read_speech(
     out: &mut SpeechSettings,
     warnings: &mut Vec<String>,
 ) {
+    let bad = |key: &str, expected: &str| {
+        format!("invalid value for \"speech\": \"{key}\" (expected {expected}); using default")
+    };
     for (key, value) in speech {
+        if key == "corrections" {
+            let pair = |(from, to): (&String, &Value)| Some((from.clone(), to.as_str()?.into()));
+            match value.as_object().map(|o| o.iter().map(pair).collect()) {
+                Some(Some(corrections)) => out.corrections = corrections,
+                _ => warnings.push(bad(key, "{ \"wrong\": \"right\" }")),
+            }
+            continue;
+        }
         let text = value.as_str().map(str::trim).filter(|v| !v.is_empty());
         match (key.as_str(), text) {
             ("tts", Some(tts)) => out.tts = tts.into(),
             ("language", Some(language)) => out.language = Some(language.into()),
-            ("tts" | "language", None) => warnings.push(format!(
-                "invalid value for \"speech\": \"{key}\" (expected a text); using default"
-            )),
+            ("stt", Some(stt)) => out.stt = Some(stt.into()),
+            ("tts" | "language" | "stt", None) => warnings.push(bad(key, "a text")),
             _ => warnings.push(format!("unknown setting \"speech\": \"{key}\" (ignored)")),
         }
     }
@@ -503,14 +519,25 @@ mod tests {
 
     #[test]
     fn reads_speech() {
-        let text = r#"{ "speech": { "tts": "say", "language": "fr", "stt": "x" } }"#;
+        let text = r#"{ "speech": { "tts": "say", "language": "fr", "stt": "x", "y": 1,
+            "corrections": { "cloud code": "Claude Code" } } }"#;
         let (settings, warnings) = Settings::parse(text);
-        let (tts, language) = ("say".into(), Some("fr".into()));
-        assert_eq!(settings.speech, SpeechSettings { tts, language });
+        let (tts, language, stt) = ("say".into(), Some("fr".into()), Some("x".into()));
+        let corrections = vec![("cloud code".into(), "Claude Code".into())];
+        assert_eq!(
+            settings.speech,
+            SpeechSettings {
+                tts,
+                language,
+                stt,
+                corrections
+            }
+        );
         assert_eq!(warnings.len(), 1);
-        let (settings, warnings) = Settings::parse(r#"{ "speech": { "tts": 1 } }"#);
+        let (settings, warnings) =
+            Settings::parse(r#"{ "speech": { "tts": 1, "corrections": { "a": 1 } } }"#);
         assert_eq!(settings.speech, SpeechSettings::default());
-        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings.len(), 2);
     }
 
     #[test]

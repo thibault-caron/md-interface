@@ -51,7 +51,7 @@ impl Reader {
                 tell(Event::Failed(why));
             }
             // Its process, if one is left.
-            queue.set_process(None);
+            queue.process.end();
         });
         reader
     }

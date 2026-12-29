@@ -3,6 +3,7 @@
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
 mod colors;
+mod dictated;
 mod disk;
 mod guest;
 mod links;

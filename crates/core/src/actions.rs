@@ -36,6 +36,7 @@ gpui_kit::actions!(
         ToggleLock,
         /// Starts, pauses, goes on.
         ReadAloud,
+        Dictate,
         StopReading,
         ReadNext,
         ReadPrevious,

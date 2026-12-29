@@ -1,4 +1,4 @@
-//! What the engines give: 16-bit WAV.
+//! What the engines give: 16-bit WAV, as what the others take.
 
 use std::io::{Error, ErrorKind, Read, Result};
 
@@ -55,7 +55,7 @@ pub(crate) fn read(from: &mut impl Read, exact: bool) -> Result<Sound> {
     }
 }
 
-#[cfg(test)]
+/// The WAV of some sound; `samples`: of all channels, in turn.
 pub(crate) fn write(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
     let data = samples.len() as u32 * 2;
     let mut out = b"RIFF".to_vec();
