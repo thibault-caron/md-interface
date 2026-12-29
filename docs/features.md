@@ -487,8 +487,15 @@ field):
 - **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
   is staged, with your hooks, signing and settings; what git or a hook says
   when it refuses is shown, and the message stays. `Escape` hides the panel.
+  A merge solved with your own text changes no file: it can be committed too.
 - Another program staged something, or changed the branch, since the list
   was read: nothing is committed, the panel says so and shows it.
+- Looking runs no program named by the repository's own settings
+  (`.git/config`); those of your own (Git LFS) are used. Files that need one
+  (git-crypt) may show as modified when they are not. Staging and committing
+  use them all, as in a terminal.
+- A repository inside this one (a submodule) is listed when its commit
+  changed, not for the files changed in it.
 - Files are taken as they are on disk: save first. With a diff shown,
   `Ctrl+S` saves the tab under it.
 - Read again every 2 seconds while the panel is shown and the window used

@@ -436,3 +436,61 @@ fn narrower_than_the_word_pointed_at(cx: &mut TestAppContext) {
     resize(cx, 900.);
     wait(window, cx, "later");
 }
+
+/// What the mouse does in the editor is nothing to the terminal's selection.
+#[gpui_kit::test]
+fn a_selection_and_the_mouse_elsewhere(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, VisualTestContext};
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-`");
+    type_line(window, cx, "PS1='$ '; clear; echo one t''wo; echo thr''ee");
+    wait(window, cx, "one two\nthree");
+    let place = |cx: &mut TestAppContext, column, row| {
+        let ws = workspace(window, cx);
+        ws.read_with(cx, |ws, cx| {
+            ws.terminal.read(cx).cell_place(column, row, cx).unwrap()
+        })
+    };
+    let (word, below) = (place(cx, 1, 0), place(cx, 3, 1));
+    // In the editor, above.
+    let editor = gpui_kit::point(word.x, word.y - gpui_kit::px(150.));
+    let (left, none) = (MouseButton::Left, Modifiers::none());
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_event(gpui_kit::MouseDownEvent {
+        position: word,
+        click_count: 2,
+        button: left,
+        ..Default::default()
+    });
+    vcx.simulate_mouse_up(word, left, none);
+    #[cfg(target_os = "linux")]
+    {
+        let primary = |cx: &mut VisualTestContext| {
+            let item = cx.update(|_, cx| cx.read_from_primary());
+            item.and_then(|item| item.text())
+        };
+        assert_eq!(primary(&mut vcx).as_deref(), Some("one"));
+        let other = gpui_kit::ClipboardItem::new_string("other".into());
+        vcx.update(|_, cx| cx.write_to_primary(other));
+        vcx.simulate_click(editor, none);
+        assert_eq!(primary(&mut vcx).as_deref(), Some("other"));
+    }
+    vcx.simulate_mouse_down(editor, left, none);
+    vcx.simulate_mouse_move(below, left, none);
+    vcx.simulate_mouse_up(below, left, none);
+    let copied = |cx: &mut TestAppContext| {
+        keys(window, cx, "ctrl-shift-c");
+        cx.read_from_clipboard().and_then(|item| item.text())
+    };
+    keys(window, cx, "ctrl-`");
+    assert_eq!(copied(cx).as_deref(), Some("one"));
+
+    // Begun here, it goes on, and ends outside too.
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_mouse_down(word, left, none);
+    vcx.simulate_mouse_move(below, left, none);
+    vcx.simulate_mouse_up(editor, left, none);
+    assert_eq!(copied(cx).as_deref(), Some("ne two\nthr"));
+}

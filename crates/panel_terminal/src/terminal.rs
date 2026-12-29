@@ -19,7 +19,7 @@ use crate::{
     links::{self, Target},
     mouse::{self, Mouse},
     paint,
-    shell::{Screen, Shell},
+    shell::{self, Screen, Shell},
 };
 
 pub enum Changed {
@@ -66,6 +66,8 @@ pub struct Terminal {
     /// it was told of.
     pressed: Option<MouseButton>,
     told: Option<(usize, usize)>,
+    /// The mouse, still down, began a selection here.
+    selecting: bool,
     pointed: Option<Pointed>,
 }
 
@@ -91,6 +93,7 @@ impl Terminal {
             scrolled: 0.,
             pressed: None,
             told: None,
+            selecting: false,
             pointed: None,
         }
     }
@@ -221,7 +224,7 @@ impl Terminal {
                 self.title = None;
                 cx.emit(Changed::Title);
             }
-            Event::ChildExit(_) | Event::Exit => {
+            event if shell::has_ended(&event) => {
                 if let State::Running(shell, _) = std::mem::replace(&mut self.state, State::Waiting)
                 {
                     self.state = State::Ended(shell);
@@ -521,21 +524,23 @@ impl Terminal {
             && let Some(shell) = self.shell()
         {
             shell.term.lock().selection = Some(Selection::new(kind, cell, side));
+            self.selecting = true;
             cx.notify();
         }
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.pressed_button.is_none() {
+            self.selecting = false;
             self.point_at(event.position, event.modifiers, cx);
         }
         let mouse = Mouse::Move(event.pressed_button);
-        // Selecting began: it goes on.
-        let selecting = event.pressed_button.is_some() && self.pressed.is_none();
-        if !selecting && self.tell(mouse, event.position, event.modifiers) {
+        // Selecting goes on, here or where it began.
+        let elsewhere = event.pressed_button.is_some() && self.pressed.is_none();
+        if !elsewhere && self.tell(mouse, event.position, event.modifiers) {
             return;
         }
-        if event.pressed_button == Some(MouseButton::Left)
+        if self.selecting
             && let Some((cell, side)) = self.cell_at(event.position)
             && let Some(shell) = self.shell()
             && let Some(selection) = &mut shell.term.lock().selection
@@ -559,10 +564,12 @@ impl Terminal {
             self.pressed = None;
             return;
         }
+        // Any click in the window is told here.
+        if event.button != MouseButton::Left || !std::mem::take(&mut self.selecting) {
+            return;
+        }
         #[cfg(target_os = "linux")]
-        if event.button == MouseButton::Left
-            && let Some(text) = self.selected()
-        {
+        if let Some(text) = self.selected() {
             _cx.write_to_primary(ClipboardItem::new_string(text));
         }
     }

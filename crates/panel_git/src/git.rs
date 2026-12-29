@@ -7,11 +7,16 @@
 //! to be read by programs.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     ffi::OsStr,
     io::{self, Write as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        mpsc::{self, Receiver},
+    },
+    time::Duration,
 };
 
 use crate::patch::Patch;
@@ -37,6 +42,8 @@ pub struct Change {
     names: Vec<Vec<u8>>,
     /// What of it is staged: git's name for the text. Empty if not staged.
     text: Vec<u8>,
+    /// In a conflict where one side has no such file, or both.
+    sides: Option<&'static str>,
     /// Added and removed; `None` if not known (not a text, too many files).
     pub lines: Option<(usize, usize)>,
 }
@@ -58,6 +65,8 @@ pub struct Status {
     /// Commits to push and to pull, as of the last fetch.
     pub ahead: usize,
     pub behind: usize,
+    /// A merge is to be committed, even with nothing staged.
+    pub merging: bool,
     /// What a commit takes. A file staged then changed is in both lists.
     pub staged: Vec<Change>,
     pub unstaged: Vec<Change>,
@@ -103,48 +112,175 @@ fn literal(command: &mut Command) {
 }
 
 /// Runs it with `input`, and returns what it printed.
-fn run(mut command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
+fn run(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
+    run_for(command, input, None)
+}
+
+/// The same, for what may run a hook: it may leave a program in the
+/// background, which would keep the output open. Only `END` is given for the
+/// last of it once git has ended.
+fn run_hooks(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
+    const END: Duration = Duration::from_millis(500);
+    run_for(command, input, Some(END))
+}
+
+fn run_for(mut command: Command, input: &[u8], end: Option<Duration>) -> Result<Vec<u8>, String> {
     let output = (|| -> io::Result<_> {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
+        let stdout = child.stdout.take().map(read_aside);
+        let stderr = child.stderr.take().map(read_aside);
         // If git stops before reading it all, its own error says why.
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(input).ok();
         }
-        child.wait_with_output()
-    })()
-    .map_err(|err| match err.kind() {
+        let status = child.wait()?;
+        let all = |printed: Option<Printed>| printed.map(|p| p.all(end)).unwrap_or_default();
+        Ok((status, all(stdout), all(stderr)))
+    })();
+    let (status, stdout, stderr) = output.map_err(|err| match err.kind() {
         io::ErrorKind::NotFound => "The git program was not found".to_string(),
         _ => format!("Can't run git: {err}"),
     })?;
-    if output.status.success() {
-        return Ok(output.stdout);
+    if status.success() {
+        return Ok(stdout);
     }
     // Some errors are printed as plain output.
-    let said = [&output.stderr, &output.stdout]
+    let said = [&stderr, &stdout]
         .map(|text| String::from_utf8_lossy(text).trim().to_string())
         .into_iter()
         .find(|text| !text.is_empty());
-    Err(said.unwrap_or_else(|| format!("git failed ({})", output.status)))
+    Err(said.unwrap_or_else(|| format!("git failed ({status})")))
+}
+
+/// What a program prints, read on a thread of its own.
+struct Printed {
+    text: Arc<Mutex<Vec<u8>>>,
+    /// Closed at the end.
+    ended: Receiver<()>,
+}
+
+fn read_aside(mut from: impl io::Read + Send + 'static) -> Printed {
+    let text = Arc::new(Mutex::new(Vec::new()));
+    let (open, ended) = mpsc::channel();
+    let to = text.clone();
+    std::thread::spawn(move || {
+        let _open: mpsc::Sender<()> = open;
+        let mut buffer = vec![0; 1 << 16];
+        loop {
+            match from.read(&mut buffer) {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => return,
+                Ok(len) => lock(&to).extend_from_slice(&buffer[..len]),
+            }
+        }
+    });
+    Printed { text, ended }
+}
+
+fn lock(text: &Mutex<Vec<u8>>) -> MutexGuard<'_, Vec<u8>> {
+    text.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+impl Printed {
+    /// All of it, or what there is after `end`.
+    fn all(self, end: Option<Duration>) -> Vec<u8> {
+        match end {
+            Some(end) => self.ended.recv_timeout(end).ok(),
+            None => self.ended.recv().ok(),
+        };
+        std::mem::take(&mut lock(&self.text))
+    }
 }
 
 /// `git` only to read, again and again: never holds the lock another git may
-/// need, nor runs the program a repository may name as its monitor.
+/// need, nor runs the programs a repository may name: its monitor, or those
+/// to connect with for the parts of it not downloaded.
 fn reading(folder: &Path, args: &[&str]) -> Command {
     let mut command = git(folder);
     command.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
     command.args(args).env("LC_ALL", "C");
+    command.env("GIT_NO_LAZY_FETCH", "1");
     command
+}
+
+/// In a repository inside this one, git would run its programs: only its
+/// commit is looked at.
+const NOT_INSIDE: &str = "--ignore-submodules=dirty";
+
+/// Settings, by name.
+type Settings = Vec<(Vec<u8>, Vec<u8>)>;
+
+/// What to change in the settings so that reading runs no filter named by
+/// the repository's own (`.git/config`): showing a folder must not run what
+/// is in it. The user's own (Git LFS) go on. Staging and committing use them
+/// all, as in a terminal: the text stored would be another one.
+fn without_filters(folder: &Path) -> Result<Settings, String> {
+    let args = ["config", "--list", "--show-scope", "-z"];
+    run(reading(folder, &args), b"").map(|output| filters_to_change(&output))
+}
+
+/// Reads `git config --list --show-scope -z`.
+fn filters_to_change(output: &[u8]) -> Settings {
+    const COMMANDS: [&[u8]; 3] = [b"clean", b"smudge", b"process"];
+    let mut own = BTreeSet::new();
+    let mut of_user = HashMap::new();
+    let mut records = output.split(|&b| b == 0);
+    while let (Some(scope), Some(setting)) = (records.next(), records.next()) {
+        let mut parts = setting.splitn(2, |&b| b == b'\n');
+        let key = parts.next().unwrap_or_default();
+        let Some(rest) = key.strip_prefix(b"filter.") else {
+            continue;
+        };
+        let Some(dot) = rest.iter().rposition(|&b| b == b'.') else {
+            continue;
+        };
+        let (name, what) = (&rest[..dot], &rest[dot + 1..]);
+        if !matches!(scope, b"local" | b"worktree") {
+            of_user.insert((name, what), parts.next().unwrap_or_default());
+        } else if COMMANDS.contains(&what) {
+            own.insert(name);
+        }
+    }
+    let mut settings = Vec::new();
+    for name in own {
+        let mut set = |what: &[u8], value: &[u8]| {
+            settings.push(([b"filter.", name, b".", what].concat(), value.to_vec()));
+        };
+        let user = |what: &[u8]| of_user.get(&(name, what)).copied();
+        for what in COMMANDS {
+            set(what, user(what).unwrap_or_default());
+        }
+        // Else git fails for want of the filter.
+        let there = COMMANDS.iter().any(|what| user(what).is_some());
+        let required = user(b"required").filter(|_| there);
+        set(b"required", required.unwrap_or(b"false"));
+    }
+    settings
+}
+
+/// Runs `command` with these settings above all others.
+fn set(command: &mut Command, settings: &Settings) {
+    // The user may have some there too.
+    let count = std::env::var("GIT_CONFIG_COUNT").ok();
+    let count: usize = count.and_then(|count| count.parse().ok()).unwrap_or(0);
+    for (ix, (key, value)) in (count..).zip(settings) {
+        command.env(format!("GIT_CONFIG_KEY_{ix}"), name_arg(key));
+        command.env(format!("GIT_CONFIG_VALUE_{ix}"), name_arg(value));
+    }
+    command.env("GIT_CONFIG_COUNT", (count + settings.len()).to_string());
 }
 
 /// `git diff`, of what is staged or not, without the programs a repository
 /// may name to compare files.
-fn comparing(top: &Path, staged: bool, args: &[&str]) -> Command {
+fn comparing(top: &Path, settings: &Settings, staged: bool, args: &[&str]) -> Command {
     let mut command = reading(top, &["diff", "--no-ext-diff", "--no-textconv"]);
     command.args(["--no-color", "--no-relative", "--find-renames"]);
+    command.args(["--submodule=short", NOT_INSIDE]);
+    set(&mut command, settings);
     command.args(staged.then_some("--cached")).args(args);
     literal(&mut command);
     command
@@ -152,39 +288,51 @@ fn comparing(top: &Path, staged: bool, args: &[&str]) -> Command {
 
 /// The state of the repository `folder` is in.
 pub fn status(folder: &Path) -> Result<Status, Error> {
-    let mut status = read(folder)?;
-    count_lines(&mut status);
+    let (mut status, settings) = read(folder)?;
+    count_lines(&mut status, &settings);
     Ok(status)
 }
 
-/// The same, without the lines counted.
-fn read(folder: &Path) -> Result<Status, Error> {
+/// The same, without the lines counted; and the settings to read more with.
+fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     let command = |args: &[&str]| reading(folder, args);
     let failed = |said: String| match said.contains("not a git repository") {
         true => Error::NotARepository,
         false => Error::Failed(said),
     };
-    let top = run(command(&["rev-parse", "--show-toplevel"]), b"").map_err(failed)?;
-    let top = String::from_utf8_lossy(&top);
+    let merge = ["--git-path", "MERGE_HEAD"];
+    let places = command(&[&["rev-parse", "--show-toplevel"], &merge[..]].concat());
+    let places = run(places, b"").map_err(failed)?;
+    let places = String::from_utf8_lossy(&places);
+    let mut places = places.lines();
+    let mut place = || places.next().unwrap_or_default();
+    let (top, merge) = (place(), folder.join(place()));
+    let settings = without_filters(folder).map_err(Error::Failed)?;
     let args = [
         "status",
         "--porcelain=v2",
         "--branch",
         "--untracked-files=all",
+        // As the diffs do.
+        "--find-renames",
+        NOT_INSIDE,
         "-z",
     ];
-    let mut status = parse(&run(command(&args), b"").map_err(failed)?);
-    status.top = shared::path::canonical(Path::new(top.trim_end_matches(['\r', '\n'])));
-    Ok(status)
+    let mut command = command(&args);
+    set(&mut command, &settings);
+    let mut status = parse(&run(command, b"").map_err(failed)?);
+    status.top = shared::path::canonical(Path::new(top));
+    status.merging = merge.exists();
+    Ok((status, settings))
 }
 
-fn count_lines(status: &mut Status) {
+fn count_lines(status: &mut Status, settings: &Settings) {
     let top = &status.top;
     for (staged, list) in [(true, &mut status.staged), (false, &mut status.unstaged)] {
         let known = |c: &Change| !matches!(c.kind, Kind::New | Kind::Conflict);
         if list.iter().any(known) {
             // Without the counts if it fails: the files matter more.
-            let output = run(comparing(top, staged, &["--numstat", "-z"]), b"");
+            let output = run(comparing(top, settings, staged, &["--numstat", "-z"]), b"");
             let counts = parse_counts(&output.unwrap_or_default());
             for change in list.iter_mut().filter(|c| known(c)) {
                 change.lines = counts.get(&change.names[0]).copied();
@@ -245,7 +393,8 @@ fn read_new(path: &Path, max: u64) -> io::Result<Result<String, &'static str>> {
 
 /// The changes of one file: those staged, or those that are not.
 pub fn diff(top: &Path, change: &Change, staged: bool) -> Result<Patch, String> {
-    if change.kind == Kind::New {
+    // Shown when it was new: it may have been staged, or committed, since.
+    if change.kind == Kind::New && !is_known(top, change)? {
         return match read_new(&top.join(&change.path), SHOWN_SIZE) {
             Ok(Ok(text)) => Ok(Patch::new_file(&text)),
             Ok(Err(why)) => Ok(Patch::note(why)),
@@ -255,13 +404,27 @@ pub fn diff(top: &Path, change: &Change, staged: bool) -> Result<Patch, String> 
     }
     // In a conflict, from our side of the merge.
     let ours = (change.kind == Kind::Conflict).then_some("--ours");
-    let mut command = comparing(top, staged, &["--unified=3"]);
+    let settings = without_filters(top)?;
+    let mut command = comparing(top, &settings, staged, &["--unified=3"]);
     command.args(ours).arg("--");
     for name in &change.names {
         command.arg(name_arg(name));
     }
     let output = run(command, b"")?;
-    Ok(Patch::parse(&String::from_utf8_lossy(&output)))
+    let mut patch = Patch::parse(&String::from_utf8_lossy(&output));
+    // Not once it is solved.
+    if patch.lines.is_empty() && output.starts_with(b"* Unmerged path ") {
+        patch.note = change.sides.or(patch.note);
+    }
+    Ok(patch)
+}
+
+/// Whether git has it, staged or committed.
+fn is_known(top: &Path, change: &Change) -> Result<bool, String> {
+    let mut command = reading(top, &["ls-files", "-z", "--"]);
+    literal(&mut command);
+    command.arg(name_arg(&change.names[0]));
+    run(command, b"").map(|names| !names.is_empty())
 }
 
 #[cfg(unix)]
@@ -310,12 +473,16 @@ fn parse(output: &[u8]) -> Status {
                 path: String::from_utf8_lossy(path).into_owned(),
                 names,
                 text: Vec::new(),
+                sides: None,
                 lines: None,
             }
         };
         match record[0] {
             b'?' => status.unstaged.push(change(Kind::New)),
-            b'u' => status.unstaged.push(change(Kind::Conflict)),
+            b'u' => status.unstaged.push(Change {
+                sides: sides(xy),
+                ..change(Kind::Conflict)
+            }),
             _ => {
                 let kind = |ix: usize| kind(*xy.get(ix)?);
                 let text = record.split(|&b| b == b' ').nth(7).unwrap_or_default();
@@ -360,6 +527,18 @@ fn kind(letter: u8) -> Option<Kind> {
     })
 }
 
+/// What each side of a merge did to a file, unless both have it.
+fn sides(xy: &[u8]) -> Option<&'static str> {
+    Some(match xy {
+        b"DU" => "Deleted on our side of the merge, changed on the other",
+        b"UD" => "Changed on our side of the merge, deleted on the other",
+        b"DD" => "Deleted on both sides of the merge",
+        b"AU" => "Only on our side of the merge",
+        b"UA" => "Only on the other side of the merge",
+        _ => return None,
+    })
+}
+
 /// Stages these changes, or takes them back out. The files stay as they are.
 pub fn stage(top: &Path, changes: &[Change], stage: bool) -> Result<(), String> {
     if !stage {
@@ -376,7 +555,7 @@ pub fn stage(top: &Path, changes: &[Change], stage: bool) -> Result<(), String> 
     if !input.is_empty() {
         let mut command = git(top);
         command.args(["update-index", "--add", "--remove", "-z", "--stdin"]);
-        run(command, &input)?;
+        run_hooks(command, &input)?;
     }
     let there = changes.iter().filter(|c| c.kind != Kind::Deleted);
     with_names(top, &["add", "--all"], there.map(|c| &c.names[0]))
@@ -403,13 +582,13 @@ fn with_names<'a>(
     // By the input: a command line has a maximum length.
     command.args(args);
     command.args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-    run(command, &input).map(drop)
+    run_hooks(command, &input).map(drop)
 }
 
 /// Commits what is staged, if it is still what was `shown`: another program
 /// may have staged more.
 pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
-    let now = read(&shown.top).map_err(|err| match err {
+    let (now, _) = read(&shown.top).map_err(|err| match err {
         Error::NotARepository => "Not a git repository any more".to_string(),
         Error::Failed(said) => said,
     })?;
@@ -418,6 +597,9 @@ pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
             "Not committed: the branch changed, it is now {}. Commit again if it is right.",
             now.branch
         ));
+    }
+    if now.merging != shown.merging {
+        return Err("Not committed: a merge began or ended. Commit again if it is right.".into());
     }
     let same = |a: &Change, b: &Change| (a.kind, &a.names, &a.text) == (b.kind, &b.names, &b.text);
     let (now, listed) = (&now.staged, &shown.staged);
@@ -428,7 +610,7 @@ pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
     }
     let mut command = git(&shown.top);
     command.args(["commit", "--quiet", "--file=-"].map(OsStr::new));
-    run(command, message.as_bytes()).map(drop)
+    run_hooks(command, message.as_bytes()).map(drop)
 }
 
 #[cfg(test)]
@@ -746,5 +928,189 @@ mod tests {
     #[test]
     fn not_a_repository() {
         assert_eq!(status(Path::new("/")), Err(Error::NotARepository));
+    }
+
+    /// Not until the program it started ends.
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_with_a_program_in_the_background() {
+        let repo = Repo::new("background");
+        repo.hook("echo started; sleep 6 &");
+        repo.write("a.md", "a\n");
+        repo.stage_all();
+        let start = std::time::Instant::now();
+        repo.commit("First").unwrap();
+        assert!(start.elapsed().as_secs() < 5);
+        repo.hook("sleep 6 & echo no >&2; exit 1");
+        repo.write("a.md", "b\n");
+        repo.stage_all();
+        assert_eq!(repo.commit("Second"), Err("no".into()));
+        assert!(start.elapsed().as_secs() < 5);
+    }
+
+    /// Those named by the repository, or by one inside it: only when asked
+    /// to stage.
+    #[cfg(unix)]
+    #[test]
+    fn reading_runs_no_program() {
+        let sub = Repo::new("programs-sub");
+        sub.write("a.md", "a\n");
+        sub.stage_all();
+        sub.commit("First").unwrap();
+        let repo = Repo::new("programs");
+        repo.write(".gitattributes", "*.md filter=x\n*.txt filter=y.z\n");
+        repo.write("a.md", "a\n");
+        repo.write("a.txt", "a\n");
+        let from = sub.0.display().to_string();
+        let allow = "protocol.file.allow=always";
+        repo.git(&["-c", allow, "submodule", "--quiet", "add", &from, "sub"]);
+        repo.stage_all();
+        repo.commit("First").unwrap();
+
+        let ran = repo.0.join(".git/ran");
+        let program = format!("touch '{}'; tr a-z A-Z", ran.display());
+        repo.git(&["config", "filter.x.clean", &program]);
+        repo.git(&["config", "filter.x.required", "true"]);
+        // From another file.
+        let quoted = program.replace('"', "\\\"");
+        repo.write(
+            ".git/more",
+            &format!("[filter \"y.z\"]\nclean = \"{quoted}\"\n"),
+        );
+        repo.git(&["config", "include.path", "more"]);
+        repo.git(&["-C", "sub", "config", "filter.x.clean", &program]);
+        repo.git(&["-C", "sub", "config", "core.fsmonitor", &program]);
+        repo.write("sub/.gitattributes", "*.md filter=x\n");
+        for name in ["a.md", "a.txt", "sub/a.md"] {
+            repo.write(name, "b\n");
+        }
+        let status = repo.status();
+        let (_, unstaged) = listed(&status);
+        let modified = |name: &str| (Kind::Modified, name.to_string());
+        assert_eq!(unstaged, [modified("a.md"), modified("a.txt")]);
+        for change in &status.unstaged {
+            assert_eq!(change.lines, Some((1, 1)));
+            assert_eq!(diff(&repo.0, change, false).unwrap().added, 1);
+        }
+        assert!(!ran.exists());
+        // Without it, git would store another text than from a terminal.
+        repo.stage_all();
+        assert!(ran.exists());
+        assert_eq!(repo.git(&["show", ":a.md"]), "B\n");
+    }
+
+    /// Those of the user stay, even when the repository changes them.
+    #[test]
+    fn filters_of_the_user() {
+        let settings = [
+            ("global", "filter.lfs.clean\nlfs clean"),
+            ("global", "filter.lfs.required\ntrue"),
+            ("global", "filter.other.clean\nother"),
+            ("local", "filter.lfs.process\nevil"),
+            ("worktree", "filter.a.b=c.smudge\nevil"),
+            ("local", "core.bare\nfalse"),
+            ("local", "filter.none.required"),
+        ];
+        let output = settings.map(|(scope, setting)| format!("{scope}\0{setting}\0"));
+        let changed = super::filters_to_change(output.concat().as_bytes());
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        let changed: Vec<_> = changed
+            .into_iter()
+            .map(|(key, value)| format!("{}={}", text(key), text(value)))
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                "filter.a.b=c.clean=",
+                "filter.a.b=c.smudge=",
+                "filter.a.b=c.process=",
+                "filter.a.b=c.required=false",
+                "filter.lfs.clean=lfs clean",
+                "filter.lfs.smudge=",
+                "filter.lfs.process=",
+                "filter.lfs.required=true",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_diff_of_a_file_no_longer_new() {
+        let repo = Repo::new("no-longer-new");
+        repo.write("a.md", "a\nb\n");
+        let new = repo.status().unstaged.remove(0);
+        let lines = || {
+            let patch = diff(&repo.0, &new, false).unwrap();
+            (patch.added, patch.removed)
+        };
+        assert_eq!(lines(), (2, 0));
+        repo.stage_all();
+        assert_eq!(lines(), (0, 0));
+        repo.commit("First").unwrap();
+        repo.write("a.md", "a\nc\n");
+        assert_eq!(lines(), (1, 1));
+    }
+
+    #[test]
+    fn a_conflict_with_a_file_deleted() {
+        let repo = Repo::new("deleted-conflict");
+        let write = |names: &[&str], text: &str| {
+            for name in names {
+                repo.write(name, text);
+            }
+            repo.git(&["add", "--all"]);
+            repo.git(&["commit", "--quiet", "--message", text]);
+        };
+        write(&["ours", "theirs"], "one\n");
+        repo.git(&["checkout", "--quiet", "-b", "other"]);
+        repo.git(&["rm", "--quiet", "theirs"]);
+        write(&["ours"], "two\n");
+        repo.git(&["checkout", "--quiet", "main"]);
+        repo.git(&["rm", "--quiet", "ours"]);
+        write(&["theirs"], "three\n");
+        let mut merge = git(&repo.0);
+        merge.args(["merge", "other"]);
+        run(merge, b"").unwrap_err();
+        let notes = repo.status().unstaged.into_iter().map(|change| {
+            assert_eq!(change.kind, Kind::Conflict);
+            diff(&repo.0, &change, false).unwrap().note
+        });
+        let notes: Vec<_> = notes.collect();
+        assert_eq!(
+            notes,
+            [
+                Some("Deleted on our side of the merge, changed on the other"),
+                Some("Changed on our side of the merge, deleted on the other"),
+            ]
+        );
+    }
+
+    /// Settings that change what git prints.
+    #[test]
+    fn settings_of_the_user() {
+        let sub = Repo::new("settings-sub");
+        sub.write("a", "a\n");
+        sub.stage_all();
+        sub.commit("First").unwrap();
+        let repo = Repo::new("settings");
+        repo.git(&["config", "status.renames", "false"]);
+        repo.git(&["config", "diff.submodule", "log"]);
+        repo.write("old", "some text\nlong enough\nto be followed\n");
+        let from = sub.0.display().to_string();
+        let allow = "protocol.file.allow=always";
+        repo.git(&["-c", allow, "submodule", "--quiet", "add", &from, "sub"]);
+        repo.stage_all();
+        repo.commit("First").unwrap();
+        repo.git(&["mv", "old", "new"]);
+        let identity = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let commit = ["commit", "--quiet", "--allow-empty", "--message=Second"];
+        let sign = ["-c", "commit.gpgsign=false"];
+        repo.git(&[&["-C", "sub"], &identity[..], &sign[..], &commit[..]].concat());
+        let status = repo.status();
+        let (staged, unstaged) = listed(&status);
+        assert_eq!(staged, [(Kind::Renamed, "new".into())]);
+        assert_eq!(status.staged[0].lines, Some((0, 0)));
+        assert_eq!(unstaged, [(Kind::Modified, "sub".into())]);
+        let patch = diff(&repo.0, &status.unstaged[0], false).unwrap();
+        assert_eq!((patch.added, patch.removed), (1, 1));
     }
 }

@@ -14,7 +14,7 @@ One commit each, in this order, each fix with its test:
 1. Text lost and crashes: F1, F2, F3, T1, T3. *(done)*
 2. What git and pastes do that the user did not see: G1, G2, G3, G4, T2. *(done)*
 3. Keyboard lost: G5, G6. *(done)*
-4. The rest of the terminal and the git panel: T4-T7, G7-G13.
+4. The rest of the terminal and the git panel: T4-T7, G7-G13. *(done)*
 5. The rest of files: F4-F7.
 6. Less code: L1-L7. Docs, D1-D6: *(done)*
 
@@ -61,12 +61,12 @@ in the repository's own config are blocked; the user's global settings
   character but `\n`, `\r`, `\t`. `keys.rs`, `pasted`.
 - **T3** [x] (s) Crash: `Ctrl` held over a word near the right edge, and the
   terminal gets narrower: `link_at` checks the line, not the column.
-- **T4** [ ] (s) A click anywhere in the window copies the terminal's old
+- **T4** [x] (s) A click anywhere in the window copies the terminal's old
   selection to the primary one (middle click), over another app's.
-- **T5** [ ] (s) A drag begun in the editor extends the terminal's
+- **T5** [x] (s) A drag begun in the editor extends the terminal's
   selection. T4 and T5: remember that a selection began here.
-- **T6** [ ] (s) The program is told of a resize before the grid has it.
-- **T7** [ ] (s) The end is taken from `ChildExit`, before the last output
+- **T6** [x] (s) The program is told of a resize before the grid has it.
+- **T7** [x] (s) The end is taken from `ChildExit`, before the last output
   is read: use `Exit`.
 
 ## Git panel (`crates/panel_git/src`)
@@ -85,20 +85,20 @@ in the repository's own config are blocked; the user's global settings
   tab gives the diff the keyboard.
 - **G6** [x] Same when the folder turns out to be in no repository while the
   message has the keyboard: the field goes away.
-- **G7** [ ] (R) A hook that starts a program in the background: "Working…"
+- **G7** [x] (R) A hook that starts a program in the background: "Working…"
   until that one ends. Wait for git, not for its pipes to close.
-- **G8** [ ] (R) Showing the panel can run programs named in the
+- **G8** [x] (R) Showing the panel can run programs named in the
   repository's own `.git/config` (`filter.*.clean`; `core.sshCommand` in a
   partial clone). `GIT_NO_LAZY_FETCH=1` for the second; the first: override
   the local filters, or say that the panel trusts the repository.
-- **G9** [ ] (R) A merge solved with our own text shows "No changes" and
+- **G9** [x] (R) A merge solved with our own text shows "No changes" and
   can't be committed: look for `MERGE_HEAD`.
-- **G10** [ ] (s) `Ctrl+Shift+L` unlocks the tab hidden by a diff.
-- **G11** [ ] (s) The diff of a new file still shows it all as added once
+- **G10** [x] (s) `Ctrl+Shift+L` unlocks the tab hidden by a diff.
+- **G11** [x] (s) The diff of a new file still shows it all as added once
   staged or committed.
-- **G12** [ ] (R) A conflict with a file deleted on one side: "No changed
+- **G12** [x] (R) A conflict with a file deleted on one side: "No changed
   lines". `status.renames=false`: no counts. `diff.submodule`: no diff.
-- **G13** [ ] Tests: each of these.
+- **G13** [x] Tests: each of these.
 
 ## Less code (~120 lines)
 

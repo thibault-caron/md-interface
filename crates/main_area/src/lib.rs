@@ -387,8 +387,11 @@ impl MainArea {
     }
 
     /// Locks the active tab's Live mode against edits, or unlocks it; does
-    /// nothing in another mode.
+    /// nothing in another mode, nor when a guest hides it.
     pub fn toggle_live_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.guest.is_some() {
+            return;
+        }
         self.end_deletes(cx);
         // An undo asked for just before must not wait for the unlocking.
         self.drop_replays(window, cx);

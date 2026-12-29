@@ -247,3 +247,54 @@ fn no_repository_any_more(cx: &mut TestAppContext) {
         assert!(active_text(window, cx).unwrap().ends_with(close));
     }
 }
+
+/// The tab under a diff is not locked, nor unlocked, unseen.
+#[gpui_kit::test]
+fn the_lock_under_a_diff(cx: &mut TestAppContext) {
+    let file = repository();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-3 ctrl-shift-l ctrl-shift-g");
+    click(window, cx, "open-a.md");
+    keys(window, cx, "ctrl-shift-l escape");
+    cx.simulate_input(window.into(), "x");
+    assert_eq!(active_text(window, cx).unwrap(), "# A\n");
+    keys(window, cx, "ctrl-shift-l");
+    cx.simulate_input(window.into(), "x");
+    assert_ne!(active_text(window, cx).unwrap(), "# A\n");
+}
+
+/// Solved with our own text: no change, but a merge to commit.
+#[gpui_kit::test]
+fn a_merge_without_changes(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    let commit = |text: &str| {
+        std::fs::write(&file.0, text).unwrap();
+        git(folder, &["add", "a.md"]);
+        git(folder, &["commit", "--quiet", "--message", text]);
+    };
+    commit("one\n");
+    git(folder, &["checkout", "--quiet", "-b", "ours"]);
+    git(folder, &["checkout", "--quiet", "-b", "theirs"]);
+    commit("two\n");
+    git(folder, &["checkout", "--quiet", "ours"]);
+    commit("three\n");
+    let mut merge = std::process::Command::new("git");
+    merge.current_dir(folder).args(["merge", "theirs"]);
+    assert!(!merge.output().unwrap().status.success());
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    cx.simulate_input(window.into(), "Merge");
+    let parents = || {
+        git(folder, &["log", "-1", "--format=%P"])
+            .split(' ')
+            .count()
+    };
+    keys(window, cx, "ctrl-enter");
+    assert_eq!(parents(), 1, "not with a conflict");
+    std::fs::write(&file.0, "three\n").unwrap();
+    click(window, cx, "changed-a.md");
+    assert!(files(window, cx).concat().is_empty());
+    keys(window, cx, "ctrl-enter");
+    assert_eq!(parents(), 2);
+}

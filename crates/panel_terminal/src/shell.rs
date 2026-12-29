@@ -65,6 +65,12 @@ impl From<Screen> for WindowSize {
     }
 }
 
+/// Whether the shell has ended, and all it printed is there: not yet at
+/// `ChildExit`.
+pub fn has_ended(event: &Event) -> bool {
+    matches!(event, Event::Exit)
+}
+
 /// Dropping it ends the shell.
 pub struct Shell {
     pub term: Arc<FairMutex<Term<Listener>>>,
@@ -164,8 +170,9 @@ impl Shell {
     pub fn resize(&mut self, screen: Screen) {
         if self.screen != screen {
             self.screen = screen;
-            self.loop_.send(Msg::Resize(screen.into())).ok();
+            // First: told, a program draws for the new size at once.
             self.term.lock().resize(screen);
+            self.loop_.send(Msg::Resize(screen.into())).ok();
         }
     }
 }
@@ -300,7 +307,7 @@ mod tests {
         let mut ended = false;
         wait("ended", || {
             while let Ok(event) = events.try_recv() {
-                ended |= matches!(event, Event::ChildExit(_));
+                ended |= has_ended(&event);
             }
             ended
         });
@@ -379,5 +386,66 @@ mod tests {
                 });
             }
         }
+    }
+
+    /// A program told of its new size draws for it at once.
+    #[test]
+    fn resized_before_the_program_is_told() {
+        let program = Some(("/bin/sh".to_string(), Vec::new()));
+        let (mut shell, _events) = Shell::start(&std::env::temp_dir(), program, SCREEN).unwrap();
+        let file = shell.process.0.try_clone().unwrap();
+        let columns = || {
+            // SAFETY: plain numbers; only asks, about a file open.
+            unsafe {
+                let mut size: libc::winsize = std::mem::zeroed();
+                let fd = std::os::fd::AsRawFd::as_raw_fd(&file);
+                assert_eq!(libc::ioctl(fd, libc::TIOCGWINSZ, &mut size), 0);
+                size.ws_col
+            }
+        };
+        let term = shell.term.clone();
+        let held = term.lock();
+        let screen = Screen {
+            columns: 60,
+            ..SCREEN
+        };
+        let resize = std::thread::spawn(move || {
+            shell.resize(screen);
+            shell
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(columns(), 40, "the terminal does not have it yet");
+        drop(held);
+        let _shell = resize.join().unwrap();
+        wait("told", || columns() == 60);
+    }
+
+    /// Ended: all it printed is there.
+    #[test]
+    fn the_last_output() {
+        let start = |script: &str| {
+            let args = vec!["-c".to_string(), script.to_string()];
+            let program = Some(("/bin/sh".to_string(), args));
+            Shell::start(&std::env::temp_dir(), program, SCREEN).unwrap()
+        };
+        let (shell, mut events) = start("sleep 0.1; echo last");
+        let mut ended = || events.try_recv().is_ok_and(|event| has_ended(&event));
+        wait("ended", &mut ended);
+        assert!(text(&shell).contains("last"));
+
+        // The program has ended, but what it printed can't be put in yet.
+        // (Nothing here: `alacritty_terminal` would lose it.)
+        let (shell, mut events) = start("sleep 0.1");
+        let held = shell.term.lock();
+        wait("the program ended", || {
+            let event = events.try_recv();
+            let exited = matches!(event, Ok(Event::ChildExit(_)));
+            assert!(!event.is_ok_and(|event| has_ended(&event)), "too early");
+            exited
+        });
+        drop(held);
+        wait("ended", || {
+            events.try_recv().is_ok_and(|event| has_ended(&event))
+        });
     }
 }

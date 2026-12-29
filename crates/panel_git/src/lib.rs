@@ -340,7 +340,17 @@ impl GitPanel {
     }
 
     fn can_commit(&self, cx: &App) -> bool {
-        !self.busy && !self.list(true).is_empty() && !self.message(cx).trim().is_empty()
+        let there = !self.list(true).is_empty() || self.only_a_merge();
+        !self.busy && there && !self.message(cx).trim().is_empty()
+    }
+
+    /// A merge to commit that changes no file, solved with our own text.
+    fn only_a_merge(&self) -> bool {
+        let solved = |status: &Status| {
+            let mut unstaged = status.unstaged.iter();
+            status.merging && !unstaged.any(|c| c.kind == Kind::Conflict)
+        };
+        self.list(true).is_empty() && self.status().is_some_and(solved)
     }
 
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -529,6 +539,7 @@ impl GitPanel {
     fn commit_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let label = match (self.busy, self.list(true).len()) {
             (true, _) => "Working…".to_string(),
+            (_, 0) if self.only_a_merge() => "Commit the merge".to_string(),
             (_, 0) => "Commit".to_string(),
             (_, 1) => "Commit 1 file".to_string(),
             (_, count) => format!("Commit {count} files"),
@@ -641,6 +652,9 @@ impl Render for GitPanel {
                     .child(said)
             }))
             .child(match clean {
+                true if self.only_a_merge() => {
+                    shared::ui::placeholder("A merge to commit, without changes", cx)
+                }
                 true => shared::ui::placeholder("No changes", cx),
                 false => div().flex_1().min_h_0().child(
                     uniform_list(
