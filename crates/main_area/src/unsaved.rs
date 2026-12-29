@@ -63,6 +63,12 @@ impl MainArea {
         self.tabs.iter().any(TabItem::is_unsaved)
     }
 
+    /// Leaving waits for these files too.
+    pub fn wait_for(&mut self, writing: Writing) {
+        self.writing = Some(writing);
+        self.settled = false;
+    }
+
     /// Runs `then` after the saves going on and asking to save the unsaved
     /// files, if any. Not after "Cancel" or a failed save.
     pub fn before_leaving(
@@ -94,6 +100,15 @@ impl MainArea {
                     this.read_with(cx, |this, _| this.save_going_on(only.as_ref()))
                 {
                     save.await;
+                }
+                // Not to close one tab.
+                if only.is_none()
+                    && let Ok(Some(Writing(writing))) = this.read_with(cx, |t, _| t.writing.clone())
+                    && writing.peek().is_none()
+                {
+                    writing.await;
+                    // A save may have begun meanwhile.
+                    continue;
                 }
                 let asked = this.update_in(cx, |this, window, cx| {
                     let (editors, names): (Vec<_>, Vec<_>) = this

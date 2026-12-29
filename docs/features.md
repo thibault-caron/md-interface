@@ -84,7 +84,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   and a notice offers to reload (undo brings them back); it stays if they
   are undone, so they can be redone. While a dead key or an input method
   composes text, the reload waits. A file deleted keeps its tab, `Ctrl+S`
-  writes it again, and closing or quitting asks first. The file tree follows files added,
+  writes it again, and closing or quitting asks first; a folder that
+  comes back (another git branch) is seen within 2 seconds. The file tree follows files added,
   deleted and renamed in the folders shown. Drives that tell nothing (some
   network ones): open files are checked when the window is used again, the
   tree is not. Not followed yet: `settings.json`, search results.
@@ -456,7 +457,8 @@ field):
   The others are written to disk after a question, since **that can't be
   undone**: only the matches change (line endings stay, even mixed).
 - A file whose text changed since the search is not touched, nor is a
-  read-only one: the panel says so.
+  read-only one: the panel says so. Closing or quitting waits until all the
+  files are written.
 
 ## Git panel
 

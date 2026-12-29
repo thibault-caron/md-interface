@@ -1,6 +1,7 @@
 use std::{ops::Range, path::PathBuf, rc::Rc};
 
-use gpui_kit::SharedString;
+use futures::future::Shared;
+use gpui_kit::{SharedString, Task};
 
 use crate::Transaction;
 
@@ -22,6 +23,11 @@ pub struct OpenMatch {
 /// undo works): each file's canonical path and its edits.
 #[derive(Debug, Clone)]
 pub struct EditOpenFiles(pub Vec<(PathBuf, Transaction)>);
+
+/// Emitted by a panel that began writing files: the app must not end before
+/// this does.
+#[derive(Clone)]
+pub struct Writing(pub Shared<Task<()>>);
 
 /// One heading of a document, for the outline panel.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -261,3 +261,49 @@ fn told_by_the_system(cx: &mut TestAppContext) {
         settle(window, cx);
     }
 }
+
+/// A folder deleted, then back later, as when changing git branch: nothing
+/// tells, as it is no longer watched.
+#[gpui_kit::test]
+fn a_folder_back(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| cx.set_global(mdi_core::InApp::default()));
+    let file = TempFile::named("a.txt", "abc\n");
+    let folder = file.0.with_file_name("sub");
+    let path = folder.join("b.txt");
+    let save = |text: &str| {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&path, text).unwrap();
+    };
+    save("one\n");
+    let window = window(cx, &file, false);
+    let main = main_area(window, cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |main, cx| main.open(path.clone(), window, cx))
+    })
+    .unwrap();
+    draw(window, cx);
+    let wait = |cx: &mut TestAppContext, notice: Option<&str>, text: &str| {
+        // The system tells in its own time.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while self::notice(window, cx).as_deref() != notice
+            || active_text(window, cx).as_deref() != Some(text)
+        {
+            assert!(std::time::Instant::now() < end, "{notice:?} {text}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            settle(window, cx);
+        }
+    };
+    wait(cx, None, "one\n");
+    std::fs::remove_dir_all(&folder).unwrap();
+    wait(cx, Some("Gone"), "one\n");
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        settle(window, cx);
+    }
+    save("two\n");
+    wait(cx, None, "two\n");
+    // Watched again.
+    save("three\n");
+    wait(cx, None, "three\n");
+}

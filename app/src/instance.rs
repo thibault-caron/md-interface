@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 /// or busy.
 const PATIENCE: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_millis(50);
-/// For another program connected by mistake.
+/// To send all of a request: another program may be connected by mistake.
 const READ_TIMEOUT: Duration = Duration::from_secs(1);
-const MAX_REQUEST: u64 = 64 << 10;
+const MAX_REQUEST: usize = 64 << 10;
 
 /// What `mdi` was asked to open, as resolved paths. Neither: just the app.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,11 +96,17 @@ fn listen(dir: &Path, lock: File) -> io::Result<UnboundedReceiver<Request>> {
             // Held as long as the app answers.
             let _lock = lock;
             for stream in listener.incoming().flatten() {
-                // Not ours, or gone: the next one.
-                answer(stream, &secret, &requests).ok();
                 if requests.is_closed() {
                     return;
                 }
+                // Each on its own: one that is slow, or not ours, keeps no
+                // other waiting.
+                let (secret, requests) = (secret.clone(), requests.clone());
+                let answer = move || answer(stream, &secret, &requests).ok();
+                std::thread::Builder::new()
+                    .name("instance request".into())
+                    .spawn(answer)
+                    .ok();
             }
         })?;
     Ok(receiver)
@@ -111,14 +117,11 @@ fn answer(
     secret: &str,
     requests: &UnboundedSender<Request>,
 ) -> io::Result<()> {
-    stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    let mut line = String::new();
-    BufReader::new((&mut stream).take(MAX_REQUEST)).read_line(&mut line)?;
-    let request: Value = serde_json::from_str(&line)?;
+    let request: Value = serde_json::from_slice(&read_request(&mut stream)?)?;
     if request["secret"].as_str() != Some(secret) {
         return Ok(());
     }
-    let path = |key: &str| request[key].as_str().map(PathBuf::from);
+    let path = |key: &str| path_from(&request[key]);
     let target = Target {
         folder: path("folder"),
         file: path("file"),
@@ -132,21 +135,63 @@ fn answer(
     Ok(())
 }
 
+/// A line, all of it within `READ_TIMEOUT`.
+fn read_request(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+    let end = Instant::now() + READ_TIMEOUT;
+    let (mut line, mut buffer) = (Vec::new(), [0; 4096]);
+    while !line.ends_with(b"\n") {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() || line.len() > MAX_REQUEST {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
+        match stream.read(&mut buffer)? {
+            0 => break,
+            len => line.extend_from_slice(&buffer[..len]),
+        }
+    }
+    Ok(line)
+}
+
+/// As text, or as the system's own units if it is not Unicode.
+fn path_to(path: &Path) -> Value {
+    #[cfg(unix)]
+    let units = || std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec();
+    #[cfg(windows)]
+    let units = || {
+        let units = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str());
+        units.collect::<Vec<u16>>()
+    };
+    path.to_str().map_or_else(|| units().into(), Value::from)
+}
+
+fn path_from(value: &Value) -> Option<PathBuf> {
+    if let Some(text) = value.as_str() {
+        return Some(text.into());
+    }
+    let units = value.as_array()?.iter();
+    #[cfg(unix)]
+    let path = {
+        let units: Option<Vec<u8>> = units.map(|u| u.as_u64()?.try_into().ok()).collect();
+        std::os::unix::ffi::OsStringExt::from_vec(units?)
+    };
+    #[cfg(windows)]
+    let path = {
+        let units: Option<Vec<u16>> = units.map(|u| u.as_u64()?.try_into().ok()).collect();
+        std::os::windows::ffi::OsStringExt::from_wide(&units?)
+    };
+    let path: std::ffi::OsString = path;
+    Some(path.into())
+}
+
 /// Hands `target` to the app running. An error if it did not answer.
 fn ask(dir: &Path, target: &Target, patience: Duration) -> io::Result<()> {
-    let text = |path: &Option<PathBuf>| match path {
-        Some(path) => {
-            let text = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-            io::Result::Ok(Some(text.to_string()))
-        }
-        None => Ok(None),
-    };
     let address: Value = serde_json::from_slice(&std::fs::read(dir.join("instance.json"))?)?;
     let port = address["port"].as_u64().and_then(|p| u16::try_from(p).ok());
     let request = json!({
         "secret": address["secret"],
-        "folder": text(&target.folder)?,
-        "file": text(&target.file)?,
+        "folder": target.folder.as_deref().map(path_to),
+        "file": target.file.as_deref().map(path_to),
     });
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port.unwrap_or(0)))?;
     stream.set_read_timeout(Some(patience))?;
@@ -244,5 +289,70 @@ mod tests {
         let short = Duration::from_millis(200);
         assert!(start_within(short, &dir.0, &Target::default()).is_err());
         assert!(requests.try_recv().is_err());
+    }
+
+    /// Slow strangers don't keep the others waiting.
+    #[test]
+    fn strangers_that_send_slowly() {
+        let dir = Dir::new("slow");
+        let mut requests = first(&dir);
+        let address = std::fs::read(dir.0.join("instance.json")).unwrap();
+        let address: Value = serde_json::from_slice(&address).unwrap();
+        let port = address["port"].as_u64().unwrap() as u16;
+        let connect = || TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let mut slow: Vec<_> = (0..3).map(|_| connect()).collect();
+        let mut send = move || {
+            let mut sent = slow.iter_mut().map(|s| s.write_all(b" "));
+            sent.any(|sent| sent.is_ok())
+        };
+        std::thread::scope(|s| {
+            let second = s.spawn(|| start(&dir.0, &Target::default()).unwrap());
+            let started = Instant::now();
+            let request = loop {
+                match requests.try_recv() {
+                    Ok(request) => break request,
+                    Err(_) => assert!(started.elapsed() < Duration::from_secs(3)),
+                }
+                send();
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            request.done.send(()).unwrap();
+            assert!(matches!(second.join().unwrap(), Instance::Handed));
+        });
+        // Not listened to for ever either.
+        let started = Instant::now();
+        while send() {
+            assert!(started.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_unicode() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let dir = Dir::new("bytes");
+        let mut requests = first(&dir);
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"/notes/\xe9.md"));
+        let target = Target {
+            folder: Some("/notes".into()),
+            file: Some(path),
+        };
+        std::thread::scope(|s| {
+            let second = s.spawn(|| {
+                let short = Duration::from_millis(500);
+                start_within(short, &dir.0, &target)
+            });
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(1) {
+                if let Ok(request) = requests.try_recv() {
+                    assert_eq!(request.target, target);
+                    request.done.send(()).unwrap();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(matches!(second.join().unwrap(), Ok(Instance::Handed)));
+        });
     }
 }

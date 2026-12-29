@@ -105,6 +105,11 @@ impl Workspace {
                     })
                 },
             ));
+            subscriptions.push(
+                cx.subscribe(&search, |this, _, event: &mdi_core::Writing, cx| {
+                    this.main.update(cx, |main, _| main.wait_for(event.clone()))
+                }),
+            );
             // Hidden by any means, the field gives the keyboard back.
             let panel = search.clone();
             subscriptions.push(cx.observe_in(&left, window, move |this, left, window, cx| {

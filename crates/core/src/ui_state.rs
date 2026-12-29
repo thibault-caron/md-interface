@@ -210,12 +210,31 @@ fn set_recent(
     })
 }
 
+/// The values to write again with some changed. An error if they can't be
+/// read: they would be lost. A file that makes no sense is put aside.
+fn read_to_change(path: &Path) -> std::io::Result<Map<String, Value>> {
+    let text = match std::fs::read(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        text => text?,
+    };
+    match serde_json::from_slice(&text) {
+        Ok(values) => Ok(values),
+        // As a power cut can leave it.
+        Err(_) if text.trim_ascii().is_empty() => Ok(Map::new()),
+        Err(err) => {
+            let aside = path.with_extension("json.bad");
+            eprintln!("{}: {err}. Kept as {}", path.display(), aside.display());
+            std::fs::rename(path, aside).map(|_| Map::new())
+        }
+    }
+}
+
 /// Changes only these values in the file: another window may have saved
 /// others since.
 fn change(path: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> std::io::Result<()> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _guard = ONE_AT_A_TIME.lock();
-    let mut values = read(path);
+    let mut values = read_to_change(path)?;
     change(&mut values);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -269,6 +288,44 @@ mod tests {
         }
         assert_eq!(state.folders(RECENT_FOLDERS).len(), MAX_RECENT);
         assert_eq!(size(&path, "left"), Some(300.), "kept");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What can't be read is not taken for nothing.
+    #[test]
+    fn a_file_not_read_is_not_lost() {
+        let dir = std::env::temp_dir().join(format!("mdi-unread-{}", std::process::id()));
+        let path = dir.join("state.json");
+        let set = |name| change(&path, |values| set_size(values, name, Some(300.)));
+        set("left").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |mode| {
+                let mode = std::fs::Permissions::from_mode(mode);
+                std::fs::set_permissions(&path, mode).unwrap();
+            };
+            mode(0o200);
+            // Not for root, who reads all.
+            if std::fs::read(&path).is_err() {
+                assert!(set("right").is_err());
+            }
+            mode(0o600);
+            assert_eq!(size(&path, "left"), Some(300.), "still there");
+        }
+
+        // Broken by hand: put aside, and the app goes on remembering.
+        let broken = "{ \"left\": 300,, }";
+        std::fs::write(&path, broken).unwrap();
+        set("right").unwrap();
+        assert_eq!(size(&path, "right"), Some(300.));
+        let aside = std::fs::read_to_string(dir.join("state.json.bad"));
+        assert_eq!(aside.unwrap(), broken);
+        // Left empty by a power cut: nothing to keep.
+        std::fs::write(&path, "").unwrap();
+        set("right").unwrap();
+        let aside = std::fs::read_to_string(dir.join("state.json.bad"));
+        assert_eq!(aside.unwrap(), broken);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

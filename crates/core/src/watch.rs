@@ -9,14 +9,19 @@ use std::{
     collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use gpui_kit::App;
+use gpui_kit::{App, Task};
 use notify::{
     Config, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _,
     event::ModifyKind,
 };
+
+/// How often to look for a folder that is not there. Nothing tells of it when
+/// it comes back: its own folder is not always watched.
+const RETRY: Duration = Duration::from_secs(2);
 
 /// What changed. Our own saves are told too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +36,8 @@ pub struct Change {
 /// Watches folders, until dropped.
 pub struct FolderWatcher {
     shared: Arc<Shared>,
+    /// The last call of `watch`, going on while a folder is not there.
+    task: Mutex<Option<Task<()>>>,
 }
 
 struct Shared {
@@ -63,7 +70,8 @@ impl FolderWatcher {
             watching: Mutex::default(),
             gone: Arc::default(),
         });
-        (Self { shared }, receiver)
+        let task = Mutex::default();
+        (Self { shared, task }, receiver)
     }
 
     /// Watches these folders, and no longer the others. A folder newly
@@ -72,14 +80,20 @@ impl FolderWatcher {
         *lock(&self.shared.wanted) = folders;
         // The drive may be slow.
         let shared = self.shared.clone();
-        cx.background_executor()
-            .spawn(async move { shared.update() })
-            .detach();
+        let executor = cx.background_executor().clone();
+        let task = cx.background_executor().spawn(async move {
+            while !shared.update() {
+                executor.timer(RETRY).await;
+            }
+        });
+        // In place of the one before, which wanted other folders.
+        *lock(&self.task) = Some(task);
     }
 }
 
 impl Shared {
-    fn update(&self) {
+    /// False if a folder can't be watched now.
+    fn update(&self) -> bool {
         let mut watching = lock(&self.watching);
         // The last ones, whichever call this is.
         let wanted = lock(&self.wanted).clone();
@@ -90,10 +104,13 @@ impl Shared {
         if watcher.is_none() && !wanted.is_empty() {
             match self.watcher() {
                 Ok(new) => *watcher = Some(new),
-                Err(err) => return eprintln!("not watching files: {err}"),
+                Err(err) => {
+                    eprintln!("not watching files: {err}");
+                    return true; // Nor later.
+                }
             }
         }
-        let Some(watcher) = watcher else { return };
+        let Some(watcher) = watcher else { return true };
         folders.retain(|folder| {
             let keep = wanted.contains(folder);
             if !keep {
@@ -101,18 +118,23 @@ impl Shared {
             }
             keep
         });
+        let mut all = true;
         for folder in wanted {
-            // Not there, or too many watched: does without.
-            if !folders.contains(&folder)
-                && watcher.watch(&folder, RecursiveMode::NonRecursive).is_ok()
-            {
-                folders.insert(folder.clone());
-                let path = Some(folder);
-                self.changes
-                    .unbounded_send(Change { path, names: true })
-                    .ok();
+            if folders.contains(&folder) {
+                continue;
             }
+            // Not there, or too many watched.
+            if watcher.watch(&folder, RecursiveMode::NonRecursive).is_err() {
+                all = false;
+                continue;
+            }
+            folders.insert(folder.clone());
+            let path = Some(folder);
+            self.changes
+                .unbounded_send(Change { path, names: true })
+                .ok();
         }
+        all
     }
 
     fn watcher(&self) -> notify::Result<RecommendedWatcher> {
@@ -124,6 +146,11 @@ impl Shared {
                     EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
                 )
             };
+            // The one there now may be another one, not watched.
+            let replaced = matches!(
+                event.as_ref().map(|event| event.kind),
+                Ok(EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
+            );
             let (paths, names) = match event {
                 Ok(event) if !event.need_rescan() => (event.paths, names(event.kind)),
                 // Too many at once, or unknown.
@@ -134,7 +161,7 @@ impl Shared {
                 changes.unbounded_send(change).ok();
             }
             for path in paths {
-                if names && !path.exists() {
+                if replaced || names && !path.exists() {
                     lock(&gone).insert(path.clone());
                 }
                 let path = Some(path);
@@ -217,6 +244,32 @@ mod tests {
         drain(&mut changes);
         std::fs::write(&file, "e").unwrap();
         assert_eq!(drain(&mut changes), 0, "no longer watched");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Deleted and back at once, before anything looks.
+    #[test]
+    fn a_folder_made_again() {
+        let dir = std::env::temp_dir().join(format!("mdi-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let sub = dir.join("sub");
+        let (watcher, mut changes) = FolderWatcher::start();
+        *lock(&watcher.shared.wanted) = HashSet::from([sub.clone()]);
+        watcher.shared.update();
+        for _ in 0..10 {
+            std::fs::remove_dir(&sub).unwrap();
+            std::fs::create_dir(&sub).unwrap();
+            // As the app: looks again each time it is told of the folder.
+            while drain(&mut changes) > 0 {
+                watcher.shared.update();
+            }
+            let file = sub.join("a.md");
+            std::fs::write(&file, "a").unwrap();
+            wait(&mut changes, &file, true);
+            std::fs::remove_file(&file).unwrap();
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

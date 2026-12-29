@@ -21,6 +21,7 @@ pub use document::{
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{
     EditOpenFiles, Heading, OpenFile, OpenMatch, OutlineChanged, RevealOffset, SectionChanged,
+    Writing,
 };
 pub use file_format::FileFormat;
 pub use session::{DockState, Session, TabState};

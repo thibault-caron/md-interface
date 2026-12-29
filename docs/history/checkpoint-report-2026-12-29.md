@@ -15,7 +15,7 @@ One commit each, in this order, each fix with its test:
 2. What git and pastes do that the user did not see: G1, G2, G3, G4, T2. *(done)*
 3. Keyboard lost: G5, G6. *(done)*
 4. The rest of the terminal and the git panel: T4-T7, G7-G13. *(done)*
-5. The rest of files: F4-F7.
+5. The rest of files: F4-F7. *(done)*
 6. Less code: L1-L7. Docs, D1-D6: *(done)*
 
 Decided (2026-12-29): F3 asks, as for any unsaved file. G8: programs named
@@ -37,16 +37,16 @@ in the repository's own config are blocked; the user's global settings
 - **F3** [x] A file deleted by another program: its tab holds the only copy,
   and `Ctrl+W` or `Ctrl+Q` closes it without a question. Count
   `Notice::Gone` as unsaved.
-- **F4** [ ] A folder deleted then back (another git branch, from our
+- **F4** [x] A folder deleted then back (another git branch, from our
   terminal) is not watched again until the window is activated: the tab
   stays on "deleted". `watch.rs`: try again on a timer while a folder
   wanted is not watched.
-- **F5** [ ] `Ctrl+Q` during "Replacing…" stops halfway, with no message:
+- **F5** [x] `Ctrl+Q` during "Replacing…" stops halfway, with no message:
   wait for it as for saves.
-- **F6** [ ] (s) A second app starts if a stranger's connection sends slowly
+- **F6** [x] (s) A second app starts if a stranger's connection sends slowly
   (the time limit is by read, one thread serves all), or for a path that is
   not Unicode (tried again for 5 s). `instance.rs`.
-- **F7** [ ] (s) `state.json` not read for any reason is written again with
+- **F7** [x] (s) `state.json` not read for any reason is written again with
   one key: recent folders and sizes lost. `ui_state.rs`, `change`: empty
   only if there is no file.
 

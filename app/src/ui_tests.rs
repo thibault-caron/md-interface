@@ -1597,6 +1597,37 @@ fn folder_replace_skips_a_file_changed_since(cx: &mut TestAppContext) {
     assert_eq!(text, "needle, changed\n");
 }
 
+/// Leaving while files are written: once they all are.
+#[cfg(feature = "search")]
+#[gpui_kit::test(iterations = 20)]
+fn leaving_while_replacing(cx: &mut TestAppContext) {
+    let file = TempFile::new("needle\n");
+    let (window, second) = open_with_second(cx, &file, "second.txt", "a needle\n");
+    let keys = [
+        Key("ctrl-2"),
+        Key("ctrl-shift-h"),
+        Type("needle"),
+        Key("tab"),
+        Type("pin"),
+        Key("enter"),
+    ];
+    steps(window, cx, &keys);
+    cx.simulate_prompt_answer("Replace");
+    // The open file first, then the other.
+    while active_text(window, cx).unwrap() != "pin\n" {
+        assert!(cx.executor().tick());
+    }
+    let main = main_area(window, cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |main, cx| main.before_leaving(window, cx, |_, _, _| {}))
+    })
+    .unwrap();
+    while !cx.has_pending_prompt() {
+        assert!(cx.executor().tick());
+    }
+    assert_eq!(std::fs::read_to_string(second).unwrap(), "a pin\n");
+}
+
 /// The second key of a shortcut can come long after the first (which has a
 /// character, as from a real keyboard: only then does GPUI give up).
 #[gpui_kit::test]

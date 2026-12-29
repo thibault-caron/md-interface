@@ -9,6 +9,7 @@ use std::{
     path::PathBuf,
 };
 
+use futures::FutureExt as _;
 use gpui_kit::component::{
     Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -16,7 +17,7 @@ use gpui_kit::component::{
     input::{Input, InputState},
 };
 use gpui_kit::*;
-use mdi_core::{Edit, EditOpenFiles, Transaction, actions::ReplaceInFolder};
+use mdi_core::{Edit, EditOpenFiles, Transaction, Writing, actions::ReplaceInFolder};
 use mdi_search::{MAX_MATCHES, Matches};
 
 use crate::{Found, SearchPanel};
@@ -41,7 +42,7 @@ struct Change {
 }
 
 /// What was done, to tell.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Outcome {
     matches: usize,
     files: usize,
@@ -192,16 +193,22 @@ impl SearchPanel {
             };
             let mut outcome = None;
             if agreed {
-                let started = this.update(cx, |this, cx| this.change_open(changes, &with, cx));
-                let Ok((mut done, closed)) = started else {
+                let started = this.update(cx, |this, cx| {
+                    let (mut done, closed) = this.change_open(changes, &with, cx);
+                    let writing = cx.background_spawn(async move {
+                        for change in &closed {
+                            done.add(change, false, write(change, &with));
+                        }
+                        done
+                    });
+                    let writing = writing.shared();
+                    let ended = writing.clone().map(drop);
+                    cx.emit(Writing(cx.background_spawn(ended).shared()));
+                    writing
+                });
+                let Ok(writing) = started else {
                     return;
                 };
-                let writing = cx.background_spawn(async move {
-                    for change in &closed {
-                        done.add(change, false, write(change, &with));
-                    }
-                    done
-                });
                 outcome = Some(writing.await);
             }
             this.update_in(cx, |this, window, cx| {

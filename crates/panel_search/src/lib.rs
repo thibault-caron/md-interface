@@ -21,7 +21,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Rope};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_core::{EditOpenFiles, OpenMatch, Panel, actions::ToggleSearch};
+use mdi_core::{EditOpenFiles, OpenMatch, Panel, Writing, actions::ToggleSearch};
 use mdi_search::{LineMatch, Matches, Query, Results};
 
 use replace::{Replace, changed_line, files};
@@ -114,6 +114,8 @@ impl Drop for Running {
 
 impl EventEmitter<OpenMatch> for SearchPanel {}
 impl EventEmitter<EditOpenFiles> for SearchPanel {}
+
+impl EventEmitter<Writing> for SearchPanel {}
 
 impl SearchPanel {
     /// `open` gives the open files' texts: those on disk may differ.

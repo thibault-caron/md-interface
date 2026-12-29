@@ -33,7 +33,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use mdi_core::actions::ToggleLiveLock;
-use mdi_core::{Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode};
+use mdi_core::{
+    Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode, Writing,
+};
 use mdi_markdown::commands;
 use mdi_markdown_view::{
     MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse, cursor_in,
@@ -147,6 +149,8 @@ pub struct MainArea {
     /// Nothing was left to save when quitting began, and nothing was edited
     /// since: other windows may still ask.
     pub settled: bool,
+    /// Files a panel writes, to wait for before leaving.
+    writing: Option<Writing>,
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
     /// Tells of the open files changed by other programs (`disk.rs`).
@@ -186,6 +190,7 @@ impl MainArea {
             error: None,
             prompting: false,
             settled: false,
+            writing: None,
             saved_flash: None,
             watcher: None,
             lint_configs: Default::default(),
