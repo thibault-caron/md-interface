@@ -149,7 +149,29 @@ impl Workspace {
         let git = cx.new(|cx| panel_git::GitPanel::new(root.clone(), window, cx));
         #[cfg(feature = "git")]
         {
-            subscriptions.push(cx.subscribe_in(&git, window, Self::on_open_file));
+            subscriptions.push(cx.subscribe_in(
+                &git,
+                window,
+                |this, _, panel_git::OpenDiff(diff): &panel_git::OpenDiff, window, cx| {
+                    // Until the diff is closed.
+                    cx.subscribe_in(
+                        diff,
+                        window,
+                        |this, _, place: &mdi_core::OpenMatch, window, cx| {
+                            let place = place.clone();
+                            this.with_main(window, cx, |m, window, cx| {
+                                m.open_match(place, window, cx)
+                            })
+                        },
+                    )
+                    .detach();
+                    let (title, focus) = (diff.read(cx).title(), diff.focus_handle(cx));
+                    let view = diff.clone().into();
+                    this.with_main(window, cx, |m, window, cx| {
+                        m.show_guest(title, view, focus, window, cx)
+                    });
+                },
+            ));
             // It follows the changes only while shown.
             let panel = git.clone();
             subscriptions.push(cx.observe(&right, move |_, right, cx| {

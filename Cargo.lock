@@ -5255,6 +5255,7 @@ dependencies = [
  "gpui-kit",
  "mdi_core",
  "shared",
+ "similar",
 ]
 
 [[package]]

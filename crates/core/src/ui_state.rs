@@ -22,6 +22,7 @@ const RECENT_FOLDERS: &str = "recent_folders";
 const MAX_RECENT: usize = 20;
 const OPEN_FOLDERS: &str = "open_folders";
 const TERMINAL_ON_THE_RIGHT: &str = "terminal_on_the_right";
+const GIT_AS_A_LIST: &str = "git_as_a_list";
 
 impl UiState {
     /// `None` without a config folder.
@@ -138,6 +139,19 @@ impl UiState {
     pub fn save_terminal_on_the_right(right: bool, cx: &App) -> impl FnOnce() + Send + 'static {
         Self::save(cx, move |values| {
             values.insert(TERMINAL_ON_THE_RIGHT.into(), right.into());
+        })
+    }
+
+    /// The git panel's files as a flat list: a tree until changed.
+    pub fn git_as_a_list(cx: &App) -> bool {
+        let state = cx.try_global::<Self>();
+        state.is_some_and(|state| read(&state.path).get(GIT_AS_A_LIST) == Some(&true.into()))
+    }
+
+    /// What remembers it: to call off the UI thread.
+    pub fn save_git_as_a_list(list: bool, cx: &App) -> impl FnOnce() + Send + 'static {
+        Self::save(cx, move |values| {
+            values.insert(GIT_AS_A_LIST.into(), list.into());
         })
     }
 

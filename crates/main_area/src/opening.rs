@@ -87,6 +87,7 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_guest(window, cx);
         // Paths compared as they are: resolving them reads the disk. Another
         // spelling of an open file is found once it is read.
         let open = |t: &TabItem| t.document.path == path || t.real_path == path;
@@ -343,6 +344,9 @@ impl MainArea {
         let Some(focused) = window.focused(cx) else {
             return true;
         };
+        if self.guest_has_keyboard(window, cx) {
+            return true;
+        }
         // A view not drawn yet is not known to be inside.
         let view = self.tabs.get(self.active).and_then(|tab| match tab.mode {
             ViewMode::Source => Some(tab.document.editor.read(cx).focus_handle(cx)),

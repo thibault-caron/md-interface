@@ -7,11 +7,14 @@
 //! to be read by programs.
 
 use std::{
+    collections::HashMap,
     ffi::OsStr,
     io::{self, Write as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+use crate::patch::Patch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -32,6 +35,16 @@ pub struct Change {
     pub path: String,
     /// The names to give git: this one, and the old one of a file renamed.
     names: Vec<Vec<u8>>,
+    /// Added and removed; `None` if not known (not a text, too many files).
+    pub lines: Option<(usize, usize)>,
+}
+
+impl Change {
+    /// The file's own name.
+    pub fn name(&self) -> &str {
+        let path = self.path.trim_end_matches('/');
+        path.rsplit('/').next().unwrap_or(path)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -54,6 +67,13 @@ pub enum Error {
     /// What git said.
     Failed(String),
 }
+
+/// New files whose lines are counted, at each read of the status, and the
+/// biggest one, in bytes.
+const COUNTED: usize = 200;
+const COUNTED_SIZE: u64 = 1 << 20;
+/// The biggest new file shown.
+const SHOWN_SIZE: u64 = 8 << 20;
 
 /// `git` in `folder`, ready to be given arguments.
 fn git(folder: &Path) -> Command {
@@ -104,16 +124,27 @@ fn run(mut command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
     Err(said.unwrap_or_else(|| format!("git failed ({})", output.status)))
 }
 
+/// `git` only to read, again and again: never holds the lock another git may
+/// need, nor runs the program a repository may name as its monitor.
+fn reading(folder: &Path, args: &[&str]) -> Command {
+    let mut command = git(folder);
+    command.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
+    command.args(args).env("LC_ALL", "C");
+    command
+}
+
+/// `git diff`, of what is staged or not, without the programs a repository
+/// may name to compare files.
+fn comparing(top: &Path, staged: bool, args: &[&str]) -> Command {
+    let mut command = reading(top, &["diff", "--no-ext-diff", "--no-textconv"]);
+    command.args(["--no-color", "--no-relative", "--find-renames"]);
+    command.args(staged.then_some("--cached")).args(args);
+    command
+}
+
 /// The state of the repository `folder` is in.
 pub fn status(folder: &Path) -> Result<Status, Error> {
-    let command = |args: &[&str]| {
-        let mut command = git(folder);
-        // Read again and again: never hold the lock another git may need,
-        // nor run the program a repository may name as its monitor.
-        command.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
-        command.args(args).env("LC_ALL", "C");
-        command
-    };
+    let command = |args: &[&str]| reading(folder, args);
     let failed = |said: String| match said.contains("not a git repository") {
         true => Error::NotARepository,
         false => Error::Failed(said),
@@ -129,7 +160,104 @@ pub fn status(folder: &Path) -> Result<Status, Error> {
     ];
     let mut status = parse(&run(command(&args), b"").map_err(failed)?);
     status.top = shared::path::canonical(Path::new(top.trim_end_matches(['\r', '\n'])));
+    count_lines(&mut status);
     Ok(status)
+}
+
+fn count_lines(status: &mut Status) {
+    let top = &status.top;
+    for (staged, list) in [(true, &mut status.staged), (false, &mut status.unstaged)] {
+        let known = |c: &Change| !matches!(c.kind, Kind::New | Kind::Conflict);
+        if list.iter().any(known) {
+            // Without the counts if it fails: the files matter more.
+            let output = run(comparing(top, staged, &["--numstat", "-z"]), b"");
+            let counts = parse_counts(&output.unwrap_or_default());
+            for change in list.iter_mut().filter(|c| known(c)) {
+                change.lines = counts.get(&change.names[0]).copied();
+            }
+        }
+        let new = list.iter_mut().filter(|c| c.kind == Kind::New);
+        for change in new.take(COUNTED) {
+            if let Ok(Ok(text)) = read_new(&top.join(&change.path), COUNTED_SIZE) {
+                change.lines = Some((text.lines().count(), 0));
+            }
+        }
+    }
+}
+
+/// Reads `git diff --numstat -z`: lines added and removed, by file. Not
+/// those that are no text.
+fn parse_counts(output: &[u8]) -> HashMap<Vec<u8>, (usize, usize)> {
+    let mut counts = HashMap::new();
+    let mut records = output.split(|&b| b == 0);
+    while let Some(record) = records.next() {
+        let mut parts = record.splitn(3, |&b| b == b'\t');
+        let mut number = || std::str::from_utf8(parts.next()?).ok()?.parse().ok();
+        let lines = (number(), number());
+        let Some(mut path) = parts.next() else {
+            continue;
+        };
+        if path.is_empty() {
+            // Renamed: the old name, then the new one.
+            path = records.nth(1).unwrap_or_default();
+        }
+        if let (Some(added), Some(removed)) = lines {
+            counts.insert(path.to_vec(), (added, removed));
+        }
+    }
+    counts
+}
+
+/// The text of a file not known to git, or why it can't be shown.
+fn read_new(path: &Path, max: u64) -> io::Result<Result<String, &'static str>> {
+    // Not what a link points to: git keeps the link.
+    let about = std::fs::symlink_metadata(path)?;
+    if about.is_dir() {
+        return Ok(Err("A repository inside this one"));
+    }
+    if !about.is_file() {
+        return Ok(Err("Not a file"));
+    }
+    if about.len() > max {
+        return Ok(Err("Too big to show"));
+    }
+    let bytes = std::fs::read(path)?;
+    // As git does.
+    if bytes.iter().take(8000).any(|&b| b == 0) {
+        return Ok(Err("Not a text file"));
+    }
+    Ok(Ok(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// The changes of one file: those staged, or those that are not.
+pub fn diff(top: &Path, change: &Change, staged: bool) -> Result<Patch, String> {
+    if change.kind == Kind::New {
+        return match read_new(&top.join(&change.path), SHOWN_SIZE) {
+            Ok(Ok(text)) => Ok(Patch::new_file(&text)),
+            Ok(Err(why)) => Ok(Patch::note(why)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Patch::note("Deleted")),
+            Err(err) => Err(err.to_string()),
+        };
+    }
+    // In a conflict, from our side of the merge.
+    let ours = (change.kind == Kind::Conflict).then_some("--ours");
+    let mut command = comparing(top, staged, &["--unified=3"]);
+    command.args(ours).arg("--");
+    for name in &change.names {
+        command.arg(name_arg(name));
+    }
+    let output = run(command, b"")?;
+    Ok(Patch::parse(&String::from_utf8_lossy(&output)))
+}
+
+#[cfg(unix)]
+fn name_arg(name: &[u8]) -> &OsStr {
+    std::os::unix::ffi::OsStrExt::from_bytes(name)
+}
+
+#[cfg(not(unix))]
+fn name_arg(name: &[u8]) -> String {
+    String::from_utf8_lossy(name).into_owned()
 }
 
 /// Reads `git status --porcelain=v2 --branch -z` (see `git help status`).
@@ -167,6 +295,7 @@ fn parse(output: &[u8]) -> Status {
                 kind,
                 path: String::from_utf8_lossy(path).into_owned(),
                 names,
+                lines: None,
             }
         };
         match record[0] {
@@ -245,7 +374,7 @@ pub fn commit(top: &Path, message: &str) -> Result<(), String> {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Error, Kind, Status, commit, git, parse, run, stage, status};
+    use super::{Error, Kind, Status, commit, diff, git, parse, run, stage, status};
 
     /// A repository in a temp folder, removed on drop.
     struct Repo(PathBuf);
@@ -384,6 +513,53 @@ mod tests {
     }
 
     #[test]
+    fn lines_and_diffs() {
+        let repo = Repo::new("lines");
+        repo.write("a.md", "one\ntwo\nthree\n");
+        repo.write("old.md", "some text\nlong enough\nto be followed\n");
+        repo.stage_all();
+        let text = |change: &super::Change, staged| {
+            let patch = diff(&repo.0, change, staged).unwrap();
+            let lines = patch
+                .lines
+                .iter()
+                .map(|l| format!("{:?} {}", l.tag, l.text));
+            lines.collect::<Vec<_>>()
+        };
+        let staged = repo.status().staged;
+        assert_eq!(staged[0].lines, Some((3, 0)), "before the first commit");
+        assert_eq!(text(&staged[0], true).len(), 3);
+        commit(&repo.0, "First").unwrap();
+
+        std::fs::rename(repo.0.join("old.md"), repo.0.join("new.md")).unwrap();
+        repo.stage_all();
+        repo.write("a.md", "one\n2\nthree\nfour\n");
+        repo.write("b.md", "new\nfile");
+        repo.write("c.bin", "a\0b");
+        let status = repo.status();
+        assert_eq!(status.staged[0].lines, Some((0, 0)), "only renamed");
+        assert!(text(&status.staged[0], true).is_empty());
+        let lines: Vec<_> = status.unstaged.iter().map(|c| c.lines).collect();
+        assert_eq!(lines, [Some((2, 1)), Some((2, 0)), None]);
+        assert_eq!(
+            text(&status.unstaged[0], false),
+            [
+                "Same one",
+                "Removed two",
+                "Added 2",
+                "Same three",
+                "Added four"
+            ]
+        );
+        assert_eq!(
+            text(&status.unstaged[1], false),
+            ["Added new", "Added file"]
+        );
+        let binary = diff(&repo.0, &status.unstaged[2], false).unwrap();
+        assert_eq!(binary.note, Some("Not a text file"));
+    }
+
+    #[test]
     fn a_conflict() {
         let repo = Repo::new("conflict");
         let save = |text: &str| {
@@ -402,6 +578,12 @@ mod tests {
         let (staged, unstaged) = listed(&repo.status());
         assert_eq!(staged, []);
         assert_eq!(unstaged, [(Kind::Conflict, "a.md".into())]);
+        let patch = diff(&repo.0, &repo.status().unstaged[0], false).unwrap();
+        assert_eq!(
+            (patch.added, patch.removed),
+            (4, 0),
+            "the other side, the marks"
+        );
     }
 
     #[cfg(unix)]

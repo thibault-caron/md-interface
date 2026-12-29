@@ -69,7 +69,7 @@ goals.)
 | Markdown parsing | `pulldown-cmark` (gives source ranges), re-parsed around edits by our own code | in use |
 | Highlighting for txt/yaml/json/... | tree-sitter grammars | planned |
 | File watching | `notify` (`mdi_core::FolderWatcher`) | in use |
-| Comparing texts by line | `similar` | in use |
+| Comparing texts by line, by word (git diffs) | `similar` | in use |
 
 **Caveats:**
 

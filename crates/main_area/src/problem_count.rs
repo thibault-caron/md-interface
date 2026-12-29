@@ -91,6 +91,7 @@ impl MainArea {
     /// before), wrapping around; from the Preview, switches to Source
     /// first and starts from the top.
     pub fn go_to_problem(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_guest(window, cx);
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };

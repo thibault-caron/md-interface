@@ -24,6 +24,9 @@ impl MainArea {
     /// Closes the active tab, once its saves are done, asking first if it
     /// has unsaved changes.
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave_guest(window, cx) {
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return self.close_loading(window, cx);
         };

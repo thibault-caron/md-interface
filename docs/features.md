@@ -468,14 +468,27 @@ field):
 - Letters: `M` modified, `A` added, `D` deleted, `R` renamed, `?` new,
   `!` conflict. Staging a conflict tells git it is solved, so the title's
   box leaves conflicts out.
-- A click on a file opens it.
+- The files are in a tree, folders first (`a/b` for a folder with only one
+  in it); a folder's box stages all of it, a click closes it. The button at
+  the top of the panel switches to a flat list, and is remembered.
+- `+3 −1`: lines added and removed, by file and for the whole list. Not
+  counted for files that are no text, nor for new files over 1 MB or after
+  the first 200 of them.
+- **Diff:** a click on a file shows its changes in the main area, as a tab
+  after the others: lines added and removed with their numbers, 3 lines
+  around them, the words that changed marked, long lines wrapped. It
+  follows the file. One diff at a time; `Escape`, `Ctrl+W` or showing any
+  file closes it. `Up`/`Down`, `PageUp`/`PageDown` scroll. "Open file"
+  goes to the first change, a double click on a line to that line.
 - **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
   is staged, with your hooks, signing and settings; what git or a hook says
   when it refuses is shown, and the message stays. `Escape` hides the panel.
 - Files are taken as they are on disk: save first.
 - Read again every 2 seconds while the panel is shown and the window used
-  (less often if git takes over 100 ms); nothing runs while it is hidden.
-- Not yet: seeing the changes (diff), discarding them, push and pull,
+  (less often if git takes over 100 ms); nothing runs while it and the diff
+  are hidden.
+- Not yet: copying from a diff, editing in it, syntax colors in it, staging
+  only some lines, discarding changes, push and pull,
   changing branch, choosing files with the keyboard. The message is lost
   when the window closes.
 

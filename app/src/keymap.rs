@@ -28,6 +28,9 @@ const SEARCH: &str = panel_search::INPUT_CONTEXT;
 /// The git panel's message field.
 #[cfg(feature = "git")]
 const GIT: &str = panel_git::INPUT_CONTEXT;
+/// A file's changes, in the main area.
+#[cfg(feature = "git")]
+const DIFF: &str = panel_git::DIFF_CONTEXT;
 
 #[cfg(feature = "terminal")]
 const TERMINAL: &str = panel_terminal::KEY_CONTEXT;
@@ -146,6 +149,16 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-enter", panel_git::Commit, Some(GIT)),
         #[cfg(feature = "git")]
         KeyBinding::new("escape", panel_git::Dismiss, Some(GIT)),
+        #[cfg(feature = "git")]
+        KeyBinding::new("escape", panel_git::Close, Some(DIFF)),
+        #[cfg(feature = "git")]
+        KeyBinding::new("up", panel_git::ScrollUp, Some(DIFF)),
+        #[cfg(feature = "git")]
+        KeyBinding::new("down", panel_git::ScrollDown, Some(DIFF)),
+        #[cfg(feature = "git")]
+        KeyBinding::new("pageup", panel_git::PageUp, Some(DIFF)),
+        #[cfg(feature = "git")]
+        KeyBinding::new("pagedown", panel_git::PageDown, Some(DIFF)),
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),

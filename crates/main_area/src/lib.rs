@@ -4,6 +4,7 @@
 
 mod colors;
 mod disk;
+mod guest;
 mod links;
 mod lint;
 mod live;
@@ -118,6 +119,8 @@ pub struct MainArea {
     /// The tab shown: an index in `tabs`, or past its end in `loading`, so
     /// `tabs.get(active)` is `None` while the file is read.
     active: usize,
+    /// Shown over the active tab.
+    guest: Option<guest::Guest>,
     /// Undo (`true`) and redo asked in Live mode of this editor, for the
     /// next frame.
     replays: Vec<(EntityId, bool)>,
@@ -166,6 +169,7 @@ impl MainArea {
             loading: Vec::new(),
             loads: 0,
             active: 0,
+            guest: None,
             replays: Vec::new(),
             save_after: None,
             deletes: None,
@@ -337,6 +341,9 @@ impl MainArea {
     /// else to the main area itself: a hidden editor keeping the focus would
     /// leave no element to dispatch keys from.
     pub fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_guest(window, cx) {
+            return;
+        }
         match self.tabs.get(self.active) {
             Some(tab) if tab.mode == ViewMode::Source => {
                 let editor = tab.document.editor.clone();
@@ -351,6 +358,7 @@ impl MainArea {
     }
 
     pub fn set_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_guest(window, cx);
         self.end_deletes(cx);
         if let Some(tab) = self.tabs.get(self.active)
             && mode.available_for(tab.document.kind)
@@ -392,6 +400,7 @@ impl MainArea {
 
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tab_count() {
+            self.leave_guest(window, cx);
             self.active = ix;
             self.active_changed(true, window, cx);
         }
@@ -400,20 +409,29 @@ impl MainArea {
     pub fn activate_offset(&mut self, offset: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tab_count() > 0 {
             let len = self.tab_count() as isize;
-            let ix = (self.active as isize + offset).rem_euclid(len) as usize;
+            // A guest is after the last tab.
+            let from = match (&self.guest, offset > 0) {
+                (None, _) => self.active as isize,
+                (Some(_), true) => -1,
+                (Some(_), false) => len,
+            };
+            let ix = (from + offset).rem_euclid(len) as usize;
             self.activate(ix, window, cx);
         }
     }
 
     fn render_mode_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs.get(self.active);
+        let shown = |_: &&TabItem| self.guest.is_none();
         let saved = self.saved_flash.is_some().then(|| {
             div()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .child("Saved")
         });
-        let live = tab.filter(|tab| tab.mode == ViewMode::LivePreview);
+        let live = tab
+            .filter(shown)
+            .filter(|tab| tab.mode == ViewMode::LivePreview);
         let lock = live.map(|tab| {
             let (icon, tooltip) = match tab.locked {
                 true => (IconName::Lock, "Locked: click to edit"),
@@ -440,7 +458,7 @@ impl MainArea {
                     .ghost()
                     .xsmall()
                     .label(mode.label())
-                    .selected(tab.is_some_and(|t| t.mode == mode))
+                    .selected(tab.filter(shown).is_some_and(|t| t.mode == mode))
                     .disabled(!available)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)),
@@ -463,11 +481,16 @@ impl Render for MainArea {
                 }
             });
         }
-        let notice = self.render_notice(cx);
+        let notice = match self.guest {
+            Some(_) => None,
+            None => self.render_notice(cx),
+        };
         let theme = cx.theme();
         let (bg, danger) = (theme.background, theme.danger);
 
-        let content: AnyElement = if let Some(tab) = self.tabs.get(self.active) {
+        let content: AnyElement = if let Some(guest) = &self.guest {
+            guest.view.clone().into_any_element()
+        } else if let Some(tab) = self.tabs.get(self.active) {
             views::render(tab, self.has_replays(), cx)
         } else {
             let msg = match (self.active_loading(), &self.error) {
@@ -483,12 +506,16 @@ impl Render for MainArea {
             .map(|err| div().px_3().py_1().text_sm().text_color(danger).child(err));
 
         let tab_bar = TabBar::new("main-tabs")
-            .selected_index(self.active)
+            .selected_index(match self.guest {
+                Some(_) => self.tab_count(),
+                None => self.active,
+            })
             .children(self.tabs.iter().map(|t| {
                 let dirty = if t.document.dirty { " •" } else { "" };
                 Tab::new().label(format!("{}{dirty}", t.document.file_name()))
             }))
             .children(self.loading.iter().map(|l| Tab::new().label(l.file_name())))
+            .children(self.guest.iter().map(|g| Tab::new().label(g.title.clone())))
             .suffix(self.render_mode_switcher(cx))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));
 

@@ -64,13 +64,13 @@ fn stage_and_commit(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(files(window, cx)[1], ["a.md", "b.md"]);
 
-    click(window, cx, "changed-Some(0)");
+    click(window, cx, "changed-a.md");
     assert_eq!(files(window, cx), [a(), vec!["b.md".to_string()]]);
-    click(window, cx, "staged-Some(0)");
+    click(window, cx, "staged-a.md");
     assert!(files(window, cx)[0].is_empty());
-    click(window, cx, "changed-None");
+    click(window, cx, "changed-all");
     assert_eq!(files(window, cx)[0], ["a.md", "b.md"]);
-    click(window, cx, "staged-Some(1)");
+    click(window, cx, "staged-b.md");
 
     // The panel's key gave the keyboard to the message.
     keys(window, cx, "ctrl-enter");
@@ -91,4 +91,49 @@ fn stage_and_commit(cx: &mut TestAppContext) {
     keys(window, cx, "ctrl-2 ctrl-end");
     cx.simulate_input(window.into(), "more");
     assert_eq!(active_text(window, cx).unwrap(), "# A\nmore");
+}
+
+/// A click on a file shows its changes, over the tabs, until a tab is shown.
+#[gpui_kit::test]
+fn a_diff(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    git(folder, &["add", "a.md"]);
+    git(folder, &["commit", "--quiet", "-m", "First"]);
+    std::fs::write(&file.0, "# A\nmore\n").unwrap();
+    std::fs::create_dir_all(folder.join("notes/deep")).unwrap();
+    std::fs::write(folder.join("notes/deep/b.md"), "b\n").unwrap();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    let ws = workspace(window, cx);
+    let diff = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.git.read(cx).diff(cx));
+    let guest = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.main.read(cx).guest_title());
+    click(window, cx, "open-a.md");
+    assert_eq!(diff(cx).unwrap(), " # A\n+more\n");
+    assert_eq!(guest(cx).unwrap(), "a.md (diff)");
+
+    // It follows the file.
+    std::fs::write(&file.0, "# B\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    assert_eq!(diff(cx).unwrap(), "-# A\n+# B\n");
+
+    // `Ctrl+W` closes the diff, not the tab.
+    keys(window, cx, "ctrl-w");
+    assert_eq!((guest(cx), diff(cx)), (None, None));
+    assert!(active_text(window, cx).is_some());
+
+    // `Escape` too, and the keyboard goes back to the tab.
+    click(window, cx, "open-notes/deep/b.md");
+    assert_eq!(diff(cx).unwrap(), "+b\n");
+    keys(window, cx, "pagedown escape");
+    assert_eq!(guest(cx), None);
+    keys(window, cx, "ctrl-2 ctrl-end");
+    cx.simulate_input(window.into(), "typed");
+    assert!(active_text(window, cx).unwrap().ends_with("typed"));
+
+    // A whole folder.
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "changed-notes/deep/");
+    assert_eq!(files(window, cx)[0], ["notes/deep/b.md"]);
 }

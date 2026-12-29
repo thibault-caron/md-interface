@@ -1,30 +1,39 @@
 //! Git panel: the branch, the files changed (staged or not, a tick to go
-//! from one to the other), a message and a commit.
+//! from one to the other), a message and a commit. A click on a file shows
+//! its changes in the main area.
 //!
 //! While it is shown and the window is used, the status is read again every
 //! few seconds: the changes come from anywhere in the folder (an agent in
 //! the terminal, another program), and watching every folder costs more.
 
+mod diff_view;
 mod git;
+mod patch;
+mod tree;
 
 use std::{
+    collections::HashSet,
     ops::Range,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     input::{InputEvent, Textarea, TextareaState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_core::{OpenFile, Panel, actions::ToggleGitPanel};
+use mdi_core::{Panel, UiState, actions::ToggleGitPanel};
 
 use git::{Change, Error, Kind, Status};
+use tree::Node;
+
+pub use diff_view::{Close, DIFF_CONTEXT, DiffView, PageDown, PageUp, ScrollDown, ScrollUp};
 
 pub const PANEL_ID: &str = "git";
 /// Set around the panel; its keys use `GitPanel > Input` so they beat the
@@ -40,10 +49,81 @@ const EVERY: Duration = Duration::from_secs(2);
 const REST: u32 = 20;
 
 /// A row of the list. `staged` tells which of the two lists.
-#[derive(Clone, Copy)]
 enum Row {
     Title { staged: bool },
-    File { staged: bool, ix: usize },
+    Node { staged: bool, node: Node },
+}
+
+/// What a tick is for. By name: the lists may change before the click.
+#[derive(Clone)]
+enum Ticked {
+    All,
+    /// Its path, with a `/` at the end.
+    Folder(String),
+    File(String),
+}
+
+impl Ticked {
+    fn has(&self, change: &Change) -> bool {
+        // Staging a conflict says it is solved: only one at a time.
+        let solved = change.kind != Kind::Conflict;
+        match self {
+            Self::All => solved,
+            Self::Folder(folder) => solved && change.path.starts_with(folder),
+            Self::File(path) => change.path == *path,
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            Self::All => "all",
+            Self::Folder(path) | Self::File(path) => path,
+        }
+    }
+}
+
+/// Emitted to show a file's changes in the main area.
+pub struct OpenDiff(pub Entity<DiffView>);
+
+/// Calls `read` off the UI thread and gives `show` the result, now and then
+/// every few seconds, until dropped.
+fn read_again_and_again<V: 'static, T: Send + 'static>(
+    read: impl Fn() -> T + Send + Sync + 'static,
+    show: impl Fn(&mut V, T, &mut Context<V>) + 'static,
+    cx: &mut Context<V>,
+) -> Task<()> {
+    let read = Arc::new(read);
+    cx.spawn(async move |this, cx| {
+        loop {
+            let read = read.clone();
+            let reading = cx.background_spawn(async move {
+                let start = Instant::now();
+                (read(), start.elapsed())
+            });
+            let (result, took) = reading.await;
+            if this.update(cx, |this, cx| show(this, result, cx)).is_err() {
+                return;
+            }
+            let rest = EVERY.max(took * REST);
+            cx.background_executor().timer(rest).await;
+        }
+    })
+}
+
+/// `+3 −1`, in their colors.
+fn counts(lines: Option<(usize, usize)>, cx: &App) -> Div {
+    let (added, removed) = lines.unwrap_or_default();
+    let (green, red) = (cx.theme().success, cx.theme().danger);
+    let one = |sign, count: usize, color| {
+        (count > 0).then(|| div().text_color(color).child(format!("{sign}{count}")))
+    };
+    div()
+        .flex()
+        .flex_shrink_0()
+        .gap_1()
+        .text_xs()
+        .children(one("+", added, green))
+        .children(one("−", removed, red))
 }
 
 pub struct GitPanel {
@@ -51,6 +131,12 @@ pub struct GitPanel {
     /// `None`: not read yet.
     status: Option<Result<Status, Error>>,
     rows: Vec<Row>,
+    /// A flat list, not a tree.
+    as_list: bool,
+    /// The folders closed in the tree, by list (staged or not).
+    closed: HashSet<(bool, String)>,
+    /// The last diff opened: its file is highlighted while it is shown.
+    diff: WeakEntity<DiffView>,
     message: Entity<TextareaState>,
     /// Staging or committing.
     busy: bool,
@@ -62,7 +148,7 @@ pub struct GitPanel {
     _subscriptions: [Subscription; 2],
 }
 
-impl EventEmitter<OpenFile> for GitPanel {}
+impl EventEmitter<OpenDiff> for GitPanel {}
 
 impl GitPanel {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -89,6 +175,9 @@ impl GitPanel {
             root,
             status: (!in_repository).then_some(Err(Error::NotARepository)),
             rows: Vec::new(),
+            as_list: UiState::git_as_a_list(cx),
+            closed: HashSet::new(),
+            diff: WeakEntity::new_invalid(),
             message,
             busy: false,
             failed: None,
@@ -113,24 +202,8 @@ impl GitPanel {
             return;
         }
         let root = self.root.clone();
-        self.following = Some(cx.spawn(async move |this, cx| {
-            loop {
-                let folder = root.clone();
-                let read = cx.background_spawn(async move {
-                    let start = Instant::now();
-                    (git::status(&folder), start.elapsed())
-                });
-                let (status, took) = read.await;
-                if this
-                    .update(cx, |this, cx| this.set_status(status, cx))
-                    .is_err()
-                {
-                    return;
-                }
-                let rest = EVERY.max(took * REST);
-                cx.background_executor().timer(rest).await;
-            }
-        }));
+        let read = move || git::status(&root);
+        self.following = Some(read_again_and_again(read, Self::set_status, cx));
     }
 
     fn set_status(&mut self, status: Result<Status, Error>, cx: &mut Context<Self>) {
@@ -138,18 +211,48 @@ impl GitPanel {
         if self.status == status {
             return;
         }
-        self.rows.clear();
-        if let Some(Ok(status)) = &status {
-            for (staged, list) in [(true, &status.staged), (false, &status.unstaged)] {
-                if !list.is_empty() {
-                    self.rows.push(Row::Title { staged });
-                    let files = (0..list.len()).map(|ix| Row::File { staged, ix });
-                    self.rows.extend(files);
-                }
-            }
-        }
         self.status = status;
+        self.list_rows(cx);
+    }
+
+    fn list_rows(&mut self, cx: &mut Context<Self>) {
+        let mut rows = Vec::new();
+        for staged in [true, false] {
+            let list = self.list(staged);
+            if list.is_empty() {
+                continue;
+            }
+            rows.push(Row::Title { staged });
+            let nodes = match self.as_list {
+                true => (0..list.len())
+                    .map(|ix| Node::File { ix, depth: 0 })
+                    .collect(),
+                false => {
+                    let paths: Vec<_> = list.iter().map(|c| &*c.path).collect();
+                    tree::tree(&paths, |folder| {
+                        self.closed.contains(&(staged, folder.to_string()))
+                    })
+                }
+            };
+            rows.extend(nodes.into_iter().map(|node| Row::Node { staged, node }));
+        }
+        self.rows = rows;
         cx.notify();
+    }
+
+    fn set_as_list(&mut self, as_list: bool, cx: &mut Context<Self>) {
+        self.as_list = as_list;
+        let save = UiState::save_git_as_a_list(as_list, cx);
+        cx.background_spawn(async move { save() }).detach();
+        self.list_rows(cx);
+    }
+
+    fn toggle_folder(&mut self, staged: bool, path: String, cx: &mut Context<Self>) {
+        let folder = (staged, path);
+        if !self.closed.remove(&folder) {
+            self.closed.insert(folder);
+        }
+        self.list_rows(cx);
     }
 
     fn status(&self) -> Option<&Status> {
@@ -167,6 +270,12 @@ impl GitPanel {
     #[doc(hidden)]
     pub fn files(&self) -> [Vec<String>; 2] {
         [true, false].map(|staged| self.list(staged).iter().map(|c| c.path.clone()).collect())
+    }
+
+    /// The diff shown, for the UI tests.
+    #[doc(hidden)]
+    pub fn diff(&self, cx: &App) -> Option<String> {
+        self.diff.upgrade().map(|diff| diff.read(cx).text())
     }
 
     #[doc(hidden)]
@@ -209,22 +318,16 @@ impl GitPanel {
         .detach();
     }
 
-    /// Moves a file, or a whole list (`None`), to the other list.
+    /// Moves files to the other list.
     fn move_over(
         &mut self,
         staged: bool,
-        ix: Option<usize>,
+        ticked: &Ticked,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let list = self.list(staged);
-        let changes: Vec<Change> = match ix {
-            Some(ix) => list.get(ix).cloned().into_iter().collect(),
-            // Staging a conflict says it is solved: only one at a time.
-            None => (list.iter().filter(|c| c.kind != Kind::Conflict))
-                .cloned()
-                .collect(),
-        };
+        let list = self.list(staged).iter();
+        let changes: Vec<Change> = list.filter(|c| ticked.has(c)).cloned().collect();
         self.run(
             window,
             cx,
@@ -257,30 +360,33 @@ impl GitPanel {
         );
     }
 
-    fn open(&mut self, staged: bool, ix: usize, cx: &mut Context<Self>) {
+    /// Shows the changes of a file.
+    fn open(&mut self, staged: bool, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(status) = self.status() else { return };
-        let Some(change) = self.list(staged).get(ix) else {
+        let mut list = self.list(staged).iter();
+        let Some(change) = list.find(|c| c.path == path).cloned() else {
             return;
         };
-        let path = status.top.join(&change.path);
-        // Not one deleted, nor another repository inside this one.
-        if path.is_file() {
-            cx.emit(OpenFile(path));
-        }
+        let top = status.top.clone();
+        let diff = cx.new(|cx| DiffView::new(top, change, staged, window, cx));
+        self.diff = diff.downgrade();
+        cx.emit(OpenDiff(diff));
+        cx.notify();
     }
 
     fn tick(
         &self,
         staged: bool,
-        ix: Option<usize>,
+        ticked: Ticked,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let list = if staged { "staged" } else { "changed" };
+        let name = format!("{list}-{}", ticked.name());
         div()
-            .id((list, ix.map_or(0, |ix| ix + 1)))
-            .debug_selector(|| format!("{list}-{ix:?}"))
+            .id(SharedString::from(name.clone()))
+            .debug_selector(|| name)
             .flex_shrink_0()
-            // Not a click on the row, which opens the file.
+            // Not a click on the row.
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 Checkbox::new("box")
@@ -288,12 +394,16 @@ impl GitPanel {
                     .tab_stop(false)
                     .checked(staged)
                     .on_change(cx.listener(move |this, _: &bool, window, cx| {
-                        this.move_over(staged, ix, window, cx)
+                        this.move_over(staged, &ticked, window, cx)
                     })),
             )
     }
 
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let shown = self.diff.upgrade().map(|diff| {
+            let diff = diff.read(cx);
+            (diff.staged, diff.change.path.clone())
+        });
         range
             .filter_map(|ix| {
                 let row = div()
@@ -307,15 +417,47 @@ impl GitPanel {
                     .text_sm();
                 let theme = cx.theme();
                 let (hover, muted) = (theme.accent, theme.muted_foreground);
-                Some(match *self.rows.get(ix)? {
-                    Row::Title { staged } => {
+                let indent = |depth: usize| px(8. + depth as f32 * 12.);
+                Some(match self.rows.get(ix)? {
+                    &Row::Title { staged } => {
                         let name = if staged { "Staged" } else { "Not staged" };
-                        let count = self.list(staged).len();
+                        let list = self.list(staged);
+                        let lines = list.iter().filter_map(|c| c.lines);
+                        let all = lines.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1));
                         row.text_color(muted)
-                            .child(self.tick(staged, None, cx))
-                            .child(format!("{name} ({count})"))
+                            .child(self.tick(staged, Ticked::All, cx))
+                            .child(div().flex_1().child(format!("{name} ({})", list.len())))
+                            .child(counts(Some(all), cx))
                     }
-                    Row::File { staged, ix } => {
+                    Row::Node {
+                        staged,
+                        node:
+                            Node::Folder {
+                                path,
+                                name,
+                                depth,
+                                open,
+                            },
+                    } => {
+                        let (staged, path) = (*staged, path.clone());
+                        row.pl(indent(*depth))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover))
+                            .child(self.tick(staged, Ticked::Folder(path.clone()), cx))
+                            .child(div().w(px(12.)).text_color(muted).child(if *open {
+                                "▾"
+                            } else {
+                                "▸"
+                            }))
+                            .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_folder(staged, path.clone(), cx)
+                            }))
+                    }
+                    &Row::Node {
+                        staged,
+                        node: Node::File { ix, depth },
+                    } => {
                         let change = self.list(staged).get(ix)?;
                         let (letter, color) = match change.kind {
                             Kind::Modified => ("M", theme.warning),
@@ -325,21 +467,26 @@ impl GitPanel {
                             Kind::New => ("?", theme.success),
                             Kind::Conflict => ("!", theme.danger),
                         };
-                        let path = Path::new(&change.path);
-                        let name = path.file_name().unwrap_or(path.as_os_str());
-                        let name = name.to_string_lossy().into_owned();
-                        let folder = path.parent().unwrap_or(Path::new(""));
-                        let folder = folder.to_string_lossy().into_owned();
+                        let path = change.path.clone();
+                        let folder = path.strip_suffix(change.name()).filter(|_| self.as_list);
+                        let folder = folder.unwrap_or_default().trim_end_matches('/').to_string();
                         let deleted = change.kind == Kind::Deleted;
-                        row.cursor_pointer()
+                        let selected =
+                            (shown.as_ref()).is_some_and(|(s, p)| *s == staged && *p == path);
+                        let selector = format!("open-{path}");
+                        row.pl(indent(depth))
+                            .debug_selector(|| selector)
+                            .cursor_pointer()
                             .hover(move |s| s.bg(hover))
-                            .child(self.tick(staged, Some(ix), cx))
+                            .when(selected, |d| d.bg(hover))
+                            .child(self.tick(staged, Ticked::File(path.clone()), cx))
                             .child(div().w(px(12.)).text_color(color).child(letter))
                             .child(
                                 div()
-                                    .flex_shrink_0()
+                                    .min_w_0()
+                                    .truncate()
                                     .when(deleted, |d| d.line_through())
-                                    .child(name),
+                                    .child(change.name().to_string()),
                             )
                             .child(
                                 div()
@@ -349,7 +496,10 @@ impl GitPanel {
                                     .text_color(muted)
                                     .child(folder),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| this.open(staged, ix, cx)))
+                            .child(counts(change.lines, cx))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open(staged, &path, window, cx)
+                            }))
                     }
                 })
             })
@@ -399,6 +549,18 @@ impl Panel for GitPanel {
     }
     fn toggle_action(&self) -> Box<dyn Action> {
         Box::new(ToggleGitPanel)
+    }
+    /// The button for a tree or a list.
+    fn header(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.status()?;
+        let button = Button::new("git-tree")
+            .ghost()
+            .xsmall()
+            .icon(IconName::ListTree)
+            .selected(!self.as_list)
+            .tooltip("Show as a tree")
+            .on_click(cx.listener(|this, _, _, cx| this.set_as_list(!this.as_list, cx)));
+        Some(button.into_any_element())
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         // The field is not there without a repository.
