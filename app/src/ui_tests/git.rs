@@ -25,6 +25,8 @@ fn repository() -> TempFile {
         ("user.email", "test@example.com"),
         ("commit.gpgsign", "false"),
         ("core.hooksPath", ".git/hooks"),
+        // On by default on Windows: `\r\n` in the files it writes.
+        ("core.autocrlf", "false"),
     ] {
         git(folder, &["config", key, value]);
     }

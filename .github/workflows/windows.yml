@@ -38,8 +38,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       # Those that need a panel are left out by their `cfg`.
       - name: Test (no panels)
+        if: ${{ !cancelled() }}
         run: cargo test -p md-interface --no-default-features
