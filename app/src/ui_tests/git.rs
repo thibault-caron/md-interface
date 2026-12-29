@@ -477,3 +477,64 @@ fn push_and_pull(cx: &mut TestAppContext) {
     assert_eq!(commits, ["two", "one more", "one"]);
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "two\n");
 }
+
+/// Discarding asks, then the open file shows what was put back.
+#[gpui_kit::test]
+fn discarding(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    git(folder, &["add", "a.md"]);
+    git(folder, &["commit", "--quiet", "--message", "one"]);
+    std::fs::write(&file.0, "# Changed\n").unwrap();
+    std::fs::create_dir(folder.join("n")).unwrap();
+    std::fs::write(folder.join("n/new.md"), "new\n").unwrap();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-2 ctrl-shift-g");
+    let ws = workspace(window, cx);
+    ws.update(cx, |ws, cx| {
+        ws.git.update(cx, |git, _| {
+            // Into `.git`, where they are not listed.
+            git.to_trash = |path| {
+                let mut folder = path.parent().unwrap();
+                while !folder.join(".git").exists() {
+                    folder = folder.parent().unwrap();
+                }
+                let to = folder.join(".git").join(path.file_name().unwrap());
+                std::fs::rename(path, to).map_err(|err| err.to_string())
+            }
+        })
+    });
+    // The button shows with the mouse on its row.
+    let ask = |cx: &mut TestAppContext, what: &'static str| {
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        let at = visual.debug_bounds(what).unwrap().center();
+        visual.simulate_mouse_move(at, None, Modifiers::none());
+        draw(window, cx);
+        click(window, cx, what);
+        cx.pending_prompt().unwrap()
+    };
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+
+    let (question, detail) = ask(cx, "discard-a.md");
+    assert_eq!(question, "Discard the changes to “a.md”?");
+    assert!(detail.contains("goes to the trash"), "{detail}");
+    cx.simulate_prompt_answer("Cancel");
+    draw(window, cx);
+    assert_eq!(read("a.md").as_deref(), Some("# Changed\n"));
+    assert!(ws.read_with(cx, |ws, cx| ws.main.read(cx).guest_title().is_none()));
+
+    ask(cx, "discard-a.md");
+    cx.simulate_prompt_answer("Discard");
+    draw(window, cx);
+    assert_eq!(read("a.md").as_deref(), Some("# A\n"));
+    assert_eq!(read(".git/a.md").as_deref(), Some("# Changed\n"));
+    let said = ws.read_with(cx, |ws, cx| ws.git.read(cx).said());
+    assert!(said.unwrap().contains("in the trash"));
+
+    let (question, _) = ask(cx, "discard-n/");
+    assert_eq!(question, "Delete the new file “new.md”?");
+    cx.simulate_prompt_answer("Discard");
+    draw(window, cx);
+    assert_eq!(read("n/new.md"), None);
+    assert_eq!(files(window, cx), [Vec::<String>::new(), Vec::new()]);
+}

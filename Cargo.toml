@@ -29,6 +29,9 @@ windows-sys = "0.61"
 # Giving freed memory back (Linux, glibc), and the terminal's running program;
 # already built by gpui-kit.
 libc = "0.2"
+# The system's trash. Its author stopped it (5.4.2 is the last), but no other
+# is as used: only `panel_git/src/discard.rs` calls it, easy to change.
+trash = "5.4.2"
 # Markdown parser (gives source ranges); no default features = no HTML writer/CLI.
 pulldown-cmark = { version = "0.13", default-features = false }
 # Zed's sum tree (Apache-2.0), already built for GPUI: the parsed blocks.

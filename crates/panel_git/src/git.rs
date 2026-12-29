@@ -44,11 +44,24 @@ pub struct Change {
     text: Vec<u8>,
     /// In a conflict where one side has no such file, or both.
     sides: Option<&'static str>,
+    /// A repository inside this one.
+    pub inner: bool,
     /// Added and removed; `None` if not known (not a text, too many files).
     pub lines: Option<(usize, usize)>,
 }
 
 impl Change {
+    /// As git sees it; not the text on disk.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let seen = |c: &Self| (c.kind, c.names.clone(), c.text.clone());
+        seen(self) == seen(other)
+    }
+
+    /// Its name for git and on disk.
+    pub fn file(&self) -> &[u8] {
+        &self.names[0]
+    }
+
     /// The file's own name.
     pub fn name(&self) -> &str {
         let path = self.path.trim_end_matches('/');
@@ -523,6 +536,8 @@ fn parse(output: &[u8]) -> Status {
                 names,
                 text: Vec::new(),
                 sides: None,
+                // After the two letters; not for a new file.
+                inner: fields != 1 && record.get(5) == Some(&b'S'),
                 lines: None,
             }
         };
@@ -615,6 +630,15 @@ pub fn stage(top: &Path, changes: &[Change], stage: bool) -> Result<(), String> 
     with_names(top, &["add", "--all"], there.map(|c| &c.names[0]))
 }
 
+/// Writes these files as they are staged, over what is there.
+pub(crate) fn restore(top: &Path, changes: &[&Change]) -> Result<(), String> {
+    with_names(
+        top,
+        &["restore", "--worktree"],
+        changes.iter().map(|c| &c.names[0]),
+    )
+}
+
 /// Each name, then a zero.
 fn list<'a>(names: impl Iterator<Item = &'a Vec<u8>>) -> Vec<u8> {
     let bytes = names.flat_map(|name| name.iter().copied().chain([0]));
@@ -655,9 +679,8 @@ pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
     if now.merging != shown.merging {
         return Err("Not committed: a merge began or ended. Commit again if it is right.".into());
     }
-    let same = |a: &Change, b: &Change| (a.kind, &a.names, &a.text) == (b.kind, &b.names, &b.text);
     let (now, listed) = (&now.staged, &shown.staged);
-    if now.len() != listed.len() || !now.iter().zip(listed).all(|(a, b)| same(a, b)) {
+    if now.len() != listed.len() || !now.iter().zip(listed).all(|(a, b)| a.is_same(b)) {
         return Err(
             "Not committed: the staged files changed. Check them, then commit again.".into(),
         );

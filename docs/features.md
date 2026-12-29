@@ -486,6 +486,13 @@ field):
   follows the file. One diff at a time; `Escape`, `Ctrl+W` or showing any
   file closes it. `Up`/`Down`, `PageUp`/`PageDown` scroll. "Open file"
   goes to the first change, a double click on a line to that line.
+- **Discard:** the arrow shown with the mouse on a file, a folder or "Not
+  staged" puts the files back as they are staged, or else committed, and
+  deletes the new ones. It asks first, and what was on disk goes to the
+  system's trash; with no trash there, the file is kept. Staged changes stay:
+  untick them first. Not for conflicts, renames, or a repository inside this
+  one. A file or folder now in the place of a deleted one is never
+  overwritten. Changes not saved in the editor stay there.
 - **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
   is staged, with your hooks, signing and settings; what git or a hook says
   when it refuses is shown, and the message stays. `Escape` hides the panel.
@@ -525,8 +532,7 @@ field):
   (less often if git takes over 100 ms); nothing runs while it and the diff
   are hidden.
 - Not yet: copying from a diff, editing in it, syntax colors in it, staging
-  only some lines, discarding changes,
-  changing branch, choosing files with the keyboard. The message is lost
+  only some lines, changing branch, choosing files with the keyboard. The message is lost
   when the window closes.
 
 ## Limits

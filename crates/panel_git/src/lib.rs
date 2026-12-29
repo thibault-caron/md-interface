@@ -8,6 +8,7 @@
 
 mod commit_view;
 mod diff_view;
+mod discard;
 mod git;
 mod history;
 mod log;
@@ -33,6 +34,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_core::{Choice, Panel, UiState, actions::ToggleGitPanel};
 
+use discard::{ToTrash, can_discard};
 use git::{Change, Error, Kind, Status};
 use history::History;
 use remote::{Action as Remote, Running};
@@ -54,6 +56,9 @@ actions!(git_panel, [Commit, Dismiss]);
 const EVERY: Duration = Duration::from_secs(2);
 /// Longer in a big repository: this many times what a read takes.
 const REST: u32 = 20;
+
+/// Each row, for what only shows with the mouse on it.
+const ROW_GROUP: &str = "git-row";
 
 /// A row of the list. `staged` tells which of the two lists.
 enum Row {
@@ -166,6 +171,11 @@ pub struct GitPanel {
     history: History,
     /// Staging or committing.
     busy: bool,
+    /// The UI tests don't fill the user's.
+    #[doc(hidden)]
+    pub to_trash: ToTrash,
+    /// The question about discarding is shown.
+    asking: bool,
     /// Pushing, pulling or fetching.
     doing: Option<Doing>,
     /// What the last one did.
@@ -229,6 +239,8 @@ impl GitPanel {
             message,
             history: History::new(cx),
             busy: false,
+            to_trash: discard::to_trash,
+            asking: false,
             doing: None,
             done: None,
             failed: None,
@@ -445,6 +457,72 @@ impl GitPanel {
         );
     }
 
+    /// Asks, then discards changes that are not staged.
+    fn discard(&mut self, ticked: &Ticked, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.list(false).iter();
+        let changes = list.filter(|c| ticked.has(c) && can_discard(c));
+        let changes: Vec<Change> = changes.cloned().collect();
+        let Some(shown) = self.status().cloned() else {
+            return;
+        };
+        if self.asking || self.busy || changes.is_empty() {
+            return;
+        }
+        self.asking = true;
+        let new = changes.iter().filter(|c| c.kind == Kind::New).count();
+        let question = match &changes[..] {
+            [one] if new == 1 => format!("Delete the new file “{}”?", one.name()),
+            [one] => format!("Discard the changes to “{}”?", one.name()),
+            all if new == all.len() => format!("Delete {new} new files?"),
+            all => format!("Discard the changes to {} files?", all.len()),
+        };
+        let trashed = changes.iter().any(|c| c.kind != Kind::Deleted);
+        let mut detail = Vec::new();
+        if new > 0 && new < changes.len() {
+            detail.push(match new {
+                1 => "1 of them is new and will be deleted.".to_string(),
+                _ => format!("{new} of them are new and will be deleted."),
+            });
+        }
+        if new < changes.len() {
+            detail.push("They go back to what is staged, or else to the last commit.".into());
+        }
+        if trashed {
+            detail.push("What is on disk now goes to the trash.".into());
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &question,
+            Some(&detail.join(" ")),
+            &["Discard", "Cancel"],
+            cx,
+        );
+        let to_trash = self.to_trash;
+        cx.spawn_in(window, async move |this, cx| {
+            let yes = answer.await == Ok(0);
+            this.update_in(cx, |this, window, cx| {
+                this.asking = false;
+                if !yes {
+                    return;
+                }
+                this.run(
+                    window,
+                    cx,
+                    move |_| discard::discard(&shown, &changes, to_trash),
+                    move |this, _, _| {
+                        let said = match trashed {
+                            true => "Discarded: what was on disk is in the trash",
+                            false => "Put back",
+                        };
+                        this.done = Some(said.into());
+                    },
+                );
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn can_commit(&self, cx: &App) -> bool {
         let there = !self.list(true).is_empty() || self.only_a_merge();
         !self.busy && there && !self.message(cx).trim().is_empty()
@@ -511,6 +589,29 @@ impl GitPanel {
         shared::ui::row_box(id, name, staged, change)
     }
 
+    /// Shown when the mouse is on the row.
+    fn discard_button(&self, ticked: Ticked, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let mut list = self.list(false).iter();
+        list.find(|c| ticked.has(c) && can_discard(c))?;
+        let name = format!("discard-{}", ticked.name());
+        let button = Button::new("discard")
+            .ghost()
+            .xsmall()
+            .icon(IconName::Undo2)
+            .tooltip("Discard the changes")
+            .on_click(cx.listener(move |this, _, window, cx| this.discard(&ticked, window, cx)));
+        let around = div()
+            .id(SharedString::from(name.clone()))
+            .debug_selector(|| name)
+            .flex_shrink_0()
+            .invisible()
+            .group_hover(ROW_GROUP, |s| s.visible())
+            // Not a click on the row.
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(button);
+        Some(around)
+    }
+
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let shown = self.diff.upgrade().map(|diff| {
             let diff = diff.read(cx);
@@ -522,7 +623,11 @@ impl GitPanel {
                     Row::Title { .. } => shared::ui::list_title(ix),
                     Row::Node { .. } => shared::ui::list_row(ix, cx),
                 };
-                let row = row.gap_2().px_2();
+                let row = row.group(ROW_GROUP).gap_2().px_2();
+                let discard = |ticked: Ticked, staged: bool, cx: &mut Context<Self>| {
+                    let button = (!staged).then(|| self.discard_button(ticked, cx));
+                    button.flatten()
+                };
                 let theme = cx.theme();
                 let (hover, muted) = (theme.accent, theme.muted_foreground);
                 let indent = |depth: usize| px(8. + depth as f32 * 12.);
@@ -535,6 +640,7 @@ impl GitPanel {
                         row.text_color(muted)
                             .child(self.tick(staged, Ticked::All, cx))
                             .child(div().flex_1().child(format!("{name} ({})", list.len())))
+                            .children(discard(Ticked::All, staged, cx))
                             .child(counts(Some(all), cx))
                     }
                     Row::Node {
@@ -556,6 +662,7 @@ impl GitPanel {
                                 "▸"
                             }))
                             .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                            .children(discard(Ticked::Folder(path.clone()), staged, cx))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_folder(staged, path.clone(), cx)
                             }))
@@ -593,6 +700,7 @@ impl GitPanel {
                                     .text_color(muted)
                                     .child(folder),
                             )
+                            .children(discard(Ticked::File(path.clone()), staged, cx))
                             .child(counts(change.lines, cx))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open(staged, &path, window, cx)

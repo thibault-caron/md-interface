@@ -108,8 +108,8 @@
    If missed: two panels stacked on the right (the terminal hides the outline),
    "Move terminal" in a right-click menu.
 7. **Git panel:** status, stage/unstage, commit, tree, diff of a file, history,
-   fetch/pull/push
-   *(done, with the `git` program)*. Then: discard, stage some lines, branches.
+   fetch/pull/push, discard
+   *(done, with the `git` program)*. Then: stage some lines, branches.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)
    for read-only ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
