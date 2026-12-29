@@ -50,6 +50,6 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 
 ## Next review
 
-At ~38,800 lines of Rust ([code-review.md](code-review.md)).
-Last: 2026-12-28, all fixes done:
-`history/checkpoint-report-2026-12-28.md`.
+At ~48,600 lines of Rust ([code-review.md](code-review.md)).
+Last: 2026-12-29, fixes to do, **before new features**:
+`history/checkpoint-report-2026-12-29.md`.
