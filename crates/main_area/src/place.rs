@@ -87,7 +87,7 @@ pub(crate) fn top_row(tab: &TabItem, cx: &App) -> Option<usize> {
 
 /// Puts line `row` at the top, the cursor left where it is. Nothing before
 /// the first layout.
-fn scroll_to_row(state: &mut EditorState, row: usize, cx: &mut Context<EditorState>) {
+pub(crate) fn scroll_to_row(state: &mut EditorState, row: usize, cx: &mut Context<EditorState>) {
     if let Some(height) = state.line_height() {
         let row = state.display_map().buffer_line_to_display_row(row);
         // A little further: rounding must not show the row before.

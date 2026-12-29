@@ -17,11 +17,13 @@ impl MainArea {
             return;
         };
         let dir = tab.document.path.parent().map(Into::into);
+        let spoken = tab.spoken.get();
         let view = self.tab_view(self.active, window, cx);
         let style = view_style(cx);
         view.update(cx, |view, cx| {
             view.set_style(style, cx);
             view.set_base_dir(dir, cx);
+            view.set_spoken(spoken, cx);
         });
         self.update_visual_cursor(self.active, cx);
     }

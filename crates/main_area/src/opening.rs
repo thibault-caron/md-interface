@@ -228,8 +228,10 @@ impl MainArea {
     ) -> usize {
         let document = Document::new(path, file, window, cx);
         let parse = SharedParse::default();
+        let spoken = Rc::<Cell<_>>::default();
         if document.kind == FileKind::Markdown {
-            views::highlight::install(&document.editor, parse.clone(), self.colors.clone(), cx);
+            let (from, colors) = (parse.clone(), self.colors.clone());
+            views::highlight::install(&document.editor, from, colors, spoken.clone(), cx);
             views::footnote_hover::install(&document.editor, parse.clone(), cx);
         }
         let changes = cx.subscribe(&document.editor, Self::on_editor_event);
@@ -249,6 +251,7 @@ impl MainArea {
             document,
             real_path,
             parse,
+            spoken,
             view: None,
             source_row: None,
             restored: None,

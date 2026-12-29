@@ -145,6 +145,8 @@ pub struct MarkupColors {
     pub link: Option<Hsla>,
     pub list_marker: Option<Hsla>,
     pub table_header: Option<Hsla>,
+    /// Behind the block read aloud ([`MarkdownView::set_spoken`]).
+    pub spoken: Option<Hsla>,
 }
 
 pub enum ViewEvent {
@@ -193,6 +195,8 @@ pub struct MarkdownView {
     reveal: u8,
     /// See [`Self::set_composed`].
     composed: Option<Range<usize>>,
+    /// The byte the block read aloud starts at.
+    spoken: Option<usize>,
     /// The table cell under the mouse (Visual mode); its byte does not count.
     over: Option<TextPos>,
     /// Where the word last clicked starts in the source (Visual mode).
@@ -249,6 +253,7 @@ impl MarkdownView {
             unfinished: None,
             reveal: 0,
             composed: None,
+            spoken: None,
             over: None,
             clicked: None,
             rows: Default::default(),
@@ -397,6 +402,37 @@ impl MarkdownView {
         }
     }
 
+    /// Marks the block at byte `offset` as the one read aloud, or none.
+    pub fn set_spoken(&mut self, offset: Option<usize>, cx: &mut Context<Self>) {
+        if self.spoken != offset {
+            self.spoken = offset;
+            cx.notify();
+        }
+    }
+
+    /// The same as the reading goes on to `offset`: scrolls there if the
+    /// block is not all on screen, unless the user has scrolled away from
+    /// the one before and has not `asked` for this one.
+    pub fn follow_spoken(&mut self, offset: usize, asked: bool, cx: &mut Context<Self>) {
+        self.catch_up();
+        let block = |offset| self.doc.read(|p| p.block_ix_at(offset));
+        let screen = self.list.viewport_bounds();
+        let bounds = |ix| {
+            let shown = self.folds.is_shown(ix);
+            let row = shown.then(|| self.folds.row_of(ix))?;
+            self.list.bounds_for_item(row)
+        };
+        let (before, now) = (self.spoken.map(block), block(offset));
+        let left =
+            !asked && before.is_some_and(|ix| !bounds(ix).is_some_and(|b| b.intersects(&screen)));
+        let all_shown =
+            bounds(now).is_some_and(|b| b.top() >= screen.top() && b.bottom() <= screen.bottom());
+        if !left && !all_shown {
+            self.scroll_to_offset(offset);
+        }
+        self.set_spoken(Some(offset), cx);
+    }
+
     /// Scrolled down to the end.
     fn at_end(&self) -> bool {
         let last = self.list.item_count().saturating_sub(1);
@@ -513,6 +549,21 @@ impl MarkdownView {
         let folds = &self.folds;
         let shown = |ix| folds.is_shown(ix);
         Some(self.parsed().text_between(a, b, shown))
+    }
+
+    /// The selection as plain text, block by block, with where each starts.
+    pub fn selected_blocks(&self) -> Option<Vec<(usize, String)>> {
+        let (a, b) = self.ordered_selection()?;
+        let parsed = self.parsed();
+        let blocks = (a.block..=b.block).filter(|&ix| self.folds.is_shown(ix));
+        let part = |ix| {
+            let start = a.max(TextPos::new(ix, 0, 0));
+            let end = b.min(TextPos::new(ix, usize::MAX, usize::MAX));
+            let text = parsed.text_between(start, end, |_| true);
+            let at = parsed.block(ix)?.range.start;
+            (!text.trim().is_empty()).then_some((at, text))
+        };
+        Some(blocks.filter_map(part).collect())
     }
 
     /// What copying the selection gives: in Visual mode, its markdown.

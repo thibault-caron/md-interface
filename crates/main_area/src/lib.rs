@@ -67,6 +67,8 @@ pub struct TabItem {
     /// The markdown parse of the text (never synced for other files): the
     /// Source colors, the view and the outline all read it.
     parse: SharedParse,
+    /// Where the block read aloud starts.
+    spoken: Rc<Cell<Option<usize>>>,
     /// The text the parse, the lint and `document` were last told of.
     seen: Rope,
     /// Made the first time the view is shown.
@@ -151,6 +153,8 @@ pub struct MainArea {
     /// Tells of the open files changed by other programs (`disk.rs`).
     watcher: Option<(mdi_core::FolderWatcher, Task<()>)>,
     lint_configs: lint::ConfigCache,
+    /// What is read aloud (`spoken.rs`).
+    reading: Option<spoken::Places>,
     /// The status bar's problem count.
     problem_count: Entity<ProblemCount>,
     /// The outline panel is built in: list each tab's headings.
@@ -190,6 +194,7 @@ impl MainArea {
             saved_flash: None,
             watcher: None,
             lint_configs: Default::default(),
+            reading: None,
             outline_enabled: false,
             section: None,
             colors: Rc::new(Cell::new(colors::markup_colors(cx))),
@@ -286,6 +291,7 @@ impl MainArea {
             tab.document.note_edit(start, new_end, after);
             tab.parse.note_edit(start, new_end, after.len());
             self.lint_follow_edits(ix, [(start, old_end, new_end)], cx);
+            self.spoken_follow_edit(ix, start, old_end, new_end);
         }
     }
 

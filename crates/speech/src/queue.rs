@@ -25,6 +25,8 @@ struct State {
     at: f64,
     /// The text last told of.
     told: Option<usize>,
+    /// The text to make next, not the one after the last made.
+    jump: Option<usize>,
     paused: bool,
     stopped: bool,
 }
@@ -44,6 +46,27 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Queue {
     pub(crate) fn pause(&self, paused: bool) {
         lock(&self.state).paused = paused;
+    }
+
+    /// Goes to text `ix`: at once if its sound is made, else it is made next.
+    pub(crate) fn go_to(&self, ix: usize) {
+        let mut state = lock(&self.state);
+        match state.sounds.iter().position(|(text, _)| *text == ix) {
+            Some(before) => _ = state.sounds.drain(..before),
+            None => {
+                state.sounds.clear();
+                state.jump = Some(ix);
+            }
+        }
+        state.at = 0.0;
+        // Even the same text is told of again.
+        state.told = None;
+        self.changed.notify_all();
+    }
+
+    /// The text to go to, if one was asked for.
+    pub(crate) fn take_jump(&self) -> Option<usize> {
+        lock(&self.state).jump.take()
     }
 
     /// Ends the reading and the engine's process.
@@ -80,7 +103,7 @@ impl Queue {
         let full = |s: &mut State| {
             let made: f64 = s.sounds.iter().map(|(_, sound)| sound.seconds()).sum();
             let rate = s.sounds.front().map_or(1, |(_, sound)| sound.rate.max(1));
-            !s.stopped && made - s.at / f64::from(rate) > AHEAD
+            !s.stopped && s.jump.is_none() && made - s.at / f64::from(rate) > AHEAD
         };
         let state = lock(&self.state);
         let waited = self.changed.wait_timeout_while(state, IDLE, full);
@@ -94,16 +117,20 @@ impl Queue {
         !waited.unwrap_or_else(PoisonError::into_inner).stopped
     }
 
+    /// Not if another text was asked for meanwhile.
     pub(crate) fn push(&self, text: usize, mut sound: Sound) {
         let pause = (PAUSE * f64::from(sound.rate)) as usize;
         sound.samples.resize(sound.samples.len() + pause, 0);
-        lock(&self.state).sounds.push_back((text, sound));
+        let mut state = lock(&self.state);
+        if state.jump.is_none() {
+            state.sounds.push_back((text, sound));
+        }
     }
 
-    /// Waits until all is played. False: stopped.
+    /// Waits until all is played, or another text asked for. False: stopped.
     pub(crate) fn wait_for_end(&self) -> bool {
         let state = lock(&self.state);
-        let playing = |s: &mut State| !s.stopped && !s.sounds.is_empty();
+        let playing = |s: &mut State| !s.stopped && s.jump.is_none() && !s.sounds.is_empty();
         let waited = self.changed.wait_while(state, playing);
         !waited.unwrap_or_else(PoisonError::into_inner).stopped
     }
@@ -176,5 +203,31 @@ mod tests {
         assert_eq!(*told.borrow(), [Event::Reading(3)]);
         fill(100);
         assert!(queue.wait_for_end());
+    }
+
+    #[test]
+    fn goes_to_a_text() {
+        let queue = Queue::default();
+        let sound = |value| Sound {
+            rate: 10,
+            samples: vec![value],
+        };
+        let next = || {
+            let mut out = [0.0];
+            queue.fill(&mut out, 1, 10, |v| v * 32768.0, &|_| ());
+            out[0]
+        };
+        for ix in 0..3 {
+            queue.push(ix, sound(ix as i16 + 1));
+        }
+        assert_eq!(next(), 1.0);
+        queue.go_to(2);
+        assert_eq!((next(), queue.take_jump()), (3.0, None), "made already");
+        queue.go_to(0);
+        // Was being made.
+        queue.push(3, sound(4));
+        assert_eq!((next(), queue.take_jump()), (0.0, Some(0)));
+        queue.push(0, sound(1));
+        assert_eq!(next(), 1.0);
     }
 }

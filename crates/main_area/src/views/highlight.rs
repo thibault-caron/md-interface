@@ -22,12 +22,14 @@ pub(crate) fn install(
     editor: &Entity<EditorState>,
     parse: SharedParse,
     colors: Rc<Cell<MarkupColors>>,
+    spoken: Rc<Cell<Option<usize>>>,
     cx: &mut App,
 ) {
     let factory: InputHighlighterFactory = Rc::new(move |_language| {
         Some(Box::new(MarkdownHighlighter {
             parse: parse.clone(),
             colors: colors.clone(),
+            spoken: spoken.clone(),
         }) as Box<dyn InputHighlighter>)
     });
     editor.update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
@@ -36,6 +38,8 @@ pub(crate) fn install(
 struct MarkdownHighlighter {
     parse: SharedParse,
     colors: Rc<Cell<MarkupColors>>,
+    /// Where the block read aloud starts.
+    spoken: Rc<Cell<Option<usize>>>,
 }
 
 impl InputHighlighter for MarkdownHighlighter {
@@ -72,13 +76,42 @@ impl InputHighlighter for MarkdownHighlighter {
         let colors = self.colors.get();
         self.parse.read(|parsed| {
             let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
-            flatten(range, &marks, |kind| style(kind, &colors, resolver))
+            let runs = flatten(range, &marks, |kind| style(kind, &colors, resolver));
+            let spoken = self.spoken.get().zip(colors.spoken);
+            match spoken.and_then(|(at, color)| Some((parsed.block_at(at)?.range, color))) {
+                Some((block, color)) => with_background(runs, &block, color),
+                None => runs,
+            }
         })
     }
 
     fn fold_ranges(&self, _text: &Rope) -> Vec<FoldRange> {
         Vec::new()
     }
+}
+
+/// `runs`, with a background over `block`.
+fn with_background(
+    runs: Vec<(Range<usize>, HighlightStyle)>,
+    block: &Range<usize>,
+    color: Hsla,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut out = Vec::with_capacity(runs.len() + 2);
+    for (run, style) in runs {
+        let start = block.start.clamp(run.start, run.end);
+        let end = block.end.clamp(start, run.end);
+        let inside = HighlightStyle {
+            background_color: Some(color),
+            ..style
+        };
+        let parts = [
+            (run.start..start, style),
+            (start..end, inside),
+            (end..run.end, style),
+        ];
+        out.extend(parts.into_iter().filter(|(part, _)| !part.is_empty()));
+    }
+    out
 }
 
 /// Turns nested `marks` into ordered, non-overlapping runs that cover
@@ -185,7 +218,7 @@ fn style(
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's glob exports its own `test` macro.
-    use super::{Mark, MarkKind, flatten};
+    use super::{Mark, MarkKind, flatten, with_background};
     use gpui_kit::{HighlightStyle, hsla};
 
     fn color(n: f32) -> HighlightStyle {
@@ -285,5 +318,20 @@ mod tests {
         let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
         let runs = flatten(&range, &marks, style_of);
         assert_eq!(runs, vec![(9..17, color(0.2))]);
+    }
+
+    #[test]
+    fn a_background_over_part_of_the_runs() {
+        let color = hsla(0., 1., 0.5, 1.);
+        let plain = HighlightStyle::default();
+        let runs = vec![(0..4, plain), (4..8, plain), (8..9, plain)];
+        let marked: Vec<_> = with_background(runs, &(2..8), color)
+            .into_iter()
+            .map(|(run, style)| (run, style.background_color.is_some()))
+            .collect();
+        assert_eq!(
+            marked,
+            [(0..2, false), (2..4, true), (4..8, true), (8..9, false)]
+        );
     }
 }

@@ -24,26 +24,28 @@ pub(crate) type Tell = Arc<dyn Fn(Event) + Send + Sync>;
 pub struct Reader(Arc<Queue>);
 
 impl Reader {
-    /// Reads `texts` one after the other, with the first of `engines` that
-    /// works.
+    /// Reads `texts` one after the other from index `first` on, with the
+    /// first of `engines` that works.
     pub fn start(
         engines: Vec<Engine>,
         texts: Vec<String>,
+        first: usize,
         tell: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
-        Self::start_on(output::open, engines, texts, Arc::new(tell))
+        Self::start_on(output::open, engines, texts, first, Arc::new(tell))
     }
 
     fn start_on<O: 'static>(
         open: fn(&Arc<Queue>, &Tell) -> Result<O, String>,
         engines: Vec<Engine>,
         texts: Vec<String>,
+        first: usize,
         tell: Tell,
     ) -> Self {
         let queue = Arc::new(Queue::default());
         let reader = Self(queue.clone());
         std::thread::spawn(move || {
-            if let Err(why) = read(open, engines, &texts, &queue, &tell)
+            if let Err(why) = read(open, engines, &texts, first, &queue, &tell)
                 && !queue.is_stopped()
             {
                 tell(Event::Failed(why));
@@ -52,6 +54,12 @@ impl Reader {
             queue.set_process(None);
         });
         reader
+    }
+
+    /// Goes to the text of index `ix`; still paused if it is.
+    /// [`Event::Reading`] tells when it starts.
+    pub fn go_to(&self, ix: usize) {
+        self.0.go_to(ix);
     }
 
     pub fn pause(&self, paused: bool) {
@@ -69,6 +77,7 @@ fn read<O>(
     open: fn(&Arc<Queue>, &Tell) -> Result<O, String>,
     engines: Vec<Engine>,
     texts: &[String],
+    first: usize,
     queue: &Arc<Queue>,
     tell: &Tell,
 ) -> Result<(), String> {
@@ -76,10 +85,23 @@ fn read<O>(
     let mut voice = voices.next().ok_or("no voice found")?;
     // Opened with the first sound, held until the end.
     let mut output = None;
-    for (ix, text) in texts.iter().enumerate() {
-        if !queue.wait_for_room(|| voice.rest(queue)) {
+    let mut ix = first;
+    loop {
+        let ready = match ix < texts.len() {
+            true => queue.wait_for_room(|| voice.rest(queue)),
+            false => {
+                voice.rest(queue);
+                queue.wait_for_end()
+            }
+        };
+        if !ready {
             return Ok(());
         }
+        ix = queue.take_jump().unwrap_or(ix);
+        let Some(text) = texts.get(ix) else {
+            tell(Event::Done);
+            return Ok(());
+        };
         let sound = loop {
             match voice.say(text, queue) {
                 Ok(sound) => break sound,
@@ -95,12 +117,8 @@ fn read<O>(
             output = Some(open(queue, tell)?);
         }
         queue.push(ix, sound);
+        ix += 1;
     }
-    voice.rest(queue);
-    if queue.wait_for_end() {
-        tell(Event::Done);
-    }
-    Ok(())
 }
 
 #[cfg(all(test, unix))]
@@ -126,7 +144,7 @@ mod tests {
         let texts = texts.iter().map(|t| t.to_string()).collect();
         let (tx, rx) = channel();
         let tell = move |event| drop(tx.send(event));
-        let reader = Reader::start_on(fast, engines.collect(), texts, Arc::new(tell));
+        let reader = Reader::start_on(fast, engines.collect(), texts, 0, Arc::new(tell));
         (reader, rx)
     }
 
@@ -135,17 +153,32 @@ mod tests {
     }
 
     /// A command that says the same sound for any text.
-    fn wav_command(name: &str) -> (std::path::PathBuf, String) {
+    fn wav_command(name: &str, samples: usize) -> (std::path::PathBuf, String) {
         let file = std::env::temp_dir().join(format!("mdi-{name}-{}.wav", std::process::id()));
-        std::fs::write(&file, crate::wav::write(100, 1, &[1; 50])).unwrap();
+        std::fs::write(&file, crate::wav::write(100, 1, &vec![1; samples])).unwrap();
         let command = format!("cat > /dev/null; cat '{}'", file.display());
         (file, command)
     }
 
     #[test]
     fn reads_each_text_with_the_engine_that_works() {
-        let (file, command) = wav_command("reads");
+        let (file, command) = wav_command("reads", 50);
         let (_reader, events) = start(&["exit 1", &command], &["a", "b"]);
+        assert_eq!(next(&events), Event::Reading(0));
+        assert_eq!(next(&events), Event::Reading(1));
+        assert_eq!(next(&events), Event::Done);
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn goes_back() {
+        // Long enough to go back before the end: 0.1 s with this card.
+        let (file, command) = wav_command("back", 60_000);
+        let (reader, events) = start(&[&command], &["a", "b"]);
+        assert_eq!(next(&events), Event::Reading(0));
+        assert_eq!(next(&events), Event::Reading(1));
+        // Its sound is played already.
+        reader.go_to(0);
         assert_eq!(next(&events), Event::Reading(0));
         assert_eq!(next(&events), Event::Reading(1));
         assert_eq!(next(&events), Event::Done);
@@ -182,7 +215,7 @@ mod tests {
             let (tx, rx) = channel();
             let tell: Tell = Arc::new(move |event| drop(tx.send(event)));
             let start = Instant::now();
-            let _reader = Reader::start_on(fast, vec![engine], texts.into(), tell);
+            let _reader = Reader::start_on(fast, vec![engine], texts.into(), 0, tell);
             assert_eq!(next(&rx), Event::Reading(0), "{name}");
             println!("{name}: first sound after {:?}", start.elapsed());
             assert_eq!(next(&rx), Event::Reading(1), "{name}");

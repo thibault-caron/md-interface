@@ -520,6 +520,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ReadAloud, window, cx| {
                 this.speech.update(cx, |s, cx| s.read_or_pause(window, cx))
             }))
+            .on_action(cx.listener(|this, _: &ReadNext, window, cx| {
+                this.speech.update(cx, |s, cx| s.skip(true, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &ReadPrevious, window, cx| {
+                this.speech.update(cx, |s, cx| s.skip(false, window, cx))
+            }))
             .on_action(cx.listener(|this, _: &StopReading, _, cx| {
                 this.speech.update(cx, |s, cx| s.stop(cx))
             }));

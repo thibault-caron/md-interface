@@ -411,8 +411,12 @@ message instead. Try it: `samples/images/test.md`.
 
 Only in a build with the `speech` feature. `Ctrl+Alt+R` reads the Markdown
 file aloud: the selection, else from the cursor, or from the top of the
-screen when locked. Again: pauses, goes on. `Ctrl+Alt+Shift+R` stops; both
-are buttons in the status bar while it reads. Code blocks, front matter,
+screen when locked. Again: pauses, goes on. `Ctrl+Alt+Shift+R` stops;
+`Ctrl+Alt+N` / `Ctrl+Alt+P` go to the next or the previous paragraph (also
+before where it started, but for a selection). All
+are buttons in the status bar while it reads. The block read is marked, and
+kept on screen until you scroll away from it; scroll back to it to be
+followed again. Code blocks, front matter,
 HTML, images and footnote numbers are not said.
 
 The voice is a program of the machine, nothing is sent out: the one of

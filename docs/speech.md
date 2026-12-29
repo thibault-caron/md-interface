@@ -42,11 +42,15 @@ No plugin system, and one engine at first besides the user's command.
 ### Built
 
 `cargo run -F speech` (not a default feature: ALSA's headers).
-`Ctrl+Alt+R` reads, pauses, goes on; `Ctrl+Alt+Shift+R` stops.
+`Ctrl+Alt+R` reads, pauses, goes on; `Ctrl+Alt+Shift+R` stops;
+`Ctrl+Alt+N` / `P`: next, previous paragraph (`Queue::go_to`).
 
 - `mdi_markdown`'s `spoken.rs`: what is said of a parse, one text per block,
   and the front matter's `lang`.
-- `main_area/src/spoken.rs`: from the selection, the cursor or the top.
+- `main_area/src/spoken.rs`: from the selection, the cursor or the top; then
+  where the block read is, which follows the edits. Both modes mark it
+  (`MarkupColors::spoken`) and scroll to it, unless the user has scrolled
+  away from the one before (`MarkdownView::follow_spoken`).
 - `mdi_speech`: `engine.rs` finds and runs the engines (Calibre's Piper
   stays running, one text per line, through `calibre.py`; the others are run
   for each text), `reader.rs` is the thread that makes sound 10 s ahead,
@@ -59,7 +63,7 @@ use. Checks with the real engines and sound card, not heard:
 `cargo test -p mdi_speech -- --ignored --nocapture` (first sound: Calibre
 0.41 s, eSpeak 0.02 s).
 
-Not yet: the block read is not highlighted nor followed; no speed setting of ours (Calibre's is followed);
+Not yet: the mark is on the block, not the sentence; no speed setting of ours (Calibre's is followed);
 `piper` alone is not looked for (its options to check; a command does it);
 a very long paragraph is made whole before it is heard; only Markdown files;
 not tried on Windows.
@@ -102,7 +106,7 @@ Calibre is in `~/.config/calibre/tts.json`. French voices (`fr_FR-siwis`,
 `fr_FR-upmc`, `fr_FR-tom`...) are downloaded from Calibre's Read aloud
 settings, or by hand from Piper's list.
 
-The plan for the app (1, 2, 4 and 5 done; 3 is next):
+The plan for the app (done, but for 3's sentences):
 
 1. Text from the parsed blocks, not the source: no markup, link text
    without the URL, headings with a pause; code blocks, front matter and

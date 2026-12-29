@@ -401,6 +401,11 @@ impl Parsed {
         self.block(self.block_count().checked_sub(1)?)
     }
 
+    /// The block [`Self::block_ix_at`] gives.
+    pub fn block_at(&self, offset: usize) -> Option<BlockRef<'_>> {
+        self.block(self.block_ix_at(offset))
+    }
+
     /// Every block, in order.
     pub fn blocks(&self) -> impl Iterator<Item = BlockRef<'_>> {
         self.blocks_from(0)

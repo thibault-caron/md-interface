@@ -1369,7 +1369,13 @@ fn visual_colors_follow_the_setting(cx: &mut TestAppContext) {
     let headings = shown(VisualColors::Headings, cx);
     assert_eq!(headings.heading, all.heading);
     assert_eq!((headings.bold, headings.link), (None, None));
-    assert_eq!(shown(VisualColors::None, cx), Default::default());
+    // Not markup: the block read aloud.
+    let spoken = all.spoken;
+    let none = main_area::markdown_view::MarkupColors {
+        spoken,
+        ..Default::default()
+    };
+    assert_eq!(shown(VisualColors::None, cx), none);
 }
 
 /// Opens `test.md` next to a second file, for the folder search.

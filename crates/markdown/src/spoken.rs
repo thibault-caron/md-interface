@@ -5,11 +5,11 @@ use crate::model::{Block, BlockKind, Inlines};
 use crate::parse::Parsed;
 
 impl Parsed {
-    /// What to say from the block at byte `from` on, one text per block. Not
-    /// code blocks, front matter, HTML and images.
-    pub fn spoken(&self, from: usize) -> Vec<String> {
-        self.blocks_from(self.block_ix_at(from))
-            .filter_map(|b| spoken(b.block))
+    /// What to say, one text per block, with where the block starts. Not code blocks, front matter, HTML and
+    /// images.
+    pub fn spoken(&self) -> Vec<(usize, String)> {
+        self.blocks()
+            .filter_map(|b| Some((b.range.start, spoken(b.block)?)))
             .collect()
     }
 
@@ -86,11 +86,11 @@ mod tests {
             "end",
             "note",
         ];
-        assert_eq!(parsed.spoken(0), all);
-        let from = text.find("two").unwrap();
-        assert_eq!(parsed.spoken(from), all[3..]);
+        let (starts, said): (Vec<_>, Vec<_>) = parsed.spoken().into_iter().unzip();
+        assert_eq!(said, all);
+        assert_eq!(starts[5], text.find("> end").unwrap() + 2);
         assert_eq!(parsed.language().unwrap(), "fr");
-        assert!(parse("").spoken(0).is_empty());
+        assert!(parse("").spoken().is_empty());
     }
 
     #[test]

@@ -94,6 +94,7 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+Shift+V`                                          | Visual / Source, lock kept  |
 | `Ctrl+Shift+L`                                          | Lock / unlock Visual        |
 | `Ctrl+Alt+R` / `Ctrl+Alt+Shift+R`                       | Read aloud or pause / stop (`-F speech`) |
+| `Ctrl+Alt+N` / `Ctrl+Alt+P`                             | Read the next / previous paragraph (`-F speech`) |
 | `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab         |
 | `Ctrl+S`                                                | Save                        |
 | `Ctrl+W`                                                | Close tab (asks if unsaved) |

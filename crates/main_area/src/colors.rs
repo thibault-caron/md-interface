@@ -27,18 +27,25 @@ pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
         link: syntax("link_text"),
         list_marker: syntax("punctuation.list_marker").or(syntax("keyword")),
         table_header: syntax("title"),
+        // Fainter than a selection.
+        spoken: Some(theme.selection.opacity(0.7)),
     }
 }
 
 /// Those the view shows (`"visual_colors"`).
 pub fn visual_colors(cx: &App) -> MarkupColors {
+    let all = markup_colors(cx);
     let setting = cx.try_global::<Settings>().map(|s| s.visual_colors);
     match setting.unwrap_or_default() {
-        VisualColors::All => markup_colors(cx),
+        VisualColors::All => all,
         VisualColors::Headings => MarkupColors {
-            heading: markup_colors(cx).heading,
+            heading: all.heading,
+            spoken: all.spoken,
             ..Default::default()
         },
-        VisualColors::None => MarkupColors::default(),
+        VisualColors::None => MarkupColors {
+            spoken: all.spoken,
+            ..Default::default()
+        },
     }
 }

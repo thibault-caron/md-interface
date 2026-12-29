@@ -59,6 +59,7 @@ impl Render for MarkdownView {
         };
         // Its places are those of the text shown.
         let over = self.over.filter(|_| self.cursor_source().is_some());
+        let spoken = self.spoken.map(|at| parsed.block_ix_at(at));
         let no_block = (self.folds.rows() == 0).then(|| lines(0)).flatten();
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
@@ -154,6 +155,10 @@ impl Render for MarkdownView {
                     div()
                         .w_full()
                         .max_w(px(COLUMN_WIDTH))
+                        .when_some(
+                            style.colors.spoken.filter(|_| spoken == Some(ix)),
+                            |d, color| d.bg(color).rounded(px(4.)),
+                        )
                         .children(above)
                         .child(body)
                         .children(below),

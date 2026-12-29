@@ -37,6 +37,8 @@ gpui_kit::actions!(
         /// Starts, pauses, goes on.
         ReadAloud,
         StopReading,
+        ReadNext,
+        ReadPrevious,
         NextTab,
         PreviousTab,
         CloseTab,
