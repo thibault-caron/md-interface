@@ -21,7 +21,7 @@ open: pick them up when touching that code.
 5. [x] Preview as its own entity (`MarkdownView`: owns its state and focus,
    emits `PreviewEvent::LinkClicked`), in its own crate `mdi_markdown_view`
    with a `PreviewStyle` and its own actions
-   ([portability.md](../portability.md#the-preview-mdi_markdown_view)).
+   ([portability.md](../portability.md#the-view-mdi_markdown_view)).
    Splitting `main_area/src/lib.rs` into modules is left for later.
 
 ## Findings

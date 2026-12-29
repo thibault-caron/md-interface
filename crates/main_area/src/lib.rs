@@ -7,19 +7,19 @@ mod disk;
 mod guest;
 mod links;
 mod lint;
-mod live;
 mod markdown_commands;
 mod markdownlint;
 mod opening;
 mod outline;
 mod place;
-mod preview;
 mod problem_count;
 mod problems;
 mod rope_text;
 mod session;
+mod tab_view;
 mod unsaved;
 mod views;
+mod visual_edit;
 
 use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
@@ -37,20 +37,18 @@ use mdi_core::{
     Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode, Writing,
 };
 use mdi_markdown::commands;
-use mdi_markdown_view::{
-    MarkdownView, MarkupColors, PreviewEvent, PreviewStyle, SharedParse, cursor_in,
-};
+use mdi_markdown_view::{MarkdownView, MarkupColors, SharedParse, ViewEvent, ViewStyle, cursor_in};
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
 /// markdown command bindings (`Ctrl+B` = bold there, not the dock).
 pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
 
-pub use colors::preview_colors;
-pub use live::LiveInput;
-/// The Preview's crate, for its actions and key context (keymap).
+pub use colors::visual_colors;
+/// The view's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
+pub use visual_edit::VisualInput;
 
 /// A markdown command: `(text, selection) -> Transaction`.
 type Command = fn(&str, Range<usize>) -> Transaction;
@@ -65,12 +63,12 @@ pub struct TabItem {
     /// Visual mode takes no edit, until unlocked. So it is at first.
     locked: bool,
     /// The markdown parse of the text (never synced for other files): the
-    /// Source colors, the Preview and the outline all read it.
+    /// Source colors, the view and the outline all read it.
     parse: SharedParse,
     /// The text the parse, the lint and `document` were last told of.
     seen: Rope,
-    /// Made the first time the Preview is shown.
-    preview: Option<Preview>,
+    /// Made the first time the view is shown.
+    view: Option<TabView>,
     /// The line Source must have at its top once laid out (`place.rs`).
     source_row: Option<usize>,
     /// From a session and not shown yet: where to go then (`session.rs`).
@@ -103,13 +101,13 @@ impl TabItem {
     }
 
     /// In Visual mode, not locked: has a cursor and takes the keys.
-    fn edits_live(&self) -> bool {
+    fn edits_visual(&self) -> bool {
         self.mode == ViewMode::Visual && !self.locked
     }
 }
 
-struct Preview {
-    view: Entity<MarkdownView>,
+struct TabView {
+    entity: Entity<MarkdownView>,
     _events: Subscription,
 }
 
@@ -135,7 +133,7 @@ pub struct MainArea {
     /// after them.
     save_after: Option<EntityId>,
     /// The `Backspace`s or `Delete`s going on in Visual mode: one undo step.
-    deletes: Option<live::Deletes>,
+    deletes: Option<visual_edit::Deletes>,
     /// Last open/save error, shown above the content until the next open or
     /// save.
     error: Option<SharedString>,
@@ -160,7 +158,7 @@ pub struct MainArea {
     /// The markup's colors, for the Source highlighters; kept current on
     /// each render, so they follow the theme.
     colors: Rc<Cell<MarkupColors>>,
-    /// Redraws when the settings change (content zoom): the Preview reads
+    /// Redraws when the settings change (content zoom): the view reads
     /// its text size from them while rendering.
     _settings: Subscription,
 }
@@ -222,7 +220,7 @@ impl MainArea {
             let selected = edits.map_offset(selected.start)..edits.map_offset(selected.end);
             edits.with_selection(selected).apply(&editor, window, cx);
             if ix == self.active {
-                self.live_edited(cx);
+                self.visual_edited(cx);
             }
         }
     }
@@ -296,7 +294,7 @@ impl MainArea {
         // Before the next frame, which asks the parse for the colors.
         self.sync_parse(ix, true, cx);
         // The next key may come before that frame.
-        self.update_live_cursor(ix, cx);
+        self.update_visual_cursor(ix, cx);
         cx.notify();
     }
 
@@ -328,7 +326,7 @@ impl MainArea {
     }
 
     /// Tab `ix`'s parse changed: recolor its Source, update the outline;
-    /// the Preview catches up when it renders.
+    /// the view catches up when it renders.
     fn parsed(&mut self, ix: usize, edited: bool, cx: &mut Context<Self>) {
         self.tabs[ix]
             .document
@@ -357,7 +355,7 @@ impl MainArea {
                 editor.update(cx, |state, cx| state.focus(window, cx));
             }
             Some(_) => {
-                let view = self.preview(self.active, window, cx);
+                let view = self.tab_view(self.active, window, cx);
                 window.focus(&view.focus_handle(cx), cx);
             }
             None => window.focus(&self.focus, cx),
@@ -374,7 +372,7 @@ impl MainArea {
                 self.carry_place(window, cx);
                 self.drop_replays(window, cx);
                 // Selected before: the cursor may be elsewhere now.
-                self.live_unselect(cx);
+                self.visual_unselect(cx);
             }
             self.tabs[self.active].mode = mode;
             self.focus_active(window, cx);
@@ -409,10 +407,10 @@ impl MainArea {
         self.drop_replays(window, cx);
         if !locked {
             // Selected to read or copy: typing must not replace it.
-            self.live_unselect(cx);
+            self.visual_unselect(cx);
         }
         self.tabs[self.active].locked = locked;
-        self.update_live_cursor(self.active, cx);
+        self.update_visual_cursor(self.active, cx);
         self.update_section(cx);
         cx.notify();
     }
@@ -503,7 +501,7 @@ impl MainArea {
 impl Render for MainArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.colors.set(colors::markup_colors(cx));
-        self.update_preview(window, cx);
+        self.update_view(window, cx);
         // Tab switches, closes, mode changes all redraw this.
         self.sync_problem_count(cx);
         let notice = match self.guest {

@@ -43,7 +43,7 @@ throwaway `#[ignore]` UI test that opens the file, parks, then times
 `window.input` after `ctrl-home` / `ctrl-end`. Binary: our crates are ~0.4 MB of the dev
 build's 38 MB of code; the rest is GPUI (D-Bus ~5 MB, wgpu + shader
 compiler ~2.3 MB, fonts ~2 MB, image decoders ~0.7 MB, kept: images are
-planned in Preview).
+planned in Visual).
 
 ## Stage 0: release figures (2026-12-19)
 
@@ -68,7 +68,7 @@ instead cost ~10 us a line.
 `lto = "fat"` vs `"thin"`: no difference beyond run-to-run noise; kept
 thin. Release build of the app: 3.5 min, binary 41 MB.
 
-App, release, the book opened (Preview): 0.3 s CPU in total, two frames
+App, release, the book opened (Visual): 0.3 s CPU in total, two frames
 (15 ms at most), peak RSS 142 MB.
 
 
@@ -104,7 +104,7 @@ reads every byte for `*` and `_`), then MD034 (~5 ms).
   finishes, rows off screen are estimates (scrollbar not exact). 9 MB
   book (`Super Supportive.md`, 123k lines, release): ~103 s at ~20 % of
   a core (with 1.1; gpui-kit 1.2 says monospaced text now wraps far
-  faster on Linux: to measure again). Private memory: 108 MB in Preview, 147 MB in Source, flat
+  faster on Linux: to measure again). Private memory: 108 MB in Visual, 147 MB in Source, flat
   through the wrap (fix 8). The old freeze and 1.8 GB peak:
   `history/performance-fixes.md`.
 
@@ -119,9 +119,9 @@ scrolling images.
 ### 8. Big-file memory: baseline and the Source uptick [ ]
 
 Small files idle at 58 MB private (README, dev build); the 9 MB book
-sits at 108 MB in Preview and 147 MB in Source (release, gpui-kit
-`main`). To find: what the extra ~50 MB in Preview holds (parse model,
-Preview layout), and what the +39 MB on switching to Source holds
+sits at 108 MB in Visual and 147 MB in Source (release, gpui-kit
+`main`). To find: what the extra ~50 MB in Visual holds (parse model,
+Visual layout), and what the +39 MB on switching to Source holds
 (rope, wrap row tree, line layouts, highlight spans, our lint store).
 Likely needs reading gpui-kit's editor (`crates/base/src/input/`) for
 caches that could be dropped or shrunk; any fix there goes upstream

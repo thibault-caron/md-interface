@@ -141,7 +141,7 @@ impl MainArea {
         let tab = self.tabs.get(self.active)?;
         let offset = match tab.mode {
             ViewMode::Source => tab.document.editor.read(cx).cursor(),
-            ViewMode::Visual => tab.preview.as_ref()?.view.read(cx).current_offset()?,
+            ViewMode::Visual => tab.view.as_ref()?.entity.read(cx).current_offset()?,
         };
         tab.parse.read(|p| p.heading_ix_at(offset))
     }
@@ -186,11 +186,11 @@ impl MainArea {
                 });
             }
             ViewMode::Visual => {
-                if tab.edits_live() {
+                if tab.edits_visual() {
                     self.move_cursor(offset, cx);
-                    self.live_unselect(cx);
+                    self.visual_unselect(cx);
                 }
-                let view = self.preview(self.active, window, cx);
+                let view = self.tab_view(self.active, window, cx);
                 view.update(cx, |view, cx| {
                     view.scroll_to_offset(offset);
                     cx.notify();

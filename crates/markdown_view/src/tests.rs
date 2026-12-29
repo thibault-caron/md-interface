@@ -4,12 +4,12 @@ mod sections;
 
 use gpui_kit::px;
 
-use crate::{MarkupColors, PreviewStyle};
+use crate::{MarkupColors, ViewStyle};
 
 /// A style for tests (all gray).
-pub fn test_style() -> PreviewStyle {
+pub fn test_style() -> ViewStyle {
     let gray = gpui_kit::hsla(0., 0., 0.5, 1.);
-    PreviewStyle {
+    ViewStyle {
         text: gray,
         colors: MarkupColors::default(),
         muted_text: gray,

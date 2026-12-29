@@ -1,5 +1,5 @@
 //! Places in the *rendered* text of a [`Parsed`] document, for selecting
-//! and copying in the preview: a block, a table cell, a byte in its text.
+//! and copying in the view: a block, a table cell, a byte in its text.
 
 use std::ops::Range;
 

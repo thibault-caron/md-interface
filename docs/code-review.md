@@ -16,7 +16,7 @@ Due at the **first** of these that comes up. The next one is written in
 
 1. After roadmap step 4 (markdown commands), before lint adds lots of code.
 2. Before roadmap step 8 (Live mode): also do the preview split in
-   [portability.md](portability.md#the-preview-mdi_markdown_view).
+   [portability.md](portability.md#the-view-mdi_markdown_view).
 3. Before a release or the first Windows build review.
 4. Fallback: ~3,000 lines of Rust added since the last review.
    Count: `find crates app -name '*.rs' | xargs cat | wc -l`.

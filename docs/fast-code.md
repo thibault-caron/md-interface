@@ -1,6 +1,6 @@
 # Fast code and its readable alternative
 
-In the core crates (`mdi_text`, `mdi_markdown`, lint, the Preview) speed
+In the core crates (`mdi_text`, `mdi_markdown`, lint, the view) speed
 and memory win over readability when we can't have both
 ([architecture.md](architecture.md#principles)). Each trick used is
 listed here with the plain version it replaces, so a reader can see what

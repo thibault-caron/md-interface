@@ -109,7 +109,7 @@ impl MainArea {
         };
         if tab.mode != ViewMode::Source {
             self.set_mode(ViewMode::Source, window, cx);
-            // The problem's line, not the Preview's place.
+            // The problem's line, not Visual's place.
             self.tabs[self.active].source_row = None;
         }
         editor.update(cx, |state, cx| {

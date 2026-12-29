@@ -89,7 +89,7 @@ fn links_in_a_title(cx: &mut TestAppContext) {
     let clicked = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = clicked.clone();
     cx.update(|_, cx| {
-        cx.subscribe(&view, move |_, _: &crate::PreviewEvent, _| {
+        cx.subscribe(&view, move |_, _: &crate::ViewEvent, _| {
             seen.set(seen.get() + 1)
         })
         .detach();

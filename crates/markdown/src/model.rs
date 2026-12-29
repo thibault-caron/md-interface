@@ -1,5 +1,5 @@
-//! The block model shared by the Preview: a **flat** list of
-//! blocks, each with its source byte range. Flat on purpose: the preview is a
+//! The block model the view draws: a **flat** list of
+//! blocks, each with its source byte range. Flat on purpose: the view is a
 //! virtualized list, so a 10 000-item list must be 10 000 rows, not one.
 //! Nesting is kept as numbers (`depth`, `quote`) on each block.
 

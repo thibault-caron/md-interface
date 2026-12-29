@@ -64,7 +64,7 @@ impl MainArea {
         let top = state.top.min(text.lines_len().saturating_sub(1));
         if tab.mode == ViewMode::Visual {
             let start = text.line_start_offset(top);
-            let view = self.preview(self.active, window, cx);
+            let view = self.tab_view(self.active, window, cx);
             view.update(cx, |view, _| view.follow(start, false));
         } else {
             tab.source_row = Some(top);

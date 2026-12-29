@@ -20,8 +20,8 @@ pub fn apply(setting: ThemeSetting, window: &mut Window, cx: &mut App) {
 
 /// `ui_font_size` is the theme's `font_size`, which also sets the window's
 /// `rem` (so all UI spacing follows); the content size (with the zoom) is
-/// its `mono_font_size`, the Source editor's text. The Preview reads the
-/// settings itself (`main_area::preview_style`).
+/// its `mono_font_size`, the Source editor's text. Visual reads the
+/// settings itself (`main_area::view_style`).
 fn apply_fonts(cx: &mut App) {
     let settings = cx.global::<Settings>();
     let ui = settings.ui_font_size;

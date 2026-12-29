@@ -1,9 +1,9 @@
 //! Markdown colors in the Source editor, from our own parser (the marks of
-//! `mdi_markdown::Parsed`), so Source and Preview agree on what is bold, a
+//! `mdi_markdown::Parsed`), so Source and Visual agree on what is bold, a
 //! heading or HTML. See docs/editor.md ("Syntax highlighting").
 //!
 //! The parse is the tab's `SharedParse`, which `MainArea` keeps current on
-//! each edit (the same one the Preview and the outline read); while a whole
+//! each edit (the same one the view and the outline read); while a whole
 //! parse runs off the UI thread, the old colors stay. Colors come from the
 //! theme's syntax styles, by name, so they follow the app's light/dark theme.
 
@@ -132,7 +132,7 @@ fn flatten(
     runs
 }
 
-/// The style of a mark, from `colors` or, for what the Preview does not
+/// The style of a mark, from `colors` or, for what the view does not
 /// show, the theme's by syntax name (with a fallback name: the default
 /// themes leave `punctuation.*` empty), plus the font weight or
 /// style the mark always has.

@@ -1,14 +1,14 @@
-//! The Preview of the active tab: made on first show, kept in sync with
+//! The drawn page of the active tab: made on first show, kept in sync with
 //! the parse, styled from the theme: Visual mode, which adds the editor's
 //! cursor when unlocked.
 
 use super::*;
 
 impl MainArea {
-    /// Gives the active tab's Preview, if shown, the current theme, its
+    /// Gives the active tab's view, if shown, the current theme, its
     /// file's folder (images; it changes on "Save As") and, unlocked,
     /// the editor's cursor.
-    pub(crate) fn update_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn update_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self
             .tabs
             .get(self.active)
@@ -17,13 +17,13 @@ impl MainArea {
             return;
         };
         let dir = tab.document.path.parent().map(Into::into);
-        let view = self.preview(self.active, window, cx);
-        let style = preview_style(cx);
+        let view = self.tab_view(self.active, window, cx);
+        let style = view_style(cx);
         view.update(cx, |view, cx| {
             view.set_style(style, cx);
             view.set_base_dir(dir, cx);
         });
-        self.update_live_cursor(self.active, cx);
+        self.update_visual_cursor(self.active, cx);
     }
 
     /// The view of the active tab in Visual mode.
@@ -32,27 +32,27 @@ impl MainArea {
             .tabs
             .get(self.active)
             .filter(|t| t.mode == ViewMode::Visual)?;
-        Some(tab.preview.as_ref()?.view.clone())
+        Some(tab.view.as_ref()?.entity.clone())
     }
 
-    /// The Preview of tab `ix`, made on first use.
-    pub(crate) fn preview(
+    /// The view of tab `ix`, made on first use.
+    pub(crate) fn tab_view(
         &mut self,
         ix: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<MarkdownView> {
-        if let Some(preview) = &self.tabs[ix].preview {
-            return preview.view.clone();
+        if let Some(view) = &self.tabs[ix].view {
+            return view.entity.clone();
         }
-        let style = preview_style(cx);
+        let style = view_style(cx);
         let parse = self.tabs[ix].parse.clone();
         let view = cx.new(|cx| MarkdownView::new(parse, style, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
-            PreviewEvent::LinkClicked(url) => this.open_link(url, window, cx),
-            PreviewEvent::Moved => this.update_section(cx),
-            PreviewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
-            PreviewEvent::CursorPlaced(hidden) => {
+            ViewEvent::LinkClicked(url) => this.open_link(url, window, cx),
+            ViewEvent::Moved => this.update_section(cx),
+            ViewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
+            ViewEvent::CursorPlaced(hidden) => {
                 if let Some(editor) = this.active_editor() {
                     let text = editor.read(cx).text();
                     let before = hidden.start.checked_sub(1);
@@ -61,8 +61,8 @@ impl MainArea {
                 }
             }
         });
-        self.tabs[ix].preview = Some(Preview {
-            view: view.clone(),
+        self.tabs[ix].view = Some(TabView {
+            entity: view.clone(),
             _events: events,
         });
         view
@@ -81,13 +81,13 @@ impl MainArea {
     }
 }
 
-/// The Preview's colors and fonts, from the app theme.
-fn preview_style(cx: &App) -> PreviewStyle {
+/// The view's colors and fonts, from the app theme.
+fn view_style(cx: &App) -> ViewStyle {
     let theme = cx.theme();
     let settings = cx.try_global::<mdi_core::Settings>();
-    PreviewStyle {
+    ViewStyle {
         text: theme.foreground,
-        colors: crate::colors::preview_colors(cx),
+        colors: crate::colors::visual_colors(cx),
         muted_text: theme.muted_foreground,
         border: theme.border,
         code_background: theme.muted,

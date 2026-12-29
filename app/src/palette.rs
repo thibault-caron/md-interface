@@ -230,8 +230,8 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
         let scope: SharedString = match ctx.as_str() {
             "" | "Workspace" => "".into(),
             "MarkdownEditor" => "Markdown".into(),
-            "MarkdownPreview" => "Visual, locked".into(),
-            "MarkdownLive" => "Visual".into(),
+            "MarkdownView" => "Visual, locked".into(),
+            "MarkdownViewEdit" => "Visual".into(),
             "MarkdownImageViewer" => "Image".into(),
             // Not the keys left to the shell.
             "Terminal" if !b.action().partial_eq(&NoAction) => "Terminal".into(),

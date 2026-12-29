@@ -1,7 +1,7 @@
-# Markdown parser and Preview
+# Markdown parser and view
 
 The `mdi_markdown` crate (parse, model, incremental re-parse,
-extensions, HTML) and how the Preview stays fast. Commands and lint:
+extensions, HTML) and how the view stays fast. Commands and lint:
 [commands-and-lint.md](commands-and-lint.md).
 
 ## Parser and extensions
@@ -152,7 +152,7 @@ incremental re-parse needs no special case. `Parsed::sections` pairs them
 around one) and finds titles further down. Not closed: to the end of the
 list item, quote or document.
 
-The Preview (`markdown_view/src/folds.rs`) has one list row per *shown*
+The view (`markdown_view/src/folds.rs`) has one list row per *shown*
 block and maps rows to blocks; what the user opened follows its section
 through edits. Copy skips hidden blocks; links and the outline open the
 sections around their target.
@@ -181,7 +181,7 @@ front matter is always on. The app does not pass them through: a build
 without one needs `default-features = false` on `mdi_markdown` in the root
 `Cargo.toml`. `math` and `wikilinks` would be features too.
 
-## Preview: staying fast on big files
+## The view: staying fast on big files
 
 Zed's markdown preview lags on large files. Two design choices from day one
 avoid that:
@@ -193,7 +193,7 @@ avoid that:
    update only the blocks that changed. Never re-parse the whole document.
 
 The Source editor already lays out only visible lines (see
-[editor.md](editor.md)). The Preview (`crates/markdown_view`, crate `mdi_markdown_view`)
+[editor.md](editor.md)). The view (`crates/markdown_view`, crate `mdi_markdown_view`)
 does point 1: GPUI's `list` (variable heights, measures only what it
 shows). Point 2 is `incremental.rs`:
 

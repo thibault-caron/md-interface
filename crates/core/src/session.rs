@@ -178,19 +178,12 @@ fn from_json(value: &Value, folder: &str, paths: &StoredPaths) -> Option<Session
     }
     let number = |value: &Value| value.as_u64().unwrap_or(0) as usize;
     let tab = |tab: &Value| {
-        // "Preview" and "Live": the names before there was one Visual mode.
-        let name = tab["mode"].as_str();
-        let mode = match name {
-            Some("Visual" | "Live" | "Preview") => Some(ViewMode::Visual),
-            Some("Source") => Some(ViewMode::Source),
-            _ => None,
-        };
-        let locked = tab["locked"].as_bool().unwrap_or(true) || name == Some("Preview");
+        let mode = tab["mode"].as_str();
         let (start, end) = (number(&tab["selection"][0]), number(&tab["selection"][1]));
         Some(TabState {
             path: paths.read(tab["path"].as_str()?),
-            mode,
-            locked,
+            mode: ViewMode::ALL.into_iter().find(|m| Some(m.label()) == mode),
+            locked: tab["locked"].as_bool().unwrap_or(true),
             selection: start..end.max(start),
             top: number(&tab["top"]),
         })
@@ -287,7 +280,7 @@ mod tests {
         let value = json!({
             "folder": "/notes",
             "tabs": [
-                { "mode": "Live" },
+                { "mode": "Visual" },
                 { "path": "/notes/a.md", "mode": "?", "selection": [9, -1], "top": "x" },
             ],
         });
@@ -295,22 +288,6 @@ mod tests {
         assert_eq!(read.tabs.len(), 1);
         assert_eq!((read.tabs[0].mode, read.tabs[0].top), (None, 0));
         assert_eq!(read.tabs[0].selection, 9..9);
-    }
-
-    #[test]
-    fn reads_the_old_mode_names() {
-        let value = json!({
-            "folder": "/notes",
-            "tabs": [
-                { "path": "a.md", "mode": "Preview", "locked": false },
-                { "path": "b.md", "mode": "Live", "locked": false },
-                { "path": "c.md", "mode": "Live", "locked": true },
-            ],
-        });
-        let read = from_json(&value, "/notes", &StoredPaths::default()).unwrap();
-        let modes = read.tabs.iter().map(|t| (t.mode.unwrap(), t.locked));
-        let visual = [true, false, true].map(|locked| (ViewMode::Visual, locked));
-        assert!(modes.eq(visual));
     }
 
     #[test]

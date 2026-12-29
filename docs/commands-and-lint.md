@@ -237,7 +237,7 @@ after a `[` not closed yet (`[see http://a.io]`).
   list wait for the next run.
 - **Off or silent by default:** MD043 without `headings`, MD044 without
   `names`, MD054 with all styles allowed; MD033 in the user's rules (the
-  Preview shows the common tags).
+  Visual shows the common tags).
 - **Differences on purpose:** MD044 not in URLs of HTML attributes; MD052
   reports an undefined image inside an undefined link too; an HTML block's
   text is not read as markdown (MD033, MD044); tables are those of our
@@ -276,4 +276,4 @@ deepest matching context. App-wide bindings use the `Workspace` context, not
 so it would beat every context-specific one. Elsewhere `Ctrl+B` toggles the dock (also
 `Ctrl+Shift+E`). Check new shortcuts against `Input`'s own bindings
 (`gpui-base` `input/base/state.rs`). Visual is in that context too
-(`main_area/src/views/live.rs`), with its own keys in `MarkdownLive`.
+(`main_area/src/views/visual.rs`), with its own keys in `MarkdownViewEdit`.

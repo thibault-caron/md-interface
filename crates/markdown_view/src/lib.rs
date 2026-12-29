@@ -10,11 +10,11 @@
 //! Selection: a mouse position maps to a [`TextPos`] (block, table cell,
 //! byte) through the text layouts of the row under it; the selected part
 //! of each text is drawn as one more highlight. A click on a link emits
-//! [`PreviewEvent::LinkClicked`]; opening it is the host's job.
+//! [`ViewEvent::LinkClicked`]; opening it is the host's job.
 //!
 //! Visual mode: with [`MarkdownView::set_cursor`], a cursor is drawn at
 //! a place of the source, and a click asks the host to move it
-//! ([`PreviewEvent::CursorPlaced`]): the host's editor owns it, and the
+//! ([`ViewEvent::CursorPlaced`]): the host's editor owns it, and the
 //! text: the host handles the editing keys, for the selection it gets from
 //! [`MarkdownView::selection`]. Links then open with Ctrl (Cmd) + click.
 //!
@@ -22,7 +22,7 @@
 //! gives the document's folder with [`MarkdownView::set_base_dir`].
 //!
 //! Knows nothing of the app (no documents, tabs, settings or theme): the
-//! host keeps the [`SharedParse`] current, passes a [`PreviewStyle`], binds keys to
+//! host keeps the [`SharedParse`] current, passes a [`ViewStyle`], binds keys to
 //! [`actions`] in the [`KEY_CONTEXT`] context, and handles the events.
 //! See docs/portability.md.
 
@@ -50,17 +50,17 @@ pub use viewer::VIEWER_KEY_CONTEXT;
 
 use cursor::Caret;
 
-/// Key context of the preview: bind [`actions`] in it.
-pub const KEY_CONTEXT: &str = "MarkdownPreview";
+/// Key context of the view: bind [`actions`] in it.
+pub const KEY_CONTEXT: &str = "MarkdownView";
 /// The same with a cursor ([`MarkdownView::set_cursor`]), instead.
-pub const LIVE_KEY_CONTEXT: &str = "MarkdownLive";
+pub const EDIT_KEY_CONTEXT: &str = "MarkdownViewEdit";
 /// Scroll step of the arrow keys.
 const LINE_SCROLL: f32 = 40.;
 
 pub mod actions {
-    //! What the preview does on keys; the host binds keys to them in
+    //! What the view does on keys; the host binds keys to them in
     //! [`KEY_CONTEXT`](crate::KEY_CONTEXT); from `MoveLeft` on, in
-    //! [`LIVE_KEY_CONTEXT`](crate::LIVE_KEY_CONTEXT); from `CloseImage` on, in
+    //! [`EDIT_KEY_CONTEXT`](crate::EDIT_KEY_CONTEXT); from `CloseImage` on, in
     //! [`VIEWER_KEY_CONTEXT`](crate::VIEWER_KEY_CONTEXT).
     gpui_kit::actions!(
         markdown_view,
@@ -108,10 +108,10 @@ pub mod actions {
     );
 }
 
-/// Colors and fonts of the preview, given by the host (mapped from its
+/// Colors and fonts of the view, given by the host (mapped from its
 /// own theme).
 #[derive(Clone, PartialEq)]
-pub struct PreviewStyle {
+pub struct ViewStyle {
     pub text: Hsla,
     pub colors: MarkupColors,
     /// List markers, quotes.
@@ -133,7 +133,7 @@ pub struct PreviewStyle {
 }
 
 /// A color per kind of markup, to tell them apart at a glance. `None`:
-/// drawn without one (`text`, or the `PreviewStyle` color for it).
+/// drawn without one (`text`, or the `ViewStyle` color for it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MarkupColors {
     pub heading: Option<Hsla>,
@@ -147,7 +147,7 @@ pub struct MarkupColors {
     pub table_header: Option<Hsla>,
 }
 
-pub enum PreviewEvent {
+pub enum ViewEvent {
     /// [`MarkdownView::current_offset`] may have changed. Sent once the
     /// view is laid out, so after scrolling past an end is undone.
     Moved,
@@ -165,10 +165,10 @@ pub enum PreviewEvent {
     TableEdited(TableEdit),
 }
 
-/// The preview of one document: parsed blocks, scroll and selection.
+/// The view of one document: parsed blocks, scroll and selection.
 pub struct MarkdownView {
     focus: FocusHandle,
-    style: Rc<PreviewStyle>,
+    style: Rc<ViewStyle>,
     doc: SharedParse,
     /// The version of `doc` the list rows match.
     shown: u64,
@@ -205,7 +205,7 @@ pub struct MarkdownView {
     pending_scroll: Option<PendingScroll>,
     /// The block last scrolled to ([`Self::current_offset`]).
     went_to: Option<usize>,
-    /// The offset the host was last told of ([`PreviewEvent::Moved`]).
+    /// The offset the host was last told of ([`ViewEvent::Moved`]).
     told: Option<usize>,
     /// Shared with the list's row builder.
     images: Rc<RefCell<images::Images>>,
@@ -213,7 +213,7 @@ pub struct MarkdownView {
     viewer: Option<Entity<viewer::ImageViewer>>,
 }
 
-impl EventEmitter<PreviewEvent> for MarkdownView {}
+impl EventEmitter<ViewEvent> for MarkdownView {}
 
 impl Focusable for MarkdownView {
     /// The open image's, which covers the document.
@@ -226,8 +226,8 @@ impl Focusable for MarkdownView {
 }
 
 impl MarkdownView {
-    /// A preview of `doc`, which the host keeps current.
-    pub fn new(doc: SharedParse, style: PreviewStyle, cx: &mut Context<Self>) -> Self {
+    /// A view of `doc`, which the host keeps current.
+    pub fn new(doc: SharedParse, style: ViewStyle, cx: &mut Context<Self>) -> Self {
         // Frees the images on the GPU too.
         cx.on_release(|this, cx| this.images.borrow_mut().clear(cx))
             .detach();
@@ -275,7 +275,7 @@ impl MarkdownView {
     }
 
     /// Changes colors or fonts (e.g. after a theme switch).
-    pub fn set_style(&mut self, style: PreviewStyle, cx: &mut Context<Self>) {
+    pub fn set_style(&mut self, style: ViewStyle, cx: &mut Context<Self>) {
         if *self.style != style {
             self.style = Rc::new(style);
             cx.notify();
@@ -437,7 +437,7 @@ impl MarkdownView {
         let offset = self.current_offset();
         if self.told != offset {
             self.told = offset;
-            cx.emit(PreviewEvent::Moved);
+            cx.emit(ViewEvent::Moved);
         }
     }
 
@@ -517,7 +517,7 @@ impl MarkdownView {
 
     /// What copying the selection gives: in Visual mode, its markdown.
     pub fn text_to_copy(&self) -> Option<String> {
-        let Some(source) = self.live_source() else {
+        let Some(source) = self.cursor_source() else {
             return self.selected_text();
         };
         let (a, b) = self.ordered_selection()?;
@@ -611,7 +611,7 @@ impl MarkdownView {
     fn link_clicked(&mut self, url: &str, cx: &mut Context<Self>) {
         if !self.has_selection() {
             self.take_click(cx);
-            cx.emit(PreviewEvent::LinkClicked(url.to_string()));
+            cx.emit(ViewEvent::LinkClicked(url.to_string()));
         }
     }
 

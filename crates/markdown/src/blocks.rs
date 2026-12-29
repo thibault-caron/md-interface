@@ -37,7 +37,7 @@ pub(crate) const CHUNK: usize = if cfg!(test) { 3 } else { 32 };
 /// A block, where it is in the document.
 #[derive(Clone, Debug)]
 pub struct BlockRef<'a> {
-    /// Index in reading order (the Preview's row).
+    /// Index in reading order (the view's row).
     pub ix: usize,
     /// Bytes of the source text it comes from.
     pub range: Range<usize>,

@@ -16,7 +16,7 @@ use crate::actions::{
 };
 use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
-use crate::{KEY_CONTEXT, LIVE_KEY_CONTEXT, MarkdownView, PreviewStyle, Scroll};
+use crate::{EDIT_KEY_CONTEXT, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page.
 const COLUMN_WIDTH: f32 = 820.;
@@ -33,7 +33,7 @@ impl Render for MarkdownView {
         let list_state = self.list.clone();
         let selection = self.ordered_selection();
         let undrawn = self.undrawn;
-        let live = self.cursor.is_some();
+        let with_cursor = self.cursor.is_some();
         let composed = self.composed.as_ref().and_then(|range| {
             Some((
                 parsed.text_pos_at(range.start)?,
@@ -47,7 +47,7 @@ impl Render for MarkdownView {
         let cursor = self.caret().filter(|_| !on_line);
         // Visual mode's empty lines, read from the text for the rows drawn.
         let lines = {
-            let (parsed, source, at) = (parsed.clone(), self.live_source(), self.cursor);
+            let (parsed, source, at) = (parsed.clone(), self.cursor_source(), self.cursor);
             let (style, painted, this) = (style.clone(), painted.clone(), cx.entity().downgrade());
             move |gap: usize| {
                 let source = source.as_ref()?;
@@ -58,7 +58,7 @@ impl Render for MarkdownView {
             }
         };
         // Its places are those of the text shown.
-        let over = self.over.filter(|_| self.live_source().is_some());
+        let over = self.over.filter(|_| self.cursor_source().is_some());
         let no_block = (self.folds.rows() == 0).then(|| lines(0)).flatten();
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
@@ -97,7 +97,7 @@ impl Render for MarkdownView {
                     _ => (0, 0),
                 },
                 images: shown,
-                live,
+                with_cursor,
                 over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
                 section: folds.is_open(ix),
@@ -144,7 +144,7 @@ impl Render for MarkdownView {
                         let pos = hit(ix, &layouts, event.position);
                         this.update(cx, |this, cx| {
                             this.mouse_drag(pos, pressed, cx);
-                            let over = is_table && live && !pressed;
+                            let over = is_table && with_cursor && !pressed;
                             this.mouse_over(over.then_some(pos.pos), cx);
                         })
                         .ok();
@@ -176,9 +176,13 @@ impl Render for MarkdownView {
         div()
             .relative()
             .size_full()
-            .when(live, |d| Self::on_moves(d, cx))
+            .when(with_cursor, |d| Self::on_moves(d, cx))
             .track_focus(&self.focus)
-            .key_context(if live { LIVE_KEY_CONTEXT } else { KEY_CONTEXT })
+            .key_context(if with_cursor {
+                EDIT_KEY_CONTEXT
+            } else {
+                KEY_CONTEXT
+            })
             .font_family(self.style.font_family.clone())
             .text_size(self.style.font_size)
             .text_color(self.style.text)
@@ -213,7 +217,7 @@ impl Render for MarkdownView {
                 .absolute()
                 .size_0(),
             )
-            // Over the whole window, wherever the Preview is in it.
+            // Over the whole window, wherever the view is in it.
             .children(self.viewer.clone().map(|viewer| {
                 deferred(anchored().position(Point::default()).child(viewer)).with_priority(1)
             }))
@@ -343,7 +347,7 @@ fn hit(block: usize, layouts: &[Drawn], position: Point<Pixels>) -> Caret {
 /// Builds the texts of one block, in the order of `Block::texts()`, and
 /// keeps their layouts for [`hit`].
 struct Texts<'a> {
-    p: &'a PreviewStyle,
+    p: &'a ViewStyle,
     this: &'a WeakEntity<MarkdownView>,
     block: usize,
     /// Index of the next text.
@@ -360,7 +364,7 @@ struct Texts<'a> {
     /// For an image block: what to show for each of its images.
     images: Vec<Shown>,
     /// With a cursor (Visual mode).
-    live: bool,
+    with_cursor: bool,
     /// For a table in Visual mode: the cell under the mouse.
     over: Option<usize>,
     /// The text an input method is composing: underlined.
@@ -372,7 +376,7 @@ impl Texts<'_> {
     /// place for the cursor, and colored when a selection goes over it.
     fn textless(&mut self, drawn: impl IntoElement) -> Div {
         let d = div().relative().child(drawn);
-        if !self.live {
+        if !self.with_cursor {
             return d;
         }
         let selected = self
@@ -471,13 +475,13 @@ impl Texts<'_> {
 
 /// A tooltip in the document's style (gpui-component's reads its own theme).
 struct Popup {
-    style: PreviewStyle,
+    style: ViewStyle,
     content: Box<dyn Fn() -> AnyElement>,
 }
 
 impl Popup {
     fn build(
-        style: PreviewStyle,
+        style: ViewStyle,
         cx: &mut App,
         content: impl Fn() -> AnyElement + 'static,
     ) -> AnyView {
@@ -511,11 +515,11 @@ impl Render for Popup {
 const NOTE_BLOCKS: usize = 20;
 
 /// Hovering a footnote reference: a card with its note, rendered like the
-/// Preview. The note is read from the whole parse, wherever it is.
+/// Visual. The note is read from the whole parse, wherever it is.
 fn footnote_tooltip(
     ranges: Vec<Range<usize>>,
     links: Rc<[(Box<str>, bool)]>,
-    style: PreviewStyle,
+    style: ViewStyle,
     this: WeakEntity<MarkdownView>,
 ) -> impl Fn(usize, &mut Window, &mut App) -> Option<AnyView> + 'static {
     move |ix, _, cx| {
@@ -547,7 +551,7 @@ fn note_block(block: &Block, depth: u8) -> Block {
     block
 }
 
-fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownView>) -> Div {
+fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView>) -> Div {
     let card = div()
         .debug_selector(|| "footnote-popup".into())
         .py_1()
@@ -569,7 +573,7 @@ fn note_card(blocks: &[Block], style: &PreviewStyle, this: &WeakEntity<MarkdownV
         align: TextAlign::Left,
         tail: (0, 0),
         images: Vec::new(),
-        live: false,
+        with_cursor: false,
         over: None,
         composed: None,
         section: None,
@@ -1072,7 +1076,7 @@ fn add_button(cell: usize, edit: TableEdit, t: &Texts) -> impl IntoElement + use
         )
 }
 
-fn highlight(style: Style, p: &PreviewStyle) -> HighlightStyle {
+fn highlight(style: Style, p: &ViewStyle) -> HighlightStyle {
     let link = p.colors.link.unwrap_or(p.link);
     // The innermost markup's, as in Source.
     let color = match style.innermost() {

@@ -10,7 +10,7 @@ use gpui_kit::*;
 use mdi_markdown::{Parsed, Reveal, Side, Undrawn, commands::TableEdit, selection::TextPos};
 
 use crate::doc::Source;
-use crate::{LINE_SCROLL, MarkdownView, PreviewEvent, actions::*};
+use crate::{LINE_SCROLL, MarkdownView, ViewEvent, actions::*};
 
 /// A drawn text. GPUI's [`TextLayout`] finds places as if the text were
 /// aligned left; this moves them to where a centered one, or one aligned
@@ -67,7 +67,7 @@ impl Drawn {
 pub(crate) type Rows = Rc<RefCell<BTreeMap<usize, Rc<Vec<Drawn>>>>>;
 
 /// Where typing goes in the `hidden` markup of a
-/// [`PreviewEvent::CursorPlaced`]: on with the style of the text before, but
+/// [`ViewEvent::CursorPlaced`]: on with the style of the text before, but
 /// after what starts a line (`> `, an indent). `before`: the source byte
 /// before it, if any.
 pub fn cursor_in(hidden: Range<usize>, before: Option<u8>) -> usize {
@@ -353,16 +353,16 @@ impl MarkdownView {
     }
 
     /// The text of the parse shown, if there is a cursor.
-    pub(crate) fn live_source(&self) -> Option<Source> {
-        let live = self.cursor.is_some() && self.shown == self.doc.version();
-        live.then(|| self.doc.source())
+    pub(crate) fn cursor_source(&self) -> Option<Source> {
+        let current = self.cursor.is_some() && self.shown == self.doc.version();
+        current.then(|| self.doc.source())
     }
 
     /// The empty lines drawn in gap `gap`: above block `gap`, below the one
     /// before.
     fn lines(&self, gap: usize) -> Vec<Range<usize>> {
         let below = gap.checked_sub(1);
-        match self.live_source() {
+        match self.cursor_source() {
             Some(source) if below.is_none_or(|ix| self.folds.is_shown(ix)) => self
                 .doc
                 .read(|p| p.empty_lines(below, self.cursor, &*source)),
@@ -434,7 +434,7 @@ impl MarkdownView {
         self.show_markup();
         self.went_to = None;
         self.reveal = TRIES;
-        cx.emit(PreviewEvent::CursorPlaced(at..at));
+        cx.emit(ViewEvent::CursorPlaced(at..at));
         cx.notify();
     }
 
@@ -658,7 +658,7 @@ impl MarkdownView {
                 caret,
             });
             self.show_markup();
-            cx.emit(PreviewEvent::CursorPlaced(hidden));
+            cx.emit(ViewEvent::CursorPlaced(hidden));
             cx.notify();
         }
     }
@@ -666,7 +666,7 @@ impl MarkdownView {
     /// The start of the markup hidden before `pos`, the start of a text, on
     /// its line, if a cursor there shows it.
     fn start_of_markup(&self, pos: TextPos, hidden: &Range<usize>) -> Option<usize> {
-        let source = self.live_source().filter(|_| pos.offset == 0)?;
+        let source = self.cursor_source().filter(|_| pos.offset == 0)?;
         self.doc.read(|p| {
             let new = p.revealed(&p.reveal_at(hidden.end, &*source)?, &*source);
             let start = new.source_of(pos, Side::Before)?;
@@ -680,7 +680,7 @@ impl MarkdownView {
     /// there shows it. `hidden`: what the source map knows of it, which is
     /// nothing at the end of a text.
     fn end_of_markup(&self, pos: TextPos, hidden: &Range<usize>) -> Option<usize> {
-        let source = self.live_source()?;
+        let source = self.cursor_source()?;
         let at_end = self.read(|p| {
             let text = p.block(pos.block)?.block.text(pos.cell)?;
             Some(pos.offset == text.text.len())
@@ -713,7 +713,7 @@ impl MarkdownView {
         self.unselect(cx);
         self.goal_x = None;
         self.put_cursor(Caret::at(pos), cx);
-        cx.emit(PreviewEvent::TableEdited(edit));
+        cx.emit(ViewEvent::TableEdited(edit));
     }
 
     /// The cursor goes to the moving end of the selection the mouse made:

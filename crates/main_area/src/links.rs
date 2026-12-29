@@ -1,4 +1,4 @@
-//! Links clicked in the Preview: `#heading`, other files, web and mail.
+//! Links clicked in Visual: `#heading`, other files, web and mail.
 
 use mdi_markdown::anchor::percent_decode;
 
@@ -13,8 +13,8 @@ impl MainArea {
             return;
         };
         if let Some(anchor) = url.strip_prefix('#') {
-            let found = tab.preview.as_ref().is_some_and(|p| {
-                p.view
+            let found = tab.view.as_ref().is_some_and(|p| {
+                p.entity
                     .update(cx, |view, _| view.scroll_to_anchor(&percent_decode(anchor)))
             });
             if !found {

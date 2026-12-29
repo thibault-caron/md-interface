@@ -29,7 +29,7 @@ impl FileKind {
         }
     }
 
-    /// Only Markdown gets the preview and live-preview modes.
+    /// Only Markdown gets Visual mode.
     pub fn supports_rendered_modes(self) -> bool {
         matches!(self, Self::Markdown)
     }

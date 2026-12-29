@@ -10,11 +10,11 @@
 mod disk;
 #[cfg(feature = "git")]
 mod git;
-mod live;
 mod session;
 mod templates;
 #[cfg(all(unix, feature = "terminal"))]
 mod terminal;
+mod visual;
 mod windows;
 
 use std::path::PathBuf;
@@ -1087,7 +1087,7 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
         })
     };
     cx.run_until_parked();
-    // Preview (never seen Source) -> Source.
+    // Visual (never seen Source) -> Source.
     let target = text.find("para 200").unwrap();
     let line = text[..target].matches('\n').count();
     cx.update_window(window.into(), |_, window, cx| {
@@ -1101,21 +1101,21 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
         press("ctrl-2", cx);
         assert_eq!(source(cx), (line, 0));
     }
-    // Bigger text, asked for in the Preview: Source's rows move.
+    // Bigger text, asked for in Visual: Source's rows move.
     press("ctrl-1", cx);
     press("ctrl-=", cx);
     press("ctrl-=", cx);
     press("ctrl-2", cx);
     let (row, cursor) = source(cx);
     assert!(row.abs_diff(line) <= 2 && cursor == 0, "{row}, not {line}");
-    // Source -> Preview -> Source, from the end: still at the end.
+    // Source -> Visual -> Source, from the end: still at the end.
     press("ctrl-end", cx);
     let end = source(cx);
     assert!(end.0 > line);
     press("ctrl-1", cx);
     press("ctrl-2", cx);
     assert_eq!(source(cx), end);
-    // The Preview moved: Source follows, the cursor does not.
+    // The view moved: Source follows, the cursor does not.
     press("ctrl-1", cx);
     press("ctrl-home", cx);
     press("ctrl-2", cx);
@@ -1253,7 +1253,7 @@ fn watch_section(
 }
 
 /// The outline is told the section of the cursor (Source) or of the scroll
-/// position (Preview), also when the heading can't get to the top. (Real
+/// position (Visual), also when the heading can't get to the top. (Real
 /// keystrokes: `window.press` draws a frame first, which hides what is told
 /// before the layout.)
 #[cfg(feature = "outline")]
@@ -1280,7 +1280,7 @@ fn outline_follows_the_section(cx: &mut TestAppContext) {
         seen.get()
     };
     cx.run_until_parked();
-    // Preview.
+    // Visual.
     assert_eq!(reveal("# B", cx), Some(1));
     assert_eq!(reveal("# C", cx), Some(2), "too near the end for the top");
     assert_eq!(press("home", cx), None, "before the first heading");
@@ -1341,19 +1341,19 @@ fn outline_section_waits_for_the_list(cx: &mut TestAppContext) {
     assert_eq!(seen.get(), Some(2));
 }
 
-/// `"preview_colors"`: which markup the Preview colors.
+/// `"visual_colors"`: which markup Visual colors.
 #[gpui_kit::test]
-fn preview_colors_follow_the_setting(cx: &mut TestAppContext) {
-    use mdi_core::PreviewColors;
+fn visual_colors_follow_the_setting(cx: &mut TestAppContext) {
+    use mdi_core::VisualColors;
     let file = TempFile::new("# A\n");
     open(cx, &file);
     let shown = |setting, cx: &mut TestAppContext| {
         cx.update(|cx| {
-            cx.global_mut::<Settings>().preview_colors = setting;
-            main_area::preview_colors(cx)
+            cx.global_mut::<Settings>().visual_colors = setting;
+            main_area::visual_colors(cx)
         })
     };
-    let all = shown(PreviewColors::All, cx);
+    let all = shown(VisualColors::All, cx);
     let each = [
         all.heading,
         all.bold,
@@ -1365,10 +1365,10 @@ fn preview_colors_follow_the_setting(cx: &mut TestAppContext) {
         all.table_header,
     ];
     assert!(each.iter().all(Option::is_some), "{all:?}");
-    let headings = shown(PreviewColors::Headings, cx);
+    let headings = shown(VisualColors::Headings, cx);
     assert_eq!(headings.heading, all.heading);
     assert_eq!((headings.bold, headings.link), (None, None));
-    assert_eq!(shown(PreviewColors::None, cx), Default::default());
+    assert_eq!(shown(VisualColors::None, cx), Default::default());
 }
 
 /// Opens `test.md` next to a second file, for the folder search.

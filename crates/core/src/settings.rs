@@ -38,9 +38,9 @@ pub enum GpuDrivers {
     All,
 }
 
-/// Which markup the Preview colors, as Source does.
+/// Which markup Visual colors, as Source does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PreviewColors {
+pub enum VisualColors {
     #[default]
     All,
     /// Only the headings.
@@ -51,7 +51,7 @@ pub enum PreviewColors {
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
     pub theme: ThemeSetting,
-    pub preview_colors: PreviewColors,
+    pub visual_colors: VisualColors,
     /// Font families; `None`: those in the app ([`Settings::ui_font`]...).
     /// The app drops at startup those not installed.
     pub ui_font: Option<String>,
@@ -60,8 +60,8 @@ pub struct Settings {
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
     /// size is based on. `None`: the theme's default (16).
     pub ui_font_size: Option<f32>,
-    /// The document's text in px: the Source editor, the Preview.
-    /// `None`: [`SOURCE_SIZE`] in Source, the UI size + 1 in Preview.
+    /// The document's text in px: in Source and in Visual.
+    /// `None`: [`SOURCE_SIZE`] in Source, the UI size + 1 in Visual.
     pub content_font_size: Option<f32>,
     /// `Ctrl+=` / `Ctrl+-`: px added to the content size, this session only
     /// (`Ctrl+0` resets it; the file is not changed).
@@ -91,7 +91,7 @@ pub struct LintSettings {
 
 /// Our defaults where markdownlint's don't suit notes: MD013 (line
 /// length) off, as prose is often written one paragraph per line, and
-/// MD033 (inline HTML) too, as the Preview shows the common tags. A
+/// MD033 (inline HTML) too, as Visual shows the common tags. A
 /// project's `.markdownlint.json` replaces these too (it wins whole).
 pub const DEFAULT_RULES: &[(&str, bool)] = &[("MD013", false), ("MD033", false)];
 
@@ -113,7 +113,7 @@ impl Global for Settings {}
 /// Keys `Settings` understands; anything else gets an "unknown key" warning.
 const KNOWN_KEYS: &[&str] = &[
     "theme",
-    "preview_colors",
+    "visual_colors",
     "ui_font",
     "text_font",
     "code_font",
@@ -261,13 +261,13 @@ impl Settings {
                     Some("system") => settings.theme = ThemeSetting::System,
                     _ => warnings.push(bad("\"dark\", \"light\" or \"system\"")),
                 },
-                "preview_colors" => match value {
-                    Value::Bool(true) => settings.preview_colors = PreviewColors::All,
-                    Value::Bool(false) => settings.preview_colors = PreviewColors::None,
+                "visual_colors" => match value {
+                    Value::Bool(true) => settings.visual_colors = VisualColors::All,
+                    Value::Bool(false) => settings.visual_colors = VisualColors::None,
                     _ => match value.as_str() {
-                        Some("all") => settings.preview_colors = PreviewColors::All,
-                        Some("headings") => settings.preview_colors = PreviewColors::Headings,
-                        Some("none") => settings.preview_colors = PreviewColors::None,
+                        Some("all") => settings.visual_colors = VisualColors::All,
+                        Some("headings") => settings.visual_colors = VisualColors::Headings,
+                        Some("none") => settings.visual_colors = VisualColors::None,
                         _ => warnings.push(bad("\"all\", \"headings\" or \"none\"")),
                     },
                 },
@@ -430,17 +430,17 @@ mod tests {
     }
 
     #[test]
-    fn reads_preview_colors() {
+    fn reads_visual_colors() {
         for (value, expected, warned) in [
-            ("\"all\"", PreviewColors::All, 0),
-            ("\"headings\"", PreviewColors::Headings, 0),
-            ("\"none\"", PreviewColors::None, 0),
-            ("false", PreviewColors::None, 0),
-            ("\"some\"", PreviewColors::All, 1),
+            ("\"all\"", VisualColors::All, 0),
+            ("\"headings\"", VisualColors::Headings, 0),
+            ("\"none\"", VisualColors::None, 0),
+            ("false", VisualColors::None, 0),
+            ("\"some\"", VisualColors::All, 1),
         ] {
-            let text = format!("{{ \"preview_colors\": {value} }}");
+            let text = format!("{{ \"visual_colors\": {value} }}");
             let (settings, warnings) = Settings::parse(&text);
-            assert_eq!(settings.preview_colors, expected, "{value}");
+            assert_eq!(settings.visual_colors, expected, "{value}");
             assert_eq!(warnings.len(), warned, "{value}");
         }
     }

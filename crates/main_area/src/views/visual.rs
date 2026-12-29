@@ -1,5 +1,5 @@
-//! Visual mode: the tab's Preview, with a cursor and the editing keys
-//! (`crate::live`).
+//! Visual mode: the tab's view, with a cursor and the editing keys
+//! (`crate::visual_edit`).
 
 use gpui_kit::component::input::{
     Backspace, Cut, Delete, DeleteToNextWordEnd, DeleteToPreviousWordStart, Editor, Enter,
@@ -23,7 +23,7 @@ pub(super) fn render(
         canvas(
             |_, _, _| {},
             move |bounds, _, window, cx| {
-                if let Some(input) = this.update(cx, |this, cx| this.live_input(bounds, cx)) {
+                if let Some(input) = this.update(cx, |this, cx| this.visual_input(bounds, cx)) {
                     window.handle_input(&view.focus_handle(cx), input, cx);
                 }
             },
@@ -31,44 +31,44 @@ pub(super) fn render(
         .absolute()
         .inset_0()
     };
-    let live = div()
+    let visual = div()
         .size_full()
         .key_context(MARKDOWN_CONTEXT)
         .child(view.clone())
         .child(input);
-    let live = super::source::markdown_actions(live, cx)
+    let visual = super::source::markdown_actions(visual, cx)
+        .on_action(cx.listener(|this, _: &Backspace, window, cx| {
+            this.visual_delete(false, false, window, cx)
+        }))
         .on_action(
-            cx.listener(|this, _: &Backspace, window, cx| {
-                this.live_delete(false, false, window, cx)
-            }),
-        )
-        .on_action(
-            cx.listener(|this, _: &Delete, window, cx| this.live_delete(true, false, window, cx)),
+            cx.listener(|this, _: &Delete, window, cx| this.visual_delete(true, false, window, cx)),
         )
         .on_action(
             cx.listener(|this, _: &DeleteToPreviousWordStart, window, cx| {
-                this.live_delete(false, true, window, cx)
+                this.visual_delete(false, true, window, cx)
             }),
         )
         .on_action(cx.listener(|this, _: &DeleteToNextWordEnd, window, cx| {
-            this.live_delete(true, true, window, cx)
+            this.visual_delete(true, true, window, cx)
         }))
         .on_action(
-            cx.listener(|this, enter: &Enter, window, cx| this.live_enter(enter.shift, window, cx)),
+            cx.listener(|this, enter: &Enter, window, cx| {
+                this.visual_enter(enter.shift, window, cx)
+            }),
         )
         .on_action(
-            cx.listener(|this, _: &IndentInline, window, cx| this.live_tab(false, window, cx)),
+            cx.listener(|this, _: &IndentInline, window, cx| this.visual_tab(false, window, cx)),
         )
         .on_action(
-            cx.listener(|this, _: &OutdentInline, window, cx| this.live_tab(true, window, cx)),
+            cx.listener(|this, _: &OutdentInline, window, cx| this.visual_tab(true, window, cx)),
         )
-        .on_action(cx.listener(|this, _: &Cut, window, cx| this.live_cut(window, cx)))
+        .on_action(cx.listener(|this, _: &Cut, window, cx| this.visual_cut(window, cx)))
         .on_action(cx.listener(|this, _: &Paste, window, cx| {
             let text = cx.read_from_clipboard().and_then(|item| item.text());
-            this.live_paste(&text.unwrap_or_default(), window, cx)
+            this.visual_paste(&text.unwrap_or_default(), window, cx)
         }))
-        .on_action(cx.listener(|this, _: &Undo, _, cx| this.live_replay(true, cx)))
-        .on_action(cx.listener(|this, _: &Redo, _, cx| this.live_replay(false, cx)));
+        .on_action(cx.listener(|this, _: &Undo, _, cx| this.visual_replay(true, cx)))
+        .on_action(cx.listener(|this, _: &Redo, _, cx| this.visual_replay(false, cx)));
     div()
         .relative()
         .size_full()
@@ -92,6 +92,6 @@ pub(super) fn render(
             )
             .child(run.absolute().size_0())
         })
-        .child(live)
+        .child(visual)
         .into_any_element()
 }

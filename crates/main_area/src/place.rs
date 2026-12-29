@@ -22,12 +22,12 @@ impl MainArea {
             ViewMode::Source => {
                 let Some(rows) = rows else { return };
                 let at_end = rows.end >= text.lines_len();
-                let view = self.preview(self.active, window, cx);
+                let view = self.tab_view(self.active, window, cx);
                 view.update(cx, |view, _| view.follow(start, at_end));
             }
             ViewMode::Visual => {
-                let Some(preview) = &tab.preview else { return };
-                let place = preview.view.read(cx).place(start);
+                let Some(view) = &tab.view else { return };
+                let place = view.entity.read(cx).place(start);
                 let row = text.offset_to_point(place.unwrap_or(start)).row;
                 // Checked even if it is there: a zoom moves the rows.
                 self.tabs[self.active].source_row = Some(row);
@@ -40,7 +40,7 @@ impl MainArea {
 
     /// `editor` was laid out: scrolls again if the row asked for is not at
     /// the top: before its first layout, or after a zoom or a resize in the
-    /// Preview.
+    /// Visual.
     pub(crate) fn check_place(this: &WeakEntity<Self>, editor: &Entity<EditorState>, cx: &mut App) {
         let asked = |t: &&TabItem| t.source_row.is_some() && t.document.editor == *editor;
         if !this
@@ -81,7 +81,7 @@ pub(crate) fn top_row(tab: &TabItem, cx: &App) -> Option<usize> {
     }
     let text = state.text();
     let start = source.map_or(0, |row| text.line_start_offset(row));
-    let place = tab.preview.as_ref()?.view.read(cx).place(start);
+    let place = tab.view.as_ref()?.entity.read(cx).place(start);
     Some(text.offset_to_point(place.unwrap_or(start)).row)
 }
 

@@ -1,13 +1,13 @@
 //! The image viewer: one image of the document over the whole window, at
-//! its own resolution, to zoom and move. Opened from the Preview (a click
+//! its own resolution, to zoom and move. Opened from the view (a click
 //! on an image, or its corner button); the arrows go through the
 //! document's other images.
 //!
 //! The original is decoded when shown and freed when left: it is not part
-//! of the previews' budget (see `images`). Meanwhile the Preview's smaller
+//! of the views' budget (see `images`). Meanwhile the view's smaller
 //! pixels are drawn at the same place.
 //!
-//! 100 % is one image pixel per logical pixel, as in the Preview.
+//! 100 % is one image pixel per logical pixel, as in Visual.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -45,7 +45,7 @@ pub(crate) struct ImageViewer {
     ix: usize,
     /// The image's size, or why it can't be shown.
     size: Option<Result<(u32, u32), SharedString>>,
-    /// The Preview's pixels, until the original is there.
+    /// The view's pixels, until the original is there.
     small: Option<Arc<RenderImage>>,
     original: Option<Arc<RenderImage>>,
     /// `None`: fitted to the window.
@@ -70,7 +70,7 @@ impl Focusable for ImageViewer {
 }
 
 impl ImageViewer {
-    /// Shows `items[ix]`; `known`: what the Preview has of it.
+    /// Shows `items[ix]`; `known`: what the view has of it.
     pub(crate) fn new(
         items: Vec<Item>,
         ix: usize,
@@ -367,10 +367,10 @@ impl Render for ImageViewer {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    // Not to the Preview's text below.
+                    // Not to the view's text below.
                     cx.stop_propagation();
                     window.focus(&this.focus, cx);
-                    // The second press of a double click on the Preview's
+                    // The second press of a double click on the view's
                     // image is not for the viewer it opened.
                     this.pressed |= event.click_count == 1;
                     this.drag = this.pressed.then_some((event.position, false));
@@ -441,12 +441,12 @@ mod tests {
     };
 
     use super::{clamp_offset, fit, zoomed_offset};
-    use crate::{MarkdownView, PreviewEvent, SharedParse, actions, test_style};
+    use crate::{MarkdownView, SharedParse, ViewEvent, actions, test_style};
 
     /// A click on an image opens it and one beside it closes it; a linked
     /// image follows its link, its corner button opens it.
     #[gpui_kit::test]
-    fn opens_from_the_preview(cx: &mut TestAppContext) {
+    fn opens_from_the_view(cx: &mut TestAppContext) {
         let dir = std::env::temp_dir().join(format!("mdi-viewer-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         image::RgbaImage::new(2000, 1000)
@@ -466,8 +466,8 @@ mod tests {
         let clicked = Rc::new(RefCell::new(Vec::new()));
         let _sub = cx.update(|_, cx| {
             let clicked = clicked.clone();
-            cx.subscribe(&view, move |_, event: &PreviewEvent, _| {
-                if let PreviewEvent::LinkClicked(url) = event {
+            cx.subscribe(&view, move |_, event: &ViewEvent, _| {
+                if let ViewEvent::LinkClicked(url) = event {
                     clicked.borrow_mut().push(url.clone());
                 }
             })

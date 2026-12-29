@@ -1,7 +1,7 @@
-//! Images of the Preview (`BlockKind::Image`): sources resolved against the
+//! Images of the view (`BlockKind::Image`): sources resolved against the
 //! document's folder, read and decoded off the UI thread, a few at a time.
 //! Sizes are kept until the view goes or its folder changes; pixels too,
-//! within a budget shared by all previews ([`Pool`]).
+//! within a budget shared by all views ([`Pool`]).
 //!
 //! Pixels are decoded **at no more than the widest size the image can be
 //! shown**: the text column (or the image's own width if smaller), in device
@@ -39,7 +39,7 @@ const MAX_FILE_BYTES: u64 = 256 << 20;
 /// its decoders do not check by themselves): ~130 megapixels.
 const MAX_DECODED: u64 = 512 << 20;
 
-/// Decoded pixels kept, all previews together. Images on screen stay even
+/// Decoded pixels kept, all views together. Images on screen stay even
 /// past it; the ones drawn longest ago go first.
 const BUDGET: usize = 128 << 20;
 
@@ -103,7 +103,7 @@ enum Job {
     Decoding,
 }
 
-/// What the previews share: the memory budget and the decode queue.
+/// What the views share: the memory budget and the decode queue.
 struct Pool {
     views: Vec<Weak<RefCell<Images>>>,
     /// The view rendered last: its images are on screen, those of the

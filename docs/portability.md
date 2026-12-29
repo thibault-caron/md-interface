@@ -5,7 +5,7 @@ markdown preview) should be able to take our markdown code **without** the
 rest of the app (docks, tabs, file tree, git, terminal, settings). The lint
 can also serve any editor, GPUI or not ([as a language server](#the-lint-elsewhere-a-language-server)).
 
-Each part stands alone: a host can take the Preview and keep its own editor
+Each part stands alone: a host can take the view and keep its own editor
 and linters, or take only the lint. `mdi_lint` and `mdi_markdown_view` don't
 know each other.
 
@@ -16,11 +16,11 @@ know each other.
 | Edits: `Edit`, `Transaction`, offset mapping | `crates/text` (`mdi_text`) | Yes: no dependencies. |
 | Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark` + `sum_tree` + `rayon`. |
 | Lint rules and fixes, on the parse | `crates/lint` (`mdi_lint`) | Yes: only `mdi_markdown` + `mdi_text`. |
-| Preview renderer (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
-| Switching modes at the same place in the file | Preview half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
+| The view (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
+| Switching modes at the same place in the file | View half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
 | Lint shown in the editor (underlines, `F8`, `Ctrl+.`) | `main_area` (`lint.rs`, `problems.rs`) | No: tied to gpui-component's editor. The host has its own diagnostics. |
 | Source mode | gpui-component's editor | Not needed: the host has an editor. |
-| Visual mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Visual mode](#visual-mode). |
+| Visual mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`visual_edit.rs`) | Partly: the host applies the edits to its own editor. See [Visual mode](#visual-mode). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
 ## Licence: these four crates are dual-licensed
@@ -69,7 +69,7 @@ Checked by the test `only_ui_free_dependencies` (`crates/markdown/src/lib.rs`).
 By hand: `cargo tree -q -p mdi_markdown -e normal | grep -E 'gpui-kit|gpui v|mdi_core'`
 must print nothing (`gpui_sum_tree` is allowed: a plain data structure).
 
-## The preview: `mdi_markdown_view`
+## The view: `mdi_markdown_view`
 
 Split out of `main_area` after roadmap step 4, before Visual mode reuses it.
 
@@ -78,8 +78,8 @@ Split out of `main_area` after roadmap step 4, before Visual mode reuses it.
    the size shown) (test `no_app_dependencies`). It never knows `MainArea`, `TabItem`,
    `Document` or the editor.
 6. **No theme reads:** colors, fonts and the text size come in a
-   `PreviewStyle` (the app
-   maps its theme to it in `main_area::preview_style`).
+   `ViewStyle` (the app
+   maps its theme to it in `main_area::view_style`).
 7. **Its own actions and key context** (`actions::*`, `KEY_CONTEXT`); the
    host binds the keys.
 
@@ -90,7 +90,7 @@ only that window, or the whole text in the background and calls `done`); other v
 can read it too. `set_base_dir(folder)` finds relative image paths.
 `MarkdownView::new(parse, style)` shows it and catches up
 on render; `scroll_to_anchor`, `selected_text`;
-it emits `PreviewEvent::LinkClicked(url)` and the host opens the link, and
+it emits `ViewEvent::LinkClicked(url)` and the host opens the link, and
 `Moved` when `current_offset()` (the block being read) changes.
 To edit in it (Visual mode), the host gives the cursor (`set_cursor`, and
 `set_composed` for an input method), moves it on `CursorPlaced`, and
@@ -100,12 +100,12 @@ Its image viewer covers the window by itself; the host only binds its keys
 
 Left to do: the scrollbar is gpui-component's (`Scrollbar` reads
 gpui-component's theme), and the column width, indents and text sizes are
-constants, not in `PreviewStyle`.
+constants, not in `ViewStyle`.
 
 ### What Zed would have to do
 
 - Replace the scrollbar (or init gpui-component: our only use of it there).
-- Map its theme to `PreviewStyle`.
+- Map its theme to `ViewStyle`.
 - Feed buffer edits to `SharedParse::note_edit` + `sync`, with a
   `TextSource` over its rope.
 - Match the GPUI version: `gpui-kit` uses the published `gpui` 0.3 crates,
@@ -119,17 +119,17 @@ re-parses around the edit (~0.1 ms) and lays out only the blocks near the
 screen. What it has and we don't: Mermaid, search in the preview,
 per-language code colors.
 
-Before proposing it: the constants above into `PreviewStyle`, our own
+Before proposing it: the constants above into `ViewStyle`, our own
 scrollbar, and an example app using only `mdi_markdown_view`, as a proof.
 
 ## Visual mode
 
-It edits, so unlike the Preview it can't be a view apart from the host's
+Editing, unlike drawing, can't be apart from the host's
 editor: in Zed it would have to be built on `Editor`'s own folds and blocks.
 What can be shared is the decision of what to show, edit and copy for a
 given parse and cursor: it is in `mdi_markdown`, with no UI (plain ranges
 in, plain ranges out). Keep the part tied to gpui-component's editor
-(`main_area/src/live.rs`) thin.
+(`main_area/src/visual_edit.rs`) thin.
 
 ## The lint elsewhere: a language server
 

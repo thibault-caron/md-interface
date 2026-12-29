@@ -64,7 +64,7 @@ How it works in the app:
    without the URL, headings with a pause; code blocks, front matter and
    HTML skipped.
 2. From the selection, else the cursor (Source) or the first block on
-   screen (Preview). One block at a time, the next made ahead, so it stops
+   screen (Visual). One block at a time, the next made ahead, so it stops
    at once and long files start fast.
 3. The block being read is highlighted and kept in view (reuses "scroll to
    block"); per sentence later.

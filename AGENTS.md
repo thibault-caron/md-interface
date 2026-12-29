@@ -10,7 +10,7 @@ depth. Don't re-read docs unless needed:
 | What a feature does today, its limits, keys | `docs/features.md` |
 | Crates, dependency rules, settings, Cargo features | `docs/architecture.md` |
 | Documents, Source editor, `Transaction`, saving, Visual mode | `docs/editor.md` |
-| Markdown parser, model, incremental re-parse, HTML, Preview speed | `docs/parser.md` |
+| Markdown parser, model, incremental re-parse, HTML, the view's speed | `docs/parser.md` |
 | Commands (bold, lists, tables...), lint rules and fixes, key contexts | `docs/commands-and-lint.md` |
 | Add a panel/setting/action, styling, gotchas | `docs/howto.md` |
 | Toolchain, build/test commands, disk space, samples | `docs/development.md` |
@@ -39,7 +39,7 @@ old figures; read only when a doc names a file there) and `docs/learn/`
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
 - `mdi_markdown`, `mdi_lint`, `mdi_text` and `mdi_search` never depend on GPUI or `mdi_core`;
-  `mdi_markdown_view` (the Preview) only on `gpui-kit` + `mdi_markdown` (+ `image`)
+  `mdi_markdown_view` (the view) only on `gpui-kit` + `mdi_markdown` (+ `image`)
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `search`, `outline`, `git`, `terminal`);
   `#[cfg(feature = ...)]` only in `app/src/workspace.rs` and `keymap.rs`

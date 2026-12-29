@@ -1,7 +1,7 @@
 //! Editing in Visual mode. The Source editor owns the text, the cursor and
 //! undo; here the keys act on what the view draws: the edits come from
 //! `mdi_markdown` (`drawn_edit.rs`), and typed text and input methods go to
-//! the editor, as if it had the focus ([`LiveInput`]).
+//! the editor, as if it had the focus ([`VisualInput`]).
 
 use gpui_kit::component::input::{Redo, Undo};
 use mdi_core::Edit;
@@ -14,7 +14,7 @@ use crate::rope_text::RopeText;
 const CODE_INDENT: &str = "    ";
 
 /// The active tab in Visual mode, as a key finds it.
-struct Live {
+struct Visual {
     editor: Entity<EditorState>,
     source: RopeText,
     parsed: Rc<Parsed>,
@@ -35,7 +35,7 @@ pub(crate) struct Deletes {
     len: usize,
 }
 
-impl Live {
+impl Visual {
     /// Deletes the selection, `text` in its place.
     fn replace_selection(&self, text: &str) -> Option<Transaction> {
         let (a, b) = self.selection?;
@@ -65,19 +65,23 @@ fn insert(at: usize, text: String, cursor: usize) -> Transaction {
 impl MainArea {
     /// The view of the active tab, if it is in Visual mode and takes text (no
     /// image is open over it).
-    fn live_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
+    fn visual_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
         let tab = self.tabs.get(self.active)?;
-        let view = &tab.preview.as_ref()?.view;
-        let live = tab.edits_live() && view.read(cx).takes_text();
-        live.then(|| view.clone())
+        let view = &tab.view.as_ref()?.entity;
+        let visual = tab.edits_visual() && view.read(cx).takes_text();
+        visual.then(|| view.clone())
     }
 
     /// What takes the text typed in Visual mode, which is drawn in `bounds`;
     /// `None` if none is taken.
-    pub fn live_input(&self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) -> Option<LiveInput> {
-        let view = self.live_view(cx)?;
+    pub fn visual_input(
+        &self,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<VisualInput> {
+        let view = self.visual_view(cx)?;
         let editor = self.active_editor()?.clone();
-        Some(LiveInput {
+        Some(VisualInput {
             inner: ElementInputHandler::new(bounds, editor.clone()),
             main: cx.entity(),
             view,
@@ -87,21 +91,21 @@ impl MainArea {
 
     /// `None` too while the parse is behind the text (a whole parse runs):
     /// the places drawn are not those of the text.
-    fn live(&self, cx: &mut Context<Self>) -> Option<Live> {
-        let view = self.live_view(cx)?;
+    fn visual(&self, cx: &mut Context<Self>) -> Option<Visual> {
+        let view = self.visual_view(cx)?;
         let tab = self.tabs.get(self.active)?;
         if !tab.parse.is_current() {
             return None;
         }
         // The markup at the cursor is text there: as drawn.
-        self.update_live_cursor(self.active, cx);
+        self.update_visual_cursor(self.active, cx);
         let parsed = view.update(cx, |view, _| view.drawn());
         let editor = tab.document.editor.clone();
         let (cursor, source) = {
             let state = editor.read(cx);
             (state.cursor(), RopeText(state.text().clone()))
         };
-        Some(Live {
+        Some(Visual {
             pos: parsed
                 .text_pos_at(cursor)
                 .unwrap_or_else(|| parsed.end_pos()),
@@ -115,15 +119,15 @@ impl MainArea {
     }
 
     /// Gives tab `ix`'s view the editor's cursor; none if locked.
-    pub(crate) fn update_live_cursor(&self, ix: usize, cx: &mut Context<Self>) {
+    pub(crate) fn update_visual_cursor(&self, ix: usize, cx: &mut Context<Self>) {
         let tab = &self.tabs[ix];
-        let Some(preview) = &tab.preview else {
+        let Some(view) = &tab.view else {
             return;
         };
-        let live = tab.edits_live();
-        let cursor = live.then(|| tab.document.editor.read(cx).cursor());
+        let visual = tab.edits_visual();
+        let cursor = visual.then(|| tab.document.editor.read(cx).cursor());
         let composing = tab.document.editor.read(cx).is_composing();
-        preview.view.update(cx, |view, cx| {
+        view.entity.update(cx, |view, cx| {
             view.set_cursor(cursor, cx);
             if !composing {
                 view.set_composed(None, cx);
@@ -148,21 +152,21 @@ impl MainArea {
 
     /// Before a command on the source (bold, lists...): the editor selects
     /// what Visual does. False: the command must not run.
-    pub(crate) fn live_selection_to_editor(&self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn visual_selection_to_editor(&self, cx: &mut Context<Self>) -> bool {
         let visual = |t: &TabItem| t.mode == ViewMode::Visual;
         if !self.tabs.get(self.active).is_some_and(visual) {
             return true;
         }
-        if self.live_view(cx).is_none() {
+        if self.visual_view(cx).is_none() {
             return false;
         }
         self.drop_editor_selection(cx);
-        if let Some(live) = self.live(cx)
-            && let Some((a, b)) = live.selection
-            && let Some(start) = live.parsed.source_of(a, Side::After)
-            && let Some(end) = live.parsed.source_of(b, Side::Before)
+        if let Some(visual) = self.visual(cx)
+            && let Some((a, b)) = visual.selection
+            && let Some(start) = visual.parsed.source_of(a, Side::After)
+            && let Some(end) = visual.parsed.source_of(b, Side::Before)
         {
-            live.editor.update(cx, |state, cx| {
+            visual.editor.update(cx, |state, cx| {
                 state.set_selected_range(start..end.max(start), cx)
             });
         }
@@ -171,21 +175,21 @@ impl MainArea {
 
     /// The cursor was moved from elsewhere: the next key must not replace
     /// what was selected.
-    pub(crate) fn live_unselect(&self, cx: &mut Context<Self>) {
+    pub(crate) fn visual_unselect(&self, cx: &mut Context<Self>) {
         let tab = self.tabs.get(self.active);
-        if let Some(preview) = tab.and_then(|tab| tab.preview.as_ref()) {
-            preview.view.update(cx, |view, cx| view.unselect(cx));
+        if let Some(view) = tab.and_then(|tab| tab.view.as_ref()) {
+            view.entity.update(cx, |view, cx| view.unselect(cx));
         }
     }
 
     /// After an edit, Visual shows the cursor, and what the editor selects.
-    pub(crate) fn live_edited(&mut self, cx: &mut Context<Self>) {
-        self.live_reselect(true, cx);
+    pub(crate) fn visual_edited(&mut self, cx: &mut Context<Self>) {
+        self.visual_reselect(true, cx);
     }
 
     /// The same, scrolling to the cursor only if `reveal`.
-    pub(crate) fn live_reselect(&mut self, reveal: bool, cx: &mut Context<Self>) {
-        let Some(view) = self.live_view(cx) else {
+    pub(crate) fn visual_reselect(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        let Some(view) = self.visual_view(cx) else {
             return;
         };
         view.update(cx, |view, cx| view.unselect(cx));
@@ -206,16 +210,16 @@ impl MainArea {
         });
     }
 
-    fn live_apply(
+    fn visual_apply(
         &mut self,
-        live: &Live,
+        visual: &Visual,
         tx: &Transaction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.end_deletes(cx);
-        tx.apply(&live.editor, window, cx);
-        self.live_edited(cx);
+        tx.apply(&visual.editor, window, cx);
+        self.visual_edited(cx);
     }
 
     /// Before an edit that is not one more delete: it is another undo step.
@@ -233,7 +237,7 @@ impl MainArea {
     /// undone together, as in Source.
     fn apply_delete(
         &mut self,
-        live: &Live,
+        visual: &Visual,
         (range, text): (Range<usize>, String),
         cut: Option<Range<usize>>,
         (forward, word): (bool, bool),
@@ -242,13 +246,13 @@ impl MainArea {
     ) {
         let at = range.start + text.len();
         let run = |cursor, len| Deletes {
-            editor: live.editor.entity_id(),
+            editor: visual.editor.entity_id(),
             forward,
             cursor,
             len,
         };
-        let len = live.source.0.len();
-        let joins = self.deletes == Some(run(live.cursor, len));
+        let len = visual.source.0.len();
+        let joins = self.deletes == Some(run(visual.cursor, len));
         let removed = range.len() + cut.as_ref().map_or(0, |cut| cut.len());
         let after = run(at, len - removed + text.len());
         if word || !joins {
@@ -258,138 +262,150 @@ impl MainArea {
         edits.extend(cut.map(|cut| Edit::new(cut, "")));
         let tx = Transaction::new(edits).with_selection(at..at);
         if word {
-            tx.apply(&live.editor, window, cx);
+            tx.apply(&visual.editor, window, cx);
         } else {
-            tx.apply_open(joins, &live.editor, window, cx);
+            tx.apply_open(joins, &visual.editor, window, cx);
             self.deletes = Some(after);
         }
-        self.live_edited(cx);
+        self.visual_edited(cx);
     }
 
     /// Writes `text` where the editor would not do it right: over a
     /// selection, on an empty line, in a table. False: it should.
-    fn live_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn visual_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.drop_editor_selection(cx);
-        let Some(live) = self.live(cx) else {
+        let Some(visual) = self.visual(cx) else {
             return false;
         };
-        let tx = live.replace_selection(text).or_else(|| {
-            let missing = live.parsed.write_missing_cell(live.pos, text, &live.source);
+        let tx = visual.replace_selection(text).or_else(|| {
+            let missing = visual
+                .parsed
+                .write_missing_cell(visual.pos, text, &visual.source);
             if let Some((at, text, cursor)) = missing {
                 return Some(insert(at, text, cursor));
             }
-            let place = (live.pos, live.cursor);
-            let written = live
+            let place = (visual.pos, visual.cursor);
+            let written = visual
                 .parsed
-                .write_drawn(place, live.undrawn, text, &live.source);
-            written.map(|(text, at)| insert(live.cursor, text, at))
+                .write_drawn(place, visual.undrawn, text, &visual.source);
+            written.map(|(text, at)| insert(visual.cursor, text, at))
         });
         let Some(tx) = tx else {
             return false;
         };
-        self.live_apply(&live, &tx, window, cx);
+        self.visual_apply(&visual, &tx, window, cx);
         true
     }
 
-    pub(crate) fn live_paste(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if text.is_empty() || self.live_view(cx).is_none() {
+    pub(crate) fn visual_paste(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() || self.visual_view(cx).is_none() {
             return;
         }
         self.end_deletes(cx);
         let text = text.replace("\r\n", "\n");
-        let text = match self.live(cx) {
-            Some(live) if live.selection.is_none() => {
-                mdi_markdown::pasted(&text, live.cursor, &live.source).to_string()
+        let text = match self.visual(cx) {
+            Some(visual) if visual.selection.is_none() => {
+                mdi_markdown::pasted(&text, visual.cursor, &visual.source).to_string()
             }
             _ => text,
         };
-        if !self.live_type(&text, window, cx)
+        if !self.visual_type(&text, window, cx)
             && let Some(editor) = self.active_editor().cloned()
         {
             editor.update(cx, |state, cx| state.insert(text, window, cx));
-            self.live_edited(cx);
+            self.visual_edited(cx);
         }
     }
 
-    pub(crate) fn live_cut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = self.live_view(cx) else {
+    pub(crate) fn visual_cut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.visual_view(cx) else {
             return;
         };
         if let Some(text) = view.read(cx).text_to_copy()
-            && self.live_delete_selection(window, cx)
+            && self.visual_delete_selection(window, cx)
         {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
 
     /// False if nothing is selected.
-    fn live_delete_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(live) = self.live(cx).filter(|l| l.selection.is_some()) else {
+    fn visual_delete_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(visual) = self.visual(cx).filter(|l| l.selection.is_some()) else {
             return false;
         };
-        if let Some(tx) = live.replace_selection("") {
-            self.live_apply(&live, &tx, window, cx);
+        if let Some(tx) = visual.replace_selection("") {
+            self.visual_apply(&visual, &tx, window, cx);
         }
         true
     }
 
     /// `Backspace`, or `Delete` if `forward`; `word`: with Ctrl.
-    pub(crate) fn live_delete(
+    pub(crate) fn visual_delete(
         &mut self,
         forward: bool,
         word: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.live_delete_selection(window, cx) {
+        if self.visual_delete_selection(window, cx) {
             return;
         }
-        let Some(live) = self.live(cx) else {
+        let Some(visual) = self.visual(cx) else {
             return;
         };
-        let place = (live.pos, live.cursor);
+        let place = (visual.pos, visual.cursor);
         let how = (forward, word);
-        let edit =
-            live.parsed
-                .delete_drawn(place, live.undrawn, forward, word, &live.source, |_| true);
+        let edit = visual.parsed.delete_drawn(
+            place,
+            visual.undrawn,
+            forward,
+            word,
+            &visual.source,
+            |_| true,
+        );
         let range = match edit {
             // Only the cursor moves.
             DrawnEdit::Replace(range, text) if range.is_empty() && text.is_empty() => {
                 self.move_cursor(range.start, cx);
-                return self.live_edited(cx);
+                return self.visual_edited(cx);
             }
             DrawnEdit::Replace(range, text) => {
-                return self.apply_delete(&live, (range, text), None, how, window, cx);
+                return self.apply_delete(&visual, (range, text), None, how, window, cx);
             }
             DrawnEdit::ReplaceAndCut(range, text, cut) => {
-                return self.apply_delete(&live, (range, text), Some(cut), how, window, cx);
+                return self.apply_delete(&visual, (range, text), Some(cut), how, window, cx);
             }
             // A space or a line break.
             DrawnEdit::AsSource if forward => {
-                live.cursor..(live.cursor + 1).min(live.source.0.len())
+                visual.cursor..(visual.cursor + 1).min(visual.source.0.len())
             }
-            DrawnEdit::AsSource => live.cursor.saturating_sub(1)..live.cursor,
+            DrawnEdit::AsSource => visual.cursor.saturating_sub(1)..visual.cursor,
             DrawnEdit::Nothing | DrawnEdit::RowDown => return,
         };
         if !range.is_empty() {
-            self.apply_delete(&live, (range, String::new()), None, how, window, cx);
+            self.apply_delete(&visual, (range, String::new()), None, how, window, cx);
         }
     }
 
-    pub(crate) fn live_enter(&mut self, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(live) = self.live(cx).filter(|l| l.selection.is_some()) {
+    pub(crate) fn visual_enter(
+        &mut self,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(visual) = self.visual(cx).filter(|l| l.selection.is_some()) {
             // One undo step for both edits, each of which ends a group.
             const GROUPS: usize = 3;
             self.end_deletes(cx);
-            let editor = live.editor;
+            let editor = visual.editor;
             editor.update(cx, |state, _| {
                 (0..GROUPS).for_each(|_| state.begin_undo_group())
             });
-            self.live_delete_selection(window, cx);
+            self.visual_delete_selection(window, cx);
             // Once the parse has followed.
             let this = cx.entity();
             window.defer(cx, move |window, cx| {
-                this.update(cx, |this, cx| this.live_enter(shift, window, cx));
+                this.update(cx, |this, cx| this.visual_enter(shift, window, cx));
                 editor.update(cx, |state, _| {
                     (0..GROUPS).for_each(|_| state.end_undo_group())
                 });
@@ -397,13 +413,13 @@ impl MainArea {
             return;
         }
         self.drop_editor_selection(cx);
-        let Some(live) = self.live(cx) else {
+        let Some(visual) = self.visual(cx) else {
             return;
         };
-        let place = (live.pos, live.cursor);
-        let edit = live
+        let place = (visual.pos, visual.cursor);
+        let edit = visual
             .parsed
-            .enter_drawn(place, live.undrawn, shift, &live.source);
+            .enter_drawn(place, visual.undrawn, shift, &visual.source);
         let tx = match edit {
             DrawnEdit::RowDown => {
                 let down = Box::new(markdown_view::actions::MoveDown);
@@ -424,40 +440,40 @@ impl MainArea {
                     return;
                 }
                 // Code: the next line starts the same.
-                let rope = &live.source.0;
-                let start = rope.line_start_offset(rope.offset_to_point(live.cursor).row);
-                let line = rope.slice(start..live.cursor).to_string();
+                let rope = &visual.source.0;
+                let start = rope.line_start_offset(rope.offset_to_point(visual.cursor).row);
+                let line = rope.slice(start..visual.cursor).to_string();
                 let text = line.trim_start_matches([' ', '\t', '>']);
                 let new = format!("\n{}", &line[..line.len() - text.len()]);
                 let at = new.len();
-                insert(live.cursor, new, at)
+                insert(visual.cursor, new, at)
             }
         };
-        self.live_apply(&live, &tx, window, cx);
+        self.visual_apply(&visual, &tx, window, cx);
     }
 
     /// `Tab`, or `Shift+Tab` if `back`: the next cell, the list item's
     /// level; in code, spaces.
-    pub(crate) fn live_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live_view(cx).is_none() || self.tab(back, window, cx) || back {
+    pub(crate) fn visual_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visual_view(cx).is_none() || self.tab(back, window, cx) || back {
             return;
         }
-        let in_code = self.live(cx).is_some_and(|live| {
-            let block = live.parsed.block(live.pos.block);
+        let in_code = self.visual(cx).is_some_and(|visual| {
+            let block = visual.parsed.block(visual.pos.block);
             block
                 .is_some_and(|b| matches!(b.kind, mdi_markdown::model::BlockKind::CodeBlock { .. }))
         });
         if in_code {
-            self.live_paste(CODE_INDENT, window, cx);
+            self.visual_paste(CODE_INDENT, window, cx);
         }
     }
 
     /// Undo (redo if not `undo`). Only the editor's element listens to the
     /// actions that do it: it is laid out, unseen, for a frame
-    /// (`views/live.rs`), as large as in Source so that it wraps no line
+    /// (`views/visual.rs`), as large as in Source so that it wraps no line
     /// again.
-    pub(crate) fn live_replay(&mut self, undo: bool, cx: &mut Context<Self>) {
-        if self.live_view(cx).is_some()
+    pub(crate) fn visual_replay(&mut self, undo: bool, cx: &mut Context<Self>) {
+        if self.visual_view(cx).is_some()
             && let Some(editor) = self.active_editor()
         {
             self.replays.push((editor.entity_id(), undo));
@@ -501,7 +517,7 @@ impl MainArea {
             }
         }
         this.update(cx, |this, cx| {
-            this.live_edited(cx);
+            this.visual_edited(cx);
             if this.save_after.take() == Some(editor.entity_id()) {
                 this.save_active(window, cx);
             }
@@ -510,32 +526,32 @@ impl MainArea {
 }
 
 /// Gives the text typed in Visual mode, input methods included, to the editor.
-pub struct LiveInput {
+pub struct VisualInput {
     main: Entity<MainArea>,
     view: Entity<MarkdownView>,
     editor: Entity<EditorState>,
     inner: ElementInputHandler<EditorState>,
 }
 
-impl LiveInput {
+impl VisualInput {
     /// Whether a text is being composed already.
     fn composing(&self, cx: &App) -> bool {
         self.editor.read(cx).is_composing()
     }
 
     fn edited(&self, cx: &mut App) {
-        self.main.update(cx, |main, cx| main.live_edited(cx));
+        self.main.update(cx, |main, cx| main.visual_edited(cx));
     }
 
     /// Not once the tab is locked, or another one or mode shown: this is of
     /// the last frame.
     fn takes_text(&self, cx: &App) -> bool {
         let main = self.main.read(cx);
-        main.live_view(cx).is_some() && main.active_editor() == Some(&self.editor)
+        main.visual_view(cx).is_some() && main.active_editor() == Some(&self.editor)
     }
 }
 
-impl InputHandler for LiveInput {
+impl InputHandler for VisualInput {
     fn selected_text_range(
         &mut self,
         ignore_disabled_input: bool,
@@ -573,7 +589,7 @@ impl InputHandler for LiveInput {
         let plain = range.is_none() && !text.is_empty() && !self.composing(cx);
         let main = self.main.clone();
         main.update(cx, |main, cx| main.end_deletes(cx));
-        if plain && main.update(cx, |main, cx| main.live_type(text, window, cx)) {
+        if plain && main.update(cx, |main, cx| main.visual_type(text, window, cx)) {
             return;
         }
         self.inner.replace_text_in_range(range, text, window, cx);
@@ -595,7 +611,7 @@ impl InputHandler for LiveInput {
         if range.is_none() && !text.is_empty() && !self.composing(cx) {
             // Room for it first.
             self.main.update(cx, |main, cx| {
-                main.live_delete_selection(window, cx) || main.live_type("", window, cx)
+                main.visual_delete_selection(window, cx) || main.visual_type("", window, cx)
             });
         }
         self.inner
@@ -622,7 +638,7 @@ impl InputHandler for LiveInput {
     fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut App) {
         if let Some(text) = item.text() {
             self.main
-                .update(cx, |main, cx| main.live_paste(&text, window, cx));
+                .update(cx, |main, cx| main.visual_paste(&text, window, cx));
         }
     }
 

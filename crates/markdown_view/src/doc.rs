@@ -1,5 +1,5 @@
 //! [`SharedParse`]: the parse of one text, kept current as it is edited,
-//! for every view of that text. The Preview reads it; so can the host (the
+//! for every view of that text. The view reads it; so can the host (the
 //! app colors its Source editor and builds its outline from the same
 //! parse), so the text is parsed once, not once per view.
 

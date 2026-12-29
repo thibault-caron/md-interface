@@ -54,7 +54,7 @@ impl Loading {
 pub(crate) enum Place {
     /// A line (from 0) and the bytes to select in it.
     Match(usize, Range<usize>),
-    /// The `#anchor` of a link, for the Preview.
+    /// The `#anchor` of a link, for Visual.
     Anchor(String),
     /// As it was in a session, the view mode too.
     Restored(TabState),
@@ -74,7 +74,7 @@ impl MainArea {
     }
 
     /// Opens a file; at a place in it, if any: selects it in Source, scrolls
-    /// the Preview to it.
+    /// the view to it.
     pub fn open_match(&mut self, found: OpenMatch, window: &mut Window, cx: &mut Context<Self>) {
         let place = found.place.map(|(line, range)| Place::Match(line, range));
         self.open_at(found.path, place, window, cx);
@@ -249,7 +249,7 @@ impl MainArea {
             document,
             real_path,
             parse,
-            preview: None,
+            view: None,
             source_row: None,
             restored: None,
             lint: lint::Lint::default(),
@@ -276,7 +276,7 @@ impl MainArea {
             Some(Place::Match(line, range)) => {
                 let editor = tab.document.editor.clone();
                 let start = editor.read(cx).text().line_start_offset(line);
-                // Not where a session or the Preview was.
+                // Not where a session or Visual was.
                 self.tabs[self.active].source_row = None;
                 self.reveal(start + range.start, window, cx);
                 if self.tabs[self.active].mode == ViewMode::Source {
@@ -285,7 +285,7 @@ impl MainArea {
                 }
             }
             Some(Place::Anchor(anchor)) if tab.mode == ViewMode::Visual => {
-                let view = self.preview(self.active, window, cx);
+                let view = self.tab_view(self.active, window, cx);
                 view.update(cx, |view, _| view.scroll_to_anchor(&anchor));
             }
             _ => {}
@@ -350,7 +350,7 @@ impl MainArea {
         // A view not drawn yet is not known to be inside.
         let view = self.tabs.get(self.active).and_then(|tab| match tab.mode {
             ViewMode::Source => Some(tab.document.editor.read(cx).focus_handle(cx)),
-            _ => Some(tab.preview.as_ref()?.view.read(cx).focus_handle(cx)),
+            _ => Some(tab.view.as_ref()?.entity.read(cx).focus_handle(cx)),
         });
         self.focus.contains(&focused, window) || self.focus == focused || view == Some(focused)
     }

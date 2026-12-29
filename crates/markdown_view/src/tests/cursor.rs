@@ -6,12 +6,12 @@ use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, 
 
 use crate::cursor::Motion;
 use crate::render::PAINTED_CURSOR;
-use crate::{MarkdownView, PreviewEvent, SharedParse, cursor_in, test_style};
+use crate::{MarkdownView, SharedParse, ViewEvent, cursor_in, test_style};
 
 /// The view of `text`, a host that moves its cursor as asked, and the
 /// links followed.
 #[allow(clippy::type_complexity)]
-fn live<'a>(
+fn with_cursor<'a>(
     text: &str,
     cx: &'a mut TestAppContext,
 ) -> (
@@ -27,14 +27,14 @@ fn live<'a>(
     let followed = Rc::<RefCell<Vec<String>>>::default();
     let links = followed.clone();
     cx.update(|_, cx| {
-        cx.subscribe(&view, move |view, event: &PreviewEvent, cx| match event {
-            PreviewEvent::CursorPlaced(hidden) => {
+        cx.subscribe(&view, move |view, event: &ViewEvent, cx| match event {
+            ViewEvent::CursorPlaced(hidden) => {
                 let before = hidden.start.checked_sub(1).map(|i| source.as_bytes()[i]);
                 let at = cursor_in(hidden.clone(), before);
                 view.update(cx, |view, cx| view.set_cursor(Some(at), cx))
             }
-            PreviewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
-            PreviewEvent::Moved | PreviewEvent::TableEdited(_) => {}
+            ViewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
+            ViewEvent::Moved | ViewEvent::TableEdited(_) => {}
         })
         .detach();
     });
@@ -57,7 +57,7 @@ fn painted(cx: &mut VisualTestContext) -> Option<gpui_kit::Bounds<gpui_kit::Pixe
 #[gpui_kit::test]
 fn the_cursor_where_no_text_is(cx: &mut TestAppContext) {
     let text = "# One  \n\nTwo\n\n\n";
-    let (view, _, cx) = live(text, cx);
+    let (view, _, cx) = with_cursor(text, cx);
     let mut at = |cursor: usize| {
         view.update(cx, |v, cx| v.set_cursor(Some(cursor), cx));
         let at = painted(cx).expect("drawn");
@@ -74,17 +74,17 @@ fn the_cursor_where_no_text_is(cx: &mut TestAppContext) {
     let (up, _) = moved(&view, Motion::Row(false), false, cx);
     assert_eq!((up.pos.block, up.pos.offset), (1, 0), "straight up");
     // No block at all.
-    let (view, _, cx) = live("", cx);
+    let (view, _, cx) = with_cursor("", cx);
     view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
     assert!(painted(cx).is_some());
 }
 
-/// Empty lines are drawn with a cursor, not in the Preview, each below the
+/// Empty lines are drawn with a cursor, not without, each below the
 /// one before.
 #[gpui_kit::test]
 fn empty_lines_only_with_a_cursor(cx: &mut TestAppContext) {
     let text = "a\n\n\n\nb\n";
-    let (view, _, cx) = live(text, cx);
+    let (view, _, cx) = with_cursor(text, cx);
     painted(cx);
     assert!(cx.debug_bounds("empty-line-3").is_none());
     view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
@@ -102,7 +102,7 @@ fn empty_lines_only_with_a_cursor(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn empty_lines_scroll_into_view(cx: &mut TestAppContext) {
     let text = format!("a{}b\n", "\n".repeat(100));
-    let (view, _, cx) = live(&text, cx);
+    let (view, _, cx) = with_cursor(&text, cx);
     view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
     painted(cx);
     for line in 1..99 {
@@ -129,9 +129,9 @@ fn drawn_text(view: &Entity<MarkdownView>, block: usize, cx: &mut VisualTestCont
 /// Shown where the cursor is, not while something is selected.
 #[gpui_kit::test]
 fn markup_shows_at_the_cursor(cx: &mut TestAppContext) {
-    let (view, _, cx) = live("a **b** c\n\n# T\n", cx);
+    let (view, _, cx) = with_cursor("a **b** c\n\n# T\n", cx);
     painted(cx);
-    assert_eq!(drawn_text(&view, 0, cx), "a b c", "the Preview");
+    assert_eq!(drawn_text(&view, 0, cx), "a b c", "no cursor");
     view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
     painted(cx);
     assert_eq!(drawn_text(&view, 0, cx), "a b c");
@@ -156,7 +156,7 @@ fn markup_shows_at_the_cursor(cx: &mut TestAppContext) {
 /// the old one.
 #[gpui_kit::test]
 fn a_cursor_ahead_of_the_parse(cx: &mut TestAppContext) {
-    let (view, _, cx) = live("é **b**\n", cx);
+    let (view, _, cx) = with_cursor("é **b**\n", cx);
     for cursor in [1, 9, 500] {
         view.update(cx, |v, cx| v.set_cursor(Some(cursor), cx));
         painted(cx);
@@ -167,7 +167,7 @@ fn a_cursor_ahead_of_the_parse(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_click_on_the_cursor_leaves_it_there(cx: &mut TestAppContext) {
     let text = "# Title *it*\n\n- a **bold** &amp; c\n\n> q\n> r\n\n| a | bb |\n|---|---|\n| c | `d` |\n\n```\nx\nyy\n```\n\nend\n";
-    let (view, _, cx) = live(text, cx);
+    let (view, _, cx) = with_cursor(text, cx);
     assert_eq!(painted(cx), None, "read-only");
     for at in [
         "itle", "t*", "a **", "old", "** &", " c\n", "r\n", "b |", "d`", "yy", "nd",
@@ -192,7 +192,7 @@ fn a_click_on_the_cursor_leaves_it_there(cx: &mut TestAppContext) {
 /// With a cursor, a link needs Ctrl.
 #[gpui_kit::test]
 fn links_need_ctrl(cx: &mut TestAppContext) {
-    let (view, followed, cx) = live("[wwwwwwww](u)\n", cx);
+    let (view, followed, cx) = with_cursor("[wwwwwwww](u)\n", cx);
     painted(cx);
     // 32 px padding, 24 px above.
     let link = point(px(60.), px(34.));
@@ -245,7 +245,7 @@ fn moved(
 /// Goes to the end with `motion`, then back; each move goes further.
 /// The number of moves each way.
 fn there_and_back(motion: fn(bool) -> Motion, cx: &mut TestAppContext) -> (usize, usize) {
-    let (view, _, cx) = live(&long(), cx);
+    let (view, _, cx) = with_cursor(&long(), cx);
     cx.simulate_resize(size(px(420.), px(300.)));
     view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
     painted(cx);
@@ -289,7 +289,7 @@ fn char_by_char_and_back(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_same_places_both_ways(cx: &mut TestAppContext) {
     let text = LONG.to_string() + "The end.\n";
-    let (view, _, cx) = live(&text, cx);
+    let (view, _, cx) = with_cursor(&text, cx);
     view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
     painted(cx);
     let mut seen = [true, false].map(|forward| {
@@ -330,7 +330,7 @@ fn page_by_page_and_back(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn rows_of_a_wrapped_line(cx: &mut TestAppContext) {
     let text = "wide words ".repeat(20) + "\n\nab\n\n" + &"wide words ".repeat(20) + "\n";
-    let (view, _, cx) = live(&text, cx);
+    let (view, _, cx) = with_cursor(&text, cx);
     cx.simulate_resize(size(px(420.), px(600.)));
     view.update(cx, |view, cx| view.set_cursor(Some(3), cx));
     painted(cx);
@@ -365,7 +365,7 @@ fn rows_of_a_wrapped_line(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn shift_selects(cx: &mut TestAppContext) {
-    let (view, _, cx) = live("one **two** three\n\nfour\n", cx);
+    let (view, _, cx) = with_cursor("one **two** three\n\nfour\n", cx);
     view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
     painted(cx);
     let selected = |cx: &mut VisualTestContext| {
@@ -387,7 +387,7 @@ fn shift_selects(cx: &mut TestAppContext) {
 /// Two keys before the host answers: two moves.
 #[gpui_kit::test]
 fn quick_keys_all_count(cx: &mut TestAppContext) {
-    let (view, _, cx) = live("a **b** c\n", cx);
+    let (view, _, cx) = with_cursor("a **b** c\n", cx);
     view.update(cx, |view, cx| {
         view.set_cursor(Some(0), cx);
         for _ in 0..4 {
@@ -405,7 +405,7 @@ fn aligned_cells(cx: &mut TestAppContext) {
     let text = format!(
         "|test|yolo|help|\n|:---:|---:|---|\n|hello|testy|hehe|\n|{long}|{long}|x|\n|[wwww](u)|[wwww](v)||\n"
     );
-    let (view, followed, cx) = live(&text, cx);
+    let (view, followed, cx) = with_cursor(&text, cx);
     view.update(cx, |view, cx| view.set_cursor(Some(0), cx));
     painted(cx);
     let at = |cell: usize, offset: usize, cx: &mut VisualTestContext| {
@@ -474,7 +474,7 @@ fn aligned_cells(cx: &mut TestAppContext) {
 /// moves.
 #[gpui_kit::test]
 fn a_click_on_a_rule_or_an_image(cx: &mut TestAppContext) {
-    let (view, _, cx) = live("a\n\n---\n\nb\n\n![](x.png)\n\nc\n", cx);
+    let (view, _, cx) = with_cursor("a\n\n---\n\nb\n\n![](x.png)\n\nc\n", cx);
     view.update(cx, |v, cx| v.set_cursor(Some(0), cx));
     painted(cx);
     let top = |block: usize, cx: &mut VisualTestContext| {

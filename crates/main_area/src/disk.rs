@@ -259,7 +259,7 @@ impl MainArea {
             // The editor scrolls to its cursor after an edit.
             self.tabs[ix].source_row = top;
             if ix == self.active {
-                self.live_reselect(false, cx);
+                self.visual_reselect(false, cx);
             }
         }
         self.tabs[ix].document.adopt(file, cx);

@@ -86,10 +86,10 @@ see [editor.md](editor.md)) and a
 `ViewMode` (`Visual` | `Source`). Switching mode swaps the view
 drawn over the same document, so unsaved edits, undo history and the tab itself
 stay put. Only markdown files get Visual; other text files open in
-Source. In the code and docs, the **Preview** is the view that Visual draws
-(`mdi_markdown_view`), and `live` names what edits in it when unlocked.
+Source. Visual's page is drawn by `mdi_markdown_view` ("the view"); what
+edits in it when unlocked is `main_area/src/visual_edit.rs`.
 
-Switching keeps your place, by block (`main_area/src/place.rs`): the Preview
+Switching keeps your place, by block (`main_area/src/place.rs`): the view
 gives and takes byte offsets in the source (`place`, `follow`).
 
 ## Crate layout
@@ -103,13 +103,13 @@ md-interface/
     ├── shared/             # app-agnostic helpers: file kinds, JSONC, UI helpers
     ├── core/               # crate `mdi_core`: actions, Dock + Panel trait,
     │                       # Document, ViewMode, events, Settings
-    ├── main_area/          # tabs, mode switcher, views (source/live), links,
-    │                       # Preview glue, outline feed, lint + problems, commands
+    ├── main_area/          # tabs, mode switcher, views (source/visual), links,
+    │                       # the tab's view, outline feed, lint + problems, commands
     ├── text/               # crate `mdi_text`: Edit, Transaction (no deps)
     ├── markdown/           # crate `mdi_markdown`: parser, block model,
     │                       # incremental re-parse, commands
     ├── lint/               # crate `mdi_lint`: lint rules + fixes on the parse
-    ├── markdown_view/      # crate `mdi_markdown_view`: the Preview (GPUI)
+    ├── markdown_view/      # crate `mdi_markdown_view`: the view (GPUI)
     ├── search/             # crate `mdi_search`: folder search, no index (no UI)
     ├── panel_search/       # its panel
     ├── panel_tree/         # folder tree
@@ -144,9 +144,9 @@ panel_search ──► mdi_search
 - **`mdi_lint`** (folder `crates/lint`): markdownlint-compatible rules
   and fixes, reading `mdi_markdown`'s `Parsed`. Depends only on
   `mdi_markdown` and `mdi_text` (a test enforces this): portable too.
-- **`mdi_markdown_view`** (folder `crates/markdown_view`): the Preview,
+- **`mdi_markdown_view`** (folder `crates/markdown_view`): the view,
   a GPUI entity (`MarkdownView`) fed text + edits, styled by a
-  `PreviewStyle` (no theme reads), emitting `PreviewEvent`s; its actions
+  `ViewStyle` (no theme reads), emitting `ViewEvent`s; its actions
   and key context are its own. Depends only on `gpui-kit`,
   `mdi_markdown` and `image`, never on `mdi_core`/`shared` (a test enforces this).
 - **`mdi_search`** (folder `crates/search`): searches a folder's files
@@ -174,7 +174,7 @@ alone use, or a second version of one, adds build time and size.
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
-| `image` | `mdi_markdown_view` | decodes the Preview's images at the size shown | yes |
+| `image` | `mdi_markdown_view` | decodes the view's images at the size shown | yes |
 | `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
 | `serde_json` | `app`, `mdi_core`, `main_area`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |

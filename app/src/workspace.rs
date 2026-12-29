@@ -547,7 +547,7 @@ impl Render for Workspace {
             )
             .child(status_bar)
             .when_some(self.palette.as_ref(), |root, (palette, _)| {
-                // Over an image opened from the Preview (priority 1).
+                // Over an image opened from Visual (priority 1).
                 root.child(deferred(palette.clone()).with_priority(2))
             })
     }

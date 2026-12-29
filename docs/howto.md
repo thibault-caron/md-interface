@@ -54,7 +54,7 @@ contexts are skipped so the editor's internal keys stay out of the list.
   use `rems` when a size should follow the font size.
 - **The theme holds colors, fonts and radius only** (gpui-component's JSON
   themes, "Default Dark"/"Default Light"). Our Source colors look up the
-  theme's highlight names (`title`, `link_uri`, ...); those the Preview
+  theme's highlight names (`title`, `link_uri`, ...); those Visual
   shares are in `main_area/src/colors.rs` (change a markup color there).
 - **Why gpui-kit's `tree-sitter` feature is on** (root `Cargo.toml`):
   without it gpui-component uses a stub whose editor status colors are all
@@ -103,11 +103,11 @@ contexts are skipped so the editor's internal keys stay out of the list.
   `KeyContext::parse` call itself until the stack overflows, when the
   tooltip shows: the whole app aborts.
 - **Keep something focused:** keys dispatch from the focused element. If a
-  focused editor is no longer rendered (switching to Preview), no binding
+  focused editor is no longer rendered (switching to Visual), no binding
   works. `MainArea::focus_active` focuses the main area itself then.
 - **Measuring RAM/CPU:** launch `./target/debug/mdi file.txt &`, then read
   `VmRSS` in `/proc/<pid>/status`. Use `.txt` files to measure the editor,
-  since `.md` opens in Preview. Debug numbers overstate release ones.
+  since `.md` opens in Visual. Debug numbers overstate release ones.
 
 ## Testing settings without touching your own config
 

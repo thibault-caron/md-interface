@@ -1,10 +1,10 @@
-//! One color per kind of markup, the same in Source and in the Preview.
+//! One color per kind of markup, the same in Source and in Visual.
 //! From the theme: its syntax colors, and its base
 //! colors where the default themes have none (bold and italic).
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use mdi_core::{PreviewColors, Settings};
+use mdi_core::{Settings, VisualColors};
 use mdi_markdown_view::MarkupColors;
 
 /// Every color. Source always shows them.
@@ -30,15 +30,15 @@ pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
     }
 }
 
-/// Those the Preview shows (`"preview_colors"`).
-pub fn preview_colors(cx: &App) -> MarkupColors {
-    let setting = cx.try_global::<Settings>().map(|s| s.preview_colors);
+/// Those the view shows (`"visual_colors"`).
+pub fn visual_colors(cx: &App) -> MarkupColors {
+    let setting = cx.try_global::<Settings>().map(|s| s.visual_colors);
     match setting.unwrap_or_default() {
-        PreviewColors::All => markup_colors(cx),
-        PreviewColors::Headings => MarkupColors {
+        VisualColors::All => markup_colors(cx),
+        VisualColors::Headings => MarkupColors {
             heading: markup_colors(cx).heading,
             ..Default::default()
         },
-        PreviewColors::None => MarkupColors::default(),
+        VisualColors::None => MarkupColors::default(),
     }
 }

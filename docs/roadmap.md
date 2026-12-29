@@ -16,7 +16,7 @@
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
    Then **images** (`![alt](src)`, local paths first, then URLs) in
    Visual mode (decided 2026-12-25) *(done:
-   [features.md](features.md#images-preview))*: size from the file header
+   [features.md](features.md#images-visual))*: size from the file header
    first (the row gets its height before decoding), width capped at the
    text column, decoded off the UI thread at no more than the column
    width in device pixels (not again when the window narrows), alt text
@@ -31,9 +31,9 @@
    uses the C library dav1d (a system dependency); a pure-Rust port
    (`rav1d`) may do. Check licenses and size before adding them.
    Then **footnotes** (`gfm`) *(done:
-   [features.md](features.md#footnotes-preview))*: superscript references,
+   [features.md](features.md#footnotes-visual))*: superscript references,
    notes drawn in place, click to go and come back, the note in a pop-up
-   on hover (Preview and Source). Later from `gfm`: alerts
+   on hover (Visual and Source). Later from `gfm`: alerts
    (`> [!NOTE]`), each as a parser option, a model type and its own
    module like `footnotes.rs`.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
@@ -67,11 +67,11 @@
    `panel_outline`, feature `outline`:
    1. The headings of the active markdown file, indented by level, in the
       right dock (`Ctrl+Shift+O`), with a status bar button. Click: Source puts the cursor on the
-      heading, Preview scrolls to it. Built off the UI thread after typing
+      heading, Visual scrolls to it. Built off the UI thread after typing
       stops; switching tabs shows that tab's list. *(done)*
    2. Collapse/expand a heading's children (chevron) *(done)*,
       collapse/expand all, and highlight the section the cursor (Source) or the scroll position
-      (Preview) is in, keeping it in view *(done)*.
+      (Visual) is in, keeping it in view *(done)*.
    3. A filter field (search icon), keyboard navigation (`Up`/`Down`,
       `Enter`, `Left`/`Right` to fold).
    4. Later: drag a heading to move its section, promote/demote a section
@@ -84,8 +84,8 @@
    (`core/src/dock.rs`, `ui_state.rs`) *(done)*, the same for
    every folder. Our own handle, not gpui-component's `resizable`: that one owns
    the whole row's layout and rescales every panel with the window.
-   **Markup colors in the Preview** (`"preview_colors"`) *(done)*, in
-   Visual mode too (`PreviewStyle::colors`).
+   **Markup colors in Visual** (`"visual_colors"`) *(done)*
+   (`ViewStyle::colors`).
    **Search and replace** (decided 2026-12-27; Zed's is tied to its
    workspace, so not ported):
    1. In the file: gpui-kit's own panel in Source, `Ctrl+F` / `Ctrl+H`
@@ -98,7 +98,7 @@
    3. Replace in the folder, `Ctrl+Shift+H` *(done:
       [features.md](features.md#search))*. Exact text only, as closed files
       have no undo.
-   4. In the Preview: with Visual mode, which needs the same map from drawn
+   4. In Visual, which needs the same map from drawn
       text to the source.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
       a file's results folded, the selected text as the search.

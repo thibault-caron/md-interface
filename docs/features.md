@@ -196,13 +196,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   strikethrough, inline code and code blocks, links (text and url apart),
   HTML, list markers and task boxes, quote markers, rules, table header
   and pipes; syntax characters (`#`, `**`, fences...) are dimmed. Same
-  parser as the Preview, so both agree; colors follow the theme.
-- **The same colors in the Preview:** headings, bold, italic,
+  parser as Visual, so both agree; colors follow the theme.
+- **The same colors in Visual:** headings, bold, italic,
   strikethrough, inline code, links, list markers and table headers.
-  `"preview_colors": "all" | "headings" | "none"` (default `"all"`; `true` /
+  `"visual_colors": "all" | "headings" | "none"` (default `"all"`; `true` /
   `false` mean `"all"` / `"none"`). In nested markup the innermost gives the
   color, in both. Source always has its colors. Code
-  blocks stay plain in the Preview.
+  blocks stay plain in Visual.
 - **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
@@ -299,7 +299,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   default.
   `"content_font_size"` (px): the document's text in Source and
   Visual; unset, 15 px in Source, and the UI size + 1 (17) in
-  Visual. Headings and code blocks in Preview scale from it. Font sizes
+  Visual. Headings and code blocks in Visual scale from it. Font sizes
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.
@@ -328,15 +328,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   uses GPUI's default.
   Windows and macOS need nothing like it: GPUI uses Direct3D 11 (Windows)
   or Metal, and loads only the driver of the GPU it renders on.
-- **One parse per markdown file:** the Source colors, the Preview and the
+- **One parse per markdown file:** the Source colors, Visual and the
   outline read the same parse (`SharedParse`), kept current on each edit.
-- **Visual mode's view, the Preview (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
+- **Visual mode's page (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
   CommonMark + GFM tables, task lists, strikethrough) turns the text into a
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
   inline code, links, nested lists, tasks, ordered
   lists, quotes, code blocks, tables (with alignment), rules; `<br>`,
-  `<br/>`, `<br />` break the line (other tags: [HTML](#html-preview)). Front
+  `<br/>`, `<br />` break the line (other tags: [HTML](#html-visual)). Front
   matter (YAML `---` or TOML `+++`, only at the very start of the file,
   `mdi_markdown::front_matter`) is shown as a code block, colored as one
   in Source, left out of the outline and of lint. The first
@@ -349,7 +349,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   every edit in a file that opens with a `---` / `+++` line but has no
   front matter (a closing line typed anywhere would change the top), and
   an edit that breaks the front matter's closing line.
-- **Preview: selection, links, keys.** Drag to select across blocks and
+- **Visual: selection, links, keys.** Drag to select across blocks and
   table cells (double-click: word, triple-click: paragraph/cell,
   `Shift`+click: extend); `Ctrl+C` (or `Ctrl+Insert`) copies it as plain text (tabs between
   cells), `Ctrl+A` selects all; on Linux the selection is also the primary
@@ -362,7 +362,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   as regular. Our fonts have a file per face; a font of the settings that
   can't draw bold gives a warning at startup (`app/src/theme.rs`).
 
-## Images (Preview)
+## Images (Visual)
 
 A paragraph of only images shows them (`crates/markdown_view/src/images.rs`):
 PNG, JPEG, GIF and WebP (animated too), SVG. Paths relative to the file's
@@ -389,7 +389,7 @@ between the two, drag moves, `Left` / `Right` go through the document's images,
 and freed on closing; sides over 8192 px are shrunk. Missing or unreadable: a short
 message instead. Try it: `samples/images/test.md`.
 
-## HTML (Preview)
+## HTML (Visual)
 
 - `<details>` / `<summary>`: a section to fold, closed unless `<details open>`;
   a click on its title toggles it. Markdown inside works (after a blank line), also
@@ -427,12 +427,12 @@ line (else a message, and nothing is changed); a TOML template still goes in
 a file without front matter. A `"` in the file's name is not escaped. The
 setting is read at startup.
 
-## Footnotes (Preview)
+## Footnotes (Visual)
 
 `text[^1]` shows a superscript `¹` (a named note `[^source]`: `[source]`)
 that scrolls to its note; the note's label scrolls back to the first
 reference. Hovering a reference shows its note in a card, rendered like
-the Preview (also in the Source: the editor's pop-up, as markdown);
+Visual (also in the Source: the editor's pop-up, as markdown);
 the note can be anywhere in the file, the card is capped in size and
 shows up to 20 of its blocks. Notes stay where they are written (usually the end), drawn
 like list items with their label in the margin; several paragraphs,
@@ -567,11 +567,11 @@ field):
 
 ## Limits
 
-- **Preview limits:** images inside a sentence, web (`https://`) and
+- **Visual limits:** images inside a sentence, web (`https://`) and
   `data:` images show their alt text; no syntax colors in code
   blocks, a huge code block is one block (laid out whole). Selecting does
   not auto-scroll when dragging past the edge (scroll with the wheel while
-  dragging), and an edit in Source clears the Preview's selection.
+  dragging), and an edit in Source clears Visual's selection.
 - **Markdown commands use one selection:** with several cursors, only the
   active one is used (`Enter` with several cursors is a plain line break).
   Not done yet: skipping list commands inside fenced code blocks,

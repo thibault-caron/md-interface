@@ -37,7 +37,7 @@ gpui_kit::actions!(
         NextTab,
         PreviousTab,
         CloseTab,
-        // Content text size (Source, Preview), this session only
+        // Content text size (Source, Visual), this session only
         IncreaseContentFontSize,
         DecreaseContentFontSize,
         ResetContentFontSize,

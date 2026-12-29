@@ -57,7 +57,7 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) -> bool {
         self.end_deletes(cx);
-        if !self.live_selection_to_editor(cx) {
+        if !self.visual_selection_to_editor(cx) {
             return false;
         }
         let Some(tab) = self.tabs.get(self.active) else {
@@ -75,7 +75,7 @@ impl MainArea {
             let selection = state.selected_range();
             parsed.and_then(|parsed| {
                 // Visual's cursor may be in a cell that its row does not have.
-                let pos = (tab.edits_live() && selection.is_empty())
+                let pos = (tab.edits_visual() && selection.is_empty())
                     .then(|| parsed.text_pos_at(selection.start))
                     .flatten();
                 let table = pos
@@ -89,7 +89,7 @@ impl MainArea {
             return false;
         };
         tx.apply(&editor, window, cx);
-        self.live_edited(cx);
+        self.visual_edited(cx);
         true
     }
 
@@ -153,7 +153,7 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) -> bool {
         self.end_deletes(cx);
-        if !self.live_selection_to_editor(cx) {
+        if !self.visual_selection_to_editor(cx) {
             return false;
         }
         let Some(tab) = self.tabs.get(self.active) else {
@@ -181,7 +181,7 @@ impl MainArea {
             return false;
         };
         tx.shifted(start as isize).apply(&editor, window, cx);
-        self.live_edited(cx);
+        self.visual_edited(cx);
         true
     }
 }

@@ -56,7 +56,7 @@ are allowed; every key is optional. Read at startup.
   "theme": "dark",
   // Colors for bold, links, lists... in Visual, as in Source:
   // "all" (default), "headings" (only them) or "none"
-  "preview_colors": "all",
+  "visual_colors": "all",
   // Linux: "display" (default) loads only the screen GPU's driver;
   // "all" loads every driver (GPUI's default)
   "gpu_drivers": "display",
@@ -111,7 +111,7 @@ crates/main_area/     tabs, mode switcher, views
 crates/text/          edits and transactions
 crates/markdown/      parser, model, markdown commands
 crates/lint/          lint rules and fixes
-crates/markdown_view/ the Preview
+crates/markdown_view/ draws the page of Visual mode
 crates/search/        folder search engine
 crates/panel_tree/    folder tree
 crates/panel_search/  folder search panel

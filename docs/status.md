@@ -9,17 +9,17 @@ _Last updated: 2026-12-29_
 
 - Builds with no warnings; all tests pass, including headless UI tests
   (`app/src/ui_tests.rs`).
-- The app runs with no errors logged. The Preview was checked on
+- The app runs with no errors logged. Visual was checked on
   screenshots (dark theme); the rest of the window has not been reviewed.
 
 ## Next step
 
 Core redesign stages 0-3 done ([core-redesign.md](core-redesign.md);
 stage 3's per-block cache on hold, 4-5 not needed now). Images in the
-Preview done ([features.md](features.md#images-preview)); footnotes
-done: Preview, hover pop-up, `Ctrl+Alt+F`
-([features.md](features.md#footnotes-preview)); a few HTML tags
-([features.md](features.md#html-preview)).
+Visual done ([features.md](features.md#images-visual)); footnotes
+done: Visual, hover pop-up, `Ctrl+Alt+F`
+([features.md](features.md#footnotes-visual)); a few HTML tags
+([features.md](features.md#html-visual)).
 
 Lint: all 53 markdownlint rules with their options, `markdownlint-disable` comments, the status bar count and
 `F8` done ([commands-and-lint.md](commands-and-lint.md)). Next
@@ -37,7 +37,7 @@ Background load and save, and the check for files changed on disk, done
 file watching done; a terminal and a git panel (stage, commit, diffs, history, push/pull, discard) too.
 Templates done, but for completing TOML front matter. Then speech ([speech.md](speech.md))
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
-resizable docks, Preview colors, folder search and replace: done ([features.md](features.md)).
+resizable docks, Visual colors, folder search and replace: done ([features.md](features.md)).
 
 On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 (#5230) big files ([gpui-kit-upstream.md](gpui-kit-upstream.md)).

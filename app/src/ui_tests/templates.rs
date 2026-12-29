@@ -45,7 +45,7 @@ fn completes_the_front_matter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn in_live_and_not_in_preview(cx: &mut TestAppContext) {
+fn in_visual_and_not_locked(cx: &mut TestAppContext) {
     let (_file, window) = start(cx, "a\n");
     keys(window, cx, "ctrl-1 alt-shift-i");
     let listed = workspace(window, cx).read_with(cx, |ws, _| ws.has_palette());

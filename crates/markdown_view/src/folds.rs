@@ -1,4 +1,4 @@
-//! Which blocks the Preview shows: all but those of closed `<details>`
+//! Which blocks the view shows: all but those of closed `<details>`
 //! sections. The list has one row per shown block, so a long closed section
 //! costs nothing; this maps rows to blocks and back.
 

@@ -51,7 +51,7 @@ pub struct OutlineChanged {
 }
 
 /// Emitted by the main area when the cursor (Source) or the scroll position
-/// (Preview) goes to another section: its heading, by index in
+/// (Visual) goes to another section: its heading, by index in
 /// [`OutlineChanged::headings`]. `None`: before the first one.
 #[derive(Debug, Clone, Copy)]
 pub struct SectionChanged(pub Option<usize>);
@@ -62,6 +62,6 @@ pub struct SectionChanged(pub Option<usize>);
 pub struct TemplateWanted;
 
 /// Emitted by a panel (the outline) to show this byte offset of the active
-/// document: the cursor goes there in Source, the Preview scrolls to it.
+/// document: the cursor goes there in Source, Visual scrolls to it.
 #[derive(Debug, Clone, Copy)]
 pub struct RevealOffset(pub usize);

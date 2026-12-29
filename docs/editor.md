@@ -53,16 +53,16 @@
 - `text().to_string()` on the editor's state copies the whole text: not per
   keystroke, nor on the UI thread for a big file.
 - `main_area::TabItem` = `Document` + `ViewMode` + the tab's
-  `mdi_markdown_view::SharedParse` (markdown only) + the Preview, an
+  `mdi_markdown_view::SharedParse` (markdown only) + the view, an
   `Entity<MarkdownView>` (list scroll state, selection; made the first
-  time the Preview is shown) + the subscription to the editor's
+  time the view is shown) + the subscription to the editor's
   `InputEditsEvent`. On each edit `MainArea` calls `note_edit`, notes the
   edit in the parse and syncs it (`MainArea::sync_parse`): re-parse a
   window around it on the UI thread, or the whole text off it (then sync
-  again for the edits made meanwhile). The Source colors, the Preview and
-  the outline all read that one parse; the Preview catches up on render
+  again for the edits made meanwhile). The Source colors, the view and
+  the outline all read that one parse; the view catches up on render
   (splices the changed blocks, or starts over after a whole parse).
-  `MainArea` opens the links the Preview emits (`PreviewEvent::LinkClicked`).
+  `MainArea` opens the links the view emits (`ViewEvent::LinkClicked`).
   Text being composed (input methods, dead keys) sends no event until it is
   done, then one edit of the whole text: `rope_text::changed` finds what
   really changed, and `follow_composed` does it at each key in Visual mode.
@@ -110,7 +110,7 @@ highlighter merges nested marks into runs and takes each style from the
 theme's syntax styles by name (`title`, `emphasis.strong`, `link_uri`...),
 so it follows the light/dark theme. Bold, italic, strikethrough and table
 headers, which the default themes leave uncolored, take theirs from
-`main_area/src/colors.rs`, as the Preview does. It does not parse: it reads the tab's
+`main_area/src/colors.rs`, as the view does. It does not parse: it reads the tab's
 `SharedParse`, which `MainArea` re-parses around each edit (in its
 `InputEditsEvent` handler, before the next frame asks for styles) or
 whole off the UI thread when the window (or the file, on open) is over
@@ -122,7 +122,7 @@ works with two lines of code, but
 
 - its queries skip tables, strikethrough, task boxes and inline HTML;
 - it is a second parser next to pulldown-cmark, so Source colors and
-  Preview could disagree on edge cases, and lint would parse again;
+  the view could disagree on edge cases, and lint would parse again;
 - cost (measured, debug, Windows): the first build after enabling it took
   6 min (rebuilds `gpui-component` and dependents), `target/debug` grew
   by ~290 MB (part of it stale artifacts); later builds are unaffected.
@@ -198,15 +198,15 @@ of GPUI: see [portability.md](portability.md)), re-exported by `mdi_core`:
 
 ## Visual mode
 
-Locked, the Preview; unlocked (`live` in the code), the same view with a cursor: it draws the blocks, hides the markup
+The view, with a cursor when unlocked: it draws the blocks, hides the markup
 except at the cursor, and maps places between the source and the drawn text.
 Its parts:
 
 - The parser's part of the mapping: `Parsed::source_of` and `text_pos_at`
   ([parser.md](parser.md#crate-cratesmarkdown-crate-name-mdi_markdown)).
-- The cursor. Visual is the tab's Preview (`MarkdownView`) with
+- The cursor. Unlocked, the tab's `MarkdownView` has
   `set_cursor(Some(byte))`; the `EditorState` owns the cursor. A click emits
-  `PreviewEvent::CursorPlaced` with the hidden markup at that place,
+  `ViewEvent::CursorPlaced` with the hidden markup at that place,
   `cursor_in` picks the side (with the text before, but after a line's
   `> ` or indent), `MainArea::move_cursor` moves the editor's, and the next
   render draws it.
@@ -220,17 +220,17 @@ Its parts:
   scrolled there and the move finished after that frame (`finish_move`).
 
 - Typing. The view knows nothing of the editor: the host
-  (`main_area/src/live.rs`, keys in `views/live.rs`) turns keys into edits of
+  (`main_area/src/visual_edit.rs`, keys in `views/visual.rs`) turns keys into edits of
   the `EditorState`. What to edit is decided by pure functions on the parse
   (`mdi_markdown`'s `drawn_edit.rs`): `delete_drawn`, `delete_between` (a
   selection), `enter_drawn`, `write_drawn` (an empty line, a table's cell).
   They need a parse that matches the text (`SharedParse::current`); while a
   whole parse runs, typed text goes in as in Source and the other keys wait.
-  - Typed text goes through `LiveInput`, an `InputHandler` that hands it to
+  - Typed text goes through `VisualInput`, an `InputHandler` that hands it to
     the editor's own (undo groups, input methods), though the view has the
     focus.
   - Undo and redo are not public in gpui-kit: only the editor's element
-    listens to them. `live_replay` has it laid out for one frame, unseen and
+    listens to them. `visual_replay` has it laid out for one frame, unseen and
     as large as in Source (else every line wraps again), then sends it the
     action.
   - A run of `Backspace` is one undo group of the editor, left open
@@ -246,8 +246,8 @@ Its parts:
     `n` is above block `n`; `place_beside` finds the next place over gaps and
     folded blocks. At most 1,000 lines of a gap are looked at.
   - The view's selection is given to the editor before a command
-    (`live_selection_to_editor`) and taken back after the edit
-    (`live_edited`, once the parse has followed).
+    (`visual_selection_to_editor`) and taken back after the edit
+    (`visual_edited`, once the parse has followed).
 
 - The markup at the cursor (`mdi_markdown`'s `reveal.rs`). `reveal_at` tells
   what to show, `revealed` gives a parse whose block at the cursor has that
@@ -267,15 +267,15 @@ Its parts:
 
 - The `+` buttons of a table are made only for the cell under the mouse
   (`MarkdownView::over`): on each row, 1000 rows drew 50% slower. A click
-  places the cursor, then sends `PreviewEvent::TableEdited` for the host's
+  places the cursor, then sends `ViewEvent::TableEdited` for the host's
   `edit_table`.
 
 - Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
   of a selection, with the delimiters, fence or table header it cuts off;
   `pasted` drops a marker the line already has.
 
-- The lock (`TabItem::locked`): the view gets no cursor and no editing keys,
-  so it is the Preview. Ask `TabItem::edits_live`, not the mode, for what
+- The lock (`TabItem::locked`): the view gets no cursor and no editing keys.
+  Ask `TabItem::edits_visual`, not the mode, for what
   needs a cursor. Not the editor's own read-only mode: that clears its undo.
 
 Its limits: [features.md](features.md).
