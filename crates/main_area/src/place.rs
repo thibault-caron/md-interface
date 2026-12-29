@@ -93,6 +93,10 @@ fn scroll_to_row(state: &mut EditorState, row: usize, cx: &mut Context<EditorSta
         let row = state.display_map().buffer_line_to_display_row(row);
         // A little further: rounding must not show the row before.
         let y = (row as f64 + 0.01) * f64::from(height.as_f32());
-        state.set_scroll_y_f64(-y, cx);
+        // Now, not `set_scroll_y_f64`, which waits for the next frame: that
+        // one first wraps more of the lines above, whose heights were only
+        // estimated, and `y` would be another line. Done now, the editor
+        // keeps this line at the top while it wraps.
+        state.scroll_by_y_f64(-y - state.scroll_y_f64(), cx);
     }
 }
