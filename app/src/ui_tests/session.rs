@@ -299,7 +299,7 @@ fn recent_folders_from_the_help_palette(cx: &mut TestAppContext) {
     cx.simulate_input(window.into(), "recent folders");
     draw(window, cx);
     keys(window, cx, "enter");
-    let list = workspace(window, cx).read_with(cx, |ws, _| ws.palette_open());
+    let list = workspace(window, cx).read_with(cx, |ws, _| ws.has_palette());
     assert!(list, "the folders are listed");
     keys(window, cx, "enter");
     assert_eq!(folder(window, cx), in_b);

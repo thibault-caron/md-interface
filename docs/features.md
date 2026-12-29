@@ -240,7 +240,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   leaves it out). **Footnote:** `Ctrl+Alt+F` inserts `[^n]` after the
   cursor or selection (next free number) and `[^n]: ` at the end of the
   file, with the cursor there to write the note (in the blank lines after a
-  code block, a table..., `[^n]` starts a new paragraph). Outside lists and tables, `Tab` / `Shift+Tab` work as
+  code block, a table..., `[^n]` starts a new paragraph). **Templates:**
+  `Alt+Shift+I`: see [below](#templates). Outside lists and tables, `Tab` / `Shift+Tab` work as
   before. They live in
   `crates/markdown` (crate `mdi_markdown`) as pure functions, and only see
   the lines they touch (plus 200 lines around for list commands, so a
@@ -286,7 +287,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has nine keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has ten keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Preview and Live), `"code_font"` (Source, and
@@ -301,6 +302,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.
   `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
+  `"template_folder"`: a full path or one from `~/` (see [Templates](#templates)).
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
   underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
   { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`
@@ -401,6 +403,27 @@ message instead. Try it: `samples/images/test.md`.
   a heading with that id wins.
 - Any other tag, or one not closed, is shown as text. Try it:
   `samples/html/test.md`.
+
+## Templates
+
+`Alt+Shift+I` in a Markdown file (Source, or Live unlocked) lists the `.md`
+files of `"template_folder"` (`settings.json`) and its sub-folders, hidden
+ones left out; type to filter, `Enter` inserts. One undo step.
+
+- `{{title}}` (the file's name without `.md`), `{{date}}` (`2026-12-29`) and
+  `{{time}}` (`14:05`) are filled in; any other `{{...}}` stays, with a
+  format (`{{date:YYYY}}`) too.
+- An empty file gets the whole template. Else the template's front matter
+  goes to the top and the rest at the cursor, in place of the selection;
+  below the front matter if the cursor is in it.
+- A file that has front matter gets only the top-level keys it lacks, at the
+  end, with their comments. Its own keys, even empty, and their layout are
+  not changed.
+
+Limits: only YAML (`---`) front matter is completed, written one key per
+line (else a message, and nothing is changed); a TOML template still goes in
+a file without front matter. A `"` in the file's name is not escaped. The
+setting is read at startup.
 
 ## Footnotes (Preview)
 

@@ -26,6 +26,8 @@ dirs = "6"
 dunce = "1"
 # Windows API (ReplaceFileW when saving).
 windows-sys = "0.61"
+# The date and time in templates (already in the build, for gpui-component).
+jiff = "1.1"
 # Giving freed memory back (Linux, glibc), and the terminal's running program;
 # already built by gpui-kit.
 libc = "0.2"

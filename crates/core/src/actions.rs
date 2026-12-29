@@ -57,6 +57,7 @@ gpui_kit::actions!(
         DeleteTableColumn,
         InsertToc,
         InsertFootnote,
+        InsertTemplate,
         // Lint (key context `MarkdownEditor`)
         FixAllLint,
         // Lint, anywhere in the window: the status bar's problem count

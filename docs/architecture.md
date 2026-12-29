@@ -184,6 +184,7 @@ alone use, or a second version of one, adds build time and size.
 | `similar` | `main_area`, `panel_git` | comparing texts by line, by word | yes |
 | `alacritty_terminal` | `panel_terminal` | the terminal: pty, escape codes, screen | no (only ours) |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
+| `jiff` | `app` | the date and time in templates | yes |
 | `dirs` 6 | `mdi_core` | config folder | yes (7 exists: would add a copy) |
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |

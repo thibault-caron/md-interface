@@ -172,6 +172,7 @@ pub struct MainArea {
 
 impl EventEmitter<mdi_core::OutlineChanged> for MainArea {}
 impl EventEmitter<mdi_core::SectionChanged> for MainArea {}
+impl EventEmitter<mdi_core::TemplateWanted> for MainArea {}
 
 impl MainArea {
     pub fn new(cx: &mut Context<Self>) -> Self {

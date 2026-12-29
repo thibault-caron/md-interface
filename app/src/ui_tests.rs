@@ -12,6 +12,7 @@ mod disk;
 mod git;
 mod live;
 mod session;
+mod templates;
 #[cfg(all(unix, feature = "terminal"))]
 mod terminal;
 mod windows;

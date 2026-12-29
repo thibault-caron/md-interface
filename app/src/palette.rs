@@ -4,8 +4,10 @@
 //!   command on the view that had focus (e.g. bold on the Source selection).
 //!   Built from the keymap, so new bindings show up by themselves.
 //! - Recent folders (`Ctrl+R`).
+//! - Templates (`Alt+Shift+I`).
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -23,26 +25,30 @@ actions!(
     [SelectPrev, SelectNext, Confirm, ConfirmInWindow, Dismiss]
 );
 
-/// Emitted once the palette is done: closed, a command ran, or a folder was
-/// chosen.
+/// Emitted once the palette is done: closed, a command ran, or a folder
+/// or template was chosen.
 pub struct Dismissed(pub Option<Chosen>);
 
 #[derive(Clone)]
-pub struct Chosen {
-    pub folder: PathBuf,
-    /// To open in another window.
-    pub new_window: bool,
+pub enum Chosen {
+    Folder {
+        path: PathBuf,
+        /// To open in another window.
+        new_window: bool,
+    },
+    Template(PathBuf),
 }
 
 enum Run {
     Action(Box<dyn Action>),
     Folder(PathBuf),
+    Template(PathBuf),
 }
 
 struct Row {
     label: SharedString,
     /// Where it works: empty for everywhere, else "Markdown" / "Preview". For
-    /// a folder, the one it is in.
+    /// a folder or a template, the one it is in.
     scope: SharedString,
     keys: SharedString,
     run: Run,
@@ -85,6 +91,26 @@ impl Palette {
             window,
             cx,
         )
+    }
+
+    /// These files of `folder`.
+    pub fn templates(
+        folder: &Path,
+        files: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let rows = files.into_iter().map(|path| {
+            let inside = path.parent().and_then(|p| p.strip_prefix(folder).ok());
+            Row {
+                label: lossy(path.file_stem()),
+                scope: lossy(inside.map(Path::as_os_str)),
+                keys: "".into(),
+                run: Run::Template(path),
+                enabled: true,
+            }
+        });
+        Self::new("Insert a template", rows.collect(), window, cx)
     }
 
     fn new(
@@ -152,24 +178,30 @@ impl Palette {
         if let Some(focus) = &self.restore {
             window.focus(focus, cx);
         }
-        let (action, folder) = match row.map(|r| &r.run) {
+        let (action, chosen) = match row.map(|r| &r.run) {
             Some(Run::Action(action)) => (Some(action.boxed_clone()), None),
             Some(Run::Folder(path)) => {
-                let chosen = Chosen {
-                    folder: path.clone(),
+                let chosen = Chosen::Folder {
+                    path: path.clone(),
                     new_window: self.new_window,
                 };
                 (None, Some(chosen))
             }
+            Some(Run::Template(path)) => (None, Some(Chosen::Template(path.clone()))),
             None => (None, None),
         };
         // Before the command runs: it may open a palette itself.
-        cx.emit(Dismissed(folder));
+        cx.emit(Dismissed(chosen));
         if let Some(action) = action {
             // Deferred by GPUI: reaches the view focused just above.
             window.dispatch_action(action, cx);
         }
     }
+}
+
+fn lossy(name: Option<&OsStr>) -> SharedString {
+    let name = name.unwrap_or_default().to_string_lossy();
+    name.into_owned().into()
 }
 
 fn folder(path: PathBuf) -> Row {
@@ -272,7 +304,7 @@ impl Render for Palette {
                             .child(scope)
                             .child(div().w(rems(11.)).text_right().child(r.keys.clone())),
                         // A path can be long.
-                        Run::Folder(_) => d
+                        Run::Folder(_) | Run::Template(_) => d
                             .child(div().flex_shrink_0().child(r.label.clone()))
                             .child(scope.flex_1().min_w_0().truncate()),
                     }

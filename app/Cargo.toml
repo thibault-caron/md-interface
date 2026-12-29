@@ -14,6 +14,7 @@ path = "src/main.rs"
 gpui-kit.workspace = true
 anyhow.workspace = true
 futures.workspace = true
+jiff.workspace = true
 serde_json.workspace = true
 shared.workspace = true
 mdi_core.workspace = true

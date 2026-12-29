@@ -129,6 +129,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-t shift-backspace", DeleteTableColumn, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
         KeyBinding::new("ctrl-alt-f", InsertFootnote, Some(MARKDOWN)),
+        KeyBinding::new("alt-shift-i", InsertTemplate, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
         // Palette: beats its filter field's own keys (same depth, added later).
         KeyBinding::new("up", palette::SelectPrev, Some(PALETTE)),

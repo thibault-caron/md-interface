@@ -56,6 +56,11 @@ pub struct OutlineChanged {
 #[derive(Debug, Clone, Copy)]
 pub struct SectionChanged(pub Option<usize>);
 
+/// Emitted by the main area when the user wants a template in the active
+/// file: the `app` crate lists them.
+#[derive(Debug, Clone, Copy)]
+pub struct TemplateWanted;
+
 /// Emitted by a panel (the outline) to show this byte offset of the active
 /// document: the cursor goes there in Source, the Preview scrolls to it.
 #[derive(Debug, Clone, Copy)]

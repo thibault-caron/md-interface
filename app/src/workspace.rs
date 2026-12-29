@@ -7,9 +7,11 @@ use gpui_kit::component::{ActiveTheme as _, kbd::Kbd};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use main_area::MainArea;
-use mdi_core::{Dock, DockPosition, OpenMatch, Settings, ThemeSetting, ViewMode, actions::*};
+use mdi_core::{
+    Dock, DockPosition, OpenMatch, Settings, TemplateWanted, ThemeSetting, ViewMode, actions::*,
+};
 
-use crate::palette::{Dismissed, Palette};
+use crate::palette::{Chosen, Dismissed, Palette};
 use crate::windows;
 
 pub struct Workspace {
@@ -57,6 +59,9 @@ impl Workspace {
             cx.observe(&right, dock_changed),
             cx.observe(&bottom, dock_changed),
             cx.observe(&main, |this, _, cx| this.session_changed(cx)),
+            cx.subscribe_in(&main, window, |this, _, _: &TemplateWanted, window, cx| {
+                this.choose_template(window, cx)
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     windows::used(window, cx);
@@ -335,8 +340,7 @@ impl Workspace {
         cx.background_spawn(async move { save() }).detach();
     }
 
-    #[cfg(test)]
-    pub(crate) fn palette_open(&self) -> bool {
+    pub(crate) fn has_palette(&self) -> bool {
         self.palette.is_some()
     }
 
@@ -356,8 +360,12 @@ impl Workspace {
                 this.palette = None;
                 this.main
                     .update(cx, |main, cx| main.focus_given_back(window, cx));
-                if let Some(chosen) = done.0.clone() {
-                    this.change_folder(chosen.folder, chosen.new_window, window, cx);
+                match done.0.clone() {
+                    Some(Chosen::Folder { path, new_window }) => {
+                        this.change_folder(path, new_window, window, cx)
+                    }
+                    Some(Chosen::Template(path)) => this.insert_template(path, window, cx),
+                    None => {}
                 }
                 cx.notify();
             });

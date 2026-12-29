@@ -17,6 +17,7 @@ mod leaving;
 mod memory;
 mod palette;
 mod session;
+mod templates;
 mod theme;
 mod windows;
 mod workspace;

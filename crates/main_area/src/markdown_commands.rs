@@ -119,6 +119,29 @@ impl MainArea {
         self.run_command_with(usize::MAX, footnote, window, cx);
     }
 
+    /// Puts a template's text in the active file. The error says why not.
+    pub fn insert_template(
+        &mut self,
+        template: &str,
+        date: &str,
+        time: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return Ok(());
+        };
+        let title = tab.document.path.file_stem().unwrap_or_default();
+        let template = commands::fill_template(template, &title.to_string_lossy(), date, time);
+        let mut failed = Ok(());
+        let insert = |text: &str, sel| {
+            let tx = commands::insert_template(text, sel, &template);
+            tx.map_err(|why| failed = Err(why)).ok()
+        };
+        self.run_command_with(usize::MAX, insert, window, cx);
+        failed
+    }
+
     /// Runs `command` on the lines of the selection plus `around` lines
     /// above and below, so a command never copies the whole document.
     /// Commands only look at the lines they change (and the lines around).

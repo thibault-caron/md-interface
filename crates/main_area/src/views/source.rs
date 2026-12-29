@@ -6,8 +6,8 @@ use gpui_kit::*;
 use mdi_core::actions::{
     DeleteTableColumn, DeleteTableRow, FixAllLint, FormatTable, HeadingDown, HeadingUp,
     InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
-    InsertTableRowBelow, InsertToc, ToggleBold, ToggleCode, ToggleItalic, ToggleStrikethrough,
-    ToggleTask,
+    InsertTableRowBelow, InsertTemplate, InsertToc, ToggleBold, ToggleCode, ToggleItalic,
+    ToggleStrikethrough, ToggleTask,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -110,5 +110,6 @@ pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
     }))
     .on_action(cx.listener(|this, _: &InsertToc, window, cx| this.insert_toc(window, cx)))
     .on_action(cx.listener(|this, _: &InsertFootnote, window, cx| this.insert_footnote(window, cx)))
+    .on_action(cx.listener(|_, _: &InsertTemplate, _, cx| cx.emit(mdi_core::TemplateWanted)))
     .on_action(cx.listener(|this, _: &FixAllLint, window, cx| this.fix_all_lint(window, cx)))
 }

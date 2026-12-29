@@ -20,7 +20,8 @@ pub use document::{
 };
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{
-    EditOpenFiles, Heading, OpenMatch, OutlineChanged, RevealOffset, SectionChanged, Writing,
+    EditOpenFiles, Heading, OpenMatch, OutlineChanged, RevealOffset, SectionChanged,
+    TemplateWanted, Writing,
 };
 pub use file_format::FileFormat;
 pub use session::{DockState, Session, TabState};

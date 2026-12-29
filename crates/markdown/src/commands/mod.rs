@@ -10,6 +10,7 @@ mod list;
 mod renumber;
 mod table;
 mod task;
+mod template;
 mod toc;
 
 use crate::lines;
@@ -24,6 +25,7 @@ pub use indent::{indent_list, outdent_list};
 pub use list::continue_list;
 pub use table::{TableAt, TableCommand, TableEdit, edit_table, format_table, next_cell};
 pub use task::toggle_task;
+pub use template::{fill_template, insert_template};
 pub use toc::toc;
 
 /// The lines touched by `selection`, each with the offset of its start

@@ -60,6 +60,8 @@ are allowed; every key is optional. Read at startup.
   // Linux: "display" (default) loads only the screen GPU's driver;
   // "all" loads every driver (GPUI's default)
   "gpu_drivers": "display",
+  // Its .md files are listed by Alt+Shift+I, to insert one
+  "template_folder": "~/Documents/Templates",
   // Sizes in px: the interface, and the documents
   "ui_font_size": 16,
   "content_font_size": 16,

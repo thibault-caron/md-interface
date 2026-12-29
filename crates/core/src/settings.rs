@@ -68,6 +68,8 @@ pub struct Settings {
     pub content_zoom: f32,
     /// Read once, before the window opens: a change needs a restart.
     pub gpu_drivers: GpuDrivers,
+    /// Where the templates are. A full path (`~/` read as the home folder).
+    pub template_folder: Option<PathBuf>,
     pub lint: LintSettings,
 }
 
@@ -118,6 +120,7 @@ const KNOWN_KEYS: &[&str] = &[
     "ui_font_size",
     "content_font_size",
     "gpu_drivers",
+    "template_folder",
     "lint",
 ];
 
@@ -273,6 +276,14 @@ impl Settings {
                     Some("all") => settings.gpu_drivers = GpuDrivers::All,
                     _ => warnings.push(bad("\"display\" or \"all\"")),
                 },
+                "template_folder" => match value {
+                    Value::Null => settings.template_folder = None,
+                    Value::String(path) => match full_path(path.trim()) {
+                        Some(path) => settings.template_folder = Some(path),
+                        None => warnings.push(bad("a full path, or one from ~/")),
+                    },
+                    _ => warnings.push(bad("a folder's path")),
+                },
                 "lint" => match value {
                     Value::Bool(on) => settings.lint.enabled = *on,
                     Value::Object(lint) => read_lint(lint, &mut settings.lint, &mut warnings),
@@ -321,6 +332,17 @@ impl Settings {
         }
         (settings, warnings)
     }
+}
+
+/// `path` with `~` read as the home folder; `None` if it depends on where
+/// the app was started.
+fn full_path(path: &str) -> Option<PathBuf> {
+    let path = match path.strip_prefix('~') {
+        Some("") => std::env::home_dir()?,
+        Some(rest) => std::env::home_dir()?.join(rest.strip_prefix(['/', '\\'])?),
+        None => PathBuf::from(path),
+    };
+    path.is_absolute().then_some(path)
 }
 
 /// The keys of a `"lint": { ... }` object.
@@ -382,6 +404,22 @@ mod tests {
         assert_eq!(settings.theme, ThemeSetting::Dark);
         assert_eq!(settings.gpu_drivers, GpuDrivers::Display);
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn reads_the_template_folder() {
+        let read = |path: &str| {
+            let (settings, warnings) =
+                Settings::parse(&serde_json::json!({ "template_folder": path }).to_string());
+            (settings.template_folder, warnings.len())
+        };
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(read("~/a b"), (Some(home.join("a b")), 0));
+        let full = home.join("t");
+        assert_eq!(read(full.to_str().unwrap()), (Some(full.clone()), 0));
+        for refused in ["", "templates", "~someone/t"] {
+            assert_eq!(read(refused), (None, 1), "{refused}");
+        }
     }
 
     #[test]
