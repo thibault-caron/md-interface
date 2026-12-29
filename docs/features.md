@@ -469,8 +469,9 @@ field):
   it to take it back out; the box of a list's title does the whole list.
   A file staged then changed again is in both.
 - Letters: `M` modified, `A` added, `D` deleted, `R` renamed, `?` new,
-  `!` conflict. Staging a conflict tells git it is solved, so the title's
-  box leaves conflicts out.
+  `!` conflict. Staging a conflict tells git it is solved, so the boxes of
+  a title and of a folder leave conflicts out; also a repository inside
+  this one, of which git would keep only a link.
 - The files are in a tree, folders first (`a/b` for a folder with only one
   in it); a folder's box stages all of it, a click closes it. The button at
   the top of the panel switches to a flat list, and is remembered.
@@ -486,6 +487,8 @@ field):
 - **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
   is staged, with your hooks, signing and settings; what git or a hook says
   when it refuses is shown, and the message stays. `Escape` hides the panel.
+- Another program staged something, or changed the branch, since the list
+  was read: nothing is committed, the panel says so and shows it.
 - Files are taken as they are on disk: save first. With a diff shown,
   `Ctrl+S` saves the tab under it.
 - Read again every 2 seconds while the panel is shown and the window used

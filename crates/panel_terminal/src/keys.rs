@@ -118,8 +118,14 @@ pub fn bytes(key: &Keystroke, mode: TermMode) -> Option<String> {
 /// it, so that a shell doesn't run it at once.
 pub fn pasted(text: &str, mode: TermMode) -> String {
     match mode.contains(TermMode::BRACKETED_PASTE) {
-        // No escape in it: it could end the marked part.
-        true => format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")),
+        // No control character in it: an escape could end the marked part,
+        // and a `^C` too, by stopping the program. The rest would be typed,
+        // and run.
+        true => {
+            let safe = |c: &char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
+            let text: String = text.chars().filter(safe).collect();
+            format!("\x1b[200~{text}\x1b[201~")
+        }
         false => text.replace("\r\n", "\r").replace('\n', "\r"),
     }
 }
@@ -185,7 +191,8 @@ mod tests {
     #[test]
     fn paste() {
         assert_eq!(pasted("a\r\nb\n", TermMode::NONE), "a\rb\r");
-        let marked = pasted("a\n\x1b[201~b", TermMode::BRACKETED_PASTE);
-        assert_eq!(marked, "\x1b[200~a\n[201~b\x1b[201~");
+        let paste = "a\n\x1b[201~b\x03\x04\x1a\x7f\u{9b}\tc é";
+        let marked = pasted(paste, TermMode::BRACKETED_PASTE);
+        assert_eq!(marked, "\x1b[200~a\n[201~b\tc é\x1b[201~");
     }
 }

@@ -35,6 +35,8 @@ pub struct Change {
     pub path: String,
     /// The names to give git: this one, and the old one of a file renamed.
     names: Vec<Vec<u8>>,
+    /// What of it is staged: git's name for the text. Empty if not staged.
+    text: Vec<u8>,
     /// Added and removed; `None` if not known (not a text, too many files).
     pub lines: Option<(usize, usize)>,
 }
@@ -83,9 +85,8 @@ fn git(folder: &Path) -> Command {
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
         command.env_remove(var);
     }
-    // No terminal to ask for a password in; `*` in a file name is only that.
+    // No terminal to ask for a password in.
     command.env("GIT_TERMINAL_PROMPT", "0");
-    command.env("GIT_LITERAL_PATHSPECS", "1");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -93,6 +94,12 @@ fn git(folder: &Path) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// The names given are only names: `*` is one. Not for a commit: its hooks
+/// would get this too, and find nothing with their patterns.
+fn literal(command: &mut Command) {
+    command.env("GIT_LITERAL_PATHSPECS", "1");
 }
 
 /// Runs it with `input`, and returns what it printed.
@@ -139,11 +146,19 @@ fn comparing(top: &Path, staged: bool, args: &[&str]) -> Command {
     let mut command = reading(top, &["diff", "--no-ext-diff", "--no-textconv"]);
     command.args(["--no-color", "--no-relative", "--find-renames"]);
     command.args(staged.then_some("--cached")).args(args);
+    literal(&mut command);
     command
 }
 
 /// The state of the repository `folder` is in.
 pub fn status(folder: &Path) -> Result<Status, Error> {
+    let mut status = read(folder)?;
+    count_lines(&mut status);
+    Ok(status)
+}
+
+/// The same, without the lines counted.
+fn read(folder: &Path) -> Result<Status, Error> {
     let command = |args: &[&str]| reading(folder, args);
     let failed = |said: String| match said.contains("not a git repository") {
         true => Error::NotARepository,
@@ -160,7 +175,6 @@ pub fn status(folder: &Path) -> Result<Status, Error> {
     ];
     let mut status = parse(&run(command(&args), b"").map_err(failed)?);
     status.top = shared::path::canonical(Path::new(top.trim_end_matches(['\r', '\n'])));
-    count_lines(&mut status);
     Ok(status)
 }
 
@@ -295,6 +309,7 @@ fn parse(output: &[u8]) -> Status {
                 kind,
                 path: String::from_utf8_lossy(path).into_owned(),
                 names,
+                text: Vec::new(),
                 lines: None,
             }
         };
@@ -303,7 +318,11 @@ fn parse(output: &[u8]) -> Status {
             b'u' => status.unstaged.push(change(Kind::Conflict)),
             _ => {
                 let kind = |ix: usize| kind(*xy.get(ix)?);
-                status.staged.extend(kind(0).map(change));
+                let text = record.split(|&b| b == b' ').nth(7).unwrap_or_default();
+                status.staged.extend(kind(0).map(|kind| Change {
+                    text: text.to_vec(),
+                    ..change(kind)
+                }));
                 status.unstaged.extend(kind(1).map(change));
             }
         }
@@ -343,29 +362,71 @@ fn kind(letter: u8) -> Option<Kind> {
 
 /// Stages these changes, or takes them back out. The files stay as they are.
 pub fn stage(top: &Path, changes: &[Change], stage: bool) -> Result<(), String> {
-    let args: &[&str] = match stage {
-        true => &["add", "--all"],
-        false => &["reset", "--quiet"],
-    };
+    if !stage {
+        let names = changes.iter().flat_map(|c| &c.names);
+        return with_names(top, &["reset", "--quiet"], names);
+    }
+    // The names gone: a folder may have one now, and `git add` would take
+    // all that is in it.
+    let gone = changes.iter().flat_map(|c| match c.kind {
+        Kind::Deleted => &c.names[..],
+        _ => &c.names[1..],
+    });
+    let input = list(gone);
+    if !input.is_empty() {
+        let mut command = git(top);
+        command.args(["update-index", "--add", "--remove", "-z", "--stdin"]);
+        run(command, &input)?;
+    }
+    let there = changes.iter().filter(|c| c.kind != Kind::Deleted);
+    with_names(top, &["add", "--all"], there.map(|c| &c.names[0]))
+}
+
+/// Each name, then a zero.
+fn list<'a>(names: impl Iterator<Item = &'a Vec<u8>>) -> Vec<u8> {
+    let bytes = names.flat_map(|name| name.iter().copied().chain([0]));
+    bytes.collect()
+}
+
+/// Runs git on these files, if any: with none, it would take them all.
+fn with_names<'a>(
+    top: &Path,
+    args: &[&str],
+    names: impl Iterator<Item = &'a Vec<u8>>,
+) -> Result<(), String> {
+    let input = list(names);
+    if input.is_empty() {
+        return Ok(());
+    }
     let mut command = git(top);
+    literal(&mut command);
     // By the input: a command line has a maximum length.
     command.args(args);
     command.args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-    let names: Vec<_> = changes.iter().flat_map(|c| &c.names).collect();
-    if names.is_empty() {
-        return Ok(()); // Git would take every file.
-    }
-    let mut input = Vec::new();
-    for name in names {
-        input.extend_from_slice(name);
-        input.push(0);
-    }
     run(command, &input).map(drop)
 }
 
-/// Commits what is staged.
-pub fn commit(top: &Path, message: &str) -> Result<(), String> {
-    let mut command = git(top);
+/// Commits what is staged, if it is still what was `shown`: another program
+/// may have staged more.
+pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
+    let now = read(&shown.top).map_err(|err| match err {
+        Error::NotARepository => "Not a git repository any more".to_string(),
+        Error::Failed(said) => said,
+    })?;
+    if now.branch != shown.branch {
+        return Err(format!(
+            "Not committed: the branch changed, it is now {}. Commit again if it is right.",
+            now.branch
+        ));
+    }
+    let same = |a: &Change, b: &Change| (a.kind, &a.names, &a.text) == (b.kind, &b.names, &b.text);
+    let (now, listed) = (&now.staged, &shown.staged);
+    if now.len() != listed.len() || !now.iter().zip(listed).all(|(a, b)| same(a, b)) {
+        return Err(
+            "Not committed: the staged files changed. Check them, then commit again.".into(),
+        );
+    }
+    let mut command = git(&shown.top);
     command.args(["commit", "--quiet", "--file=-"].map(OsStr::new));
     run(command, message.as_bytes()).map(drop)
 }
@@ -409,8 +470,22 @@ mod tests {
             std::fs::write(path, text).unwrap();
         }
 
+        #[cfg(unix)]
+        fn hook(&self, script: &str) {
+            use std::os::unix::fs::PermissionsExt as _;
+            let name = ".git/hooks/pre-commit";
+            self.write(name, &format!("#!/bin/sh\n{script}\n"));
+            let run = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(self.0.join(name), run).unwrap();
+        }
+
         fn status(&self) -> Status {
             status(&self.0).unwrap()
+        }
+
+        /// As the panel does, just after it read the status.
+        fn commit(&self, message: &str) -> Result<(), String> {
+            commit(&self.status(), message)
         }
 
         fn stage_all(&self) {
@@ -467,14 +542,14 @@ mod tests {
         assert_eq!(repo.status().staged, [], "none is not all");
 
         repo.stage_all();
-        commit(&repo.0, "First: é\n\n# kept\n").unwrap();
+        repo.commit("First: é\n\n# kept\n").unwrap();
         assert_eq!(
             repo.git(&["log", "--format=%B"]).trim(),
             "First: é\n\n# kept"
         );
         let status = repo.status();
         assert_eq!((status.staged, status.unstaged), (vec![], vec![]));
-        assert!(commit(&repo.0, "Nothing").is_err());
+        assert!(repo.commit("Nothing").is_err());
     }
 
     #[test]
@@ -485,7 +560,7 @@ mod tests {
             repo.write(name, &format!("{name}\n{text}"));
         }
         repo.stage_all();
-        commit(&repo.0, "First").unwrap();
+        repo.commit("First").unwrap();
 
         repo.write("both.md", "staged\n");
         std::fs::remove_file(repo.0.join("gone.md")).unwrap();
@@ -529,7 +604,7 @@ mod tests {
         let staged = repo.status().staged;
         assert_eq!(staged[0].lines, Some((3, 0)), "before the first commit");
         assert_eq!(text(&staged[0], true).len(), 3);
-        commit(&repo.0, "First").unwrap();
+        repo.commit("First").unwrap();
 
         std::fs::rename(repo.0.join("old.md"), repo.0.join("new.md")).unwrap();
         repo.stage_all();
@@ -565,7 +640,7 @@ mod tests {
         let save = |text: &str| {
             repo.write("a.md", text);
             repo.stage_all();
-            commit(&repo.0, text).unwrap();
+            repo.commit(text).unwrap();
         };
         save("one\n");
         repo.git(&["checkout", "--quiet", "-b", "other"]);
@@ -589,18 +664,83 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_hook_that_refuses_says_why() {
-        use std::os::unix::fs::PermissionsExt as _;
         let repo = Repo::new("hook");
-        repo.write(
-            ".git/hooks/pre-commit",
-            "#!/bin/sh\necho 'not today' >&2\nexit 1\n",
-        );
-        let hook = repo.0.join(".git/hooks/pre-commit");
-        std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        repo.hook("echo 'not today' >&2; exit 1");
         repo.write("a.md", "a\n");
         repo.stage_all();
-        assert_eq!(commit(&repo.0, "First"), Err("not today".into()));
+        assert_eq!(repo.commit("First"), Err("not today".into()));
         assert_eq!(repo.status().staged.len(), 1);
+    }
+
+    /// It must see what it would for a commit from a terminal.
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_can_use_patterns() {
+        let repo = Repo::new("pattern");
+        repo.hook(
+            "test -z \"$(git diff --cached --name-only -- '*.md')\" || { echo no md; exit 1; }",
+        );
+        repo.write("a.md", "a\n");
+        repo.stage_all();
+        assert_eq!(repo.commit("First"), Err("no md".into()));
+    }
+
+    #[test]
+    fn commits_only_what_was_shown() {
+        let repo = Repo::new("shown");
+        repo.write("a.md", "a\n");
+        repo.stage_all();
+        let shown = repo.status();
+        // Another file, then another text, then another branch.
+        repo.write("b.md", "b\n");
+        repo.git(&["add", "b.md"]);
+        let changed = |shown: &Status| commit(shown, "First").unwrap_err();
+        assert!(changed(&shown).contains("staged files"));
+        let shown = repo.status();
+        repo.write("a.md", "secret\n");
+        repo.git(&["add", "a.md"]);
+        assert!(changed(&shown).contains("staged files"));
+        let shown = repo.status();
+        repo.git(&["checkout", "--quiet", "-b", "other"]);
+        assert!(changed(&shown).contains("branch"));
+        // A change not staged is no matter.
+        let shown = repo.status();
+        repo.write("a.md", "later\n");
+        commit(&shown, "First").unwrap();
+        assert_eq!(repo.git(&["show", "HEAD:a.md"]), "secret\n");
+    }
+
+    #[test]
+    fn a_file_now_a_folder() {
+        let repo = Repo::new("folder");
+        repo.write("foo", "a\n");
+        repo.write("old", "some text\nlong enough\nto be followed\n");
+        repo.stage_all();
+        repo.commit("First").unwrap();
+        std::fs::remove_file(repo.0.join("foo")).unwrap();
+        repo.write("foo/secret", "s\n");
+        let status = repo.status();
+        assert_eq!(status.unstaged[0].kind, Kind::Deleted);
+        stage(&repo.0, &status.unstaged[..1], true).unwrap();
+        let (staged, unstaged) = listed(&repo.status());
+        assert_eq!(staged, [(Kind::Deleted, "foo".into())]);
+        assert_eq!(unstaged, [(Kind::New, "foo/secret".into())]);
+        // Back, then all of it.
+        stage(&repo.0, &repo.status().staged, false).unwrap();
+        assert_eq!(repo.status().staged, []);
+        repo.stage_all();
+        assert_eq!(listed(&repo.status()).0.len(), 2);
+
+        // Deleted, then back before the click: as it is now.
+        std::fs::remove_file(repo.0.join("old")).unwrap();
+        let status = repo.status();
+        repo.write("old", "back\n");
+        stage(&repo.0, &status.unstaged, true).unwrap();
+        let (staged, _) = listed(&repo.status());
+        assert!(
+            staged.contains(&(Kind::Modified, "old".into())),
+            "{staged:?}"
+        );
     }
 
     #[test]

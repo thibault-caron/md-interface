@@ -65,11 +65,14 @@ enum Ticked {
 
 impl Ticked {
     fn has(&self, change: &Change) -> bool {
-        // Staging a conflict says it is solved: only one at a time.
-        let solved = change.kind != Kind::Conflict;
+        // Only one at a time: a conflict, as staging it says it is solved,
+        // and a repository inside this one, of which git would keep a bare
+        // link and no file.
+        let inner = change.kind == Kind::New && change.path.ends_with('/');
+        let plain = change.kind != Kind::Conflict && !inner;
         match self {
-            Self::All => solved,
-            Self::Folder(folder) => solved && change.path.starts_with(folder),
+            Self::All => plain,
+            Self::Folder(folder) => plain && change.path.starts_with(folder),
             Self::File(path) => change.path == *path,
         }
     }
@@ -344,12 +347,15 @@ impl GitPanel {
         if !self.can_commit(cx) {
             return;
         }
+        let Some(shown) = self.status().cloned() else {
+            return;
+        };
         let message = self.message(cx);
         let sent = message.clone();
         self.run(
             window,
             cx,
-            move |top| git::commit(top, &message),
+            move |_| git::commit(&shown, &message),
             move |this, window, cx| {
                 // Hooks can take long: the next message may be begun.
                 if this.message(cx) == sent {

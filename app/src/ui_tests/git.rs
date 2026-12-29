@@ -154,3 +154,37 @@ fn commit_tooltip(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_secs(2));
     draw(window, cx);
 }
+
+/// A file staged elsewhere since the list was read is not committed unseen;
+/// a repository inside this one is not staged with the rest.
+#[gpui_kit::test]
+fn only_what_is_shown(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    std::fs::create_dir_all(folder.join("inner")).unwrap();
+    git(&folder.join("inner"), &["init", "--quiet"]);
+    std::fs::write(folder.join("inner/x.md"), "x\n").unwrap();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "changed-all");
+    let [a, inner] = ["a.md", "inner/"].map(|name| vec![name.to_string()]);
+    assert_eq!(files(window, cx), [a, inner]);
+
+    std::fs::write(folder.join("secret.md"), "s\n").unwrap();
+    git(folder, &["add", "secret.md"]);
+    keys(window, cx, "ctrl-shift-g ctrl-shift-g");
+    let message = |cx: &mut TestAppContext| {
+        let ws = workspace(window, cx);
+        ws.read_with(cx, |ws, cx| ws.git.read(cx).message(cx))
+    };
+    std::fs::write(folder.join("secret.md"), "s2\n").unwrap();
+    git(folder, &["add", "secret.md"]);
+    cx.simulate_input(window.into(), "Message");
+    keys(window, cx, "ctrl-enter");
+    assert_eq!(message(cx), "Message", "refused");
+    // Now shown: the same again commits.
+    assert_eq!(files(window, cx)[0], ["a.md", "secret.md"]);
+    keys(window, cx, "ctrl-enter");
+    assert_eq!(message(cx), "");
+    assert_eq!(git(folder, &["show", "HEAD:secret.md"]), "s2");
+}

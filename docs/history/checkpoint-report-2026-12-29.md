@@ -12,7 +12,7 @@ was run on Windows.
 One commit each, in this order, each fix with its test:
 
 1. Text lost and crashes: F1, F2, F3, T1, T3. *(done)*
-2. What git and pastes do that the user did not see: G1, G2, G3, G4, T2.
+2. What git and pastes do that the user did not see: G1, G2, G3, G4, T2. *(done)*
 3. Keyboard lost: G5, G6.
 4. The rest of the terminal and the git panel: T4-T7, G7-G13.
 5. The rest of files: F4-F7.
@@ -56,7 +56,7 @@ in the repository's own config are blocked; the user's global settings
   and zsh stay alive, for fish the program too. The pty is no longer read,
   so the shell blocks while ending, and our thread waits for it. Keep
   reading until it has gone. `shell.rs`, `Drop`.
-- **T2** [ ] (R, s) A paste with a `^C` in it runs what follows, in spite of
+- **T2** [x] (R, s) A paste with a `^C` in it runs what follows, in spite of
   the bracketed paste: only escapes are taken out. Take out every control
   character but `\n`, `\r`, `\t`. `keys.rs`, `pasted`.
 - **T3** [x] (s) Crash: `Ctrl` held over a word near the right edge, and the
@@ -71,14 +71,14 @@ in the repository's own config are blocked; the user's global settings
 
 ## Git panel (`crates/panel_git/src`)
 
-- **G1** [ ] (R twice) Hooks inherit `GIT_LITERAL_PATHSPECS`: one that asks
+- **G1** [x] (R twice) Hooks inherit `GIT_LITERAL_PATHSPECS`: one that asks
   for `"*.md"` finds nothing and lets the commit through. Not for `commit`.
-- **G2** [ ] The commit takes the index as it is then, not as shown: a file
+- **G2** [x] The commit takes the index as it is then, not as shown: a file
   staged elsewhere just before goes with it. Read again before committing;
   refuse if the list is another one.
-- **G3** [ ] (R twice) A file replaced by a folder of the same name: ticking
+- **G3** [x] (R twice) A file replaced by a folder of the same name: ticking
   the file stages the folder's files too. `update-index`, or refuse.
-- **G4** [ ] (R) The box of the title or of a folder adds a repository
+- **G4** [x] (R) The box of the title or of a folder adds a repository
   inside this one as a bare link. Leave them out, as conflicts are.
 - **G5** [ ] (s) A click on the diff's own tab, then `Ctrl+W`: no key works
   until a click. `leave_guest` must ask `has_keyboard`; `activate` on that
