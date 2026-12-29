@@ -140,11 +140,10 @@ impl Shared {
     fn watcher(&self) -> notify::Result<RecommendedWatcher> {
         let (changes, gone) = (self.changes.clone(), self.gone.clone());
         let tell = move |event: notify::Result<Event>| {
+            // `Any`: all that Windows says of what a file holds.
             let names = |kind| {
-                !matches!(
-                    kind,
-                    EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
-                )
+                use ModifyKind::{Any, Data, Metadata};
+                !matches!(kind, EventKind::Modify(Any | Data(_) | Metadata(_)))
             };
             // The one there now may be another one, not watched.
             let replaced = matches!(

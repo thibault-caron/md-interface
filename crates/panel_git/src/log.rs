@@ -425,16 +425,17 @@ mod tests {
         let repo = Repo::new("log-big");
         repo.write("a", "a\n");
         // A name git could take for a pattern.
-        repo.write("b[1]*", &"b\n".repeat(60_000));
+        repo.write("b1", "b\n");
+        repo.write("b[1]", &"b\n".repeat(60_000));
         repo.write("c", "c\n");
         repo.stage_all();
         repo.commit("Big").unwrap();
         let id = &log(&repo.0, 0, 1).unwrap()[0].id;
         let files = details(&repo.0, id).unwrap().files;
         let added: Vec<_> = files.iter().map(|f| f.patch.added).collect();
-        assert_eq!(added, [1, 0, 1]);
-        assert_eq!(files[1].patch.note, Some("Too many changes to show"));
-        assert_eq!(files[1].lines, Some((60_000, 0)));
+        assert_eq!(added, [1, 1, 0, 1]);
+        assert_eq!(files[2].patch.note, Some("Too many changes to show"));
+        assert_eq!(files[2].lines, Some((60_000, 0)));
     }
 
     /// The lines added, by file.

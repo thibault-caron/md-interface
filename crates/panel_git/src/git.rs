@@ -841,16 +841,17 @@ pub(crate) mod tests {
         let repo = Repo::new("commit");
         // Before the first commit, in a folder, names git could misread.
         repo.write("notes/a b.md", "a\n");
-        repo.write("*.md", "star\n");
-        repo.write("é\"x.md", "e\n");
+        repo.write("[n].md", "pattern\n");
+        repo.write("n.md", "n\n");
+        repo.write("é'x.md", "e\n");
         let status = repo.status();
         assert_eq!((&*status.branch, &status.top), ("main", &repo.0));
         let names: Vec<_> = status.unstaged.iter().map(|c| &*c.path).collect();
-        assert_eq!(names, ["*.md", "notes/a b.md", "é\"x.md"]);
+        assert_eq!(names, ["[n].md", "n.md", "notes/a b.md", "é'x.md"]);
 
         stage(&repo.0, &status.unstaged[..1], true).unwrap();
         let status = repo.status();
-        assert_eq!(listed(&status).0, [(Kind::Added, "*.md".into())]);
+        assert_eq!(listed(&status).0, [(Kind::Added, "[n].md".into())]);
         stage(&repo.0, &status.staged, false).unwrap();
         assert_eq!(repo.status().staged, []);
         stage(&repo.0, &[], true).unwrap();

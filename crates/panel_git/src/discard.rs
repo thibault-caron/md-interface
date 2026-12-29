@@ -174,7 +174,7 @@ mod tests {
 
     fn committed(name: &str) -> Repo {
         let repo = Repo::new(name);
-        for file in ["a.md", "*.md", "d/x.md", "gone.md"] {
+        for file in ["a.md", "[a].md", "d/x.md", "gone.md"] {
             repo.write(file, "old\n");
         }
         repo.stage_all();
@@ -189,15 +189,15 @@ mod tests {
         repo.write("a.md", "staged\n");
         repo.stage_all();
         repo.write("a.md", "new\n");
-        repo.write("*.md", "star\n");
+        repo.write("[a].md", "star\n");
         repo.write("n/new.md", "new\n");
         std::fs::remove_file(repo.0.join("gone.md")).unwrap();
         // Only one, by its exact name.
         let shown = repo.status();
-        let star = shown.unstaged.iter().find(|c| c.path == "*.md").unwrap();
+        let star = shown.unstaged.iter().find(|c| c.path == "[a].md").unwrap();
         discard(&shown, std::slice::from_ref(star), aside).unwrap();
-        assert_eq!(text(&repo, "*.md").as_deref(), Some("old\n"));
-        assert_eq!(text(&repo, "*.md.trashed").as_deref(), Some("star\n"));
+        assert_eq!(text(&repo, "[a].md").as_deref(), Some("old\n"));
+        assert_eq!(text(&repo, "[a].md.trashed").as_deref(), Some("star\n"));
         assert_eq!(text(&repo, "a.md").as_deref(), Some("new\n"));
 
         all(&repo, &repo.status()).unwrap();
