@@ -65,8 +65,14 @@ are allowed; every key is optional. Read at startup.
   // Sizes in px: the interface, and the documents
   "ui_font_size": 16,
   "content_font_size": 16,
-  // Reading aloud (a build with `-F speech`): when the file has no `lang:`
-  "speech": { "language": "en" },
+  // A build with `-F speech`. Reading aloud: the language when the file has
+  // no `lang:`. Dictation: the program that writes what you say, to install
+  // (docs/speech.md), and words it gets wrong.
+  "speech": {
+    "language": "en",
+    "stt": "whisper-cli -np -nt -m /path/to/ggml-small.bin -f -",
+    "corrections": { "cloud code": "Claude Code" }
+  },
   // false turns linting off
   "lint": { "fix_on_save": false, "rules": { "MD013": false, "MD033": false } },
 }

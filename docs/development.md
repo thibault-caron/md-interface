@@ -23,7 +23,7 @@ panel, a setting, an action), styling and gotchas:
 | `cargo run -- .` | Run the debug build on the current folder (without `.`: the last one) |
 | `cargo run -- path/to/file.md` | Open a file (its folder becomes the project) |
 | `./target/debug/mdi README.md` | Run the last debug build without checking for changes |
-| `cargo run -F speech -- .` | The same with reading aloud |
+| `cargo run -F speech -- .` | The same with reading aloud and dictation (`-F speech` at each build: a plain one leaves them out) |
 | `cargo build --release` | Optimized binary at `target/release/mdi` |
 | `cargo check` | Fastest way to find compile errors |
 

@@ -14,14 +14,14 @@ and replaces code rather than adding next to it.
 
 One parse per document (`SharedParse`), re-parsed in a window around each
 edit; a sum tree with offsets relative to each item, so an edit does not
-shift what follows; the virtualized Preview (lays out only what is
+shift what follows; the virtualized view (lays out only what is
 shown); one rope shared by every view; the portable crates
 ([portability.md](portability.md)).
 
 ## Stage 0: measure in release
 
 Every figure so far is from dev builds. Profile, in a release build on
-the 8.5 MB file: open (full parse), one key (re-parse), a Preview frame,
+the 8.5 MB file: open (full parse), one key (re-parse), a Visual frame,
 a lint run. Also compare `lto = "fat"` with the current `"thin"`
 (`docs/learn/crates-and-performance.md`). The
 results decide how far stages 3-4 go: if a full parse is
@@ -66,7 +66,7 @@ Done 2026-12-25 (`blocks.rs`, `model.rs`): the tree holds chunks of up to
 the chunk), one of marks, one of link definitions. An edit rebuilds the
 one or two chunks it touches (their kept blocks + the window, cut again).
 Fix 7 with it: `Table` and the code language boxed, inline text an
-`Arc<str>` (the Preview shows it without copying), spans and links in
+`Arc<str>` (the view shows it without copying), spans and links in
 boxed slices. 6.5 MB / 240k blocks, release, before -> after: heap
 98 -> 58 MB, walk over every block 2.9 -> 0.34 ms, full parse 75 -> 65 ms,
 a key ~20 us (unchanged; 128-block chunks cost 30 us). Not done, as
@@ -114,7 +114,7 @@ or files reach ~50 MB.
 
 The expensive part of parsing is the inline content (emphasis, links,
 code spans); block structure can be read line by line. Inlines are only
-needed for what is shown (Preview, Source colors), headings (outline,
+needed for what is shown (Visual, Source colors), headings (outline,
 anchors) and a few lint rules. So:
 
 1. Blocks parsed eagerly, inlines on demand per block, cached and
@@ -123,7 +123,7 @@ anchors) and a few lint rules. So:
    kept for inlines and as the reference. Only with the CommonMark spec
    examples and a fuzz test comparing with pulldown-cmark.
 
-## Stage 5: Preview layout cache
+## Stage 5: layout cache of the view
 
 Cache each block's laid-out text by its content hash (`xxhash-rust`,
 already in the tree), so scrolling back and small edits skip re-layout.

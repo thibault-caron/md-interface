@@ -11,15 +11,14 @@ A speech model takes 100s of MB. In a child process that memory goes back
 when it ends, a crash leaves the editor alive, our binary stays small, and
 the user's installed programs are reused.
 
-- New crate `crates/speech` (`mdi_speech`, no GPUI): finds engines, runs
-  them, plays and records sound. Cargo feature `speech` of `app`.
+- Crate `crates/speech` (`mdi_speech`, no GPUI): finds engines, runs them,
+  plays and records sound. Cargo feature `speech` of `app`.
 - `main_area` depends on no engine: `app` passes it text to insert, and
   takes from it the text to read (as `panel_search` gets the open texts).
 - Sound: `cpal` (Apache-2.0) for speakers and microphone, on Linux and
-  Windows. A new dependency; on Linux it needs ALSA's headers to build.
-- Settings: `"speech": { "tts": "auto", "language": "fr" }`, later `stt`;
-  `tts`/`stt` also take a command, for any other engine
-  (text on stdin -> WAV on stdout, and the reverse).
+  Windows; on Linux it needs ALSA's headers to build.
+- Settings, in `"speech"`: `tts` is `"auto"` or a command (text on stdin ->
+  WAV on stdout), `stt` a command (the reverse); `language`, `corrections`.
 
 ### Changing engine later
 
@@ -28,9 +27,10 @@ small boundary: start, send sound (or text), receive text (or sound), stop.
 
 - **By the user:** `tts`/`stt` take any command; a wrapper script adapts one
   that works differently. A new model for the same engine: only its file.
-- **By us:** one more engine in `mdi_speech`, and what `"auto"` picks.
+- **By us** (reading aloud): one more engine in `mdi_speech`, and what
+  `"auto"` picks.
 - **Word by word** (dictation): text received is marked final or may still
-  change. Whisper only sends final text; an engine that corrects itself
+  change. Whisper and Parakeet only send final text; an engine that corrects itself
   needs the other, and it is the one thing that would change the design.
 - **Only a library:** in a small helper program of ours, never linked into
   `mdi` (memory, crashes, size).
@@ -129,9 +129,19 @@ The plan for the app (done, but for 3's sentences):
 
 `Ctrl+Alt+D` turns the microphone on or off (a red button in the status bar
 while it is on). At each silence the phrase goes to the command of the
-settings, and its text to the cursor, as one undo step. Another file shown,
+settings, and its text to the cursor, as one undo step; in Visual as what is
+typed there (`visual_paste`: an empty line gets a paragraph of its own). Another file shown,
 or this one locked or closed, turns it off; what was said is still written
 in its file.
+
+To set up (Arch; the packaged `parakeet-cli` crashes for now, see
+[Engines](#engines-for-dictation)):
+
+1. `sudo pacman -S whisper-cpp ggml-vulkan` (the second for the graphics card).
+2. A model, one file, in `~/.local/share/speech-models`: Parakeet from
+   <https://huggingface.co/ggml-org/parakeet-GGUF>, Whisper from
+   <https://huggingface.co/ggerganov/whisper.cpp>.
+3. In `~/.config/md-interface/settings.json`:
 
 ```json
 "speech": {
@@ -159,7 +169,8 @@ microphone: `a_real_one` (`MDI_STT`, `MDI_WAV`) and `the_microphone`, with
 
 Not yet: the terminal (line breaks as spaces, never Enter), only Markdown
 files, no choice of microphone, two windows can both listen, reading aloud
-is heard if it goes on; not tried on Windows.
+is heard if it goes on; a phrase that arrives once another file is shown can
+join the paragraph below; not tried on Windows.
 
 ### Engines for dictation
 

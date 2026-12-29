@@ -305,7 +305,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   size; the zoom lasts for the session and is not saved.
   `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
   `"template_folder"`: a full path or one from `~/` (see [Templates](#templates)).
-  `"speech"`: see [Reading aloud](#reading-aloud).
+  `"speech"`: see [Reading aloud](#reading-aloud) and
+  [Dictation](#dictation).
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
   underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
   { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`

@@ -132,8 +132,9 @@
    3. If missed: suggest keys and values used in the folder's files.
 10. **Speech** (optional, asked 2026-12-27): read aloud, then dictation,
    with local engines run as separate programs (Calibre's voice works,
-   tested): [speech.md](speech.md). *Read aloud: done. Dictation: done for files, not the terminal.* After Visual mode; dictating to an agent
-   needs the terminal.
+   tested): [speech.md](speech.md). *Read aloud: done. Dictation: done for
+   files.* Left: the terminal, to dictate to an agent (Claude Code has its
+   own, `/voice`).
 
 **Background file load and save**, and asking before overwriting a file
 changed on disk: *done* ([editor.md](editor.md)).
