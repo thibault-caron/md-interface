@@ -179,6 +179,26 @@ impl TerminalPanel {
         cx.notify();
     }
 
+    /// The terminal to dictate in: the one with the keyboard.
+    pub fn takes_dictation(&self, window: &Window, cx: &App) -> Option<EntityId> {
+        let focused = self.active().read(cx).focus.is_focused(window);
+        let id = self.active().entity_id();
+        (focused && self.shows(id, cx)).then_some(id)
+    }
+
+    /// Whether terminal `id` is that of the tab shown, its shell running.
+    pub fn shows(&self, id: EntityId, cx: &App) -> bool {
+        self.active().entity_id() == id && !self.active().read(cx).has_ended()
+    }
+
+    /// Writes what was dictated in terminal `id`; nothing if it was closed.
+    pub fn put_phrase(&self, id: EntityId, text: &str, cx: &mut App) {
+        let mut tabs = self.tabs.iter().map(|t| &t.terminal);
+        if let Some(terminal) = tabs.find(|t| t.entity_id() == id) {
+            terminal.update(cx, |terminal, cx| terminal.put_phrase(text, cx));
+        }
+    }
+
     /// The text on screen, for the UI tests.
     #[doc(hidden)]
     pub fn text(&self, cx: &App) -> String {

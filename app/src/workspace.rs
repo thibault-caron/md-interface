@@ -26,7 +26,7 @@ pub struct Workspace {
     pub(crate) dictation: Entity<crate::dictation::Dictation>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
-    #[cfg(all(test, feature = "terminal"))]
+    #[cfg(all(feature = "terminal", any(test, feature = "speech")))]
     pub(crate) terminal: Entity<panel_terminal::TerminalPanel>,
     #[cfg(all(test, feature = "git"))]
     pub(crate) git: Entity<panel_git::GitPanel>,
@@ -204,6 +204,20 @@ impl Workspace {
             }));
         }
 
+        // The microphone goes off with the file or the terminal it writes in.
+        #[cfg(feature = "speech")]
+        {
+            fn check<E>(this: &mut Workspace, _: Entity<E>, cx: &mut Context<Workspace>) {
+                this.dictation.update(cx, |d, cx| d.check(cx));
+            }
+            subscriptions.push(cx.observe(&main, check));
+            #[cfg(feature = "terminal")]
+            {
+                subscriptions.push(cx.observe(&terminal, check));
+                subscriptions.extend([&right, &bottom].map(|dock| cx.observe(dock, check)));
+            }
+        }
+
         // The second key of `Alt+T` can take its time, unlike GPUI's one
         // second. The status bar shows the first meanwhile. (No key is
         // bound both alone and as the start of others: that would wait.)
@@ -249,7 +263,7 @@ impl Workspace {
         Self {
             focus,
             #[cfg(feature = "speech")]
-            dictation: cx.new(|cx| crate::dictation::Dictation::new(main.clone(), cx)),
+            dictation: cx.new(|_| crate::dictation::Dictation::default()),
             #[cfg(feature = "speech")]
             speech: cx.new(|cx| crate::speech::Speech::new(main.clone(), cx)),
             main,
@@ -258,7 +272,7 @@ impl Workspace {
             bottom,
             #[cfg(feature = "search")]
             search,
-            #[cfg(all(test, feature = "terminal"))]
+            #[cfg(all(feature = "terminal", any(test, feature = "speech")))]
             terminal,
             #[cfg(all(test, feature = "git"))]
             git,
@@ -267,6 +281,38 @@ impl Workspace {
             keeper,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Where to dictate: the terminal if it has the keyboard, else the file.
+    #[cfg(feature = "speech")]
+    pub(crate) fn dictation_target(
+        &self,
+        _window: &Window,
+        cx: &App,
+    ) -> Option<crate::dictation::Target> {
+        #[cfg(feature = "terminal")]
+        if let Some(id) = self.terminal.read(cx).takes_dictation(_window, cx) {
+            let (shown, put) = (self.terminal.clone(), self.terminal.clone());
+            let docks = [self.right.clone(), self.bottom.clone()];
+            return Some(crate::dictation::Target {
+                shown: Box::new(move |cx| {
+                    let panel = panel_terminal::PANEL_ID;
+                    let visible = |dock: &Entity<Dock>| dock.read(cx).is_panel_visible(panel, cx);
+                    shown.read(cx).shows(id, cx) && docks.iter().any(visible)
+                }),
+                put: Box::new(move |text, _, cx| {
+                    put.update(cx, |terminal, cx| terminal.put_phrase(id, text, cx))
+                }),
+            });
+        }
+        let file = self.main.read(cx).takes_dictation()?;
+        let (shown, put) = (self.main.clone(), self.main.clone());
+        Some(crate::dictation::Target {
+            shown: Box::new(move |cx| shown.read(cx).takes_dictation() == Some(file)),
+            put: Box::new(move |text, window, cx| {
+                put.update(cx, |main, cx| main.insert_dictated(file, text, window, cx))
+            }),
+        })
     }
 
     #[allow(dead_code)] // Unused when no panel emits it.
@@ -521,8 +567,10 @@ impl Render for Workspace {
 
         #[cfg(feature = "speech")]
         let root = root
-            .on_action(on(&self.dictation, |d, _: &Dictate, window, cx| {
-                d.toggle(window, cx)
+            .on_action(cx.listener(|this, _: &Dictate, window, cx| {
+                let target = this.dictation_target(window, cx);
+                this.dictation
+                    .update(cx, |d, cx| d.toggle(target, window, cx));
             }))
             .on_action(on(&self.speech, |s, _: &ReadAloud, window, cx| {
                 s.read_or_pause(window, cx)

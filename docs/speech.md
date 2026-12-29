@@ -130,9 +130,11 @@ The plan for the app (done, but for 3's sentences):
 `Ctrl+Alt+D` turns the microphone on or off (a red button in the status bar
 while it is on). At each silence the phrase goes to the command of the
 settings, and its text to the cursor, as one undo step; in Visual as what is
-typed there (`visual_paste`: an empty line gets a paragraph of its own). Another file shown,
-or this one locked or closed, turns it off; what was said is still written
-in its file.
+typed there (`visual_paste`: an empty line gets a paragraph of its own).
+Started with the keyboard in a terminal, it writes there: on one line, no
+control character, so nothing runs before `Enter`. Another file or terminal
+shown, or this one locked, closed or hidden, turns it off; what was said is
+still written in its place.
 
 To set up (Arch; the packaged `parakeet-cli` crashes for now, see
 [Engines](#engines-for-dictation)):
@@ -161,14 +163,15 @@ graphics card, 0 is the Intel one here).
   25 s), `listener.rs` one thread that hears, one that has phrases written,
   `process.rs` the running program, shared with reading aloud.
 - `main_area/src/dictated.rs`: where the text goes, the spaces around it.
-- `app/src/dictation.rs`: the key, the button, the messages.
+- `panel_terminal`: `TerminalPanel::put_phrase`.
+- `app/src/dictation.rs`: the button, the messages; `workspace.rs` gives it
+  the place to write in (`dictation_target`).
 
 The sound is never written to disk. Checks with a real engine or the
 microphone: `a_real_one` (`MDI_STT`, `MDI_WAV`) and `the_microphone`, with
 `cargo test -p mdi_speech -- --ignored --nocapture`.
 
-Not yet: the terminal (line breaks as spaces, never Enter), only Markdown
-files, no choice of microphone, two windows can both listen, reading aloud
+Not yet: of the files, only Markdown ones, no choice of microphone, two windows can both listen, reading aloud
 is heard if it goes on; a phrase that arrives once another file is shown can
 join the paragraph below; not tried on Windows.
 

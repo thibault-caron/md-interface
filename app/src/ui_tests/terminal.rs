@@ -489,3 +489,48 @@ fn a_selection_and_the_mouse_elsewhere(cx: &mut TestAppContext) {
     vcx.simulate_mouse_up(editor, left, none);
     assert_eq!(copied(cx).as_deref(), Some("ne two\nthr"));
 }
+
+/// Dictated: it waits for the user's `Enter`, whatever is in it. The
+/// microphone goes off with its tab, or with the panel.
+#[cfg(feature = "speech")]
+#[gpui_kit::test]
+fn dictates_without_running(cx: &mut TestAppContext) {
+    use crate::dictation::State;
+    use mdi_speech::Dictated;
+    use_sh(cx);
+    let file = TempFile::new("abc\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-`");
+    type_line(window, cx, "PS1='$ '; echo $((40 + 2))");
+    wait(window, cx, "42");
+    let dictation = workspace(window, cx).read_with(cx, |ws, _| ws.dictation.clone());
+    let state = |cx: &mut TestAppContext| dictation.read_with(cx, |d, _| d.state());
+    let told = |event: Dictated, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| {
+            dictation.update(cx, |d, cx| d.told(event, window, cx))
+        })
+        .unwrap();
+        draw(window, cx);
+    };
+    super::speech::pretend(window, cx);
+    told(Dictated::Text("echo $((50 +\n\r\u{3}".into()), cx);
+    told(Dictated::Text("5))".into()), cx);
+    wait(window, cx, "echo $((50 +    5))");
+    std::thread::sleep(Duration::from_millis(200));
+    draw(window, cx);
+    assert!(!screen(window, cx).contains("55"), "not run");
+    keys(window, cx, "enter");
+    wait(window, cx, "55");
+    assert_eq!(state(cx), Some(State::Listening));
+
+    keys(window, cx, "ctrl-shift-t");
+    let tabs = workspace(window, cx).read_with(cx, |ws, cx| ws.terminal.read(cx).tabs());
+    assert_eq!(tabs, (1, 2));
+    assert_eq!(state(cx), Some(State::Writing), "another tab");
+    told(Dictated::Done, cx);
+    super::speech::pretend(window, cx);
+    keys(window, cx, "ctrl-`");
+    assert!(!shown(window, cx));
+    assert_eq!(state(cx), Some(State::Writing), "hidden");
+    assert_eq!(active_text(window, cx).as_deref(), Some("abc\n"));
+}

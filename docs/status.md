@@ -35,8 +35,8 @@ Visual mode edits the text and shows the markup at the cursor
 Background load and save, and the check for files changed on disk, done
 ([editor.md](editor.md)). Sessions, several windows, a single instance and
 file watching done; a terminal and a git panel (stage, commit, diffs, history, push/pull, discard) too.
-Templates done, but for completing TOML front matter. Speech started:
-read aloud and dictation in files work (feature `speech`); left: the terminal
+Templates done, but for completing TOML front matter. Speech done:
+read aloud, dictation in files and the terminal (feature `speech`)
 ([speech.md](speech.md)). Outline fold all and current section,
 resizable docks, Visual colors, folder search and replace: done ([features.md](features.md)).
 

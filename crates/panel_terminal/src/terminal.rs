@@ -585,6 +585,13 @@ impl Terminal {
         self.paste_item(item, cx);
     }
 
+    /// A phrase dictated, as if pasted. On one line and with no control
+    /// character: it never runs anything.
+    pub fn put_phrase(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = text.replace(char::is_control, " ") + " ";
+        self.send(keys::pasted(&text, self.mode()), cx);
+    }
+
     fn paste_item(&mut self, item: Option<ClipboardItem>, cx: &mut Context<Self>) {
         if let Some(text) = item.and_then(|item| item.text()) {
             let text = keys::pasted(&text, self.mode());

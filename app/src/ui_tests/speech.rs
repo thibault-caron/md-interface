@@ -244,6 +244,18 @@ fn closing_the_tab_ends_it(cx: &mut TestAppContext) {
     assert!(!speech.read_with(cx, |s, _| s.is_reading()));
 }
 
+/// Dictates where `Ctrl+Alt+D` would, without the microphone.
+#[cfg(feature = "speech")]
+pub(super) fn pretend(window: WindowHandle<Root>, cx: &mut TestAppContext) {
+    let workspace = workspace(window, cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        let target = workspace.read(cx).dictation_target(window, cx).unwrap();
+        let dictation = workspace.read(cx).dictation.clone();
+        dictation.update(cx, |d, _| d.pretend(target));
+    })
+    .unwrap();
+}
+
 /// Each phrase at the cursor, corrected, undone at once; the end of what was
 /// said goes to its file though another is shown.
 #[cfg(feature = "speech")]
@@ -267,7 +279,7 @@ fn dictates_in_its_file(cx: &mut TestAppContext) {
             .unwrap();
             draw(window, cx);
         };
-        dictation.update(cx, |d, cx| d.pretend(cx));
+        pretend(window, cx);
         told(Dictated::Text("With cloud code.".into()), cx);
         told(Dictated::Text("Two.".into()), cx);
         let text = |cx: &mut TestAppContext| active_text(window, cx).unwrap();
