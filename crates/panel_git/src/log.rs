@@ -265,7 +265,7 @@ fn parse_patches(output: &[u8]) -> Option<HashMap<Vec<u8>, Patch>> {
 #[cfg(test)]
 mod tests {
     use super::{Entry, ago, details, log, refs};
-    use crate::git::{Kind, tests::Repo};
+    use crate::git::tests::Repo;
 
     #[test]
     fn the_commits() {
@@ -336,6 +336,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn what_a_commit_changed() {
+        use crate::git::Kind;
         use std::os::unix::fs::{PermissionsExt as _, symlink};
         let repo = Repo::new("details");
         // Settings that would change what is printed.

@@ -565,11 +565,9 @@ impl Terminal {
             return;
         }
         // Any click in the window is told here.
-        if event.button != MouseButton::Left || !std::mem::take(&mut self.selecting) {
-            return;
-        }
+        let _selected = event.button == MouseButton::Left && std::mem::take(&mut self.selecting);
         #[cfg(target_os = "linux")]
-        if let Some(text) = self.selected() {
+        if _selected && let Some(text) = self.selected() {
             _cx.write_to_primary(ClipboardItem::new_string(text));
         }
     }

@@ -205,8 +205,6 @@ fn explained(said: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use super::{Action, Running, act, explained, join};
     use crate::git::{Kind, tests::Repo};
 
@@ -468,6 +466,7 @@ mod tests {
     #[test]
     fn stopped() {
         use std::os::unix::fs::PermissionsExt as _;
+        use std::time::{Duration, Instant};
         let [_up, a, _] = three("remote-stop");
         commit(&a, "a.md", "one\n");
         let hook = a.0.join(".git/hooks/pre-push");

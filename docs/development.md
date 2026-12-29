@@ -61,10 +61,12 @@ feature combination. To keep it small:
 - Debug builds keep only file:line debug info, and dependencies keep none (see
   `[profile.dev]` in `Cargo.toml`). With full debug info, each copy was
   ~600 MB and `target/` reached 26 GB after a few test runs.
-- `.cargo/config.toml` sets `resolver.feature-unification = "workspace"`:
-  building a subset (`-p <crate>`, one test) uses the same dependency
-  features as the full build, so it reuses those builds instead of making
-  new copies.
+- `.cargo/config.toml` asks for `resolver.feature-unification = "workspace"`
+  (a subset, `-p <crate>` or `-F`, would reuse the full build's
+  dependencies), but **stable Rust ignores it**: only nightly has it, with
+  `-Zfeature-unification`. Until it is stable, each subset can make new
+  copies of the dependencies whose features differ (four of
+  `gpui-component`, ~75 MB each, on 2026-12-29).
 - What still adds copies: `cargo check`/clippy/rust-analyzer keep a
   metadata-only build of every dependency (~440 MB, unavoidable);
   `--no-default-features` and `-F` combinations; and the release build,
@@ -72,9 +74,10 @@ feature combination. To keep it small:
   Two builds of ~60 crates are normal: gpui-kit pulls two versions of ~34
   (zbus, jiff, read-fonts...), and others are built once for build scripts
   and proc macros, once for the app.
-- Cargo never deletes stale builds: run `cargo clean` after a Rust or
-  dependency update, after trying feature combinations, or `cargo clean
-  --release` once done with a release build.
+- Cargo never deletes stale builds: 13 GB in a day of trying feature
+  combinations (2026-12-29). Run `cargo clean` past ~10 GB, or after a Rust
+  or dependency update; `cargo clean --release` once done with a release
+  build. The installed `mdi` is a copy and stays.
 - Each crate has a `Cargo.toml` and a `src/` folder; nothing is built inside
   them. `target/` at the root is the only build folder.
 

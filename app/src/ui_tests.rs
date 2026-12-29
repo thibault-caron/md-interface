@@ -50,7 +50,9 @@ impl TempFile {
 
     fn named(name: &str, text: &str) -> Self {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        // As the app does with what it opens: on Windows the temporary folder
+        // can have a short name (`RUNNER~1`).
+        let dir = shared::path::canonical(&std::env::temp_dir()).join(format!(
             "mdi-ui-test-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)

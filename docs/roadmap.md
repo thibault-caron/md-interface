@@ -143,8 +143,10 @@ changed on disk: *done* ([editor.md](editor.md)).
 
 ## Left, for later
 
-Nothing here is promised; the order to start with is in
-[status.md](status.md#next-step). More detail in the steps above.
+Wanted fairly soon (the user, 2026-12-29): **Everyday use**, **Status bar**,
+**Writing** (but the lint) and the **outline**. The rest: if missed. The order
+to start with is in [status.md](status.md#next-step). More detail in the
+steps above.
 
 **Everyday use**
 - Tabs: a `×` button on each (a `•` dot while modified, `×` on hover),

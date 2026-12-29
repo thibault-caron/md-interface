@@ -26,7 +26,7 @@ pub struct Workspace {
     pub(crate) dictation: Entity<crate::dictation::Dictation>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
-    #[cfg(all(feature = "terminal", any(test, feature = "speech")))]
+    #[cfg(all(feature = "terminal", any(all(test, unix), feature = "speech")))]
     pub(crate) terminal: Entity<panel_terminal::TerminalPanel>,
     #[cfg(all(test, feature = "git"))]
     pub(crate) git: Entity<panel_git::GitPanel>,
@@ -272,7 +272,7 @@ impl Workspace {
             bottom,
             #[cfg(feature = "search")]
             search,
-            #[cfg(all(feature = "terminal", any(test, feature = "speech")))]
+            #[cfg(all(feature = "terminal", any(all(test, unix), feature = "speech")))]
             terminal,
             #[cfg(all(test, feature = "git"))]
             git,

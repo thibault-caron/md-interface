@@ -15,12 +15,13 @@ _Last updated: 2026-12-29_
 ## Next step
 
 The roadmap's ten steps are done. Use the app for a while (release build,
-[development.md](development.md#a-release-copy-for-daily-use)), then choose in
-[what is left](roadmap.md#left-for-later). Suggested first:
+[development.md](development.md#a-release-copy-for-daily-use)), then
+[what is left](roadmap.md#left-for-later): everyday use, status bar, writing
+and outline are wanted fairly soon. Suggested first:
 
 1. Close tabs with the mouse (only `Ctrl+W` today).
 2. Word count, line and column in the status bar.
-3. Alerts (`> [!NOTE]`), if used in the notes.
+3. Alerts (`> [!NOTE]`).
 4. Right-click menus.
 
 Put off: rumdl's own rules, a language server for the lint. On hold: the
