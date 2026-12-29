@@ -151,7 +151,7 @@ mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
   - the `gpu_drivers` setting: `GpuDrivers`, its field, `KNOWN_KEYS`
     entry, parse arm and tests in `crates/core/src/settings.rs`, the
     re-export in `crates/core/src/lib.rs`, the README example;
-  - in `crates/shared/src/process.rs`, `set_by_app`, `app_set_vars` and
+  - in `crates/shared/src/process.rs`, `set_by_app`, `vars_of_app` and
     `SET_BY_APP`; `command()` becomes a plain `Command::new` (keep it, or
     replace its callers);
   - the docs: the "Only the screen's GPU driver" item in

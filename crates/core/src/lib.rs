@@ -20,13 +20,12 @@ pub use document::{
 };
 pub use edit::{Edit, Transaction, TransactionExt};
 pub use events::{
-    EditOpenFiles, Heading, OpenFile, OpenMatch, OutlineChanged, RevealOffset, SectionChanged,
-    Writing,
+    EditOpenFiles, Heading, OpenMatch, OutlineChanged, RevealOffset, SectionChanged, Writing,
 };
 pub use file_format::FileFormat;
 pub use session::{DockState, Session, TabState};
 pub use settings::{GpuDrivers, LintSettings, PreviewColors, Settings, ThemeSetting};
-pub use ui_state::UiState;
+pub use ui_state::{Choice, UiState};
 pub use watch::{Change, FolderWatcher};
 
 /// Set by the app, not by the UI tests: without it no file is watched and no

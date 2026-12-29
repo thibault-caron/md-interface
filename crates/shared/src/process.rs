@@ -16,11 +16,6 @@ pub fn set_by_app(vars: Vec<&'static str>) {
     let _ = SET_BY_APP.set(vars);
 }
 
-/// Whether the app set any variable for itself.
-pub fn app_set_vars() -> bool {
-    SET_BY_APP.get().is_some_and(|vars| !vars.is_empty())
-}
-
 /// The variables the app set for itself, for programs not started with
 /// [`command`].
 pub fn vars_of_app() -> &'static [&'static str] {

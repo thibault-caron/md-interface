@@ -1597,6 +1597,26 @@ fn folder_replace_skips_a_file_changed_since(cx: &mut TestAppContext) {
     assert_eq!(text, "needle, changed\n");
 }
 
+/// Hidden from its second field, the search gives the keyboard back too.
+#[cfg(feature = "search")]
+#[gpui_kit::test]
+fn hidden_from_the_replace_field(cx: &mut TestAppContext) {
+    let file = TempFile::new("a\n");
+    let window = open(cx, &file);
+    let keys = [
+        Key("ctrl-2"),
+        Key("ctrl-home"),
+        Key("ctrl-shift-h"),
+        Type("zz"),
+        Key("tab"),
+        Type("yy"),
+        Key("ctrl-b"),
+        Type("^"),
+    ];
+    steps(window, cx, &keys);
+    assert_eq!(active_text(window, cx).unwrap(), "^a\n");
+}
+
 /// Leaving while files are written: once they all are.
 #[cfg(feature = "search")]
 #[gpui_kit::test(iterations = 20)]

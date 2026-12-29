@@ -248,14 +248,6 @@ impl SearchPanel {
         }
     }
 
-    /// Whether one of its fields has the keyboard.
-    pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        let fields = [&self.input, &self.replace.with];
-        fields
-            .iter()
-            .any(|field| field.read(cx).focus_handle(cx).is_focused(window))
-    }
-
     fn in_replace_field(&self, window: &Window, cx: &App) -> bool {
         let field = self.replace.with.read(cx);
         field.focus_handle(cx).is_focused(window)
@@ -382,16 +374,8 @@ impl SearchPanel {
                     }
                 };
                 Some(
-                    div()
-                        .id(ix)
-                        .flex()
-                        .w_full()
-                        .h(px(22.))
-                        .items_center()
+                    shared::ui::list_row(ix, cx)
                         .px_2()
-                        .text_sm()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover))
                         .when(ix == self.selected, |d| d.bg(hover))
                         .child(content)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -436,6 +420,12 @@ impl Panel for SearchPanel {
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         Some(self.input.read(cx).focus_handle(cx))
+    }
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        let fields = [&self.input, &self.replace.with];
+        fields
+            .iter()
+            .any(|field| field.read(cx).focus_handle(cx).is_focused(window))
     }
 }
 

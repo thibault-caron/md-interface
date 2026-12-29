@@ -23,12 +23,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     input::{InputEvent, Textarea, TextareaState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_core::{Panel, UiState, actions::ToggleGitPanel};
+use mdi_core::{Choice, Panel, UiState, actions::ToggleGitPanel};
 
 use git::{Change, Error, Kind, Status};
 use tree::Node;
@@ -178,7 +177,7 @@ impl GitPanel {
             root,
             status: (!in_repository).then_some(Err(Error::NotARepository)),
             rows: Vec::new(),
-            as_list: UiState::git_as_a_list(cx),
+            as_list: UiState::is_on(Choice::GitAsAList, cx),
             closed: HashSet::new(),
             diff: WeakEntity::new_invalid(),
             message,
@@ -245,7 +244,7 @@ impl GitPanel {
 
     fn set_as_list(&mut self, as_list: bool, cx: &mut Context<Self>) {
         self.as_list = as_list;
-        let save = UiState::save_git_as_a_list(as_list, cx);
+        let save = UiState::save_choice(Choice::GitAsAList, as_list, cx);
         cx.background_spawn(async move { save() }).detach();
         self.list_rows(cx);
     }
@@ -398,21 +397,11 @@ impl GitPanel {
     ) -> impl IntoElement + use<> {
         let list = if staged { "staged" } else { "changed" };
         let name = format!("{list}-{}", ticked.name());
-        div()
-            .id(SharedString::from(name.clone()))
-            .debug_selector(|| name)
-            .flex_shrink_0()
-            // Not a click on the row.
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                Checkbox::new("box")
-                    .small()
-                    .tab_stop(false)
-                    .checked(staged)
-                    .on_change(cx.listener(move |this, _: &bool, window, cx| {
-                        this.move_over(staged, &ticked, window, cx)
-                    })),
-            )
+        let id = SharedString::from(name.clone());
+        let change = cx.listener(move |this, _: &bool, window, cx| {
+            this.move_over(staged, &ticked, window, cx)
+        });
+        shared::ui::row_box(id, name, staged, change)
     }
 
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
@@ -422,15 +411,11 @@ impl GitPanel {
         });
         range
             .filter_map(|ix| {
-                let row = div()
-                    .id(ix)
-                    .flex()
-                    .w_full()
-                    .h(px(22.))
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .text_sm();
+                let row = match self.rows.get(ix)? {
+                    Row::Title { .. } => shared::ui::list_title(ix),
+                    Row::Node { .. } => shared::ui::list_row(ix, cx),
+                };
+                let row = row.gap_2().px_2();
                 let theme = cx.theme();
                 let (hover, muted) = (theme.accent, theme.muted_foreground);
                 let indent = |depth: usize| px(8. + depth as f32 * 12.);
@@ -457,8 +442,6 @@ impl GitPanel {
                     } => {
                         let (staged, path) = (*staged, path.clone());
                         row.pl(indent(*depth))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(hover))
                             .child(self.tick(staged, Ticked::Folder(path.clone()), cx))
                             .child(div().w(px(12.)).text_color(muted).child(if *open {
                                 "▾"
@@ -492,8 +475,6 @@ impl GitPanel {
                         let selector = format!("open-{path}");
                         row.pl(indent(depth))
                             .debug_selector(|| selector)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(hover))
                             .when(selected, |d| d.bg(hover))
                             .child(self.tick(staged, Ticked::File(path.clone()), cx))
                             .child(div().w(px(12.)).text_color(color).child(letter))

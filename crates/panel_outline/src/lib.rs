@@ -145,17 +145,10 @@ impl OutlinePanel {
                     (false, _) => "",
                 };
                 Some(
-                    div()
-                        .id(("outline-heading", ix))
-                        .flex()
-                        .w_full()
+                    shared::ui::list_row(("outline-heading", ix), cx)
                         .h(px(24.))
-                        .items_center()
                         .pl(px(4. + depth as f32 * INDENT))
                         .pr_2()
-                        .text_sm()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover))
                         .when(current == Some(row), |d| d.bg(hover))
                         .child(
                             div()

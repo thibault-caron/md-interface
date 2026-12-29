@@ -11,3 +11,4 @@ futures.workspace = true
 gpui-kit.workspace = true
 mdi_core.workspace = true
 mdi_search.workspace = true
+shared.workspace = true

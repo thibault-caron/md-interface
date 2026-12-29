@@ -133,35 +133,30 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", palette::Confirm, Some(PALETTE)),
         KeyBinding::new("ctrl-enter", palette::ConfirmInWindow, Some(PALETTE)),
         KeyBinding::new("escape", palette::Dismiss, Some(PALETTE)),
+    ]);
+    #[cfg(feature = "search")]
+    cx.bind_keys([
         // Folder search: beats its field's own keys, as above.
-        #[cfg(feature = "search")]
         KeyBinding::new("up", panel_search::SelectPrev, Some(SEARCH)),
-        #[cfg(feature = "search")]
         KeyBinding::new("down", panel_search::SelectNext, Some(SEARCH)),
-        #[cfg(feature = "search")]
         KeyBinding::new("enter", panel_search::Confirm, Some(SEARCH)),
-        #[cfg(feature = "search")]
         KeyBinding::new("escape", panel_search::Dismiss, Some(SEARCH)),
-        #[cfg(feature = "search")]
         KeyBinding::new("tab", panel_search::NextField, Some(SEARCH)),
+    ]);
+    #[cfg(feature = "git")]
+    cx.bind_keys([
         // Git panel: the same.
-        #[cfg(feature = "git")]
         KeyBinding::new("ctrl-enter", panel_git::Commit, Some(GIT)),
-        #[cfg(feature = "git")]
         KeyBinding::new("escape", panel_git::Dismiss, Some(GIT)),
         // Without a repository, there is no field.
-        #[cfg(feature = "git")]
         KeyBinding::new("escape", panel_git::Dismiss, Some(panel_git::KEY_CONTEXT)),
-        #[cfg(feature = "git")]
         KeyBinding::new("escape", panel_git::Close, Some(DIFF)),
-        #[cfg(feature = "git")]
         KeyBinding::new("up", panel_git::ScrollUp, Some(DIFF)),
-        #[cfg(feature = "git")]
         KeyBinding::new("down", panel_git::ScrollDown, Some(DIFF)),
-        #[cfg(feature = "git")]
         KeyBinding::new("pageup", panel_git::PageUp, Some(DIFF)),
-        #[cfg(feature = "git")]
         KeyBinding::new("pagedown", panel_git::PageDown, Some(DIFF)),
+    ]);
+    cx.bind_keys([
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),
@@ -245,32 +240,28 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("0", preview::ZoomFit, Some(VIEWER)),
         KeyBinding::new("ctrl-0", preview::ZoomFit, Some(VIEWER)),
         KeyBinding::new("1", preview::ZoomActualSize, Some(VIEWER)),
+    ]);
+    #[cfg(feature = "terminal")]
+    cx.bind_keys([
         // Tabs, as in other terminals; `Ctrl+Tab` stays for the files.
-        #[cfg(feature = "terminal")]
         KeyBinding::new("ctrl-shift-t", panel_terminal::NewTerminal, Some(TERMINAL)),
-        #[cfg(feature = "terminal")]
         KeyBinding::new(
             "ctrl-shift-w",
             panel_terminal::CloseTerminal,
             Some(TERMINAL),
         ),
-        #[cfg(feature = "terminal")]
         KeyBinding::new(
             "ctrl-pagedown",
             panel_terminal::NextTerminal,
             Some(TERMINAL),
         ),
-        #[cfg(feature = "terminal")]
         KeyBinding::new(
             "ctrl-pageup",
             panel_terminal::PreviousTerminal,
             Some(TERMINAL),
         ),
-        #[cfg(feature = "terminal")]
         KeyBinding::new("ctrl-shift-c", panel_terminal::Copy, Some(TERMINAL)),
-        #[cfg(feature = "terminal")]
         KeyBinding::new("ctrl-shift-v", panel_terminal::Paste, Some(TERMINAL)),
-        #[cfg(feature = "terminal")]
         KeyBinding::new("shift-insert", panel_terminal::Paste, Some(TERMINAL)),
     ]);
     #[cfg(feature = "terminal")]

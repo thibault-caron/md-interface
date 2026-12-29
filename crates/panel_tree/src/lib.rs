@@ -12,7 +12,7 @@ use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use mdi_core::{FolderWatcher, OpenFile, Panel};
+use mdi_core::{FolderWatcher, OpenMatch, Panel};
 
 pub const PANEL_ID: &str = "file_tree";
 
@@ -38,7 +38,7 @@ pub struct FileTreePanel {
     watcher: Option<(FolderWatcher, Task<()>)>,
 }
 
-impl EventEmitter<OpenFile> for FileTreePanel {}
+impl EventEmitter<OpenMatch> for FileTreePanel {}
 
 impl FileTreePanel {
     pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
@@ -135,13 +135,15 @@ impl FileTreePanel {
             self.watch(cx);
             cx.notify();
         } else {
-            cx.emit(OpenFile(row.path.clone()));
+            cx.emit(OpenMatch {
+                path: row.path.clone(),
+                place: None,
+            });
         }
     }
 
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let theme = cx.theme();
-        let (hover, muted) = (theme.accent, theme.muted_foreground);
+        let muted = cx.theme().muted_foreground;
         range
             .filter_map(|ix| {
                 let row = self.rows.get(ix)?;
@@ -151,16 +153,8 @@ impl FileTreePanel {
                     (false, _) => "  ",
                 };
                 Some(
-                    div()
-                        .id(ix)
-                        .flex()
-                        .w_full()
-                        .h(px(22.))
-                        .items_center()
+                    shared::ui::list_row(ix, cx)
                         .pl(px(8. + row.depth as f32 * 12.))
-                        .text_sm()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover))
                         .child(div().text_color(muted).child(marker))
                         .child(row.name.clone())
                         .on_click(cx.listener(move |this, _, _, cx| this.click_row(ix, cx))),

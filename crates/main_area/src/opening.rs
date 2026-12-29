@@ -73,8 +73,8 @@ impl MainArea {
         self.open_at(path, None, window, cx);
     }
 
-    /// Opens a search result: selects it in Source, scrolls the Preview to
-    /// it.
+    /// Opens a file; at a place in it, if any: selects it in Source, scrolls
+    /// the Preview to it.
     pub fn open_match(&mut self, found: OpenMatch, window: &mut Window, cx: &mut Context<Self>) {
         let place = found.place.map(|(line, range)| Place::Match(line, range));
         self.open_at(found.path, place, window, cx);

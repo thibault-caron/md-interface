@@ -16,7 +16,7 @@ One commit each, in this order, each fix with its test:
 3. Keyboard lost: G5, G6. *(done)*
 4. The rest of the terminal and the git panel: T4-T7, G7-G13. *(done)*
 5. The rest of files: F4-F7. *(done)*
-6. Less code: L1-L7. Docs, D1-D6: *(done)*
+6. Less code: L1-L7. *(done)* Docs, D1-D6: *(done)*
 
 Decided (2026-12-29): F3 asks, as for any unsaved file. G8: programs named
 in the repository's own config are blocked; the user's global settings
@@ -102,15 +102,15 @@ in the repository's own config are blocked; the user's global settings
 
 ## Less code (~120 lines)
 
-- **L1** [ ] (~35) `OpenFile` is `OpenMatch` without a place; one handler is
+- **L1** [x] (~35) `OpenFile` is `OpenMatch` without a place; one handler is
   written four times in `workspace.rs`.
-- **L2** [ ] (~25) `UiState`: two functions redo `save`; two booleans, the
+- **L2** [x] (~25) `UiState`: two functions redo `save`; two booleans, the
   same pair twice.
-- **L3** [ ] (~20) The list row and its box, in four panels: to `shared::ui`.
-- **L4** [ ] `Panel::has_keyboard`, instead of the search's own observer.
-- **L5** [ ] (~15) `with_main` costs more than it saves.
-- **L6** [ ] (~10) `keymap.rs`: one `#[cfg]` by panel, not by key.
-- **L7** [ ] (~10) `app_set_vars`; the terminal tests' own `keys`.
+- **L3** [x] (~20) The list row and its box, in four panels: to `shared::ui`.
+- **L4** [x] `Panel::has_keyboard`, instead of the search's own observer.
+- **L5** [x] (~15) `with_main` costs more than it saves.
+- **L6** [x] (~10) `keymap.rs`: one `#[cfg]` by panel, not by key.
+- **L7** [x] (~10) `app_set_vars`; the terminal tests' own `keys`.
 
 `Workspace::new` is long but read from top to bottom: left as it is.
 

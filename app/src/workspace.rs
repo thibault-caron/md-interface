@@ -7,10 +7,7 @@ use gpui_kit::component::{ActiveTheme as _, kbd::Kbd};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use main_area::MainArea;
-#[allow(unused_imports)] // `OpenFile` is unused when no panel emits it.
-use mdi_core::{
-    Dock, DockPosition, OpenFile, Settings, ThemeSetting, UiState, ViewMode, actions::*,
-};
+use mdi_core::{Dock, DockPosition, OpenMatch, Settings, ThemeSetting, ViewMode, actions::*};
 
 use crate::palette::{Dismissed, Palette};
 use crate::windows;
@@ -78,7 +75,7 @@ impl Workspace {
         #[cfg(feature = "file-tree")]
         {
             let tree = cx.new(|cx| panel_tree::FileTreePanel::new(root.clone(), cx));
-            subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open_file));
+            subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open));
             left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
         }
         #[cfg(feature = "search")]
@@ -87,22 +84,13 @@ impl Workspace {
             let open = move |cx: &App| texts.read(cx).open_texts(cx);
             let search =
                 cx.new(|cx| panel_search::SearchPanel::new(root.clone(), open, window, cx));
-            subscriptions.push(cx.subscribe_in(
-                &search,
-                window,
-                |this, _, event: &mdi_core::OpenMatch, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.open_match(event.clone(), window, cx)
-                    })
-                },
-            ));
+            subscriptions.push(cx.subscribe_in(&search, window, Self::on_open));
             subscriptions.push(cx.subscribe_in(
                 &search,
                 window,
                 |this, _, event: &mdi_core::EditOpenFiles, window, cx| {
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.edit_open(event.clone(), window, cx)
-                    })
+                    this.main
+                        .update(cx, |m, cx| m.edit_open(event.clone(), window, cx))
                 },
             ));
             subscriptions.push(
@@ -110,15 +98,6 @@ impl Workspace {
                     this.main.update(cx, |main, _| main.wait_for(event.clone()))
                 }),
             );
-            // Hidden by any means, the field gives the keyboard back.
-            let panel = search.clone();
-            subscriptions.push(cx.observe_in(&left, window, move |this, left, window, cx| {
-                if panel.read(cx).has_keyboard(window, cx)
-                    && !left.read(cx).is_panel_visible(panel_search::PANEL_ID, cx)
-                {
-                    this.with_main(window, cx, |m, window, cx| m.focus_active(window, cx));
-                }
-            }));
             left.update(cx, |dock, cx| dock.add_panel(Box::new(search.clone()), cx));
             search
         };
@@ -159,22 +138,11 @@ impl Workspace {
                 window,
                 |this, _, panel_git::OpenDiff(diff): &panel_git::OpenDiff, window, cx| {
                     // Until the diff is closed.
-                    cx.subscribe_in(
-                        diff,
-                        window,
-                        |this, _, place: &mdi_core::OpenMatch, window, cx| {
-                            let place = place.clone();
-                            this.with_main(window, cx, |m, window, cx| {
-                                m.open_match(place, window, cx)
-                            })
-                        },
-                    )
-                    .detach();
+                    cx.subscribe_in(diff, window, Self::on_open).detach();
                     let (title, focus) = (diff.read(cx).title(), diff.focus_handle(cx));
                     let view = diff.clone().into();
-                    this.with_main(window, cx, |m, window, cx| {
-                        m.show_guest(title, view, focus, window, cx)
-                    });
+                    this.main
+                        .update(cx, |m, cx| m.show_guest(title, view, focus, window, cx));
                 },
             ));
             // It follows the changes only while shown.
@@ -190,15 +158,7 @@ impl Workspace {
         #[cfg(feature = "terminal")]
         {
             let terminal = terminal.clone();
-            subscriptions.push(cx.subscribe_in(
-                &terminal,
-                window,
-                |this, _, link: &mdi_core::OpenMatch, window, cx| {
-                    let link = link.clone();
-                    this.main
-                        .update(cx, |main, cx| main.open_match(link, window, cx))
-                },
-            ));
+            subscriptions.push(cx.subscribe_in(&terminal, window, Self::on_open));
             subscriptions.push(cx.subscribe(
                 &terminal,
                 |this, _, _: &panel_terminal::AllClosed, cx| {
@@ -211,7 +171,7 @@ impl Workspace {
                     }
                 },
             ));
-            let dock = match UiState::terminal_on_the_right(cx) {
+            let dock = match mdi_core::UiState::is_on(mdi_core::Choice::TerminalOnTheRight, cx) {
                 true => &right,
                 false => &bottom,
             };
@@ -295,16 +255,16 @@ impl Workspace {
         }
     }
 
-    #[allow(dead_code)] // Unused when no panel emits `OpenFile`.
-    fn on_open_file<E>(
+    #[allow(dead_code)] // Unused when no panel emits it.
+    fn on_open<E>(
         &mut self,
         _emitter: &Entity<E>,
-        event: &OpenFile,
+        event: &OpenMatch,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.main
-            .update(cx, |main, cx| main.open(event.0.clone(), window, cx));
+            .update(cx, |main, cx| main.open_match(event.clone(), window, cx));
     }
 
     #[allow(dead_code)] // Unused without the outline panel.
@@ -345,7 +305,8 @@ impl Workspace {
             dock.add_panel(panel, cx);
             dock.show_panel(ID, window, cx);
         });
-        let save = UiState::save_terminal_on_the_right(to_the_right, cx);
+        let save =
+            mdi_core::UiState::save_choice(mdi_core::Choice::TerminalOnTheRight, to_the_right, cx);
         cx.background_spawn(async move { save() }).detach();
     }
 
@@ -418,15 +379,6 @@ impl Workspace {
             .child(left)
             .child(right)
     }
-
-    fn with_main(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(&mut MainArea, &mut Window, &mut Context<MainArea>),
-    ) {
-        self.main.update(cx, |main, cx| f(main, window, cx));
-    }
 }
 
 impl Render for Workspace {
@@ -466,47 +418,42 @@ impl Render for Workspace {
                 }))
             })
             .on_action(cx.listener(|this, _: &NextProblem, window, cx| {
-                this.with_main(window, cx, |m, window, cx| {
-                    m.go_to_problem(true, window, cx)
-                })
+                this.main
+                    .update(cx, |m, cx| m.go_to_problem(true, window, cx))
             }))
             .on_action(cx.listener(|this, _: &PreviousProblem, window, cx| {
-                this.with_main(window, cx, |m, window, cx| {
-                    m.go_to_problem(false, window, cx)
-                })
+                this.main
+                    .update(cx, |m, cx| m.go_to_problem(false, window, cx))
             }))
             // Main area
             .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
-                this.with_main(window, cx, |m, window, cx| {
-                    m.set_mode(ViewMode::Preview, window, cx)
-                })
+                this.main
+                    .update(cx, |m, cx| m.set_mode(ViewMode::Preview, window, cx))
             }))
             .on_action(cx.listener(|this, _: &ShowSource, window, cx| {
-                this.with_main(window, cx, |m, window, cx| {
-                    m.set_mode(ViewMode::Source, window, cx)
-                })
+                this.main
+                    .update(cx, |m, cx| m.set_mode(ViewMode::Source, window, cx))
             }))
             .on_action(cx.listener(|this, _: &ShowLivePreview, window, cx| {
-                this.with_main(window, cx, |m, window, cx| {
-                    m.set_mode(ViewMode::LivePreview, window, cx)
-                })
+                this.main
+                    .update(cx, |m, cx| m.set_mode(ViewMode::LivePreview, window, cx))
             }))
             .on_action(cx.listener(|this, _: &CycleViewMode, window, cx| {
-                this.with_main(window, cx, |m, window, cx| m.cycle_mode(window, cx))
+                this.main.update(cx, |m, cx| m.cycle_mode(window, cx))
             }))
             .on_action(cx.listener(|this, _: &ToggleLiveLock, window, cx| {
-                this.with_main(window, cx, |m, window, cx| m.toggle_live_lock(window, cx))
+                this.main.update(cx, |m, cx| m.toggle_live_lock(window, cx))
             }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.with_main(window, cx, |m, window, cx| m.activate_offset(1, window, cx))
+                this.main
+                    .update(cx, |m, cx| m.activate_offset(1, window, cx))
             }))
             .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.with_main(window, cx, |m, window, cx| {
-                    m.activate_offset(-1, window, cx)
-                })
+                this.main
+                    .update(cx, |m, cx| m.activate_offset(-1, window, cx))
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                this.with_main(window, cx, |m, window, cx| m.close_active(window, cx))
+                this.main.update(cx, |m, cx| m.close_active(window, cx))
             }))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 this.main.update(cx, |m, cx| m.save_active(window, cx))

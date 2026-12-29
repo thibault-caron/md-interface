@@ -5,12 +5,8 @@ use gpui_kit::{SharedString, Task};
 
 use crate::Transaction;
 
-/// Emitted by any view that wants a file opened in the main area
-/// (file tree, git panel, ...). The `app` crate routes it.
-#[derive(Debug, Clone)]
-pub struct OpenFile(pub PathBuf);
-
-/// Emitted by the search panel to open a file at a match.
+/// Emitted by any view that wants a file opened in the main area (file tree,
+/// search, git panel...). The `app` crate routes it.
 #[derive(Debug, Clone)]
 pub struct OpenMatch {
     pub path: PathBuf,

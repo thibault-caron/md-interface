@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::ClipboardItem;
 
-use super::session::{draw, window};
+use super::session::{draw, keys, window};
 use super::*;
 
 fn screen(window: WindowHandle<Root>, cx: &mut TestAppContext) -> String {
@@ -20,11 +20,6 @@ fn wait(window: WindowHandle<Root>, cx: &mut TestAppContext, what: &str) {
         std::thread::sleep(Duration::from_millis(5));
         draw(window, cx);
     }
-}
-
-fn keys(window: WindowHandle<Root>, cx: &mut TestAppContext, keys: &str) {
-    cx.simulate_keystrokes(window.into(), keys);
-    draw(window, cx);
 }
 
 fn type_line(window: WindowHandle<Root>, cx: &mut TestAppContext, text: &str) {

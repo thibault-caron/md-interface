@@ -13,7 +13,6 @@ use futures::FutureExt as _;
 use gpui_kit::component::{
     Disableable as _, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     input::{Input, InputState},
 };
 use gpui_kit::*;
@@ -349,21 +348,12 @@ impl SearchPanel {
             }
             cx.notify();
         });
-        Some(
-            div()
-                .id(id)
-                .debug_selector(|| format!("include-{file}-{one:?}"))
-                .flex_shrink_0()
-                // Not a click on the row, which opens the file.
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(
-                    Checkbox::new("box")
-                        .small()
-                        .tab_stop(false)
-                        .checked(checked)
-                        .on_change(toggle),
-                ),
-        )
+        Some(shared::ui::row_box(
+            id,
+            format!("include-{file}-{one:?}"),
+            checked,
+            toggle,
+        ))
     }
 }
 

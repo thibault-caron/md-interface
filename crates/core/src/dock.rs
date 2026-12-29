@@ -71,6 +71,11 @@ pub trait Panel: Render {
     fn keyboard_focus(&self, _cx: &App) -> Option<FocusHandle> {
         None
     }
+    /// Whether it has the keyboard: with several fields, any of them.
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.keyboard_focus(cx)
+            .is_some_and(|focus| focus.is_focused(window))
+    }
     /// The width it has at the side, apart from that of the other panels:
     /// the name it is remembered as, and the default in px.
     fn side_width(&self) -> Option<(&'static str, f32)> {
@@ -98,6 +103,7 @@ pub trait PanelHandle: 'static {
     fn icon(&self, cx: &App) -> IconName;
     fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle>;
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool;
     fn header(&self, cx: &mut App) -> Option<AnyElement>;
     fn running(&self, cx: &App) -> Vec<String>;
     fn side_width(&self, cx: &App) -> Option<(&'static str, f32)>;
@@ -120,6 +126,9 @@ impl<T: Panel> PanelHandle for Entity<T> {
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         self.read(cx).keyboard_focus(cx)
+    }
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.read(cx).has_keyboard(window, cx)
     }
     fn header(&self, cx: &mut App) -> Option<AnyElement> {
         self.update(cx, |panel, cx| panel.header(cx))
@@ -339,10 +348,7 @@ impl Dock {
     pub fn hidden_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.panels.iter().enumerate().any(|(ix, panel)| {
             let shown = self.is_open() && ix == self.active;
-            !shown
-                && panel
-                    .keyboard_focus(cx)
-                    .is_some_and(|f| f.is_focused(window))
+            !shown && panel.has_keyboard(window, cx)
         })
     }
 

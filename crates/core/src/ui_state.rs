@@ -21,8 +21,6 @@ impl Global for UiState {}
 const RECENT_FOLDERS: &str = "recent_folders";
 const MAX_RECENT: usize = 20;
 const OPEN_FOLDERS: &str = "open_folders";
-const TERMINAL_ON_THE_RIGHT: &str = "terminal_on_the_right";
-const GIT_AS_A_LIST: &str = "git_as_a_list";
 
 impl UiState {
     /// `None` without a config folder.
@@ -70,18 +68,10 @@ impl UiState {
     /// What remembers the folders open: to call off the UI thread, or when
     /// quitting.
     pub fn save_open_folders(folders: Vec<PathBuf>, cx: &App) -> impl FnOnce() + Send + use<> {
-        let state = cx.try_global::<Self>();
-        let state = state.map(|s| (s.path.clone(), s.paths.clone()));
-        move || {
-            let Some((path, paths)) = state else { return };
+        Self::save(cx, move |values, paths| {
             let folders: Vec<_> = folders.iter().filter_map(|f| paths.store(f)).collect();
-            let saved = change(&path, |values| {
-                values.insert(OPEN_FOLDERS.into(), folders.into());
-            });
-            if let Err(err) = saved {
-                eprintln!("{}: {err}", path.display());
-            }
-        }
+            values.insert(OPEN_FOLDERS.into(), folders.into());
+        })
     }
 
     /// The folders opened, the last one first. Some may not exist any more.
@@ -98,16 +88,10 @@ impl UiState {
     /// What remembers `folder` as the last one opened, or forgets it: to
     /// call off the UI thread.
     pub fn save_recent(folder: &Path, opened: bool, cx: &App) -> impl FnOnce() + Send + use<> {
-        let state = cx.try_global::<Self>();
-        let state = state.map(|s| (s.path.clone(), s.paths.clone()));
         let folder = folder.to_path_buf();
-        move || {
-            if let Some((path, paths)) = state
-                && let Err(err) = set_recent(&path, &paths, &folder, opened)
-            {
-                eprintln!("{}: {err}", path.display());
-            }
-        }
+        Self::save(cx, move |values, paths| {
+            set_recent(values, paths, &folder, opened)
+        })
     }
 
     /// A size the user gave, in px, under this name.
@@ -121,51 +105,56 @@ impl UiState {
         sizes: Vec<(&'static str, Option<f32>)>,
         cx: &App,
     ) -> impl FnOnce() + Send + 'static {
-        Self::save(cx, move |values| {
+        Self::save(cx, move |values, _| {
             for (name, size) in sizes {
                 set_size(values, name, size);
             }
         })
     }
 
-    /// Where the user put the terminal: at the bottom until moved.
-    pub fn terminal_on_the_right(cx: &App) -> bool {
+    /// Whether the user turned this on: off until then.
+    pub fn is_on(choice: Choice, cx: &App) -> bool {
         let state = cx.try_global::<Self>();
-        state
-            .is_some_and(|state| read(&state.path).get(TERMINAL_ON_THE_RIGHT) == Some(&true.into()))
+        state.is_some_and(|state| read(&state.path).get(choice.name()) == Some(&true.into()))
     }
 
     /// What remembers it: to call off the UI thread.
-    pub fn save_terminal_on_the_right(right: bool, cx: &App) -> impl FnOnce() + Send + 'static {
-        Self::save(cx, move |values| {
-            values.insert(TERMINAL_ON_THE_RIGHT.into(), right.into());
+    pub fn save_choice(choice: Choice, on: bool, cx: &App) -> impl FnOnce() + Send + use<> {
+        Self::save(cx, move |values, _| {
+            values.insert(choice.name().into(), on.into());
         })
     }
 
-    /// The git panel's files as a flat list: a tree until changed.
-    pub fn git_as_a_list(cx: &App) -> bool {
-        let state = cx.try_global::<Self>();
-        state.is_some_and(|state| read(&state.path).get(GIT_AS_A_LIST) == Some(&true.into()))
-    }
-
-    /// What remembers it: to call off the UI thread.
-    pub fn save_git_as_a_list(list: bool, cx: &App) -> impl FnOnce() + Send + 'static {
-        Self::save(cx, move |values| {
-            values.insert(GIT_AS_A_LIST.into(), list.into());
-        })
-    }
-
-    fn save(
+    fn save<F: FnOnce(&mut Map<String, Value>, &StoredPaths) + Send + 'static>(
         cx: &App,
-        values: impl FnOnce(&mut Map<String, Value>) + Send + 'static,
-    ) -> impl FnOnce() + Send + 'static {
-        let path = cx.try_global::<Self>().map(|s| s.path.clone());
+        values: F,
+    ) -> impl FnOnce() + Send + use<F> {
+        let state = cx.try_global::<Self>();
+        let state = state.map(|s| (s.path.clone(), s.paths.clone()));
         move || {
-            if let Some(path) = path
-                && let Err(err) = change(&path, values)
+            if let Some((path, paths)) = state
+                && let Err(err) = change(&path, |all| values(all, &paths))
             {
                 eprintln!("{}: {err}", path.display());
             }
+        }
+    }
+}
+
+/// What the user can turn on in a panel.
+#[derive(Debug, Clone, Copy)]
+pub enum Choice {
+    /// Else it is at the bottom.
+    TerminalOnTheRight,
+    /// The git panel's files, else a tree.
+    GitAsAList,
+}
+
+impl Choice {
+    fn name(self) -> &'static str {
+        match self {
+            Self::TerminalOnTheRight => "terminal_on_the_right",
+            Self::GitAsAList => "git_as_a_list",
         }
     }
 }
@@ -193,21 +182,14 @@ fn folders(values: &Map<String, Value>, key: &str) -> Vec<String> {
     folders.filter_map(|f| Some(f.as_str()?.into())).collect()
 }
 
-fn set_recent(
-    path: &Path,
-    paths: &StoredPaths,
-    folder: &Path,
-    opened: bool,
-) -> std::io::Result<()> {
-    change(path, |values| {
-        let mut all = folders(values, RECENT_FOLDERS);
-        all.retain(|f| paths.read(f) != folder);
-        if opened && let Some(folder) = paths.store(folder) {
-            all.insert(0, folder);
-            all.truncate(MAX_RECENT);
-        }
-        values.insert(RECENT_FOLDERS.into(), all.into());
-    })
+fn set_recent(values: &mut Map<String, Value>, paths: &StoredPaths, folder: &Path, opened: bool) {
+    let mut all = folders(values, RECENT_FOLDERS);
+    all.retain(|f| paths.read(f) != folder);
+    if opened && let Some(folder) = paths.store(folder) {
+        all.insert(0, folder);
+        all.truncate(MAX_RECENT);
+    }
+    values.insert(RECENT_FOLDERS.into(), all.into());
 }
 
 /// The values to write again with some changed. An error if they can't be
@@ -277,14 +259,19 @@ mod tests {
         change(&path, |values| set_size(values, "left", Some(300.))).unwrap();
         let [a, b] = ["a", "b"].map(|name| dir.join(name));
         std::fs::create_dir(&a).unwrap();
+        let set_recent = |folder: &Path, opened| {
+            change(&path, |values| {
+                set_recent(values, &state.paths, folder, opened)
+            })
+        };
         for folder in [&a, &b, &a] {
-            set_recent(&path, &state.paths, folder, true).unwrap();
+            set_recent(folder, true).unwrap();
         }
         assert_eq!(state.folders(RECENT_FOLDERS), [a.clone(), b.clone()]);
-        set_recent(&path, &state.paths, &a, false).unwrap();
+        set_recent(&a, false).unwrap();
         assert_eq!(state.folders(RECENT_FOLDERS), [b]);
         for n in 0..30 {
-            set_recent(&path, &state.paths, &dir.join(n.to_string()), true).unwrap();
+            set_recent(&dir.join(n.to_string()), true).unwrap();
         }
         assert_eq!(state.folders(RECENT_FOLDERS).len(), MAX_RECENT);
         assert_eq!(size(&path, "left"), Some(300.), "kept");

@@ -74,7 +74,7 @@ pub fn keep_display_driver_only() {
 /// only if there was nothing to retry or the restart failed.
 pub fn retry_with_all_drivers(error: &anyhow::Error) {
     use std::os::unix::process::CommandExt as _;
-    if !shared::process::app_set_vars() {
+    if shared::process::vars_of_app().is_empty() {
         return;
     }
     let Ok(exe) = std::env::current_exe() else {
