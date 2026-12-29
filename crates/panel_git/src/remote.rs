@@ -1,24 +1,12 @@
-//! Push, pull and fetch, with the user's own `git` settings. They can take
-//! long, or for ever: they can be stopped. As in `git.rs`: no GPUI,
-//! everything blocks.
+//! Push, pull and fetch, with the user's own `git` settings. As in `git.rs`:
+//! no GPUI, everything blocks.
 
-use std::{
-    io,
-    process::{Child, Command, Stdio},
-    sync::{
-        Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+use std::process::Command;
+
+use crate::{
+    git::{Kind, Status, git, read, reading, run},
+    running::Running,
 };
-
-use crate::git::{Kind, Status, git, read, read_aside, reading, run};
-
-/// Between two looks at whether git has ended.
-const LOOK: Duration = Duration::from_millis(25);
-/// For the last of what it printed: a program it left in the background (a
-/// connection kept open) would keep the output open.
-const END: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -37,110 +25,6 @@ impl Action {
     }
 }
 
-/// The program going on, to stop it.
-#[derive(Default)]
-pub struct Running {
-    /// Until it has ended: its number may be another program's after.
-    child: Mutex<Option<Child>>,
-    stopped: AtomicBool,
-}
-
-impl Running {
-    /// Asks git to end, with all it started. It removes its lock files.
-    pub fn stop(&self) {
-        self.stopped.store(true, Ordering::Relaxed);
-        if let Some(child) = &mut *self.child() {
-            #[cfg(unix)]
-            // SAFETY: only sends a signal, to the session `alone` began,
-            // whose first program has not been waited for.
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGTERM);
-            }
-            #[cfg(not(unix))]
-            end_all(child);
-        }
-    }
-
-    fn child(&self) -> MutexGuard<'_, Option<Child>> {
-        self.child.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Relaxed)
-    }
-
-    /// Runs it: whether it went well, and all it printed.
-    fn run(&self, mut command: Command) -> io::Result<(bool, String)> {
-        alone(&mut command);
-        command.stdin(Stdio::null());
-        command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn()?;
-        let printed = [
-            child.stdout.take().map(read_aside),
-            child.stderr.take().map(read_aside),
-        ];
-        *self.child() = Some(child);
-        if self.is_stopped() {
-            self.stop(); // Asked just before.
-        }
-        let status = loop {
-            let mut going = self.child();
-            if let Some(child) = &mut *going
-                && let Some(status) = child.try_wait()?
-            {
-                *going = None;
-                break status;
-            }
-            drop(going);
-            std::thread::sleep(LOOK);
-        };
-        let printed = printed.into_iter().flatten().map(|printed| {
-            let text = printed.all(Some(END));
-            String::from_utf8_lossy(&text).trim().to_string()
-        });
-        let printed: Vec<_> = printed.filter(|text| !text.is_empty()).collect();
-        Ok((status.success(), printed.join("\n")))
-    }
-}
-
-/// Ends it with all it started: `git.exe` alone may only be what starts the
-/// real one.
-#[cfg(not(unix))]
-fn end_all(child: &mut Child) {
-    let mut command = shared::process::command("taskkill");
-    command.args(["/T", "/F", "/PID", &child.id().to_string()]);
-    command.stdin(Stdio::null());
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    // Not waited for: this is the UI thread.
-    if command.spawn().is_err() {
-        child.kill().ok();
-    }
-}
-
-/// Without the terminal the app may have been started from: `ssh` would ask
-/// for a password there, unseen, and wait. It can still open a window.
-fn alone(command: &mut Command) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        // SAFETY: `setsid` may be called between `fork` and `exec`.
-        unsafe {
-            command.pre_exec(|| match libc::setsid() {
-                -1 => Err(io::Error::last_os_error()),
-                _ => Ok(()),
-            });
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = command;
-}
-
 /// `git` for these: to know its words, without changing the language of the
 /// text files; and no editor, which nobody would see.
 fn remote_git(shown: &Status) -> Command {
@@ -149,18 +33,6 @@ fn remote_git(shown: &Status) -> Command {
     command.env("GIT_EDITOR", ":");
     command.env("GIT_SEQUENCE_EDITOR", ":");
     command
-}
-
-fn run_with(running: &Running, command: Command) -> Result<String, String> {
-    let (well, said) = running.run(command).map_err(|err| match err.kind() {
-        io::ErrorKind::NotFound => "The git program was not found".to_string(),
-        _ => format!("Can't run git: {err}"),
-    })?;
-    match well {
-        true => Ok(said),
-        false if running.is_stopped() => Err("Stopped".into()),
-        false => Err(explained(said)),
-    }
 }
 
 /// Does it for the branch `shown`, if it is still the one. Returns what to
@@ -190,7 +62,7 @@ pub fn act(action: Action, shown: &Status, running: &Running) -> Result<String, 
             command.args(["--", remote, &refs]);
         }
     }
-    run_with(running, command)?;
+    running.output(command, b"").map_err(explained)?;
     Ok(match action {
         Action::Push => "Pushed".into(),
         // It may have ended just before.
@@ -218,7 +90,8 @@ pub fn join(shown: &Status) -> Result<String, String> {
         command.arg("--no-rebase");
     }
     command.args([".", &followed]);
-    let said = run_with(&Running::default(), command)?;
+    let said = Running::default().output(command, b"");
+    let said = said.map_err(explained)?;
     // With `autoStash`, git calls it a success when the user's own changes
     // could not be put back.
     let conflicts = |status: &Status| status.unstaged.iter().any(|c| c.kind == Kind::Conflict);
@@ -326,7 +199,6 @@ fn explained(said: String) -> String {
             "Git needs a password, or an answer, and can't ask for it here. \
              Do it once from the terminal, or set up a key or a password helper.\n\n{said}"
         ),
-        false if said.is_empty() => "Git failed, without saying why".into(),
         false => said,
     }
 }

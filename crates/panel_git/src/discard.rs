@@ -2,9 +2,9 @@
 //! system's trash first: it is the only copy. As in `git.rs`: no GPUI,
 //! everything blocks.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
-use crate::git::{Change, Error, Kind, Status, name_arg, read, restore};
+use crate::git::{Change, Kind, Status, name_arg, read_again, reading, restore, run};
 
 /// Moves a file to the trash. Another in the tests.
 pub type ToTrash = fn(&Path) -> Result<(), String>;
@@ -25,15 +25,19 @@ pub fn can_discard(change: &Change) -> bool {
 /// Puts back what is staged, or else committed; new files go away. `changes`
 /// are of `shown`: nothing is done if they are others now.
 pub fn discard(shown: &Status, changes: &[Change], to_trash: ToTrash) -> Result<(), String> {
-    let (now, _) = read(&shown.top).map_err(|err| match err {
-        Error::NotARepository => "Not a git repository any more".to_string(),
-        Error::Failed(said) => said,
-    })?;
+    let now = read_again(shown)?;
     let there = |c: &&Change| now.unstaged.iter().any(|now| now.is_same(c));
     if now.head != shown.head || !changes.iter().all(|c| there(&c)) {
         return Err("Nothing discarded: the files changed. Check them, then try again.".into());
     }
     let top = &shown.top;
+    if is_locked(top) {
+        return Err(
+            "Nothing discarded: another git is at work here. Try again after it \
+                    (or remove .git/index.lock if none is)."
+                .into(),
+        );
+    }
     let mut put_back = Vec::new();
     let mut failed = None;
     // The new files first: one may be where a file deleted was.
@@ -63,8 +67,55 @@ pub fn discard(shown: &Status, changes: &[Change], to_trash: ToTrash) -> Result<
         }
     }
     // Also after a failure: these are in the trash.
-    restore(top, &put_back)?;
-    failed.map_or(Ok(()), Err)
+    let not_back = put_all_back(top, &put_back).err();
+    match (failed, not_back) {
+        (None, None) => Ok(()),
+        (Some(one), None) | (None, Some(one)) => Err(one),
+        (Some(one), Some(other)) => Err(format!("{other}\n\n{one}")),
+    }
+}
+
+/// Whether another git holds the lock that writing files needs.
+fn is_locked(top: &Path) -> bool {
+    let lock = reading(top, &["rev-parse", "--git-path", "index.lock"]);
+    run(lock, b"").is_ok_and(|path| {
+        let path = path.strip_suffix(b"\n").unwrap_or(&path);
+        top.join(name_arg(path)).exists()
+    })
+}
+
+/// Together, or else as many as can be: what was there is in the trash.
+fn put_all_back(top: &Path, changes: &[&Change]) -> Result<(), String> {
+    if restore(top, changes).is_ok() {
+        return Ok(());
+    }
+    // Another git may have begun meanwhile.
+    for _ in 0..10 {
+        if !is_locked(top) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let failed = changes.iter().filter_map(|change| {
+        let said = restore(top, &[*change]).err()?;
+        Some((*change, said))
+    });
+    let failed: Vec<_> = failed.collect();
+    let Some((_, said)) = failed.first() else {
+        return Ok(());
+    };
+    let names = failed.iter().take(5).map(|(change, _)| &*change.path);
+    let mut names = names.collect::<Vec<_>>().join(", ");
+    if failed.len() > 5 {
+        names += &format!(" and {} more", failed.len() - 5);
+    }
+    let trashed = match failed.iter().any(|(c, _)| c.kind == Kind::Modified) {
+        true => " What was on disk is in the trash.",
+        false => "",
+    };
+    Err(format!(
+        "Git could not put back {names}.{trashed}\n\n{said}"
+    ))
 }
 
 /// What git would silently delete to write `path`: a file where one of its
@@ -184,6 +235,51 @@ mod tests {
         let said = discard(&shown, std::slice::from_ref(change), aside).unwrap_err();
         assert!(said.starts_with("Nothing discarded"));
         assert_eq!(text(&repo, "d/x.md").as_deref(), Some("new\n"));
+    }
+
+    /// The files are in the trash: that is said, and the others are put back.
+    #[test]
+    fn git_fails_to_put_back() {
+        let repo = committed("discard-fails");
+        let lock = repo.0.join(".git/index.lock");
+        repo.write("a.md", "new\n");
+        repo.write("d/x.md", "new\n");
+        std::fs::write(&lock, "").unwrap();
+        let said = all(&repo, &repo.status()).unwrap_err();
+        assert!(said.starts_with("Nothing discarded"), "{said}");
+        assert_eq!(text(&repo, "a.md").as_deref(), Some("new\n"));
+        std::fs::remove_file(&lock).unwrap();
+
+        // Another git that begins just after the look, and stays.
+        let shown = repo.status();
+        let and_lock = |path: &Path| {
+            let mut folder = path.parent().unwrap();
+            while !folder.join(".git").exists() {
+                folder = folder.parent().unwrap();
+            }
+            std::fs::write(folder.join(".git/index.lock"), "").unwrap();
+            aside(path)
+        };
+        let said = discard(&shown, &shown.unstaged, and_lock).unwrap_err();
+        assert!(said.starts_with("Git could not put back a.md, d/x.md."));
+        assert!(said.contains("is in the trash"), "{said}");
+        std::fs::remove_file(&lock).unwrap();
+        repo.git(&["restore", "a.md", "d/x.md"]);
+
+        // A filter that fails for one of them.
+        repo.git(&["config", "filter.bad.clean", "cat"]);
+        repo.git(&["config", "filter.bad.smudge", "false"]);
+        repo.git(&["config", "filter.bad.required", "true"]);
+        std::fs::write(repo.0.join(".git/info/attributes"), "a.md filter=bad\n").unwrap();
+        for name in ["a.md.trashed", "d/x.md.trashed"] {
+            std::fs::remove_file(repo.0.join(name)).unwrap();
+        }
+        repo.write("a.md", "newer\n");
+        repo.write("d/x.md", "newer\n");
+        let said = all(&repo, &repo.status()).unwrap_err();
+        assert!(said.starts_with("Git could not put back a.md."), "{said}");
+        assert_eq!(text(&repo, "a.md.trashed").as_deref(), Some("newer\n"));
+        assert_eq!(text(&repo, "d/x.md").as_deref(), Some("old\n"));
     }
 
     /// Git deletes what is in the way without a word.

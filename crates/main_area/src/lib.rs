@@ -150,7 +150,7 @@ pub struct MainArea {
     /// since: other windows may still ask.
     pub settled: bool,
     /// Files a panel writes, to wait for before leaving.
-    writing: Option<Writing>,
+    writing: Vec<Writing>,
     /// Shows "Saved" next to the mode switcher; dropping it cancels the timer.
     saved_flash: Option<Task<()>>,
     /// Tells of the open files changed by other programs (`disk.rs`).
@@ -190,7 +190,7 @@ impl MainArea {
             error: None,
             prompting: false,
             settled: false,
-            writing: None,
+            writing: Vec::new(),
             saved_flash: None,
             watcher: None,
             lint_configs: Default::default(),

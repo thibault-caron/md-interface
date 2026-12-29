@@ -151,7 +151,7 @@ impl SearchPanel {
         let Some(Found::ToReplace(found)) = &self.found else {
             return;
         };
-        if !self.can_replace() {
+        if !self.can_replace() || window.has_active_prompt() {
             return;
         }
         let left_out = &self.replace.left_out;

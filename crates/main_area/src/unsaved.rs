@@ -65,7 +65,8 @@ impl MainArea {
 
     /// Leaving waits for these files too.
     pub fn wait_for(&mut self, writing: Writing) {
-        self.writing = Some(writing);
+        self.writing.retain(|Writing(other)| other.peek().is_none());
+        self.writing.push(writing);
         self.settled = false;
     }
 
@@ -103,8 +104,10 @@ impl MainArea {
                 }
                 // Not to close one tab.
                 if only.is_none()
-                    && let Ok(Some(Writing(writing))) = this.read_with(cx, |t, _| t.writing.clone())
-                    && writing.peek().is_none()
+                    && let Ok(Some(Writing(writing))) = this.read_with(cx, |t, _| {
+                        let mut all = t.writing.iter();
+                        all.find(|Writing(one)| one.peek().is_none()).cloned()
+                    })
                 {
                     writing.await;
                     // A save may have begun meanwhile.
@@ -208,7 +211,8 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<Option<usize>>> {
-        if self.prompting {
+        // Nor over a panel's: it would go, and the keyboard with it.
+        if self.prompting || window.has_active_prompt() {
             return None;
         }
         self.prompting = true;

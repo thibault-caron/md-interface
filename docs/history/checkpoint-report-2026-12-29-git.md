@@ -14,7 +14,7 @@ One commit each, in this order, each fix with its test:
 
 1. What push and pull do that the user did not see: P1-P5, and M1. *(done; P5
    not run on Windows)*
-2. Discard and leaving: X1-X4.
+2. Discard and leaving: X1-X4, and L1. *(done)*
 3. The commit view: H1-H3.
 4. The small ones: M1-M5.
 5. Less code: L1-L2.
@@ -54,7 +54,8 @@ One commit each, in this order, each fix with its test:
 - **X2** (s) important: closing the window during a discard, a stage or a
   commit neither asks nor waits (`running()` only knows push and pull). A
   discard cut there leaves files only in the trash; a commit loses its
-  message. Fix: the panel emits `Writing`, as the search does.
+  message. Fix: the panel emits `Writing`, as the search does; a commit, whose hooks
+  can take long, is asked about and can be stopped.
 - **X3**: "Discard" answered while git is busy (the question does not block
   the panel under it): nothing is done, nothing is said. Fix: say it.
 - **X4** (s): closing the window while a panel's question is shown replaces

@@ -5252,6 +5252,7 @@ dependencies = [
 name = "panel_git"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui-kit",
  "libc",
  "mdi_core",

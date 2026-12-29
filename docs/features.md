@@ -489,13 +489,15 @@ field):
 - **Discard:** the arrow shown with the mouse on a file, a folder or "Not
   staged" puts the files back as they are staged, or else committed, and
   deletes the new ones. It asks first, and what was on disk goes to the
-  system's trash; with no trash there, the file is kept. Staged changes stay:
+  system's trash; with no trash there, the file is kept. If git can't put
+  a file back, the panel says which, and that it is in the trash. Staged changes stay:
   untick them first. Not for conflicts, renames, or a repository inside this
   one. A file or folder now in the place of a deleted one is never
   overwritten. Changes not saved in the editor stay there.
 - **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
   is staged, with your hooks, signing and settings; what git or a hook says
-  when it refuses is shown, and the message stays. `Escape` hides the panel.
+  when it refuses is shown, and the message stays. "Stop" ends one whose
+  hook takes too long. `Escape` hides the panel.
   A merge solved with your own text changes no file: it can be committed too.
 - Another program staged something, or changed the branch, since the list
   was read: nothing is committed, the panel says so and shows it.
@@ -518,7 +520,8 @@ field):
   "Fetch" looks for new commits without taking them, `↓` takes them, `↑`
   sends yours; "Publish" pushes a branch for the first time. What was done,
   or what git says when it refuses, is shown under them. "Stop" ends one
-  that takes too long; not a pull once it changes your files. Closing the window while pulling or pushing asks.
+  that takes too long; not a pull once it changes your files. Closing the window while pulling, pushing
+  or committing asks; it waits for files being written.
   - Pull merges when both sides have commits, unless your settings say
     otherwise (`pull.rebase`, `pull.ff`). Conflicts are listed: solve them
     in the files, stage, commit. During a rebase, go on from the terminal.

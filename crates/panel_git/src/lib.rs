@@ -14,6 +14,7 @@ mod history;
 mod log;
 mod patch;
 mod remote;
+mod running;
 mod tree;
 
 use std::{
@@ -24,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use futures::{FutureExt as _, future::Shared};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Theme,
@@ -32,12 +34,13 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_core::{Choice, Panel, UiState, actions::ToggleGitPanel};
+use mdi_core::{Choice, Panel, UiState, Writing, actions::ToggleGitPanel};
 
 use discard::{ToTrash, can_discard};
 use git::{Change, Error, Kind, Status};
 use history::History;
-use remote::{Action as Remote, Running};
+use remote::Action as Remote;
+use running::Running;
 use tree::Node;
 
 pub use commit_view::CommitView;
@@ -178,6 +181,8 @@ pub struct GitPanel {
     asking: bool,
     /// Pushing, pulling or fetching.
     doing: Option<Doing>,
+    /// Its hooks can take long. May go on with a push.
+    committing: Option<Doing>,
     /// What the last one did.
     done: Option<SharedString>,
     /// Why the last one failed.
@@ -188,8 +193,11 @@ pub struct GitPanel {
     _subscriptions: [Subscription; 3],
 }
 
+/// A program that can take long, shown with a button to stop it.
 struct Doing {
-    what: Remote,
+    label: &'static str,
+    /// To ask before the window ends it, if that matters.
+    program: Option<&'static str>,
     can_stop: bool,
     running: Arc<Running>,
 }
@@ -202,6 +210,9 @@ impl Drop for Doing {
 }
 
 impl EventEmitter<OpenDiff> for GitPanel {}
+
+/// Leaving waits.
+impl EventEmitter<Writing> for GitPanel {}
 
 impl EventEmitter<OpenCommit> for GitPanel {}
 
@@ -225,7 +236,7 @@ impl GitPanel {
             }
         });
         let quit = cx.on_app_quit(|this, _| {
-            this.doing = None;
+            (this.doing, this.committing) = (None, None);
             async {}
         });
         // Known at once: no field to show for a moment.
@@ -243,6 +254,7 @@ impl GitPanel {
             to_trash: discard::to_trash,
             asking: false,
             doing: None,
+            committing: None,
             done: None,
             failed: None,
             shown: false,
@@ -354,29 +366,47 @@ impl GitPanel {
         self.message.read(cx).value()
     }
 
+    /// Begins `work`, that changes files: leaving waits for its end.
+    fn write<T: Clone + Send + Sync + 'static>(
+        &mut self,
+        work: impl Future<Output = T> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Shared<Task<T>> {
+        let work = cx.background_spawn(work).shared();
+        let ended = work.clone().map(drop);
+        cx.emit(Writing(cx.background_spawn(ended).shared()));
+        work
+    }
+
     /// Runs `work` off the UI thread, one at a time, then `done` if it went
-    /// well.
+    /// well. Returns whether it began.
     fn run(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         work: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
         done: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) {
+    ) -> bool {
         let Some(top) = self.status().map(|status| status.top.clone()) else {
-            return;
+            return false;
         };
         if self.busy {
-            return;
+            return false;
         }
         self.busy = true;
         (self.failed, self.done) = (None, None);
         cx.notify();
-        let work = cx.background_spawn(async move { work(&top) });
+        let work = async move { work(&top) };
+        // A commit can be stopped: leaving asks instead of waiting.
+        let work = match self.committing {
+            Some(_) => cx.background_spawn(work).shared(),
+            None => self.write(work, cx),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update_in(cx, |this, window, cx| {
                 this.busy = false;
+                this.committing = None;
                 match result {
                     Ok(()) => done(this, window, cx),
                     Err(said) => this.failed = Some(said.into()),
@@ -387,6 +417,7 @@ impl GitPanel {
             .ok();
         })
         .detach();
+        true
     }
 
     /// Pushes, pulls or fetches. Files can be staged and committed meanwhile,
@@ -402,7 +433,12 @@ impl GitPanel {
         self.busy = what == Remote::Pull;
         (self.failed, self.done) = (None, None);
         self.doing = Some(Doing {
-            what,
+            label: what.going_on(),
+            program: match what {
+                Remote::Fetch => None, // Nothing is lost.
+                Remote::Pull => Some("git pull"),
+                Remote::Push => Some("git push"),
+            },
             can_stop: true,
             running: running.clone(),
         });
@@ -422,15 +458,12 @@ impl GitPanel {
                     }
                     doing.can_stop = false;
                     cx.notify();
-                    Some(())
+                    Some(this.write(async move { remote::join(&shown) }, cx))
                 });
                 result = match going_on {
                     Err(_) => return,
                     Ok(None) => Err("Stopped".into()),
-                    Ok(Some(())) => {
-                        let join = async move { remote::join(&shown) };
-                        cx.background_spawn(join).await
-                    }
+                    Ok(Some(join)) => join.await,
                 };
             }
             this.update(cx, |this, cx| {
@@ -450,10 +483,15 @@ impl GitPanel {
         .detach();
     }
 
-    /// Asks the push, pull or fetch to end; it then says so.
+    /// What is shown as going on.
+    fn stoppable(&self) -> Option<&Doing> {
+        self.doing.as_ref().or(self.committing.as_ref())
+    }
+
+    /// Asks the push, pull, fetch or commit to end; it then says so.
     #[doc(hidden)]
     pub fn stop(&self) {
-        if let Some(doing) = &self.doing {
+        if let Some(doing) = self.stoppable() {
             doing.running.stop();
         }
     }
@@ -490,7 +528,7 @@ impl GitPanel {
         let Some(shown) = self.status().cloned() else {
             return;
         };
-        if self.asking || self.busy || changes.is_empty() {
+        if self.asking || self.busy || changes.is_empty() || window.has_active_prompt() {
             return;
         }
         self.asking = true;
@@ -530,7 +568,7 @@ impl GitPanel {
                 if !yes {
                     return;
                 }
-                this.run(
+                let began = this.run(
                     window,
                     cx,
                     move |_| discard::discard(&shown, &changes, to_trash),
@@ -542,6 +580,11 @@ impl GitPanel {
                         this.done = Some(said.into());
                     },
                 );
+                if !began {
+                    let said = "Nothing discarded: git was busy. Try again.";
+                    this.failed = Some(said.into());
+                    cx.notify();
+                }
             })
             .ok();
         })
@@ -562,7 +605,8 @@ impl GitPanel {
         self.list(true).is_empty() && self.status().is_some_and(solved)
     }
 
-    fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    #[doc(hidden)]
+    pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_commit(cx) {
             return;
         }
@@ -571,10 +615,17 @@ impl GitPanel {
         };
         let message = self.message(cx);
         let sent = message.clone();
+        let running = Arc::new(Running::default());
+        self.committing = Some(Doing {
+            label: "Committing…",
+            program: Some("git commit"),
+            can_stop: true,
+            running: running.clone(),
+        });
         self.run(
             window,
             cx,
-            move |_| git::commit(&shown, &message),
+            move |_| git::commit(&shown, &message, &running),
             move |this, window, cx| {
                 // Hooks can take long: the next message may be begun.
                 if this.message(cx) == sent {
@@ -752,14 +803,14 @@ impl GitPanel {
             return row;
         };
         let name = |text: String| div().flex_1().min_w_0().pl_1().truncate().child(text);
-        if let Some(doing) = &self.doing {
+        if let Some(doing) = self.stoppable() {
             let stop = Button::new("git-stop")
                 .debug_selector(|| "git-stop".into())
                 .xsmall()
                 .label("Stop")
                 .on_click(cx.listener(|this, _, _, _| this.stop()));
             return row
-                .child(name(doing.what.going_on().into()))
+                .child(name(doing.label.into()))
                 .when(doing.can_stop, |row| row.child(stop));
         }
         let on_a_branch = !status.detached && !status.head.is_empty();
@@ -853,7 +904,7 @@ impl GitPanel {
     }
 
     fn commit_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let working = self.busy && self.doing.is_none();
+        let working = self.committing.is_some() || (self.busy && self.doing.is_none());
         let label = match (working, self.list(true).len()) {
             (true, _) => "Working…".to_string(),
             (_, 0) if self.only_a_merge() => "Commit the merge".to_string(),
@@ -897,15 +948,12 @@ impl Panel for GitPanel {
             .on_click(cx.listener(|this, _, _, cx| this.set_as_list(!this.as_list, cx)));
         Some(button.into_any_element())
     }
-    /// A fetch can end with the window: nothing is lost.
+    /// Not what leaving waits for.
     fn running(&self, _: &App) -> Vec<String> {
-        let what = self.doing.as_ref().map(|doing| doing.what);
-        let name = match what {
-            Some(Remote::Pull) => "git pull",
-            Some(Remote::Push) => "git push",
-            Some(Remote::Fetch) | None => return Vec::new(),
-        };
-        vec![name.into()]
+        let all = [&self.doing, &self.committing].into_iter().flatten();
+        let all = all.filter(|doing| doing.can_stop);
+        all.filter_map(|doing| Some(doing.program?.into()))
+            .collect()
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
         Some(match self.history.shown {

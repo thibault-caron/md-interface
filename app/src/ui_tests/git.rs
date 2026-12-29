@@ -504,6 +504,15 @@ fn discarding(cx: &mut TestAppContext) {
             }
         })
     });
+    // Told to the main area, so that leaving waits.
+    let writes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = writes.clone();
+    cx.update(|cx| {
+        let git = ws.read(cx).git.clone();
+        let count =
+            move |_, _: &mdi_core::Writing, _: &mut gpui_kit::App| count.set(count.get() + 1);
+        cx.subscribe(&git, count).detach();
+    });
     // The button shows with the mouse on its row.
     let ask = |cx: &mut TestAppContext, what: &'static str| {
         let mut visual = VisualTestContext::from_window(window.into(), cx);
@@ -530,6 +539,7 @@ fn discarding(cx: &mut TestAppContext) {
     assert_eq!(read(".git/a.md").as_deref(), Some("# Changed\n"));
     let said = ws.read_with(cx, |ws, cx| ws.git.read(cx).said());
     assert!(said.unwrap().contains("in the trash"));
+    assert_eq!(writes.get(), 1);
 
     let (question, _) = ask(cx, "discard-n/");
     assert_eq!(question, "Delete the new file “new.md”?");
@@ -537,4 +547,77 @@ fn discarding(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(read("n/new.md"), None);
     assert_eq!(files(window, cx), [Vec::<String>::new(), Vec::new()]);
+}
+
+/// The panel's question stays when the window is closed over it: it would go,
+/// and the keyboard with it.
+#[gpui_kit::test]
+fn one_question_at_a_time(cx: &mut TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    git(folder, &["add", "a.md"]);
+    git(folder, &["commit", "--quiet", "--message", "one"]);
+    std::fs::remove_file(&file.0).unwrap();
+    std::fs::write(folder.join("b.md"), "b\n").unwrap();
+    let other = TempFile(folder.join("b.md"));
+    let window = window(cx, &other, true);
+    keys(window, cx, "ctrl-2 x ctrl-shift-g");
+    // In the window, as on Wayland; not the platform's.
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let ask = asked.clone();
+    cx.update(|cx| {
+        cx.set_prompt_builder(move |level, message, detail, buttons, handle, window, cx| {
+            ask.borrow_mut().push(message.to_string());
+            gpui_kit::fallback_prompt_renderer(level, message, detail, buttons, handle, window, cx)
+        })
+    });
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let at = visual.debug_bounds("discard-a.md").unwrap().center();
+    visual.simulate_mouse_move(at, None, Modifiers::none());
+    draw(window, cx);
+    click(window, cx, "discard-a.md");
+    let question = "Discard the changes to “a.md”?";
+    assert_eq!(*asked.borrow(), [question]);
+    VisualTestContext::from_window(window.into(), cx).simulate_close();
+    draw(window, cx);
+    assert_eq!(*asked.borrow(), [question], "not another one");
+    assert_eq!(cx.windows().len(), 1);
+    assert!(!file.0.exists());
+    let open = cx.update_window(window.into(), |_, window, _| window.has_active_prompt());
+    assert!(open.unwrap());
+}
+
+/// A commit going on: leaving asks, and stopping it keeps the message.
+#[gpui_kit::test]
+fn stopping_a_commit(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    git(folder, &["add", "a.md"]);
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    cx.simulate_input(window.into(), "Message");
+    draw(window, cx);
+    let ws = workspace(window, cx);
+    // Before it begins: the tests have only one thread.
+    cx.update_window(window.into(), |_, window, cx| {
+        let git = ws.read(cx).git.clone();
+        git.update(cx, |git, cx| git.commit(window, cx));
+        assert_eq!(ws.read(cx).running(cx), ["git commit"]);
+        git.read(cx).stop();
+    })
+    .unwrap();
+    draw(window, cx);
+    let after = |cx: &mut TestAppContext| {
+        ws.read_with(cx, |ws, cx| {
+            let git = ws.git.read(cx);
+            let said = git.said().map(|said| said.to_string());
+            (said, git.message(cx).to_string(), ws.running(cx).len())
+        })
+    };
+    assert_eq!(after(cx), (Some("Stopped".into()), "Message".into(), 0));
+    assert_eq!(files(window, cx)[0], ["a.md"], "still staged");
+    keys(window, cx, "ctrl-enter");
+    assert_eq!(after(cx), (None, String::new(), 0));
+    assert_eq!(git(folder, &["log", "--format=%s"]), "Message");
 }

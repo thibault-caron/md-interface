@@ -19,7 +19,7 @@ use std::{
     time::Duration,
 };
 
-use crate::patch::Patch;
+use crate::{patch::Patch, running::Running};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -144,6 +144,23 @@ fn run_hooks(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
     run_for(command, input, Some(END))
 }
 
+/// Why git did not start.
+pub(crate) fn cant_run(err: &io::Error) -> String {
+    match err.kind() {
+        io::ErrorKind::NotFound => "The git program was not found".into(),
+        _ => format!("Can't run git: {err}"),
+    }
+}
+
+/// The status now, to compare with the one shown.
+pub(crate) fn read_again(shown: &Status) -> Result<Status, String> {
+    match read(&shown.top) {
+        Ok((now, _)) => Ok(now),
+        Err(Error::NotARepository) => Err("Not a git repository any more".into()),
+        Err(Error::Failed(said)) => Err(said),
+    }
+}
+
 fn run_for(mut command: Command, input: &[u8], end: Option<Duration>) -> Result<Vec<u8>, String> {
     let output = (|| -> io::Result<_> {
         let mut child = command
@@ -161,10 +178,7 @@ fn run_for(mut command: Command, input: &[u8], end: Option<Duration>) -> Result<
         let all = |printed: Option<Printed>| printed.map(|p| p.all(end)).unwrap_or_default();
         Ok((status, all(stdout), all(stderr)))
     })();
-    let (status, stdout, stderr) = output.map_err(|err| match err.kind() {
-        io::ErrorKind::NotFound => "The git program was not found".to_string(),
-        _ => format!("Can't run git: {err}"),
-    })?;
+    let (status, stdout, stderr) = output.map_err(|err| cant_run(&err))?;
     if status.success() {
         return Ok(stdout);
     }
@@ -671,11 +685,8 @@ fn with_names<'a>(
 
 /// Commits what is staged, if it is still what was `shown`: another program
 /// may have staged more.
-pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
-    let (now, _) = read(&shown.top).map_err(|err| match err {
-        Error::NotARepository => "Not a git repository any more".to_string(),
-        Error::Failed(said) => said,
-    })?;
+pub fn commit(shown: &Status, message: &str, running: &Running) -> Result<(), String> {
+    let now = read_again(shown)?;
     if now.branch != shown.branch {
         return Err(format!(
             "Not committed: the branch changed, it is now {}. Commit again if it is right.",
@@ -693,12 +704,18 @@ pub fn commit(shown: &Status, message: &str) -> Result<(), String> {
     }
     let mut command = git(&shown.top);
     command.args(["commit", "--quiet", "--file=-"].map(OsStr::new));
-    run_hooks(command, message.as_bytes()).map(drop)
+    match running.output(command, message.as_bytes()) {
+        // Stopped, but in a hook that runs after the commit.
+        Err(_) if running.is_stopped() && read_again(shown)?.head != shown.head => Ok(()),
+        done => done.map(drop),
+    }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::{Path, PathBuf};
+
+    use crate::running::Running;
 
     use super::{Error, Kind, Status, commit, diff, git, parse, run, stage, status};
 
@@ -750,7 +767,7 @@ pub(crate) mod tests {
 
         /// As the panel does, just after it read the status.
         pub fn commit(&self, message: &str) -> Result<(), String> {
-            commit(&self.status(), message)
+            commit(&self.status(), message, &Running::default())
         }
 
         pub fn stage_all(&self) {
@@ -959,7 +976,7 @@ pub(crate) mod tests {
         // Another file, then another text, then another branch.
         repo.write("b.md", "b\n");
         repo.git(&["add", "b.md"]);
-        let changed = |shown: &Status| commit(shown, "First").unwrap_err();
+        let changed = |shown: &Status| commit(shown, "First", &Running::default()).unwrap_err();
         assert!(changed(&shown).contains("staged files"));
         let shown = repo.status();
         repo.write("a.md", "secret\n");
@@ -971,7 +988,7 @@ pub(crate) mod tests {
         // A change not staged is no matter.
         let shown = repo.status();
         repo.write("a.md", "later\n");
-        commit(&shown, "First").unwrap();
+        commit(&shown, "First", &Running::default()).unwrap();
         assert_eq!(repo.git(&["show", "HEAD:a.md"]), "secret\n");
     }
 

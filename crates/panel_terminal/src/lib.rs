@@ -127,7 +127,7 @@ impl TerminalPanel {
         let Some(program) = tab.terminal.read(cx).running() else {
             return self.close(id, window, cx);
         };
-        if self.asking {
+        if self.asking || window.has_active_prompt() {
             return;
         }
         self.asking = true;

@@ -149,6 +149,11 @@ impl Workspace {
                     this.show_guest(commit, title, window, cx)
                 },
             ));
+            subscriptions.push(
+                cx.subscribe(&git, |this, _, event: &mdi_core::Writing, cx| {
+                    this.main.update(cx, |main, _| main.wait_for(event.clone()))
+                }),
+            );
             // It follows the changes only while shown.
             let panel = git.clone();
             subscriptions.push(cx.observe(&right, move |_, right, cx| {

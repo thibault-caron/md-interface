@@ -10,6 +10,7 @@ rust-version.workspace = true
 gpui-kit.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
+futures.workspace = true
 similar.workspace = true
 trash.workspace = true
 
