@@ -1140,7 +1140,7 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
 }
 
 /// Presses the left button at `from` and releases it at `to`.
-#[cfg(any(feature = "file-tree", feature = "git", feature = "terminal"))]
+#[cfg(any(feature = "file-tree", all(feature = "git", feature = "terminal")))]
 fn drag(
     from: gpui_kit::Point<gpui_kit::Pixels>,
     to: gpui_kit::Point<gpui_kit::Pixels>,
@@ -1158,7 +1158,7 @@ fn drag(
 }
 
 /// The middle of a dock's resize strip: 2 px and the border inside its edge.
-#[cfg(any(feature = "file-tree", feature = "git", feature = "terminal"))]
+#[cfg(any(feature = "file-tree", all(feature = "git", feature = "terminal")))]
 fn dock_edge(
     dock: &'static str,
     cx: &mut gpui_kit::VisualTestContext,

@@ -99,7 +99,7 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3`                          | Visual locked / Source / Visual unlocked |
 | `Ctrl+Shift+V`                                          | Visual / Source, lock kept  |
 | `Ctrl+Shift+L`                                          | Lock / unlock Visual        |
-| `Ctrl+Alt+D`                                            | Dictate, or stop (`-F speech`) |
+| `Ctrl+Alt+D`                                            | Dictate in the file or the terminal, or stop (`-F speech`) |
 | `Ctrl+Alt+R` / `Ctrl+Alt+Shift+R`                       | Read aloud or pause / stop (`-F speech`) |
 | `Ctrl+Alt+N` / `Ctrl+Alt+P`                             | Read the next / previous paragraph (`-F speech`) |
 | `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab         |

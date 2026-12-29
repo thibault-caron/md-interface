@@ -136,6 +136,8 @@ fn files_changed_meanwhile(cx: &mut TestAppContext) {
 
 /// Without quitting (a crash): a tab opened is saved soon after. Typing
 /// alone writes nothing.
+// It closes the left dock, which needs a panel.
+#[cfg(any(feature = "file-tree", feature = "search"))]
 #[gpui_kit::test]
 fn saved_soon_after_a_change(cx: &mut TestAppContext) {
     let file = TempFile::named("a.txt", "a\n");

@@ -873,6 +873,7 @@ fn visual_lock(cx: &mut TestAppContext) {
 
 /// A place that was a heading's when the outline was last made: only the
 /// outline means that heading.
+#[cfg(feature = "outline")]
 #[gpui_kit::test]
 fn a_match_is_not_taken_for_an_old_heading(cx: &mut TestAppContext) {
     let mut visual = VisualMode::new("a\n\n# B\n\nend\n", cx);

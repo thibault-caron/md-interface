@@ -84,7 +84,9 @@ cargo build --no-default-features -F git,terminal  # plus git and terminal
 
 Before committing a change to `app/src/workspace.rs` or `app/src/keymap.rs`,
 check at least the default build and `--no-default-features`, since the
-`#[cfg(feature = ...)]` code lives there.
+`#[cfg(feature = ...)]` code lives there. A UI test that needs a panel says
+so with the same `cfg`: `cargo test -q -p md-interface --no-default-features`
+(add `-F` and one panel) must pass too; CI only checks that it compiles.
 
 `cargo build -p <crate>` compiles one crate alone, e.g. `-p mdi_core`.
 
