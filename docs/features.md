@@ -20,7 +20,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   - `Ctrl+B`: left dock. `Ctrl+Alt+B`: right dock. `Ctrl+J`: bottom dock.
   - `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
     tree / search / outline / git / terminal.
-    Pressing the shortcut of the panel already shown hides its dock, like Zed (Search: only if it has the keyboard,
+    Pressing the shortcut of the panel already shown hides its dock, like Zed (Search and Git: only if it has the keyboard,
     else it gets it).
   - **Status bar** (bottom of the window): one small icon button per panel,
     Files and Search on the left; Terminal, then Outline / Git on the right. Click shows or
@@ -454,6 +454,30 @@ field):
   undone**: only the matches change (line endings stay, even mixed).
 - A file whose text changed since the search is not touched, nor is a
   read-only one: the panel says so.
+
+## Git panel
+
+`Ctrl+Shift+G`, in the right dock. Needs the `git` program.
+
+- The branch, with the commits to push (`↑`) and to pull (`↓`) as of the
+  last fetch.
+- Two lists, **Staged** and **Not staged**, for the whole repository even
+  when the folder open is only a part of it. Tick a file to stage it, untick
+  it to take it back out; the box of a list's title does the whole list.
+  A file staged then changed again is in both.
+- Letters: `M` modified, `A` added, `D` deleted, `R` renamed, `?` new,
+  `!` conflict. Staging a conflict tells git it is solved, so the title's
+  box leaves conflicts out.
+- A click on a file opens it.
+- **Commit:** type the message, then `Ctrl+Enter` or the button. Takes what
+  is staged, with your hooks, signing and settings; what git or a hook says
+  when it refuses is shown, and the message stays. `Escape` hides the panel.
+- Files are taken as they are on disk: save first.
+- Read again every 2 seconds while the panel is shown and the window used
+  (less often if git takes over 100 ms); nothing runs while it is hidden.
+- Not yet: seeing the changes (diff), discarding them, push and pull,
+  changing branch, choosing files with the keyboard. The message is lost
+  when the window closes.
 
 ## Limits
 

@@ -8,6 +8,8 @@
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
 mod disk;
+#[cfg(feature = "git")]
+mod git;
 mod live;
 mod session;
 #[cfg(all(unix, feature = "terminal"))]

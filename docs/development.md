@@ -148,5 +148,5 @@ GPUI's own documentation is thin. Useful sources, in order:
 - Git uses the **SHA-1** object format, locally and on GitHub. Both sides must
   use the same format, or pushing fails with "the receiving end does not
   support this repository's hash algorithm". SHA-1 is kept because many tools
-  (including `gix`, planned for the git panel) support SHA-256 only partially.
+  support SHA-256 only partially.
 - `Cargo.lock` is committed (this is an application); `target/` is ignored.

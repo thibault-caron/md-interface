@@ -25,6 +25,10 @@ const PALETTE: &str = palette::INPUT_CONTEXT;
 #[cfg(feature = "search")]
 const SEARCH: &str = panel_search::INPUT_CONTEXT;
 
+/// The git panel's message field.
+#[cfg(feature = "git")]
+const GIT: &str = panel_git::INPUT_CONTEXT;
+
 #[cfg(feature = "terminal")]
 const TERMINAL: &str = panel_terminal::KEY_CONTEXT;
 
@@ -137,6 +141,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", panel_search::Dismiss, Some(SEARCH)),
         #[cfg(feature = "search")]
         KeyBinding::new("tab", panel_search::NextField, Some(SEARCH)),
+        // Git panel: the same.
+        #[cfg(feature = "git")]
+        KeyBinding::new("ctrl-enter", panel_git::Commit, Some(GIT)),
+        #[cfg(feature = "git")]
+        KeyBinding::new("escape", panel_git::Dismiss, Some(GIT)),
         // Preview
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),

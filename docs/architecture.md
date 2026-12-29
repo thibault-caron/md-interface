@@ -64,7 +64,7 @@ goals.)
 | UI framework | `gpui`, through the `gpui-kit` facade crate | in use |
 | Tabs, buttons, theme, virtual lists | `gpui-component` (via `gpui-kit`) | in use |
 | Terminal | `alacritty_terminal` (Zed's terminal uses it too) | in use |
-| Git | `gix` for status/diff; `git` CLI for commit/push, so user hooks and config apply | planned |
+| Git | the `git` program for everything (`panel_git/src/git.rs`): a commit needs it for hooks and signing, and `gix` would add many crates | in use |
 | Text editor (Source mode) | `gpui-component`'s `EditorState` / `Editor` (rope via `ropey`, undo, selections, search, diagnostics, code actions) | in use |
 | Markdown parsing | `pulldown-cmark` (gives source ranges), re-parsed around edits by our own code | in use |
 | Highlighting for txt/yaml/json/... | tree-sitter grammars | planned |
@@ -241,6 +241,5 @@ task lists, strikethrough, footnotes) and `html` (`<details>`, `<kbd>`,
 `<a id>`..., comments hidden), both on by default.
 
 Today the panels are tiny, so leaving them out saves little: most of the build
-time and binary size is GPUI. That changes once the terminal (`alacritty_terminal`)
-and git (`gix`) panels are real. Further markdown extensions will be
+time and binary size is GPUI. The terminal (`alacritty_terminal`) is the exception. Further markdown extensions will be
 features of `mdi_markdown` too, like `gfm`.

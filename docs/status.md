@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-28_
+_Last updated: 2026-12-29_
 
 ## State of the build
 
@@ -34,9 +34,8 @@ Live mode edits the text and shows the markup at the cursor
 ([editor.md](editor.md)); its few limits: [features.md](features.md).
 Background load and save, and the check for files changed on disk, done
 ([editor.md](editor.md)). Sessions, several windows, a single instance and
-file watching done; a terminal too.
-Git panel, speech
-([speech.md](speech.md)) later
+file watching done; a terminal and a git panel (status, stage, commit) too.
+Git diffs, push and pull, speech ([speech.md](speech.md)) later
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors, folder search and replace: done ([features.md](features.md)).
 
@@ -48,10 +47,6 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB with 1.1, to measure again) ([performance.md](performance.md#known-slow-spots-on-big-files)).
-
-## Placeholders (not built yet)
-
-The git panel only shows the branch.
 
 ## Next review
 

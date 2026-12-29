@@ -25,6 +25,8 @@ pub struct Workspace {
     search: Entity<panel_search::SearchPanel>,
     #[cfg(all(test, feature = "terminal"))]
     pub(crate) terminal: Entity<panel_terminal::TerminalPanel>,
+    #[cfg(all(test, feature = "git"))]
+    pub(crate) git: Entity<panel_git::GitPanel>,
     palette: Option<(Entity<Palette>, Subscription)>,
     /// The system's window to choose a folder is open.
     pub(crate) picking: bool,
@@ -144,9 +146,17 @@ impl Workspace {
             right.update(cx, |dock, cx| dock.add_panel(Box::new(outline), cx));
         }
         #[cfg(feature = "git")]
+        let git = cx.new(|cx| panel_git::GitPanel::new(root.clone(), window, cx));
+        #[cfg(feature = "git")]
         {
-            let git = cx.new(|_| panel_git::GitPanel::new(root.clone()));
-            right.update(cx, |dock, cx| dock.add_panel(Box::new(git), cx));
+            subscriptions.push(cx.subscribe_in(&git, window, Self::on_open_file));
+            // It follows the changes only while shown.
+            let panel = git.clone();
+            subscriptions.push(cx.observe(&right, move |_, right, cx| {
+                let shown = right.read(cx).is_panel_visible(panel_git::PANEL_ID, cx);
+                panel.update(cx, |git, cx| git.set_shown(shown, cx));
+            }));
+            right.update(cx, |dock, cx| dock.add_panel(Box::new(git.clone()), cx));
         }
         #[cfg(feature = "terminal")]
         let terminal = cx.new(|cx| panel_terminal::TerminalPanel::new(root.clone(), window, cx));
@@ -249,6 +259,8 @@ impl Workspace {
             search,
             #[cfg(all(test, feature = "terminal"))]
             terminal,
+            #[cfg(all(test, feature = "git"))]
+            git,
             palette: None,
             picking: false,
             keeper,
