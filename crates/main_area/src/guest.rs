@@ -34,13 +34,16 @@ impl MainArea {
         cx.notify();
     }
 
-    /// Back to the active tab, which gets the keyboard if the guest had it.
+    /// Back to the active tab, which gets the keyboard if the guest or its tab
+    /// had it.
     /// False if there was none.
     pub(crate) fn leave_guest(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(guest) = self.guest.take() else {
+        // Its tab may have it, which goes too.
+        let had_keyboard = self.has_keyboard(window, cx);
+        if self.guest.take().is_none() {
             return false;
-        };
-        if guest.has_keyboard(window, cx) {
+        }
+        if had_keyboard {
             self.focus_active(window, cx);
         }
         cx.notify();

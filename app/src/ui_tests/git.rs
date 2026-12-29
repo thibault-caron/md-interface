@@ -188,3 +188,62 @@ fn only_what_is_shown(cx: &mut TestAppContext) {
     assert_eq!(message(cx), "");
     assert_eq!(git(folder, &["show", "HEAD:secret.md"]), "s2");
 }
+
+/// A click on the diff's own tab leaves the keyboard in the diff.
+#[gpui_kit::test]
+fn the_tab_of_a_diff(cx: &mut TestAppContext) {
+    let file = repository();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-2 ctrl-end ctrl-shift-g");
+    let ws = workspace(window, cx);
+    let guest = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.main.read(cx).guest_title());
+    let typed = |cx: &mut TestAppContext, text: &str| {
+        cx.simulate_input(window.into(), text);
+        active_text(window, cx).unwrap().ends_with(text)
+    };
+    for close in ["ctrl-w", "escape"] {
+        click(window, cx, "open-a.md");
+        click(window, cx, "guest-tab");
+        assert!(guest(cx).is_some());
+        keys(window, cx, close);
+        assert_eq!(guest(cx), None, "{close}");
+        assert!(typed(cx, close), "the keyboard is in the file");
+    }
+
+    // The button pressed on the tab, released elsewhere: not a click.
+    click(window, cx, "open-a.md");
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let at = visual.debug_bounds("guest-tab").unwrap().center();
+    let left = gpui_kit::MouseButton::Left;
+    visual.simulate_mouse_down(at, left, Modifiers::none());
+    let below = at + gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(200.));
+    visual.simulate_mouse_up(below, left, Modifiers::none());
+    draw(window, cx);
+    keys(window, cx, "ctrl-w");
+    assert_eq!(guest(cx), None);
+    assert!(typed(cx, "last"));
+}
+
+/// The repository goes away while a message is typed: the keys still work.
+#[gpui_kit::test]
+fn no_repository_any_more(cx: &mut TestAppContext) {
+    let file = repository();
+    let window = window(cx, &file, true);
+    let ws = workspace(window, cx);
+    let shown = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.right.read(cx).is_open());
+    keys(window, cx, "ctrl-2 ctrl-end");
+    for close in ["ctrl-shift-g", "escape"] {
+        let folder = file.0.parent().unwrap();
+        git(folder, &["init", "--quiet"]);
+        keys(window, cx, "ctrl-shift-g");
+        cx.simulate_input(window.into(), "Message");
+        std::fs::remove_dir_all(folder.join(".git")).unwrap();
+        cx.executor().advance_clock(Duration::from_secs(60));
+        draw(window, cx);
+        assert!(shown(cx));
+        keys(window, cx, close);
+        assert!(!shown(cx), "{close}");
+        cx.simulate_input(window.into(), close);
+        assert!(active_text(window, cx).unwrap().ends_with(close));
+    }
+}

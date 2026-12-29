@@ -13,7 +13,7 @@ One commit each, in this order, each fix with its test:
 
 1. Text lost and crashes: F1, F2, F3, T1, T3. *(done)*
 2. What git and pastes do that the user did not see: G1, G2, G3, G4, T2. *(done)*
-3. Keyboard lost: G5, G6.
+3. Keyboard lost: G5, G6. *(done)*
 4. The rest of the terminal and the git panel: T4-T7, G7-G13.
 5. The rest of files: F4-F7.
 6. Less code: L1-L7. Docs, D1-D6: *(done)*
@@ -80,10 +80,10 @@ in the repository's own config are blocked; the user's global settings
   the file stages the folder's files too. `update-index`, or refuse.
 - **G4** [x] (R) The box of the title or of a folder adds a repository
   inside this one as a bare link. Leave them out, as conflicts are.
-- **G5** [ ] (s) A click on the diff's own tab, then `Ctrl+W`: no key works
+- **G5** [x] (s) A click on the diff's own tab, then `Ctrl+W`: no key works
   until a click. `leave_guest` must ask `has_keyboard`; `activate` on that
   tab gives the diff the keyboard.
-- **G6** [ ] Same when the folder turns out to be in no repository while the
+- **G6** [x] Same when the folder turns out to be in no repository while the
   message has the keyboard: the field goes away.
 - **G7** [ ] (R) A hook that starts a program in the background: "Working…"
   until that one ends. Wait for git, not for its pipes to close.

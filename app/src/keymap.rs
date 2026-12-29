@@ -149,6 +149,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-enter", panel_git::Commit, Some(GIT)),
         #[cfg(feature = "git")]
         KeyBinding::new("escape", panel_git::Dismiss, Some(GIT)),
+        // Without a repository, there is no field.
+        #[cfg(feature = "git")]
+        KeyBinding::new("escape", panel_git::Dismiss, Some(panel_git::KEY_CONTEXT)),
         #[cfg(feature = "git")]
         KeyBinding::new("escape", panel_git::Close, Some(DIFF)),
         #[cfg(feature = "git")]

@@ -413,6 +413,9 @@ impl MainArea {
             self.leave_guest(window, cx);
             self.active = ix;
             self.active_changed(true, window, cx);
+        } else {
+            // The guest's own tab, which took the keyboard.
+            self.focus_guest(window, cx);
         }
     }
 
@@ -517,7 +520,11 @@ impl Render for MainArea {
                 Tab::new().label(format!("{}{dirty}", t.document.file_name()))
             }))
             .children(self.loading.iter().map(|l| Tab::new().label(l.file_name())))
-            .children(self.guest.iter().map(|g| Tab::new().label(g.title.clone())))
+            .children(self.guest.iter().map(|g| {
+                Tab::new()
+                    .debug_selector(|| "guest-tab".into())
+                    .label(g.title.clone())
+            }))
             .suffix(self.render_mode_switcher(cx))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));
 

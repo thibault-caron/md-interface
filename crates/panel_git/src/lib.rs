@@ -172,7 +172,7 @@ impl GitPanel {
                 this.follow(cx);
             }
         });
-        // Known at once: the panel's key gives the keyboard to the field.
+        // Known at once: no field to show for a moment.
         let in_repository = root.ancestors().any(|dir| dir.join(".git").exists());
         Self {
             root,
@@ -570,17 +570,26 @@ impl Panel for GitPanel {
         Some(button.into_any_element())
     }
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle> {
-        // The field is not there without a repository.
-        (self.status != Some(Err(Error::NotARepository)))
-            .then(|| self.message.read(cx).focus_handle(cx))
+        Some(self.message.read(cx).focus_handle(cx))
     }
 }
 
 impl Render for GitPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // It has the keyboard, so this hides it.
+        let hide = |_: &Dismiss, window: &mut Window, cx: &mut App| {
+            window.dispatch_action(Box::new(ToggleGitPanel), cx)
+        };
         let said = match &self.status {
             Some(Err(Error::NotARepository)) => {
-                return shared::ui::placeholder("Not a git repository", cx).into_any_element();
+                // In place of the field, which may have the keyboard: with
+                // nothing there to have it, no key would work.
+                let focus = self.message.read(cx).focus_handle(cx);
+                return shared::ui::placeholder("Not a git repository", cx)
+                    .key_context(KEY_CONTEXT)
+                    .track_focus(&focus)
+                    .on_action(hide)
+                    .into_any_element();
             }
             Some(Err(Error::Failed(said))) => Some(said.clone().into()),
             _ => self.failed.clone(),
@@ -592,10 +601,7 @@ impl Render for GitPanel {
             .id("git-panel")
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|this, _: &Commit, window, cx| this.commit(window, cx)))
-            // The field has the keyboard, so this hides the panel.
-            .on_action(|_: &Dismiss, window, cx| {
-                window.dispatch_action(Box::new(ToggleGitPanel), cx)
-            })
+            .on_action(hide)
             .size_full()
             .flex()
             .flex_col()
