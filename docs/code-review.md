@@ -35,6 +35,7 @@ Due at the **first** of these that comes up. The next one is written in
 | 2026-12-28 | ~35,800 | Background load and save, tables in Live: `history/checkpoint-report-2026-12-28.md`. |
 | 2026-12-29 | ~45,600 | Sessions, windows, terminal, git panel: `history/checkpoint-report-2026-12-29.md`. |
 | 2026-12-29 | ~49,200 | Git history, push/pull, discard: `history/checkpoint-report-2026-12-29-git.md`. |
+| 2026-12-29 | ~52,700 | Visual mode, templates, speech: `history/checkpoint-report-2026-12-29-speech.md`. |
 
 ## How to run one
 
