@@ -1,7 +1,7 @@
 # Speech: read aloud and dictation (plan)
 
 Not built. Investigated 2026-12-27; order in [roadmap.md](roadmap.md),
-step 9. Both optional, local only (no text or sound leaves the machine),
+step 10. Both optional, local only (no text or sound leaves the machine),
 and free when unused: no model in our memory, nothing at startup.
 
 ## Choice: engines are separate programs
@@ -29,6 +29,10 @@ Engines, the first one found:
 | Piper (GPL-3.0) | `piper` in `PATH` | not installed |
 | Calibre's own Piper | `calibre-debug` + a voice in `~/.cache/calibre/piper-voices/` | works, tested; one voice, **English** (`en_US-hfc_female-medium`, 61 MB) |
 | `espeak-ng` | `PATH` | installed, French and English; robotic, instant |
+
+The Obsidian plugin `read-aloud` works this way too (Piper through
+`calibre-debug`; seen 2026-12-29): same voices, nothing more to find. A path
+given in the settings comes before all of these.
 
 Calibre has no command for this, but `calibre-debug script.py` runs a
 script with its modules. Tested, 8 s of speech: 0.33 s to load, 0.32 s to

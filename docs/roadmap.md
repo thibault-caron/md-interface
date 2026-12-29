@@ -110,13 +110,27 @@
 7. **Git panel:** status, stage/unstage, commit, tree, diff of a file, history,
    fetch/pull/push, discard
    *(done, with the `git` program)*. Then: stage some lines, branches.
+   Set aside 2026-12-29, as the terminal is; branches: from the terminal.
 8. **Live mode:** one view with the Preview: markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)
    for read-only ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
    Built on the block model from step 3 ([portability.md](portability.md)).
    *(done, limits in [features.md](features.md))*
 
-9. **Speech** (optional, asked 2026-12-27): read aloud, then dictation,
+9. **Templates** (decided 2026-12-29): insert a `.md` file of a template
+   folder, one for the whole app, given in `settings.json`. Plain Markdown,
+   usable by Obsidian if the user has it, but mdi is not tied to it: it
+   reads no Obsidian settings, knows no vaults and copies nothing between
+   them. No wikilinks: Markdown links, in the front matter too.
+   1. A command lists the templates and inserts one. `{{title}}` (the
+      file's name), `{{date}}`, `{{time}}` filled in, as Obsidian does: so
+      `title: "{{title}}"` for pandoc and
+      `title-link: "[{{title}}](<./{{title}}.md>)"` need no typing twice.
+   2. In a file with front matter: only the keys missing are added, the
+      values there and their layout are kept; the rest goes at the cursor.
+      One undo step. YAML first, then TOML.
+   3. If missed: suggest keys and values used in the folder's files.
+10. **Speech** (optional, asked 2026-12-27): read aloud, then dictation,
    with local engines run as separate programs (Calibre's voice works,
    tested): [speech.md](speech.md). After Live mode; dictating to an agent
    needs the terminal.

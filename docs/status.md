@@ -35,7 +35,7 @@ Live mode edits the text and shows the markup at the cursor
 Background load and save, and the check for files changed on disk, done
 ([editor.md](editor.md)). Sessions, several windows, a single instance and
 file watching done; a terminal and a git panel (stage, commit, diffs, history, push/pull, discard) too.
-Speech ([speech.md](speech.md)) later
+Then templates, and speech ([speech.md](speech.md))
 ([roadmap.md](roadmap.md)). Outline fold all and current section,
 resizable docks, Preview colors, folder search and replace: done ([features.md](features.md)).
 
@@ -44,12 +44,14 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 
 ## Known problems
 
+- Git panel: "push" follows the user's git settings, which may force it or
+  send other branches; fixes planned (Next review, below).
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
   scrollbar is approximate until the background wrap ends (~100 s on
   9 MB with 1.1, to measure again) ([performance.md](performance.md#known-slow-spots-on-big-files)).
 
 ## Next review
 
-At ~48,600 lines of Rust ([code-review.md](code-review.md)).
+At ~52,200 lines of Rust ([code-review.md](code-review.md)).
 Last: 2026-12-29, fixes to do, **before new features**:
-`history/checkpoint-report-2026-12-29.md`.
+`history/checkpoint-report-2026-12-29-git.md`.
