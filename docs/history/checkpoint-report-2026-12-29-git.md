@@ -16,8 +16,11 @@ One commit each, in this order, each fix with its test:
    not run on Windows)*
 2. Discard and leaving: X1-X4, and L1. *(done)*
 3. The commit view: H1-H3, and M3. *(done)*
-4. The small ones: M1-M5.
-5. Less code: L1-L2.
+4. The small ones: M2, M4, M5. *(done)*
+5. Less code: L2. *(done)*
+
+Found on the way, fixed: from the Preview, Source could land on another line
+on a slow machine (`main_area/src/place.rs`).
 
 ## Push and pull (`remote.rs`, `git.rs`)
 
@@ -83,7 +86,7 @@ One commit each, in this order, each fix with its test:
 - **M1** (R): `pull.rebase=interactive` starts an editor nobody sees. Fix:
   `GIT_SEQUENCE_EDITOR` and `GIT_EDITOR` that do nothing.
 - **M2** (R): with `remote.pushDefault` another than the one pulled from,
-  `↑1` stays after a push. Fix: count against `@{push}`.
+  `↑1` stays after a push. Fix: count against that repository's branch.
 - **M3** (R): `log.decorate=full` shows `refs/heads/main`. Fix:
   `--decorate=short`.
 - **M4** (s): after a push or a commit ended with the window not used, the

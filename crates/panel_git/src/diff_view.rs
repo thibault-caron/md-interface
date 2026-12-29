@@ -90,7 +90,7 @@ impl DiffView {
     fn follow(&mut self, cx: &mut Context<Self>) {
         let (top, change, staged) = (self.top.clone(), self.change.clone(), self.staged);
         let read = move || git::diff(&top, &change, staged);
-        self.following = Some(read_again_and_again(read, Self::set_patch, cx));
+        self.following = Some(read_again_and_again(read, Self::set_patch, true, cx));
     }
 
     fn set_patch(&mut self, patch: Result<Patch, String>, cx: &mut Context<Self>) {

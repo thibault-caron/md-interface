@@ -301,9 +301,31 @@ fn filters_to_change(output: &[u8]) -> Settings {
     settings
 }
 
-/// The remote repository `branch` goes to, as git chooses it; or the only one.
-/// And whether what it follows is a local branch.
-fn remote_for(output: &[u8], branch: &str) -> (Option<String>, bool) {
+/// The commits to push to `remote`, when it is not the one pulled from: git's
+/// status counts those that the latter does not have.
+fn not_pushed(folder: &Path, remote: &str, branch: &str) -> Option<usize> {
+    let count = |without: &[&str]| {
+        let args = [&["rev-list", "--count", "HEAD", "--not"], without].concat();
+        let count = run(reading(folder, &args), b"").ok()?;
+        String::from_utf8_lossy(&count).trim().parse().ok()
+    };
+    // Never pushed there: what none of its branches has.
+    count(&[&format!("refs/remotes/{remote}/{branch}")])
+        .or_else(|| count(&[&format!("--remotes={remote}")]))
+}
+
+/// Where a branch is pushed to.
+#[derive(Default)]
+struct Goes {
+    /// As git chooses it; or the only one.
+    remote: Option<String>,
+    /// What it follows is a local branch.
+    follows_local: bool,
+    /// Not the repository it is pulled from.
+    elsewhere: bool,
+}
+
+fn remote_for(output: &[u8], branch: &str) -> Goes {
     let output = String::from_utf8_lossy(output);
     let mut remotes = BTreeSet::new();
     let (mut of_branch, mut by_default, mut followed) = (None, None, None);
@@ -337,7 +359,12 @@ fn remote_for(output: &[u8], branch: &str) -> (Option<String>, bool) {
     let elsewhere = |remote: Option<&'_ str>| remote.filter(|name| *name != ".").map(String::from);
     let chosen = [of_branch, by_default, followed, one].into_iter();
     let remote = chosen.map(elsewhere).find_map(|remote| remote);
-    (remote, followed == Some("."))
+    let known = remote.as_deref().filter(|name| remotes.contains(name));
+    Goes {
+        follows_local: followed == Some("."),
+        elsewhere: known.is_some() && known != followed,
+        remote,
+    }
 }
 
 /// Runs `command` with these settings above all others.
@@ -402,9 +429,15 @@ pub(crate) fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     let mut status = parse(&run(command, b"").map_err(failed)?);
     status.top = shared::path::canonical(Path::new(top));
     status.merging = merge.exists();
-    let (remote, follows_local) = remote_for(&listed, &status.branch);
-    status.remote = remote;
-    status.published &= !follows_local;
+    let goes = remote_for(&listed, &status.branch);
+    status.published &= !goes.follows_local;
+    if let Some(remote) = goes.remote.as_deref().filter(|_| goes.elsewhere)
+        && status.published
+        && let Some(count) = not_pushed(folder, remote, &status.branch)
+    {
+        status.ahead = count;
+    }
+    status.remote = goes.remote;
     Ok((status, settings))
 }
 

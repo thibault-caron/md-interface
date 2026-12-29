@@ -357,6 +357,25 @@ mod tests {
         assert_eq!([last(&up, "main"), last(&up, "mine")], ["two", "three"]);
     }
 
+    /// Pulled from one repository, pushed to another.
+    #[test]
+    fn to_a_fork() {
+        let [_up, a, fork] = three("remote-fork");
+        commit(&a, "a.md", "one\n");
+        now(&a, Action::Push).unwrap();
+        fork.git(&["config", "core.bare", "true"]);
+        a.git(&["remote", "add", "fork", &fork.0.display().to_string()]);
+        a.git(&["config", "remote.pushDefault", "fork"]);
+        // The fork has none of them yet.
+        for (text, count) in [("two\n", 2), ("three\n", 1)] {
+            commit(&a, "a.md", text);
+            assert_eq!(a.status().ahead, count);
+            now(&a, Action::Push).unwrap();
+            assert_eq!(a.status().ahead, 0);
+            assert_eq!(last(&fork, "main"), text.trim());
+        }
+    }
+
     /// It follows a local branch: that is not published.
     #[test]
     fn not_to_itself() {

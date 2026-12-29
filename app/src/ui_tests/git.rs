@@ -632,3 +632,38 @@ fn stopping_a_commit(cx: &mut TestAppContext) {
     assert_eq!(after(cx), (None, String::new(), 0));
     assert_eq!(git(folder, &["log", "--format=%s"]), "Message");
 }
+
+/// Nothing is read again and again while another window is used, not even
+/// after a commit that ends then.
+#[gpui_kit::test]
+fn not_read_while_not_used(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    git(folder, &["add", "a.md"]);
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    cx.simulate_input(window.into(), "Message");
+    // Else there is nothing to leave.
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    VisualTestContext::from_window(window.into(), cx).deactivate_window();
+    let active = cx.update_window(window.into(), |_, window, _| window.is_window_active());
+    assert!(!active.unwrap());
+    let ws = workspace(window, cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        let git = ws.read(cx).git.clone();
+        git.update(cx, |git, cx| git.commit(window, cx));
+    })
+    .unwrap();
+    draw(window, cx);
+    assert_eq!(files(window, cx), [Vec::<String>::new(), Vec::new()]);
+    std::fs::write(folder.join("b.md"), "b\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    assert_eq!(files(window, cx)[1], Vec::<String>::new());
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .unwrap();
+    draw(window, cx);
+    assert_eq!(files(window, cx)[1], ["b.md"]);
+}
