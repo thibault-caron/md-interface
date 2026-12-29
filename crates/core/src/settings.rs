@@ -129,21 +129,6 @@ impl Default for LintSettings {
 
 impl Global for Settings {}
 
-/// Keys `Settings` understands; anything else gets an "unknown key" warning.
-const KNOWN_KEYS: &[&str] = &[
-    "theme",
-    "visual_colors",
-    "ui_font",
-    "text_font",
-    "code_font",
-    "ui_font_size",
-    "content_font_size",
-    "gpu_drivers",
-    "template_folder",
-    "lint",
-    "speech",
-];
-
 /// Font sizes outside this range (px) are refused: a typo like `140` would
 /// make the window unusable.
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 6.0..=72.0;
@@ -266,10 +251,6 @@ impl Settings {
         };
 
         for (key, value) in object {
-            if !KNOWN_KEYS.contains(&key.as_str()) {
-                warnings.push(format!("unknown setting \"{key}\" (ignored)"));
-                continue;
-            }
             // One key at a time, so a bad value only resets that key.
             let bad = |expected: &str| {
                 format!("invalid value for \"{key}\" (expected {expected}); using default")
@@ -353,7 +334,7 @@ impl Settings {
                         settings.content_font_size = size;
                     }
                 }
-                _ => unreachable!("every KNOWN_KEYS entry is handled"),
+                _ => warnings.push(format!("unknown setting \"{key}\" (ignored)")),
             }
         }
         (settings, warnings)

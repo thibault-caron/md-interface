@@ -1,6 +1,6 @@
 [package]
 name = "main_area"
-description = "Central area: tabs, the view-mode switcher, and the views (preview, source, live preview)."
+description = "Central area: tabs, the view-mode switcher, and the views (Visual and Source)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

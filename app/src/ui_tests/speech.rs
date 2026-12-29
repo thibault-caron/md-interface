@@ -49,11 +49,7 @@ fn read(window: WindowHandle<Root>, cx: &mut TestAppContext) {
 
 /// The reading comes to text `ix`. Then: what is marked, the row at the top.
 fn reads(ix: usize, window: WindowHandle<Root>, cx: &mut TestAppContext) -> (String, usize) {
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |m, cx| m.reads(ix, false, window, cx))
-    })
-    .unwrap();
+    in_main(window, cx, |m, window, cx| m.reads(ix, false, window, cx));
     draw(window, cx);
     place(window, cx)
 }

@@ -84,8 +84,12 @@ fn start_opening(cx: &mut TestAppContext, file: &TempFile) -> WindowHandle<Root>
         crate::keymap::bind(cx);
     });
     let (root, path) = (file.0.parent().unwrap().to_path_buf(), file.0.clone());
+    add_window(cx, root, Some(path))
+}
+
+fn add_window(cx: &mut TestAppContext, root: PathBuf, file: Option<PathBuf>) -> WindowHandle<Root> {
     cx.add_window(|window, cx| {
-        let view = cx.new(|cx| Workspace::new(root, Some(path), window, cx));
+        let view = cx.new(|cx| Workspace::new(root, file, window, cx));
         Root::new(view, window, cx)
     })
 }
@@ -247,11 +251,9 @@ fn active_text(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Option<St
 
 /// Opens `path` as a click in the file tree does.
 fn open_file(window: WindowHandle<Root>, cx: &mut TestAppContext, path: &std::path::Path) {
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |m, cx| m.open(path.to_path_buf(), window, cx))
-    })
-    .unwrap();
+    in_main(window, cx, |m, window, cx| {
+        m.open(path.to_path_buf(), window, cx)
+    });
 }
 
 /// What is typed while a file is read goes nowhere, and can't be saved over
@@ -831,7 +833,24 @@ fn main_area(
     workspace(window, cx).read_with(cx, |ws, _| ws.main.clone())
 }
 
-/// The same, inside an `update_window`.
+/// Changes the main area, with its window.
+fn in_main<R>(
+    window: WindowHandle<Root>,
+    cx: &mut TestAppContext,
+    change: impl FnOnce(
+        &mut main_area::MainArea,
+        &mut gpui_kit::Window,
+        &mut gpui_kit::Context<main_area::MainArea>,
+    ) -> R,
+) -> R {
+    let main = main_area(window, cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        main.update(cx, |main, cx| change(main, window, cx))
+    })
+    .unwrap()
+}
+
+/// The workspace, inside an `update_window`.
 fn workspace_in(root: gpui_kit::AnyView, cx: &gpui_kit::App) -> gpui_kit::Entity<Workspace> {
     let root = root.downcast::<Root>().unwrap();
     let view = root.read(cx).view().clone();
@@ -1091,10 +1110,7 @@ fn switching_modes_keeps_the_place(cx: &mut TestAppContext) {
     // Visual (never seen Source) -> Source.
     let target = text.find("para 200").unwrap();
     let line = text[..target].matches('\n').count();
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |m, cx| m.reveal(target, window, cx))
-    })
-    .unwrap();
+    in_main(window, cx, |m, window, cx| m.reveal(target, window, cx));
     press("ctrl-2", cx);
     assert_eq!(source(cx), (line, 0));
     for _ in 0..3 {
@@ -1645,11 +1661,9 @@ fn leaving_while_replacing(cx: &mut TestAppContext) {
     while active_text(window, cx).unwrap() != "pin\n" {
         assert!(cx.executor().tick());
     }
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |main, cx| main.before_leaving(window, cx, |_, _, _| {}))
-    })
-    .unwrap();
+    in_main(window, cx, |main, window, cx| {
+        main.before_leaving(window, cx, |_, _, _| {})
+    });
     while !cx.has_pending_prompt() {
         assert!(cx.executor().tick());
     }

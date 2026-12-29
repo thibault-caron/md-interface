@@ -358,46 +358,36 @@ impl MainArea {
     /// current diagnostics; right after typing, lints first (in the
     /// background) and fixes when that run ends. An edit meanwhile cancels.
     pub(crate) fn fix_all_lint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
+        let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         if tab.document.kind != FileKind::Markdown || !lint_enabled(cx) {
             return;
         }
-        let editor = tab.document.editor.clone();
-        if tab.lint.fresh {
-            apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
-            return;
-        }
-        let (_, job) = self.lint_job(self.active, cx);
-        self.tabs[self.active].lint.task = Some(cx.spawn_in(window, async move |this, cx| {
-            let outcome = cx.background_spawn(job).await;
-            this.update_in(cx, |this, window, cx| {
-                this.show_lint(editor.clone(), outcome, cx);
-                let tab = this.tabs.iter().find(|t| t.document.editor == editor);
-                // It may have been locked meanwhile.
-                if let Some(tab) = tab.filter(|t| !t.is_locked()) {
-                    apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
-                }
-            })
-            .ok();
-        }));
+        self.fix_all(false, window, cx);
     }
 }
 
 impl MainArea {
     /// `Ctrl+S` with `"fix_on_save"`: every fix of the active tab, then the
-    /// save. With fresh diagnostics at once; else lints first, in the
-    /// background. Not tied to the lint task an edit cancels: typing right
-    /// after `Ctrl+S` still saves (without fixes, which no longer match).
+    /// save. Typing right after `Ctrl+S` still saves, without the fixes,
+    /// which no longer match.
     pub(crate) fn fix_and_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fix_all(true, window, cx);
+    }
+
+    /// With fresh diagnostics at once; else lints first, in the background.
+    /// Not tied to the lint task, which an edit cancels.
+    fn fix_all(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let editor = tab.document.editor.clone();
         if tab.lint.fresh {
             apply_fix_all(&tab.lint.diagnostics, &editor, window, cx);
-            self.save_after_edits(editor, window, cx);
+            if save {
+                self.save_after_edits(editor, window, cx);
+            }
             return;
         }
         let (rope, job) = self.lint_job(self.active, cx);
@@ -406,6 +396,7 @@ impl MainArea {
             this.update_in(cx, |this, window, cx| {
                 if *editor.read(cx).text() == rope {
                     this.show_lint(editor.clone(), outcome, cx);
+                    // It may have been locked meanwhile.
                     if let Some(ix) = this
                         .tab_of(&editor)
                         .filter(|&ix| !this.tabs[ix].is_locked())
@@ -413,7 +404,9 @@ impl MainArea {
                         apply_fix_all(&this.tabs[ix].lint.diagnostics, &editor, window, cx);
                     }
                 }
-                this.save_after_edits(editor, window, cx);
+                if save {
+                    this.save_after_edits(editor, window, cx);
+                }
             })
             .ok();
         })

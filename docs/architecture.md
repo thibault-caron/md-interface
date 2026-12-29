@@ -175,7 +175,7 @@ alone use, or a second version of one, adds build time and size.
 
 | Crate | Used by | Why | Also in gpui-kit's tree |
 |---|---|---|---|
-| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search` | UI | - |
+| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search`, `mdi_speech` | UI | - |
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |

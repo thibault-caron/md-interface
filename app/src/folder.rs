@@ -114,6 +114,6 @@ fn replace(left: WeakEntity<Workspace>, folder: PathBuf, window: &mut Window, cx
     });
 }
 
-pub(crate) fn warn(message: String, window: &mut Window, cx: &mut App) {
+pub(crate) fn warn(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
     window.push_notification(Notification::warning(message), cx);
 }

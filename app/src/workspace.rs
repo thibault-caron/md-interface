@@ -100,11 +100,7 @@ impl Workspace {
                         .update(cx, |m, cx| m.edit_open(event.clone(), window, cx))
                 },
             ));
-            subscriptions.push(
-                cx.subscribe(&search, |this, _, event: &mdi_core::Writing, cx| {
-                    this.main.update(cx, |main, _| main.wait_for(event.clone()))
-                }),
-            );
+            subscriptions.push(cx.subscribe(&search, Self::on_writing));
             left.update(cx, |dock, cx| dock.add_panel(Box::new(search.clone()), cx));
             search
         };
@@ -156,11 +152,7 @@ impl Workspace {
                     this.show_guest(commit, title, window, cx)
                 },
             ));
-            subscriptions.push(
-                cx.subscribe(&git, |this, _, event: &mdi_core::Writing, cx| {
-                    this.main.update(cx, |main, _| main.wait_for(event.clone()))
-                }),
-            );
+            subscriptions.push(cx.subscribe(&git, Self::on_writing));
             // It follows the changes only while shown.
             let panel = git.clone();
             subscriptions.push(cx.observe(&right, move |_, right, cx| {
@@ -283,6 +275,12 @@ impl Workspace {
     ) {
         self.main
             .update(cx, |main, cx| main.open_match(event.clone(), window, cx));
+    }
+
+    /// Leaving waits for the files a panel writes.
+    #[allow(dead_code)] // Unused when no panel emits it.
+    fn on_writing<E>(&mut self, _: Entity<E>, event: &mdi_core::Writing, cx: &mut Context<Self>) {
+        self.main.update(cx, |main, _| main.wait_for(event.clone()));
     }
 
     /// Shows a view of the git panel in the main area.
@@ -420,6 +418,15 @@ impl Workspace {
     }
 }
 
+/// Passes an action on to `view`.
+fn on<T: 'static, A, F>(view: &Entity<T>, f: F) -> impl Fn(&A, &mut Window, &mut App) + use<T, A, F>
+where
+    F: Fn(&mut T, &A, &mut Window, &mut Context<T>) + 'static,
+{
+    let view = view.clone();
+    move |action, window, cx| view.update(cx, |view, cx| f(view, action, window, cx))
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div()
@@ -442,60 +449,51 @@ impl Render for Workspace {
             )
             // Docks; no toggle for a dock left empty (its panels compiled out).
             .when(!self.left.read(cx).is_empty(), |d| {
-                d.on_action(cx.listener(|this, _: &ToggleLeftDock, _, cx| {
-                    this.left.update(cx, |d, cx| d.toggle(cx))
-                }))
+                d.on_action(on(&self.left, |d, _: &ToggleLeftDock, _, cx| d.toggle(cx)))
             })
             .when(!self.right.read(cx).is_empty(), |d| {
-                d.on_action(cx.listener(|this, _: &ToggleRightDock, _, cx| {
-                    this.right.update(cx, |d, cx| d.toggle(cx))
+                d.on_action(on(&self.right, |d, _: &ToggleRightDock, _, cx| {
+                    d.toggle(cx)
                 }))
             })
             .when(!self.bottom.read(cx).is_empty(), |d| {
-                d.on_action(cx.listener(|this, _: &ToggleBottomDock, _, cx| {
-                    this.bottom.update(cx, |d, cx| d.toggle(cx))
+                d.on_action(on(&self.bottom, |d, _: &ToggleBottomDock, _, cx| {
+                    d.toggle(cx)
                 }))
             })
-            .on_action(cx.listener(|this, _: &NextProblem, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.go_to_problem(true, window, cx))
+            .on_action(on(&self.main, |m, _: &NextProblem, window, cx| {
+                m.go_to_problem(true, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &PreviousProblem, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.go_to_problem(false, window, cx))
+            .on_action(on(&self.main, |m, _: &PreviousProblem, window, cx| {
+                m.go_to_problem(false, window, cx)
             }))
             // Main area
-            .on_action(cx.listener(|this, _: &ShowVisual, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.show_visual(true, window, cx))
+            .on_action(on(&self.main, |m, _: &ShowVisual, window, cx| {
+                m.show_visual(true, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowSource, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.set_mode(ViewMode::Source, window, cx))
+            .on_action(on(&self.main, |m, _: &ShowSource, window, cx| {
+                m.set_mode(ViewMode::Source, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &EditVisual, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.show_visual(false, window, cx))
+            .on_action(on(&self.main, |m, _: &EditVisual, window, cx| {
+                m.show_visual(false, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &SwitchViewMode, window, cx| {
-                this.main.update(cx, |m, cx| m.switch_mode(window, cx))
+            .on_action(on(&self.main, |m, _: &SwitchViewMode, window, cx| {
+                m.switch_mode(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ToggleLock, window, cx| {
-                this.main.update(cx, |m, cx| m.toggle_lock(window, cx))
+            .on_action(on(&self.main, |m, _: &ToggleLock, window, cx| {
+                m.toggle_lock(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.activate_offset(1, window, cx))
+            .on_action(on(&self.main, |m, _: &NextTab, window, cx| {
+                m.activate_offset(1, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.main
-                    .update(cx, |m, cx| m.activate_offset(-1, window, cx))
+            .on_action(on(&self.main, |m, _: &PreviousTab, window, cx| {
+                m.activate_offset(-1, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                this.main.update(cx, |m, cx| m.close_active(window, cx))
+            .on_action(on(&self.main, |m, _: &CloseTab, window, cx| {
+                m.close_active(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &Save, window, cx| {
-                this.main.update(cx, |m, cx| m.save_active(window, cx))
+            .on_action(on(&self.main, |m, _: &Save, window, cx| {
+                m.save_active(window, cx)
             }))
             .on_action(|_: &IncreaseContentFontSize, _, cx| {
                 crate::theme::zoom_content(Some(1.0), cx)
@@ -517,18 +515,16 @@ impl Render for Workspace {
 
         #[cfg(feature = "speech")]
         let root = root
-            .on_action(cx.listener(|this, _: &ReadAloud, window, cx| {
-                this.speech.update(cx, |s, cx| s.read_or_pause(window, cx))
+            .on_action(on(&self.speech, |s, _: &ReadAloud, window, cx| {
+                s.read_or_pause(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ReadNext, window, cx| {
-                this.speech.update(cx, |s, cx| s.skip(true, window, cx))
+            .on_action(on(&self.speech, |s, _: &ReadNext, window, cx| {
+                s.skip(true, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ReadPrevious, window, cx| {
-                this.speech.update(cx, |s, cx| s.skip(false, window, cx))
+            .on_action(on(&self.speech, |s, _: &ReadPrevious, window, cx| {
+                s.skip(false, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &StopReading, _, cx| {
-                this.speech.update(cx, |s, cx| s.stop(cx))
-            }));
+            .on_action(on(&self.speech, |s, _: &StopReading, _, cx| s.stop(cx)));
 
         #[cfg(feature = "terminal")]
         let root = root.on_action(

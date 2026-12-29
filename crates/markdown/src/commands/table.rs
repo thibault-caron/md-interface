@@ -26,36 +26,21 @@ use crate::model::{Align, BlockKind};
 /// `None` outside a table. Parses `text`; with its parse at hand, use
 /// [`TableAt::run`].
 pub fn format_table(text: &str, selection: Range<usize>) -> Option<Transaction> {
-    run(text, selection, TableCommand::Format)
-}
-
-/// Formats the table and moves to the next cell (`back`: the previous one),
-/// with the cursor at the end of its text. `Tab` in the last cell adds a
-/// row. `None` outside a table.
-pub fn next_cell(text: &str, selection: Range<usize>, back: bool) -> Option<Transaction> {
-    run(text, selection, TableCommand::NextCell { back })
-}
-
-/// Changes the table at the cursor, and formats it. The cursor goes to the
-/// new cell, or to the one that takes the place of the deleted one. `None`
-/// outside a table, or if the edit can't be done there.
-pub fn edit_table(text: &str, selection: Range<usize>, edit: TableEdit) -> Option<Transaction> {
-    run(text, selection, TableCommand::Edit(edit))
-}
-
-fn run(text: &str, selection: Range<usize>, command: TableCommand) -> Option<Transaction> {
     let at = parse(text).table_at(selection.start, text)?;
-    at.run(&text[at.range.clone()], selection.start, command)
+    let lines = &text[at.range.clone()];
+    at.run(lines, selection.start, TableCommand::Format)
 }
 
 /// What to do with a table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableCommand {
-    /// See [`format_table`].
+    /// Aligns it, the cursor kept in its cell.
     Format,
-    /// See [`next_cell`].
+    /// Formats, and goes to the end of the next cell's text (`back`: the
+    /// previous one's). In the last cell, adds a row.
     NextCell { back: bool },
-    /// See [`edit_table`].
+    /// Changes and formats it. The cursor goes to the new cell, or to the one
+    /// that takes the place of the deleted one.
     Edit(TableEdit),
 }
 
@@ -286,7 +271,7 @@ impl Table {
         CellPos { row, col, offset }
     }
 
-    /// See [`edit_table`].
+    /// See [`TableCommand::Edit`].
     fn edit(mut self, mut at: CellPos, edit: TableEdit) -> Option<Transaction> {
         let columns = self.aligns.len();
         // A cell past the header's is in no column.
@@ -484,10 +469,11 @@ mod tests {
     use super::*;
 
     /// Runs `command` on `input` where `^` is the cursor (`|` is a pipe).
-    fn run(command: impl Fn(&str, Range<usize>) -> Option<Transaction>, input: &str) -> String {
+    fn run(command: TableCommand, input: &str) -> String {
         let pos = input.find('^').expect("no cursor");
         let text = input.replacen('^', "", 1);
-        let Some(tx) = command(&text, pos..pos) else {
+        let at = parse(&text).table_at(pos, text.as_str());
+        let Some(tx) = at.and_then(|at| at.run(&text[at.range.clone()], pos, command)) else {
             return "none".into();
         };
         let (span, new) = tx.compose(&text).unwrap();
@@ -496,13 +482,13 @@ mod tests {
         out
     }
     fn format(input: &str) -> String {
-        run(format_table, input)
+        run(TableCommand::Format, input)
     }
     fn tab(input: &str) -> String {
-        run(|t, s| next_cell(t, s, false), input)
+        run(TableCommand::NextCell { back: false }, input)
     }
     fn untab(input: &str) -> String {
-        run(|t, s| next_cell(t, s, true), input)
+        run(TableCommand::NextCell { back: true }, input)
     }
 
     #[test]
@@ -583,7 +569,7 @@ mod tests {
     #[test]
     fn adds_rows() {
         use TableEdit::*;
-        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let edit = |edit, input: &str| run(TableCommand::Edit(edit), input);
         let head = "| a   | b   |\n| --- | --- |\n";
         let text = "|a|b|\n|-|-|\n|1|2^|\n|3|4|\n\nx\n";
         assert_eq!(
@@ -610,7 +596,7 @@ mod tests {
     #[test]
     fn adds_columns() {
         use TableEdit::*;
-        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let edit = |edit, input: &str| run(TableCommand::Edit(edit), input);
         // The short row and the alignments follow.
         let text = "|a|b|\n|:-|-:|\n|1|2^|\n|3|";
         assert_eq!(
@@ -630,7 +616,7 @@ mod tests {
     #[test]
     fn deletes_rows_and_columns() {
         use TableEdit::*;
-        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let edit = |edit, input: &str| run(TableCommand::Edit(edit), input);
         let head = "| a   | b   |\n| --- | --- |\n";
         assert_eq!(
             edit(DeleteRow, "|a|b|\n|-|-|\n|1^|2|\n|3|4|"),
@@ -662,7 +648,7 @@ mod tests {
     /// and a row needs no pipe.
     #[test]
     fn the_lines_of_the_parser() {
-        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let edit = |edit, input: &str| run(TableCommand::Edit(edit), input);
         let head = "| a   | b   |\n| --- | --- |\n";
         for next in [
             "# x | y",
@@ -770,7 +756,7 @@ mod tests {
             format("a | b\n>^ |c|\n> |-|\nd | e"),
             "a | b\n> | ^c   |\n> | --- |\nd | e"
         );
-        let edit = |edit, input: &str| run(|t, s| edit_table(t, s, edit), input);
+        let edit = |edit, input: &str| run(TableCommand::Edit(edit), input);
         assert_eq!(
             edit(TableEdit::ColumnLeft, "- > |a^|\n  > |-|\n  > |1|"),
             "- > | ^    | a   |\n  > | --- | --- |\n  > |     | 1   |"

@@ -12,11 +12,9 @@ fn write(window: WindowHandle<Root>, cx: &mut TestAppContext, path: &Path, text:
 }
 
 fn changed(window: WindowHandle<Root>, cx: &mut TestAppContext, path: &Path) {
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |main, cx| main.file_changed(Some(path), window, cx))
-    })
-    .unwrap();
+    in_main(window, cx, |main, window, cx| {
+        main.file_changed(Some(path), window, cx)
+    });
     settle(window, cx);
 }
 
@@ -96,11 +94,7 @@ fn unsaved_changes_are_kept(cx: &mut TestAppContext) {
     // The button, then undo: ours is back.
     let ours = text(cx);
     write(window, cx, &file.0, "again\n");
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |main, cx| main.click_reload(window, cx))
-    })
-    .unwrap();
+    in_main(window, cx, |main, window, cx| main.click_reload(window, cx));
     settle(window, cx);
     assert_eq!(text(cx), "again\n");
     assert!(!unsaved(window, cx) && notice(window, cx).is_none());
@@ -277,11 +271,9 @@ fn a_folder_back(cx: &mut TestAppContext) {
     };
     save("one\n");
     let window = window(cx, &file, false);
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |main, cx| main.open(path.clone(), window, cx))
-    })
-    .unwrap();
+    in_main(window, cx, |main, window, cx| {
+        main.open(path.clone(), window, cx)
+    });
     draw(window, cx);
     let wait = |cx: &mut TestAppContext, notice: Option<&str>, text: &str| {
         // The system tells in its own time.

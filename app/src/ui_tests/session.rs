@@ -18,10 +18,7 @@ pub(super) fn window(cx: &mut TestAppContext, file: &TempFile, open: bool) -> Wi
         }
     });
     let path = open.then(|| file.0.clone());
-    let window = cx.add_window(|window, cx| {
-        let view = cx.new(|cx| Workspace::new(root, path, window, cx));
-        Root::new(view, window, cx)
-    });
+    let window = add_window(cx, root, path);
     draw(window, cx);
     window
 }
@@ -44,11 +41,7 @@ pub(super) fn keys(window: WindowHandle<Root>, cx: &mut TestAppContext, keys: &s
 }
 
 fn open_file(window: WindowHandle<Root>, cx: &mut TestAppContext, path: &std::path::Path) {
-    let main = main_area(window, cx);
-    cx.update_window(window.into(), |_, window, cx| {
-        main.update(cx, |main, cx| main.open(path.to_path_buf(), window, cx))
-    })
-    .unwrap();
+    super::open_file(window, cx, path);
     draw(window, cx);
 }
 

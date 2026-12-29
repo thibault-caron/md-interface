@@ -1,6 +1,6 @@
 [package]
 name = "md-interface"
-description = "A fast markdown-first editor: tabs, three view modes, file tree, git and terminal panels."
+description = "A fast markdown-first editor: tabs, two view modes, file tree, git and terminal panels."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

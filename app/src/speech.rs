@@ -6,13 +6,13 @@ use futures::channel::mpsc::unbounded;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
-use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use main_area::{MainArea, Spoken};
 use mdi_core::Settings;
 use mdi_core::actions::{ReadAloud, ReadNext, ReadPrevious, StopReading};
 use mdi_speech::{Event, Reader};
 
+use crate::folder::warn;
 use crate::keymap::WORKSPACE;
 
 struct Reading {
@@ -113,7 +113,7 @@ impl Speech {
             Event::Done => self.stop(cx),
             Event::Failed(why) => {
                 self.stop(cx);
-                warn(&format!("Can't read aloud: {why}"), window, cx);
+                warn(format!("Can't read aloud: {why}"), window, cx);
             }
         }
     }
@@ -152,10 +152,6 @@ impl Speech {
     pub fn is_reading(&self) -> bool {
         self.reading.is_some()
     }
-}
-
-fn warn(message: &str, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::warning(message.to_string()), cx);
 }
 
 impl Render for Speech {

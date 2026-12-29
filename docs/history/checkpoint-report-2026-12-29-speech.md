@@ -11,10 +11,11 @@ No crash, deadlock or risk to unsaved text found. The dependency rules hold.
 
 One commit each, in this order, each fix with its test:
 
-1. Reading aloud, what the user meets: S1-S4.
-2. The engines: E1-E5.
-3. Less code: L1-L8, and the docs D1.
-4. Optional, moves code only: split `lint/src/rules.rs` by topic (F1).
+1. Reading aloud, what the user meets: S1-S4. *(done)*
+2. The engines: E1-E5. *(done; E2 not run on Windows)*
+3. Less code: L1-L8, and the docs D1. *(done, but for L8, which saved no
+   line; of L1 only what saved some)*
+4. Optional, moves code only: split `lint/src/rules.rs` by topic (F1). *(not done)*
 
 ## Reading aloud (`main_area/src/spoken.rs`, `app/src/speech.rs`)
 

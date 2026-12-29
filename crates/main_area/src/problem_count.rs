@@ -5,7 +5,6 @@
 //! so typing doesn't redraw the whole status bar.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::*;
 use mdi_core::ViewMode;
@@ -112,12 +111,7 @@ impl MainArea {
             // The problem's line, not Visual's place.
             self.tabs[self.active].source_row = None;
         }
-        editor.update(cx, |state, cx| {
-            let offset = target.start.min(state.text().len());
-            let position = state.text().offset_to_position(offset);
-            state.set_cursor_position(position, window, cx);
-            state.focus_handle(cx).focus(window, cx);
-        });
+        self.reveal(target.start, window, cx);
         // Its message, not the one a hover left.
         let tab = &mut self.tabs[self.active];
         tab.lint.present_at(&editor, target.start, cx);
