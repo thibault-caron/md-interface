@@ -98,6 +98,10 @@ contexts are skipped so the editor's internal keys stay out of the list.
 - **Key bindings need a context:** a binding with `None` context counts as
   matching at the deepest level, so it beats every context-specific binding.
   App-wide bindings use `Some("Workspace")`.
+- **`tooltip_with_action` takes a plain key context** (`Workspace`), or
+  `None`. A rule such as `GitPanel > Input` makes GPUI's
+  `KeyContext::parse` call itself until the stack overflows, when the
+  tooltip shows: the whole app aborts.
 - **Keep something focused:** keys dispatch from the focused element. If a
   focused editor is no longer rendered (switching to Preview), no binding
   works. `MainArea::focus_active` focuses the main area itself then.

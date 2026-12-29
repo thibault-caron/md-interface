@@ -532,7 +532,8 @@ impl GitPanel {
             .primary()
             .label(label)
             .disabled(!self.can_commit(cx))
-            .tooltip_with_action("Commit what is staged", &Commit, Some(INPUT_CONTEXT))
+            // Not `INPUT_CONTEXT`: GPUI never ends reading a `>` there.
+            .tooltip_with_action("Commit what is staged", &Commit, None)
             .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx)))
     }
 }
@@ -606,7 +607,13 @@ impl Render for GitPanel {
                             .child(self.branch()),
                     )
                     .child(Textarea::new(&self.message))
-                    .child(self.commit_button(cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .debug_selector(|| "git-commit".into())
+                            .child(self.commit_button(cx)),
+                    ),
             )
             // A hook can say a lot.
             .children(said.map(|said: SharedString| {

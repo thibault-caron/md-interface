@@ -137,3 +137,20 @@ fn a_diff(cx: &mut TestAppContext) {
     click(window, cx, "changed-notes/deep/");
     assert_eq!(files(window, cx)[0], ["notes/deep/b.md"]);
 }
+
+/// The commit button's tooltip can be drawn: a key context GPUI can't read
+/// made the app crash.
+#[gpui_kit::test]
+fn commit_tooltip(cx: &mut TestAppContext) {
+    let file = repository();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "changed-all");
+    cx.simulate_input(window.into(), "Message");
+    draw(window, cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let at = visual.debug_bounds("git-commit").unwrap().center();
+    visual.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(2));
+    draw(window, cx);
+}
