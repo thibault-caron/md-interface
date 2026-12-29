@@ -26,11 +26,14 @@ gpui_kit::actions!(
         /// To the right, or back to the bottom.
         MoveTerminal,
         // Main area
-        ShowPreview,
+        /// Visual mode, locked: to read.
+        ShowVisual,
         ShowSource,
-        ShowLivePreview,
-        CycleViewMode,
-        ToggleLiveLock,
+        /// Visual mode, unlocked.
+        EditVisual,
+        /// Visual or Source, the lock as it was.
+        SwitchViewMode,
+        ToggleLock,
         NextTab,
         PreviousTab,
         CloseTab,

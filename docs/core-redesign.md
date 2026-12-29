@@ -129,7 +129,10 @@ Cache each block's laid-out text by its content hash (`xxhash-rust`,
 already in the tree), so scrolling back and small edits skip re-layout.
 Size it from stage 0's profile.
 
-## Later: one view for Live and Preview
+## One view for Live and Preview (done)
+
+Built with roadmap step 8; since 2026-12-29 also one mode, **Visual**, with
+the lock. As planned:
 
 One custom text view draws the rendered markdown for both modes:
 signifiers (`**`, `#`, `[]()`...) hidden unless the cursor is next to

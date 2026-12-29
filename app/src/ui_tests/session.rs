@@ -37,7 +37,7 @@ pub(super) fn draw(window: WindowHandle<Root>, cx: &mut TestAppContext) {
 
 pub(super) fn keys(window: WindowHandle<Root>, cx: &mut TestAppContext, keys: &str) {
     for key in keys.split(' ') {
-        // `press` draws before the key's effects: Live would not scroll.
+        // `press` draws before the key's effects: Visual would not scroll.
         cx.simulate_keystrokes(window.into(), key);
         draw(window, cx);
     }
@@ -88,8 +88,9 @@ fn tabs_come_back(cx: &mut TestAppContext) {
     let before = session(first, cx);
     assert_eq!(names(&before.0), ["a.md", "b.txt", "c.md"]);
     assert_eq!(before.1, 1);
-    let modes = [ViewMode::LivePreview, ViewMode::Source, ViewMode::Preview];
+    let modes = [ViewMode::Visual, ViewMode::Source, ViewMode::Visual];
     assert!(before.0.iter().map(|t| t.mode.unwrap()).eq(modes));
+    assert_eq!((before.0[0].locked, before.0[2].locked), (false, true));
     assert!(before.0.iter().all(|t| t.top > 200), "{before:?}");
     save(first, cx);
 

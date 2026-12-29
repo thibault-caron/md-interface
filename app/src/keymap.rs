@@ -13,9 +13,9 @@ use mdi_core::actions::*;
 pub(crate) const WORKSPACE: &str = "Workspace";
 /// Set by `main_area` around the editor of a markdown file.
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
-/// Set by the Preview (`mdi_markdown_view`).
+/// Set by Visual mode's view (`mdi_markdown_view`), locked.
 const PREVIEW: &str = main_area::markdown_view::KEY_CONTEXT;
-/// The same in Live mode.
+/// The same, unlocked.
 const LIVE: &str = main_area::markdown_view::LIVE_KEY_CONTEXT;
 /// An image opened from the Preview.
 const VIEWER: &str = main_area::markdown_view::VIEWER_KEY_CONTEXT;
@@ -89,11 +89,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-`", ToggleTerminal, Some(WORKSPACE)),
         #[cfg(feature = "terminal")]
         KeyBinding::new("ctrl-shift-j", MoveTerminal, Some(WORKSPACE)),
-        KeyBinding::new("ctrl-1", ShowPreview, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-1", ShowVisual, Some(WORKSPACE)),
         KeyBinding::new("ctrl-2", ShowSource, Some(WORKSPACE)),
-        KeyBinding::new("ctrl-3", ShowLivePreview, Some(WORKSPACE)),
-        KeyBinding::new("ctrl-shift-v", CycleViewMode, Some(WORKSPACE)),
-        KeyBinding::new("ctrl-shift-l", ToggleLiveLock, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-3", EditVisual, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-shift-v", SwitchViewMode, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-shift-l", ToggleLock, Some(WORKSPACE)),
         // As in VS Code and Zed.
         KeyBinding::new("f8", NextProblem, Some(WORKSPACE)),
         KeyBinding::new("shift-f8", PreviousProblem, Some(WORKSPACE)),
@@ -107,7 +107,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-+", IncreaseContentFontSize, Some(WORKSPACE)),
         KeyBinding::new("ctrl--", DecreaseContentFontSize, Some(WORKSPACE)),
         KeyBinding::new("ctrl-0", ResetContentFontSize, Some(WORKSPACE)),
-        // Only in a markdown Source or Live editor: there `MarkdownEditor` is deeper
+        // Only in a markdown Source or Visual editor: there `MarkdownEditor` is deeper
         // than `Workspace`, so it wins; elsewhere Ctrl+B toggles the dock.
         KeyBinding::new("ctrl-b", ToggleBold, Some(MARKDOWN)),
         KeyBinding::new("ctrl-i", ToggleItalic, Some(MARKDOWN)),
@@ -164,7 +164,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pagedown", panel_git::PageDown, Some(DIFF)),
     ]);
     cx.bind_keys([
-        // Preview
+        // Visual mode, locked
         KeyBinding::new("ctrl-c", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(PREVIEW)),
         KeyBinding::new("ctrl-a", preview::SelectAll, Some(PREVIEW)),
@@ -178,7 +178,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-home", preview::ScrollToTop, Some(PREVIEW)),
         KeyBinding::new("end", preview::ScrollToBottom, Some(PREVIEW)),
         KeyBinding::new("ctrl-end", preview::ScrollToBottom, Some(PREVIEW)),
-        // Live mode
+        // Visual mode, unlocked
         KeyBinding::new("ctrl-c", preview::Copy, Some(LIVE)),
         KeyBinding::new("ctrl-insert", preview::Copy, Some(LIVE)),
         KeyBinding::new("ctrl-a", preview::SelectAll, Some(LIVE)),

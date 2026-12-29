@@ -8,7 +8,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 
 - **Help palette** (`F1` or `Ctrl+Shift+P`): a centered popup that lists
   the shortcuts, built from the keymap, with where they work (Markdown,
-  Preview, Live, Image, Terminal, or everywhere). Not those inside the
+  Visual, "Visual, locked", Image, Terminal, or everywhere). Not those inside the
   search, the git panel and a diff. Typing filters it by name, scope or key.
   `Up`/`Down` + `Enter`, or a click, closes the popup and runs the command
   on the view that had focus (for example bold on the Source selection).
@@ -39,8 +39,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   [Search](#search).
 - **Outline:** the headings of the active markdown file (also those in
   lists and quotes), indented by level, one line each (long ones end in
-  `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, scrolls the
-  Preview to it, or does both in Live. A heading with subheadings has a chevron (`▾`/`▸`) that
+  `…`; inline HTML tags left out, `<br>` read as a space). Clicking one puts the cursor on it in Source, scrolls to it
+  in Visual, or does both in Visual unlocked. A heading with subheadings has a chevron (`▾`/`▸`) that
   folds them, like folders in the file tree; folds belong to their file
   (the same heading in another file stays open) and last across edits and
   tab switches while the heading's text, and those of same-named headings
@@ -48,7 +48,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   tab's parse (no parse of its own) 300 ms after typing stops, only if
   the edits touched a heading (typing in prose costs nothing); a click
   right after typing still lands on the heading. The heading of the section
-  the cursor (Source) or the top of the view (Preview, Live) is in is highlighted
+  the cursor (Source) or the top of the view (Visual) is in is highlighted
   and kept in view; inside a folded heading, that one is. Two buttons at
   the top fold and unfold all (a lone top heading, the title, stays open).
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
@@ -56,8 +56,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+W` closes one. Files load in the background: the tab shows at
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
-  shown, each one's view mode, lock, cursor and scroll (by block in the
-  Preview and Live), and which panels are open. `mdi` alone opens those
+  shown, each one's view mode, lock, cursor and scroll (by block in
+  Visual), and which panels are open. `mdi` alone opens those
   open at the last quit, `mdi .` the current one; `mdi <file>` adds the file to its
   folder's tabs. Files gone since are left out. Saved a second after a tab
   or panel changes; places in the files only when quitting. Not kept: unsaved
@@ -119,12 +119,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   already open keep theirs). On the right it has a width of its own, 760 px
   (about 80 columns) until resized, at most 60% of the window, and hides the
   outline and the git panel while shown.
-- **View modes:** the Preview / Source / Live switcher changes the view inside
-  the same tab (`Ctrl+1/2/3`, or `Ctrl+Shift+V` to cycle). Non-markdown files
+- **View modes:** **Visual** (the text as rendered) and **Source**, two icons at the
+  top right, change the view inside the same tab. `Ctrl+1`: Visual locked, to
+  read; `Ctrl+2`: Source; `Ctrl+3`: Visual unlocked, to edit. `Ctrl+Shift+V`, or
+  a click on an icon, switches and keeps the lock. Non-markdown files
   only offer Source. Switching keeps the place in the file, by block (inside
   a very long one, its start), and leaves the cursor where it was; a closed
   `<details>` stays closed.
-- **Live mode:** edits the text as the Preview draws it, with
+- **Visual mode, unlocked:** edits the text as it is drawn, with
   Source's cursor and undo. A click puts the cursor in the text. The keys move it
   as in Source: arrows, `Ctrl`+left/right (words), `Home`/`End` (of the row),
   `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`; with `Shift` they select.
@@ -147,7 +149,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `#`; link definitions and comments in a selection are kept;
   shown `**` are characters like others.
   Blank lines: the first one between two texts is only the space there, each
-  one more is an empty row (not in the Preview: markdown ignores them, and
+  one more is an empty row (not when locked: markdown ignores them, and
   the MD012 fix removes them). The arrows and clicks reach them, `Enter` adds
   one, `Backspace`/`Delete` takes one; a selection goes over them but cannot
   end on one. Nothing typed there joins the texts around.
@@ -171,9 +173,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   a selection cannot end on an empty line; `Enter` over a selection only
   deletes it when that starts a whole parse (over 256 KB).
   **Lock** (`Ctrl+Shift+L`, or the padlock next to the mode switcher): this
-  tab's Live mode takes no edit and behaves as the Preview, until unlocked;
+  tab's Visual mode has no cursor and takes no edit, until unlocked;
   `Ctrl+S` saves it without the fixes of `"fix_on_save"`.
-  Source stays editable; a tab opens unlocked.
+  Source stays editable; a tab opens locked. Unlocking drops the selection.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.
@@ -252,11 +254,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Problem count** (status bar, left; `main_area/src/problem_count.rs`):
   the active markdown file's lint problems (a check mark when none;
   hidden for other files or with lint off), updated as edits drop the
-  problems they touch. Click or `F8`: the next problem after the cursor,
+  problems they touch. Click or `F8`: the next problem after the cursor (from the top when locked),
   its message shown in the editor's pop-up (any cursor move closes the
   pop-up, a hover's too);
-  `Shift+F8`: the previous one; both wrap around, and switch from the
-  Preview to Source.
+  `Shift+F8`: the previous one; both wrap around, and switch from
+  Visual to Source.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
   (`mdi_lint`, all 53 rules, with their options) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
@@ -290,14 +292,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   has ten keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
-  `"ui_font"`, `"text_font"` (Preview and Live), `"code_font"` (Source, and
+  `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and
   code in the others): names of installed fonts, read at startup. Unset:
   Inter, Inter and JetBrains Mono NL (no ligatures: `->` stays two
   characters), which are in the app. A font not installed: a warning, and the
   default.
-  `"content_font_size"` (px): the document's text in Source, Preview
-  and Live; unset, 15 px in Source, and the UI size + 1 (17) in
-  Preview and Live. Headings and code blocks in Preview scale from it. Font sizes
+  `"content_font_size"` (px): the document's text in Source and
+  Visual; unset, 15 px in Source, and the UI size + 1 (17) in
+  Visual. Headings and code blocks in Preview scale from it. Font sizes
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.
@@ -328,7 +330,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   or Metal, and loads only the driver of the GPU it renders on.
 - **One parse per markdown file:** the Source colors, the Preview and the
   outline read the same parse (`SharedParse`), kept current on each edit.
-- **Preview mode (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
+- **Visual mode's view, the Preview (our own renderer):** `mdi_markdown::parse` (pulldown-cmark,
   CommonMark + GFM tables, task lists, strikethrough) turns the text into a
   **flat** list of blocks with source ranges; GPUI's `list` lays out and
   paints only the blocks in view. Headings, paragraphs, bold/italic/strike,
@@ -406,7 +408,7 @@ message instead. Try it: `samples/images/test.md`.
 
 ## Templates
 
-`Alt+Shift+I` in a Markdown file (Source, or Live unlocked) lists the `.md`
+`Alt+Shift+I` in a Markdown file (Source, or Visual unlocked) lists the `.md`
 files of `"template_folder"` (`settings.json`) and its sub-folders, hidden
 ones left out; type to filter, `Enter` inserts. One undo step.
 
@@ -452,8 +454,8 @@ extension). From 2 characters.
   words. At most 200 files, 20 lines each (the counts are complete, up
   to 10,000 matches of a word per file).
 - `Up`/`Down` + `Enter`, or a click, opens the file at the match:
-  selected in Source, the cursor before it in Live, scrolled to (not
-  highlighted) in the Preview.
+  selected in Source, the cursor before it in Visual unlocked, scrolled to (not
+  highlighted) when locked.
   `Escape` hides the panel.
 - Skips what `.gitignore` lists, hidden files, `target`,
   `node_modules`, symbolic links, binary files, files not in UTF-8 or over

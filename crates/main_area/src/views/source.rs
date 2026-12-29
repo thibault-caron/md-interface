@@ -66,7 +66,7 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
         .into_any_element()
 }
 
-/// Listens to the markdown commands (in Source and in Live).
+/// Listens to the markdown commands (in Source and in Visual).
 pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
     el.on_action(cx.listener(|this, _: &ToggleBold, window, cx| {
         this.run_command(commands::toggle_bold, window, cx)

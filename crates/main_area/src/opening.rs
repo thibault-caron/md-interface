@@ -35,7 +35,7 @@ impl Loading {
             _ => TabState {
                 path: self.path.clone(),
                 mode: None,
-                locked: false,
+                locked: true,
                 selection: 0..0,
                 top: 0,
             },
@@ -244,7 +244,7 @@ impl MainArea {
         let tab = TabItem {
             id,
             mode: ViewMode::default_for(document.kind),
-            locked: false,
+            locked: true,
             seen: document.editor.read(cx).text().clone(),
             document,
             real_path,
@@ -284,7 +284,7 @@ impl MainArea {
                     editor.update(cx, |state, cx| state.set_selected_range(range, cx));
                 }
             }
-            Some(Place::Anchor(anchor)) if tab.shows_preview() => {
+            Some(Place::Anchor(anchor)) if tab.mode == ViewMode::Visual => {
                 let view = self.preview(self.active, window, cx);
                 view.update(cx, |view, _| view.scroll_to_anchor(&anchor));
             }
@@ -328,7 +328,7 @@ impl MainArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Undos wait for a frame of their tab in Live mode: it may not come.
+        // Undos wait for a frame of their tab in Visual mode: it may not come.
         self.drop_replays(window, cx);
         self.saved_flash = None;
         self.go_to_restored(window, cx);

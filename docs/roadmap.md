@@ -15,13 +15,13 @@
    links and keyboard scrolling *(done)*. Idea: a hash per block (`xxhash-rust`,
    already in the dependency tree) to reuse parsed/laid-out blocks across edits.
    Then **images** (`![alt](src)`, local paths first, then URLs) in
-   Preview and Live (decided 2026-12-25) *(done:
+   Visual mode (decided 2026-12-25) *(done:
    [features.md](features.md#images-preview))*: size from the file header
    first (the row gets its height before decoding), width capped at the
    text column, decoded off the UI thread at no more than the column
    width in device pixels (not again when the window narrows), alt text
    as caption, title as tooltip.
-   Click to open at full resolution *(done)*; in Live mode the same corner
+   Click to open at full resolution *(done)*; in Visual mode the same corner
    button, as a click there places the cursor.
    Later: URLs (HTTP client + disk cache), reload on file change,
    `![[pic.png]]` embeds, `<img>`. Formats: PNG, JPEG,
@@ -40,7 +40,7 @@
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list
    continuation on `Enter`, `Tab`/`Shift+Tab` on list items, renumbering
-   ordered lists, table format and cell navigation, add and delete rows and columns (also with `+` buttons on hover in Live), TOC, insert a footnote (`Ctrl+Alt+F`) *(done)*. Then: code review checkpoint
+   ordered lists, table format and cell navigation, add and delete rows and columns (also with `+` buttons on hover in Visual), TOC, insert a footnote (`Ctrl+Alt+F`) *(done)*. Then: code review checkpoint
    ([code-review.md](code-review.md)).
 5. **Lint and auto-fix:** own markdownlint-compatible rules by default,
    rumdl as an external program when installed and enabled
@@ -62,7 +62,7 @@
    Then **HTML allowlist** (`html` extension group,
    [parser.md](parser.md#html-a-short-allowlist-the-rest-shown-as-text)):
    foldable `<details>`/`<summary>`, hidden comments, `<br>`, `<kbd>`,
-   `<sub>`/`<sup>`, `<a id>` *(done)*. Live mode must handle folded sections too.
+   `<sub>`/`<sup>`, `<a id>` *(done)*. Visual mode must handle folded sections too.
    **Outline panel** (alongside step 5; like Obsidian's), crate
    `panel_outline`, feature `outline`:
    1. The headings of the active markdown file, indented by level, in the
@@ -75,9 +75,9 @@
    3. A filter field (search icon), keyboard navigation (`Up`/`Down`,
       `Enter`, `Left`/`Right` to fold).
    4. Later: drag a heading to move its section, promote/demote a section
-      (`HeadingUp`/`HeadingDown` on the whole section), Live mode.
+      (`HeadingUp`/`HeadingDown` on the whole section), Visual mode.
    **Same place when switching modes**: done (`main_area/src/place.rs`),
-   by block, only at the switch. No split view: switching (and Live
+   by block, only at the switch. No split view: switching (and Visual
    mode, which keeps the place too) serves that need with the whole
    width.
    **Resizable docks:** drag an edge, sizes kept between launches
@@ -85,7 +85,7 @@
    every folder. Our own handle, not gpui-component's `resizable`: that one owns
    the whole row's layout and rescales every panel with the window.
    **Markup colors in the Preview** (`"preview_colors"`) *(done)*, in
-   Live mode too (`PreviewStyle::colors`).
+   Visual mode too (`PreviewStyle::colors`).
    **Search and replace** (decided 2026-12-27; Zed's is tied to its
    workspace, so not ported):
    1. In the file: gpui-kit's own panel in Source, `Ctrl+F` / `Ctrl+H`
@@ -98,7 +98,7 @@
    3. Replace in the folder, `Ctrl+Shift+H` *(done:
       [features.md](features.md#search))*. Exact text only, as closed files
       have no undo.
-   4. In the Preview: with Live mode, which needs the same map from drawn
+   4. In the Preview: with Visual mode, which needs the same map from drawn
       text to the source.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
       a file's results folded, the selected text as the search.
@@ -111,9 +111,9 @@
    fetch/pull/push, discard
    *(done, with the `git` program)*. Then: stage some lines, branches.
    Set aside 2026-12-29, as the terminal is; branches: from the terminal.
-8. **Live mode:** one view with the Preview: markup hidden unless the
+8. **Visual mode** (was Live and Preview, one mode since 2026-12-29): markup hidden unless the
    cursor is next to it or it is being edited, a lock (shortcut + button)
-   for read-only ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
+   for read-only ([core-redesign.md](core-redesign.md#one-view-for-live-and-preview-done)).
    Built on the block model from step 3 ([portability.md](portability.md)).
    *(done, limits in [features.md](features.md))*
 
@@ -132,7 +132,7 @@
    3. If missed: suggest keys and values used in the folder's files.
 10. **Speech** (optional, asked 2026-12-27): read aloud, then dictation,
    with local engines run as separate programs (Calibre's voice works,
-   tested): [speech.md](speech.md). After Live mode; dictating to an agent
+   tested): [speech.md](speech.md). After Visual mode; dictating to an agent
    needs the terminal.
 
 **Background file load and save**, and asking before overwriting a file

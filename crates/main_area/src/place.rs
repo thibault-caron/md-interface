@@ -1,4 +1,4 @@
-//! Switching modes keeps the place in the file: leaving Source or Preview
+//! Switching modes keeps the place in the file: leaving Source or Visual
 //! puts the other at the same block. Nothing runs while scrolling.
 
 use super::*;
@@ -25,8 +25,7 @@ impl MainArea {
                 let view = self.preview(self.active, window, cx);
                 view.update(cx, |view, _| view.follow(start, at_end));
             }
-            // One view: going from one to the other moves nothing in it.
-            ViewMode::Preview | ViewMode::LivePreview => {
+            ViewMode::Visual => {
                 let Some(preview) = &tab.preview else { return };
                 let place = preview.view.read(cx).place(start);
                 let row = text.offset_to_point(place.unwrap_or(start)).row;
@@ -77,7 +76,7 @@ pub(crate) fn top_row(tab: &TabItem, cx: &App) -> Option<usize> {
     let source = tab
         .source_row
         .or(state.visible_row_range().map(|r| r.start));
-    if !tab.shows_preview() {
+    if tab.mode == ViewMode::Source {
         return source;
     }
     let text = state.text();

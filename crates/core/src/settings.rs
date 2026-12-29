@@ -38,7 +38,7 @@ pub enum GpuDrivers {
     All,
 }
 
-/// Which markup the Preview (and Live) colors, as Source does.
+/// Which markup the Preview colors, as Source does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PreviewColors {
     #[default]
@@ -60,7 +60,7 @@ pub struct Settings {
     /// Interface text (panels, tabs, menus) in px; also the `rem` every UI
     /// size is based on. `None`: the theme's default (16).
     pub ui_font_size: Option<f32>,
-    /// The document's text in px: the Source editor, the Preview (and Live).
+    /// The document's text in px: the Source editor, the Preview.
     /// `None`: [`SOURCE_SIZE`] in Source, the UI size + 1 in Preview.
     pub content_font_size: Option<f32>,
     /// `Ctrl+=` / `Ctrl+-`: px added to the content size, this session only
@@ -142,12 +142,12 @@ impl Settings {
         self.ui_font.as_deref().unwrap_or(TEXT_FONT)
     }
 
-    /// The font of the text in Preview and Live.
+    /// The font of the text in Visual.
     pub fn text_font(&self) -> &str {
         self.text_font.as_deref().unwrap_or(TEXT_FONT)
     }
 
-    /// The font of Source, and of the code in Preview and Live.
+    /// The font of Source, and of the code in Visual.
     pub fn code_font(&self) -> &str {
         self.code_font.as_deref().unwrap_or(CODE_FONT)
     }

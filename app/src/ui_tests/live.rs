@@ -1,9 +1,9 @@
-//! Live mode. Also moving by table rows and columns, which works there and
+//! Visual mode. Also moving by table rows and columns, which works there and
 //! in Source.
 
 use super::*;
 
-/// Live mode shows the editor's cursor: a click there moves it, and Source
+/// Visual mode shows the editor's cursor: a click there moves it, and Source
 /// goes on from the same place.
 #[gpui_kit::test]
 fn live_click_moves_the_cursor(cx: &mut TestAppContext) {
@@ -41,7 +41,7 @@ fn live_click_moves_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "a **b^**");
 }
 
-/// The arrow keys move Live mode's cursor, and Source's with it; in the
+/// The arrow keys move Visual mode's cursor, and Source's with it; in the
 /// Preview they only scroll.
 #[gpui_kit::test]
 fn live_keys_move_the_cursor(cx: &mut TestAppContext) {
@@ -71,7 +71,7 @@ fn live_keys_move_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(press("ctrl-home", cx), 0);
 }
 
-/// Live mode on `text`, with keys to press and text to type; then the
+/// Visual mode on `text`, with keys to press and text to type; then the
 /// source, `|` where the cursor is.
 struct LiveMode<'a> {
     window: WindowHandle<Root>,
@@ -365,7 +365,7 @@ fn live_copies_markdown(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("a b c"));
 }
 
-/// `Alt+T`, then a key: the table's rows and columns, in Live and in Source.
+/// `Alt+T`, then a key: the table's rows and columns, in Visual and in Source.
 #[gpui_kit::test]
 fn table_rows_and_columns(cx: &mut TestAppContext) {
     let text = "| a | b |\n| - | - |\n| c | d |\n\nx\n";
@@ -452,7 +452,7 @@ fn live_table_buttons(cx: &mut TestAppContext) {
     assert!(click(&mut live, (0.9, 0.1), "add-column-1-1"));
     let new = live.typed("n");
     assert!(new.contains("| **b** | n|    |\n"), "{new:?}");
-    // Not when it can't be edited: locked, in the Preview.
+    // Not when it can't be edited: locked, by either key.
     live.keys("ctrl-shift-l");
     assert!(!click(&mut live, (0.7, 0.1), "add-row-1-0"));
     live.keys("ctrl-shift-l");
@@ -569,7 +569,7 @@ impl LiveMode<'_> {
         self.cx
             .update_window(self.window.into(), |_, window, cx| {
                 let input = main.update(cx, |main, cx| main.live_input(Default::default(), cx));
-                let mut input = input.expect("Live takes text");
+                let mut input = input.expect("Visual takes text");
                 assert!(input.bounds_for_range(0..0, window, cx).is_some());
                 match done {
                     false => input.replace_and_mark_text_in_range(None, text, None, window, cx),
@@ -582,7 +582,7 @@ impl LiveMode<'_> {
 
     fn view(&mut self) -> gpui_kit::Entity<main_area::markdown_view::MarkdownView> {
         let main = self.main();
-        main.read_with(self.cx, |m, _| m.shown_view().expect("Live is shown"))
+        main.read_with(self.cx, |m, _| m.shown_view().expect("Visual is shown"))
     }
 
     /// The text drawn, all of it.
@@ -781,8 +781,8 @@ fn live_lock_before_a_frame(cx: &mut TestAppContext) {
     live.cx
         .update_window(window.into(), |_, window, cx| {
             let input = main.update(cx, |main, cx| main.live_input(Default::default(), cx));
-            let mut input = input.expect("Live takes text");
-            main.update(cx, |main, cx| main.toggle_live_lock(window, cx));
+            let mut input = input.expect("Visual takes text");
+            main.update(cx, |main, cx| main.toggle_lock(window, cx));
             input.replace_text_in_range(None, "y", window, cx);
             input.replace_and_mark_text_in_range(None, "z", None, window, cx);
         })
@@ -808,7 +808,7 @@ fn live_lock_while_fixing(cx: &mut TestAppContext) {
     assert_eq!(live.text(), "x|# Title\nSome text   \n");
 }
 
-/// What Source selects is not what Live's typing replaces.
+/// What Source selects is not what Visual's typing replaces.
 #[gpui_kit::test]
 fn live_ignores_the_selection_of_source(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("one two\n", cx);
@@ -826,7 +826,7 @@ fn preview_takes_no_text(cx: &mut TestAppContext) {
     assert_eq!(live.typed("x"), "|one\n");
 }
 
-/// Locked, Live takes no edit, by any way; unlocked, it goes on where it was.
+/// Locked, Visual takes no edit, by any way; unlocked, it goes on where it was.
 #[gpui_kit::test]
 fn live_lock(cx: &mut TestAppContext) {
     let mut live = LiveMode::new("one **b**\n\n| a |\n|---|\n", cx);
@@ -836,11 +836,11 @@ fn live_lock(cx: &mut TestAppContext) {
     live.keys("backspace delete enter tab ctrl-z ctrl-y ctrl-x ctrl-v ctrl-b alt-t down");
     live.keys("alt-shift-f alt-shift-l ctrl-shift-] right");
     assert_eq!(live.typed("x"), text);
-    // Of this tab's Live mode: the lock stays, Source is edited.
+    // Of Visual mode only: the lock stays, Source is edited.
     live.keys("ctrl-2 ctrl-shift-l");
     let edited = live.typed("y");
     assert_ne!(edited, text);
-    live.keys("ctrl-3");
+    live.keys("ctrl-shift-v");
     assert_eq!(live.typed("x"), edited);
     live.keys("ctrl-shift-l");
     assert_ne!(live.typed("x"), edited);
@@ -999,4 +999,25 @@ fn live_saves_after_the_undo(cx: &mut TestAppContext) {
         assert_eq!(std::fs::read_to_string(&live._file.0).unwrap(), saved);
         assert_eq!(live.text().replace('|', ""), saved);
     }
+}
+
+/// A file opens locked; switching modes keeps the lock, `Ctrl+3` opens it.
+#[gpui_kit::test]
+fn a_file_opens_locked(cx: &mut TestAppContext) {
+    let mut live = LiveMode::new("one\n", cx);
+    let file = TempFile::named("b.md", "two\n");
+    let (main, window) = (live.main(), live.window);
+    live.cx
+        .update_window(window.into(), |_, window, cx| {
+            main.update(cx, |m, cx| m.open(file.0.clone(), window, cx))
+        })
+        .unwrap();
+    live.draw();
+    assert_eq!(live.typed("x"), "|two\n");
+    live.keys("ctrl-shift-v");
+    assert_eq!(live.typed("x"), "x|two\n");
+    live.keys("ctrl-shift-v");
+    assert_eq!(live.typed("y"), "x|two\n");
+    live.keys("ctrl-3");
+    assert_eq!(live.typed("y"), "xy|two\n");
 }

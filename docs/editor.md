@@ -1,4 +1,4 @@
-# Editor: documents, Source mode, edit API, Live mode
+# Editor: documents, Source mode, edit API, Visual mode
 
 ## Document and tabs
 
@@ -65,7 +65,7 @@
   `MainArea` opens the links the Preview emits (`PreviewEvent::LinkClicked`).
   Text being composed (input methods, dead keys) sends no event until it is
   done, then one edit of the whole text: `rope_text::changed` finds what
-  really changed, and `follow_composed` does it at each key in Live mode.
+  really changed, and `follow_composed` does it at each key in Visual mode.
 - Whatever changes the active tab ends with `MainArea::active_changed`. What
   ends late (a load, a close after a save) gives the tab the keyboard only
   if `has_keyboard`: the user may be typing in a panel.
@@ -83,7 +83,7 @@ search, big files) and hooks we need later: diagnostics with hover popups,
 code actions (for "fix this"), range decorations and a highlighter
 interface. It comes with `gpui-kit`, so it costs no extra dependency.
 `Document` owns the `Entity<EditorState>`; every view of the tab reads the
-same one, Live mode too (see below).
+same one, Visual mode too (see below).
 
 Its public API has no "several edits, one undo step" call, so
 `TransactionExt::apply` composes the edits into a single replacement of the span
@@ -196,15 +196,15 @@ of GPUI: see [portability.md](portability.md)), re-exported by `mdi_core`:
   (`crates/core/src/edit.rs`, the only part that needs GPUI), selects the covering span and calls
   `EditorState::replace`, an atomic edit, so it is one undo step.
 
-## Live mode
+## Visual mode
 
-The Preview's view with a cursor: it draws the blocks, hides the markup
+Locked, the Preview; unlocked (`live` in the code), the same view with a cursor: it draws the blocks, hides the markup
 except at the cursor, and maps places between the source and the drawn text.
 Its parts:
 
 - The parser's part of the mapping: `Parsed::source_of` and `text_pos_at`
   ([parser.md](parser.md#crate-cratesmarkdown-crate-name-mdi_markdown)).
-- The cursor. Live is the tab's Preview (`MarkdownView`) with
+- The cursor. Visual is the tab's Preview (`MarkdownView`) with
   `set_cursor(Some(byte))`; the `EditorState` owns the cursor. A click emits
   `PreviewEvent::CursorPlaced` with the hidden markup at that place,
   `cursor_in` picks the side (with the text before, but after a line's
@@ -280,4 +280,4 @@ Its parts:
 
 Its limits: [features.md](features.md).
 
-Live mode works on the same `EditorState` text as Source, so undo and the dirty flag stay shared.
+Visual mode works on the same `EditorState` text as Source, so undo and the dirty flag stay shared.

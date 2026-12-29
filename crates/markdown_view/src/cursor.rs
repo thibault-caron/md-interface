@@ -1,4 +1,4 @@
-//! Live mode's cursor: where it is drawn, and moving it with the keys. Its
+//! Visual mode's cursor: where it is drawn, and moving it with the keys. Its
 //! place is the host's, in source bytes; here it is a [`TextPos`], as it
 //! moves through the drawn text. Up, down and pages need to know where the
 //! texts are on screen: from the last frame's rows ([`Rows`]), or after the
@@ -258,7 +258,7 @@ pub(crate) enum Unfinished {
 const TRIES: u8 = 3;
 
 impl MarkdownView {
-    /// Draws the cursor at byte `cursor` of the source (Live mode); `None`:
+    /// Draws the cursor at byte `cursor` of the source (Visual mode); `None`:
     /// no cursor, read-only.
     pub fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
         if self.cursor.is_some() != cursor.is_some() {

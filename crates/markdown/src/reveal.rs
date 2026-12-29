@@ -1,4 +1,4 @@
-//! The markup shown at the cursor (Live mode): `**` around the bold text it
+//! The markup shown at the cursor (Visual mode): `**` around the bold text it
 //! is in, a heading's `#`, a code block's fences. The block there is copied
 //! with that markup as text ([`Parsed::revealed`]), so what works on drawn
 //! text (moves, clicks, edits) needs to know nothing of it.

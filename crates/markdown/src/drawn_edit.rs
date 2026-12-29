@@ -1,4 +1,4 @@
-//! Editing by what is drawn (Live mode), where markup is hidden: which
+//! Editing by what is drawn (Visual mode), where markup is hidden: which
 //! source bytes `Backspace` deletes, what `Enter` writes. Pure functions on
 //! the parse and the text; the editor applies them.
 
@@ -341,7 +341,7 @@ impl Parsed {
         out
     }
 
-    /// The empty lines Live draws after block `below` (`None`: at the top,
+    /// The empty lines Visual draws after block `below` (`None`: at the top,
     /// above the first one): all but the first, which is only the space
     /// between two blocks, unless `cursor` is there.
     pub fn empty_lines(

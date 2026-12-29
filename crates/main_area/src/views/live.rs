@@ -1,4 +1,4 @@
-//! Live mode: the tab's Preview, with a cursor and the editing keys
+//! Visual mode: the tab's Preview, with a cursor and the editing keys
 //! (`crate::live`).
 
 use gpui_kit::component::input::{

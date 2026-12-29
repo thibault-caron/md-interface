@@ -1,15 +1,19 @@
 //! The Preview of the active tab: made on first show, kept in sync with
-//! the parse, styled from the theme. Live mode is the same view with the
-//! editor's cursor.
+//! the parse, styled from the theme: Visual mode, which adds the editor's
+//! cursor when unlocked.
 
 use super::*;
 
 impl MainArea {
     /// Gives the active tab's Preview, if shown, the current theme, its
-    /// file's folder (images; it changes on "Save As") and, in Live mode,
+    /// file's folder (images; it changes on "Save As") and, unlocked,
     /// the editor's cursor.
     pub(crate) fn update_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.active).filter(|t| t.shows_preview()) else {
+        let Some(tab) = self
+            .tabs
+            .get(self.active)
+            .filter(|t| t.mode == ViewMode::Visual)
+        else {
             return;
         };
         let dir = tab.document.path.parent().map(Into::into);
@@ -22,9 +26,12 @@ impl MainArea {
         self.update_live_cursor(self.active, cx);
     }
 
-    /// The view of the active tab in Preview or Live mode.
+    /// The view of the active tab in Visual mode.
     pub fn shown_view(&self) -> Option<Entity<MarkdownView>> {
-        let tab = self.tabs.get(self.active).filter(|t| t.shows_preview())?;
+        let tab = self
+            .tabs
+            .get(self.active)
+            .filter(|t| t.mode == ViewMode::Visual)?;
         Some(tab.preview.as_ref()?.view.clone())
     }
 
@@ -61,7 +68,7 @@ impl MainArea {
         view
     }
 
-    /// Puts the active tab's editor cursor, which Live mode shows, at byte
+    /// Puts the active tab's editor cursor, which Visual mode shows, at byte
     /// `offset`.
     pub(crate) fn move_cursor(&mut self, offset: usize, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get(self.active) {

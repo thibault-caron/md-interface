@@ -3,8 +3,8 @@
 A fast, markdown-first editor written in Rust on [GPUI](https://gpui.rs), the
 UI framework behind Zed.
 
-- **Tabs**, each with three view modes switched in place:
-  **Preview**, **Source** and **Live** (rendered and editable, Obsidian-style).
+- **Tabs**, each with two view modes switched in place: **Visual** (rendered,
+  and editable once unlocked, Obsidian-style) and **Source**.
 - **Toggleable panels**, Zed-style: folder tree on the left, outline and git
   on the right, terminal at the bottom.
 - **Markdown linting** with markdownlint's rules, and fixes.
@@ -14,7 +14,7 @@ UI framework behind Zed.
 > Early stage. What works today: the window, docks and panel switching, the
 > folder tree, the outline, tabs, the mode switcher, editing, linting and
 > saving in Source mode (with a prompt before losing unsaved changes), and
-> the Preview (images, footnotes and a few HTML tags included), Live mode,
+> Visual mode (images, footnotes and a few HTML tags included),
 > search and replace in the folder, the terminal, and the git panel (stage,
 > commit, diffs). See
 > [docs/status.md](docs/status.md) for the current state,
@@ -54,7 +54,7 @@ are allowed; every key is optional. Read at startup.
 {
   // "dark" (default), "light", or "system" (follows the desktop)
   "theme": "dark",
-  // Colors for bold, links, lists... in the Preview, as in Source:
+  // Colors for bold, links, lists... in Visual, as in Source:
   // "all" (default), "headings" (only them) or "none"
   "preview_colors": "all",
   // Linux: "display" (default) loads only the screen GPU's driver;
@@ -88,8 +88,9 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+Shift+G`                                          | Toggle git panel            |
 | `Ctrl+Shift+O`                                          | Toggle outline              |
 | `` Ctrl+` ``                                            | Toggle terminal             |
-| `Ctrl+1` / `Ctrl+2` / `Ctrl+3`                          | Preview / Source / Live     |
-| `Ctrl+Shift+V`                                          | Cycle view mode             |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3`                          | Visual locked / Source / Visual unlocked |
+| `Ctrl+Shift+V`                                          | Visual / Source, lock kept  |
+| `Ctrl+Shift+L`                                          | Lock / unlock Visual        |
 | `Ctrl+Tab`, `Ctrl+PgDn` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab         |
 | `Ctrl+S`                                                | Save                        |
 | `Ctrl+W`                                                | Close tab (asks if unsaved) |

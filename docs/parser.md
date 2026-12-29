@@ -36,9 +36,9 @@ crates/markdown/src/
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── source_map.rs     # drawn text <-> source: `Parsed::source_of`, `text_pos_at`
-├── reveal.rs         # Live mode: the markup shown at the cursor
-├── drawn_edit.rs     # Live mode: what `Backspace`, `Enter` and typing edit in the source
-├── copy.rs           # Live mode: the markdown of a selection
+├── reveal.rs         # Visual mode: the markup shown at the cursor
+├── drawn_edit.rs     # Visual mode: what `Backspace`, `Enter` and typing edit in the source
+├── copy.rs           # Visual mode: the markdown of a selection
 ├── tables.rs         # pipes and widths (CJK: 2) of table lines, for the format command and lint
 ├── anchor.rs         # `#heading` links: GitHub slugs, `Parsed::find_anchor`
 ├── footnotes.rs      # find notes and references, next number
@@ -46,11 +46,11 @@ crates/markdown/src/
 ```
 
 - **`model`** is the flat block list (each block with its inlines) shared
-  by Preview and Live. Every block keeps its **source range**. Next to the blocks, `Parsed` keeps **marks**
+  by Visual mode. Every block keeps its **source range**. Next to the blocks, `Parsed` keeps **marks**
   (`model::Mark`): each piece of syntax (`**`, a heading, a link url, a
   table pipe...) with its source range, for the Source editor's colors
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
-  The incremental re-parse keeps them up to date like the blocks. Live mode needs it to reveal the markup under the
+  The incremental re-parse keeps them up to date like the blocks. Visual mode needs it to reveal the markup under the
   cursor, and mode switching uses it to keep the scroll position.
 - **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
   features). The model is **flat** (list items and quoted paragraphs are
@@ -84,7 +84,7 @@ crates/markdown/src/
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
   positions to `TextPos` through GPUI's text layouts.
-- **Drawn text to source** (`source_map.rs`, for Live mode's cursor):
+- **Drawn text to source** (`source_map.rs`, for Visual mode's cursor):
   `Parsed::source_of(TextPos, Side)` gives the source byte, `text_pos_at`
   the way back. Where markup is hidden (`a |**b**`), `Side` picks before or
   after it. `Inlines` keeps `Piece`s only where the copy from the source
@@ -94,7 +94,7 @@ crates/markdown/src/
   goes through `InlinesBuf::push` with its `Origin`.
 - **An extension** is a parser option, its node types in the model, and a
   module of its own if it needs one (`footnotes.rs`, `html.rs`). The views
-  (`mdi_markdown_view`, for the Preview and Live) know how to draw the node types; they
+  (`mdi_markdown_view`, for the Visual mode) know how to draw the node types; they
   never ask which extensions are on.
 
 ### Extension groups
@@ -169,10 +169,10 @@ the chunks like link definitions. `Parsed::find_anchor` tries headings
 first. `<a id>` without `href` is not shown.
 
 **Comments** stay `Html` blocks (`Block::is_blank`: lint and the TOC read
-them), drawn with no height; in a text they are dropped. In Live their
+them), drawn with no height; in a text they are dropped. In Visual their
 source shows at the cursor, like a link definition's (`Block::is_unseen`).
 
-**Live mode** shows the raw inline tags near the cursor, like other markup.
+**Visual mode** shows the raw inline tags near the cursor, like other markup.
 
 ### Compile-time options
 

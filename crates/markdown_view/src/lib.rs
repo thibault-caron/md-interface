@@ -12,7 +12,7 @@
 //! of each text is drawn as one more highlight. A click on a link emits
 //! [`PreviewEvent::LinkClicked`]; opening it is the host's job.
 //!
-//! Live mode: with [`MarkdownView::set_cursor`], a cursor is drawn at
+//! Visual mode: with [`MarkdownView::set_cursor`], a cursor is drawn at
 //! a place of the source, and a click asks the host to move it
 //! ([`PreviewEvent::CursorPlaced`]): the host's editor owns it, and the
 //! text: the host handles the editing keys, for the selection it gets from
@@ -193,9 +193,9 @@ pub struct MarkdownView {
     reveal: u8,
     /// See [`Self::set_composed`].
     composed: Option<Range<usize>>,
-    /// The table cell under the mouse (Live mode); its byte does not count.
+    /// The table cell under the mouse (Visual mode); its byte does not count.
     over: Option<TextPos>,
-    /// Where the word last clicked starts in the source (Live mode).
+    /// Where the word last clicked starts in the source (Visual mode).
     clicked: Option<usize>,
     rows: cursor::Rows,
     /// The left button went down in the text and is still down.
@@ -515,7 +515,7 @@ impl MarkdownView {
         Some(self.parsed().text_between(a, b, shown))
     }
 
-    /// What copying the selection gives: in Live mode, its markdown.
+    /// What copying the selection gives: in Visual mode, its markdown.
     pub fn text_to_copy(&self) -> Option<String> {
         let Some(source) = self.live_source() else {
             return self.selected_text();
@@ -537,7 +537,7 @@ impl MarkdownView {
         let mut pos = caret.pos;
         let extend = event.modifiers.shift;
         let cursor = self.caret().map(|c| c.pos);
-        // In Live mode, the first click of several may have shown markup,
+        // In Visual mode, the first click of several may have shown markup,
         // which moved the text under the mouse.
         if event.click_count == 1 {
             self.clicked = cursor.and_then(|_| {

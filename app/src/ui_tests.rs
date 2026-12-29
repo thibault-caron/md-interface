@@ -514,7 +514,7 @@ fn a_late_close_leaves_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(active_text(window, cx).as_deref(), Some("a"));
 }
 
-/// An undo in Live mode waits for the next frame: another file opened before
+/// An undo in Visual mode waits for the next frame: another file opened before
 /// it can still be saved.
 #[gpui_kit::test]
 fn saving_after_an_undo_and_another_file(cx: &mut TestAppContext) {

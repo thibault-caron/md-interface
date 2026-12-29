@@ -1,4 +1,4 @@
-//! Where the drawn text comes from in the source: Live mode puts the cursor
+//! Where the drawn text comes from in the source: Visual mode puts the cursor
 //! where the user clicks, and draws it where it is in the source.
 //!
 //! Most of a text is copied as is, so [`Inlines`] keeps only the [`Piece`]s

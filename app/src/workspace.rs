@@ -459,23 +459,23 @@ impl Render for Workspace {
                     .update(cx, |m, cx| m.go_to_problem(false, window, cx))
             }))
             // Main area
-            .on_action(cx.listener(|this, _: &ShowPreview, window, cx| {
+            .on_action(cx.listener(|this, _: &ShowVisual, window, cx| {
                 this.main
-                    .update(cx, |m, cx| m.set_mode(ViewMode::Preview, window, cx))
+                    .update(cx, |m, cx| m.show_visual(true, window, cx))
             }))
             .on_action(cx.listener(|this, _: &ShowSource, window, cx| {
                 this.main
                     .update(cx, |m, cx| m.set_mode(ViewMode::Source, window, cx))
             }))
-            .on_action(cx.listener(|this, _: &ShowLivePreview, window, cx| {
+            .on_action(cx.listener(|this, _: &EditVisual, window, cx| {
                 this.main
-                    .update(cx, |m, cx| m.set_mode(ViewMode::LivePreview, window, cx))
+                    .update(cx, |m, cx| m.show_visual(false, window, cx))
             }))
-            .on_action(cx.listener(|this, _: &CycleViewMode, window, cx| {
-                this.main.update(cx, |m, cx| m.cycle_mode(window, cx))
+            .on_action(cx.listener(|this, _: &SwitchViewMode, window, cx| {
+                this.main.update(cx, |m, cx| m.switch_mode(window, cx))
             }))
-            .on_action(cx.listener(|this, _: &ToggleLiveLock, window, cx| {
-                this.main.update(cx, |m, cx| m.toggle_live_lock(window, cx))
+            .on_action(cx.listener(|this, _: &ToggleLock, window, cx| {
+                this.main.update(cx, |m, cx| m.toggle_lock(window, cx))
             }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.main

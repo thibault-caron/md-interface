@@ -9,7 +9,7 @@ depth. Don't re-read docs unless needed:
 |---|---|
 | What a feature does today, its limits, keys | `docs/features.md` |
 | Crates, dependency rules, settings, Cargo features | `docs/architecture.md` |
-| Documents, Source editor, `Transaction`, saving, Live mode | `docs/editor.md` |
+| Documents, Source editor, `Transaction`, saving, Visual mode | `docs/editor.md` |
 | Markdown parser, model, incremental re-parse, HTML, Preview speed | `docs/parser.md` |
 | Commands (bold, lists, tables...), lint rules and fixes, key contexts | `docs/commands-and-lint.md` |
 | Add a panel/setting/action, styling, gotchas | `docs/howto.md` |

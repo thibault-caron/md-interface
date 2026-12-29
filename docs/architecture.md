@@ -8,14 +8,12 @@ doc covers what: the table in `AGENTS.md`.
 A markdown-first editor that keeps what VS Code does best for `.md` files and
 what Zed does best as an app:
 
-- **From VS Code:** three ways to view the same file, switched inside the same tab:
-  - **Preview**: polished rendered markdown.
+- **From VS Code:** two ways to view the same file, switched inside the same tab:
   - **Source**: the raw text.
-  - **Live**: rendered markdown you edit in place. The markup (`**`, `#`,
+  - **Visual**: polished rendered markdown you edit in place. The markup (`**`, `#`,
     `[]()`, ...) appears only when the cursor is next to it or while you
-    edit it, like Obsidian. A lock (shortcut + small button) makes it
-    read-only against accidental edits. Live and Preview are
-    one view ([core-redesign.md](core-redesign.md#later-one-view-for-live-and-preview)).
+    edit it, like Obsidian. A lock (shortcut + small button), on when a
+    file opens, makes it read-only, to read without accidental edits.
 - **From Zed:** snappy, low RAM, small disk footprint, with toggleable side and
   bottom panels for the folder tree, git and terminals.
 - Reads other text formats too: txt, yaml, json, toml, ...
@@ -81,14 +79,15 @@ goals.)
   0.3 crates (Apache-2.0).
 - `gpui-kit` (since 0.13) needs **Rust 1.100 or newer**.
 
-## Three modes in one tab
+## Two modes in one tab
 
 Each tab holds one `Document` (path, file kind, editor state, dirty flag;
 see [editor.md](editor.md)) and a
-`ViewMode` (`Preview` | `Source` | `LivePreview`). Switching mode swaps the view
+`ViewMode` (`Visual` | `Source`). Switching mode swaps the view
 drawn over the same document, so unsaved edits, undo history and the tab itself
-stay put. Only markdown files get Preview and Live; other text files open in
-Source.
+stay put. Only markdown files get Visual; other text files open in
+Source. In the code and docs, the **Preview** is the view that Visual draws
+(`mdi_markdown_view`), and `live` names what edits in it when unlocked.
 
 Switching keeps your place, by block (`main_area/src/place.rs`): the Preview
 gives and takes byte offsets in the source (`place`, `follow`).

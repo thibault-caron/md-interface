@@ -45,7 +45,7 @@ impl Render for MarkdownView {
         // On an empty line, that is drawn for it.
         let on_line = matches!(undrawn, Undrawn::Line { .. });
         let cursor = self.caret().filter(|_| !on_line);
-        // Live mode's empty lines, read from the text for the rows drawn.
+        // Visual mode's empty lines, read from the text for the rows drawn.
         let lines = {
             let (parsed, source, at) = (parsed.clone(), self.live_source(), self.cursor);
             let (style, painted, this) = (style.clone(), painted.clone(), cx.entity().downgrade());
@@ -359,16 +359,16 @@ struct Texts<'a> {
     section: Option<bool>,
     /// For an image block: what to show for each of its images.
     images: Vec<Shown>,
-    /// With a cursor (Live mode).
+    /// With a cursor (Visual mode).
     live: bool,
-    /// For a table in Live mode: the cell under the mouse.
+    /// For a table in Visual mode: the cell under the mouse.
     over: Option<usize>,
     /// The text an input method is composing: underlined.
     composed: Option<(TextPos, TextPos)>,
 }
 
 impl Texts<'_> {
-    /// `drawn`, a block with no text (a rule, images). In Live mode: with a
+    /// `drawn`, a block with no text (a rule, images). In Visual mode: with a
     /// place for the cursor, and colored when a selection goes over it.
     fn textless(&mut self, drawn: impl IntoElement) -> Div {
         let d = div().relative().child(drawn);

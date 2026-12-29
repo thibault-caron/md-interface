@@ -1,4 +1,4 @@
-//! Central area: a tab bar, a mode switcher (Preview / Source / Live), and the
+//! Central area: a tab bar, a mode switcher (Visual / Source), and the
 //! view for the active tab. A tab owns one `Document` and its current
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
@@ -32,7 +32,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
-use mdi_core::actions::ToggleLiveLock;
+use mdi_core::actions::{ShowSource, SwitchViewMode, ToggleLock};
 use mdi_core::{
     Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode, Writing,
 };
@@ -62,7 +62,7 @@ pub struct TabItem {
     /// The file's canonical path when it was read.
     real_path: PathBuf,
     pub mode: ViewMode,
-    /// Live mode takes no edit: it is as the Preview, until unlocked.
+    /// Visual mode takes no edit, until unlocked. So it is at first.
     locked: bool,
     /// The markdown parse of the text (never synced for other files): the
     /// Source colors, the Preview and the outline all read it.
@@ -87,11 +87,6 @@ pub struct TabItem {
 }
 
 impl TabItem {
-    /// In Preview or Live mode: the same view.
-    fn shows_preview(&self) -> bool {
-        matches!(self.mode, ViewMode::Preview | ViewMode::LivePreview)
-    }
-
     /// Its file was deleted: the tab has the only copy.
     fn is_deleted(&self) -> bool {
         self.disk.notice == Some(disk::Notice::Gone)
@@ -102,14 +97,14 @@ impl TabItem {
         self.document.dirty || self.is_deleted()
     }
 
-    /// In Live mode, locked: only looked at.
+    /// In Visual mode, locked: only looked at.
     fn is_locked(&self) -> bool {
-        self.mode == ViewMode::LivePreview && self.locked
+        self.mode == ViewMode::Visual && self.locked
     }
 
-    /// In Live mode, not locked: has a cursor and takes the keys.
+    /// In Visual mode, not locked: has a cursor and takes the keys.
     fn edits_live(&self) -> bool {
-        self.mode == ViewMode::LivePreview && !self.locked
+        self.mode == ViewMode::Visual && !self.locked
     }
 }
 
@@ -133,13 +128,13 @@ pub struct MainArea {
     active: usize,
     /// Shown over the active tab.
     guest: Option<guest::Guest>,
-    /// Undo (`true`) and redo asked in Live mode of this editor, for the
+    /// Undo (`true`) and redo asked in Visual mode of this editor, for the
     /// next frame.
     replays: Vec<(EntityId, bool)>,
     /// `Ctrl+S` came before they were done: the tab of this editor is saved
     /// after them.
     save_after: Option<EntityId>,
-    /// The `Backspace`s or `Delete`s going on in Live mode: one undo step.
+    /// The `Backspace`s or `Delete`s going on in Visual mode: one undo step.
     deletes: Option<live::Deletes>,
     /// Last open/save error, shown above the content until the next open or
     /// save.
@@ -265,7 +260,7 @@ impl MainArea {
     }
 
     /// The editor of tab `ix` says nothing of a text being composed: follows
-    /// it, for Live mode to draw it.
+    /// it, for Visual mode to draw it.
     pub(crate) fn follow_composed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let text = self.tabs[ix].document.editor.read(cx).text().clone();
         let edit = rope_text::changed(&self.tabs[ix].seen, &text);
@@ -349,10 +344,6 @@ impl MainArea {
         self.tabs.get(self.active).map(|t| &t.document.editor)
     }
 
-    fn active_tab(&mut self) -> Option<&mut TabItem> {
-        self.tabs.get_mut(self.active)
-    }
-
     /// Gives keyboard focus to the active tab's editor when it is shown,
     /// else to the main area itself: a hidden editor keeping the focus would
     /// leave no element to dispatch keys from.
@@ -365,11 +356,11 @@ impl MainArea {
                 let editor = tab.document.editor.clone();
                 editor.update(cx, |state, cx| state.focus(window, cx));
             }
-            Some(tab) if tab.shows_preview() => {
+            Some(_) => {
                 let view = self.preview(self.active, window, cx);
                 window.focus(&view.focus_handle(cx), cx);
             }
-            _ => window.focus(&self.focus, cx),
+            None => window.focus(&self.focus, cx),
         }
     }
 
@@ -392,28 +383,44 @@ impl MainArea {
         }
     }
 
-    /// Locks the active tab's Live mode against edits, or unlocks it; does
-    /// nothing in another mode, nor when a guest hides it.
-    pub fn toggle_live_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.guest.is_some() {
+    /// Visual mode, `locked` or not.
+    pub fn show_visual(&mut self, locked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_mode(ViewMode::Visual, window, cx);
+        self.set_lock(locked, window, cx);
+    }
+
+    /// Locks the active tab's Visual mode against edits, or unlocks it; does
+    /// nothing in Source, nor when a guest hides it.
+    pub fn toggle_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.guest.is_none()
+            && let Some(tab) = self.tabs.get(self.active)
+        {
+            self.set_lock(!tab.locked, window, cx);
+        }
+    }
+
+    fn set_lock(&mut self, locked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = |tab: &TabItem| tab.mode == ViewMode::Visual && tab.locked != locked;
+        if !self.tabs.get(self.active).is_some_and(changes) {
             return;
         }
         self.end_deletes(cx);
         // An undo asked for just before must not wait for the unlocking.
         self.drop_replays(window, cx);
-        let live = |tab: &&mut TabItem| tab.mode == ViewMode::LivePreview;
-        if let Some(tab) = self.active_tab().filter(live) {
-            tab.locked = !tab.locked;
-            self.update_live_cursor(self.active, cx);
-            self.update_section(cx);
-            cx.notify();
+        if !locked {
+            // Selected to read or copy: typing must not replace it.
+            self.live_unselect(cx);
         }
+        self.tabs[self.active].locked = locked;
+        self.update_live_cursor(self.active, cx);
+        self.update_section(cx);
+        cx.notify();
     }
 
-    pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.active_tab() {
-            let mode = tab.mode.next(tab.document.kind);
-            self.set_mode(mode, window, cx);
+    /// From Visual to Source, or back; the lock stays as it is.
+    pub fn switch_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.get(self.active) {
+            self.set_mode(tab.mode.other(), window, cx);
         }
     }
 
@@ -451,21 +458,19 @@ impl MainArea {
                 .text_color(cx.theme().muted_foreground)
                 .child("Saved")
         });
-        let live = tab
-            .filter(shown)
-            .filter(|tab| tab.mode == ViewMode::LivePreview);
-        let lock = live.map(|tab| {
+        let visual = tab.filter(shown).filter(|tab| tab.mode == ViewMode::Visual);
+        let lock = visual.map(|tab| {
             let (icon, tooltip) = match tab.locked {
                 true => (IconName::Lock, "Locked: click to edit"),
                 false => (IconName::LockOpen, "Lock against edits"),
             };
-            Button::new("live-lock")
+            Button::new("lock")
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(icon))
                 .selected(tab.locked)
-                .tooltip_with_action(tooltip, &ToggleLiveLock, None)
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_live_lock(window, cx)))
+                .tooltip_with_action(tooltip, &ToggleLock, None)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx)))
         });
         div()
             .flex()
@@ -476,10 +481,16 @@ impl MainArea {
             .children(lock)
             .children(ViewMode::ALL.into_iter().map(|mode| {
                 let available = tab.is_some_and(|t| mode.available_for(t.document.kind));
+                // The keys that do the same as a click.
+                let (icon, action): (_, &dyn Action) = match mode {
+                    ViewMode::Visual => (IconName::BookOpen, &SwitchViewMode),
+                    ViewMode::Source => (IconName::Code, &ShowSource),
+                };
                 Button::new(mode.label())
                     .ghost()
                     .xsmall()
-                    .label(mode.label())
+                    .icon(Icon::new(icon))
+                    .tooltip_with_action(mode.label(), action, None)
                     .selected(tab.filter(shown).is_some_and(|t| t.mode == mode))
                     .disabled(!available)
                     .on_click(

@@ -30,7 +30,7 @@ pub struct TabState {
     pub path: PathBuf,
     /// `None`: the default for the file.
     pub mode: Option<ViewMode>,
-    /// Live mode takes no edit.
+    /// Visual mode takes no edit.
     pub locked: bool,
     /// In bytes. The file may have changed since: not always in it.
     pub selection: Range<usize>,
@@ -178,12 +178,19 @@ fn from_json(value: &Value, folder: &str, paths: &StoredPaths) -> Option<Session
     }
     let number = |value: &Value| value.as_u64().unwrap_or(0) as usize;
     let tab = |tab: &Value| {
-        let mode = tab["mode"].as_str();
+        // "Preview" and "Live": the names before there was one Visual mode.
+        let name = tab["mode"].as_str();
+        let mode = match name {
+            Some("Visual" | "Live" | "Preview") => Some(ViewMode::Visual),
+            Some("Source") => Some(ViewMode::Source),
+            _ => None,
+        };
+        let locked = tab["locked"].as_bool().unwrap_or(true) || name == Some("Preview");
         let (start, end) = (number(&tab["selection"][0]), number(&tab["selection"][1]));
         Some(TabState {
             path: paths.read(tab["path"].as_str()?),
-            mode: ViewMode::ALL.into_iter().find(|m| Some(m.label()) == mode),
-            locked: tab["locked"].as_bool().unwrap_or(false),
+            mode,
+            locked,
             selection: start..end.max(start),
             top: number(&tab["top"]),
         })
@@ -211,7 +218,7 @@ mod tests {
             tabs: vec![
                 TabState {
                     path: "/notes/é \"a\".md".into(),
-                    mode: Some(ViewMode::LivePreview),
+                    mode: Some(ViewMode::Visual),
                     locked: true,
                     selection: 3..7,
                     top: 12,
@@ -288,6 +295,22 @@ mod tests {
         assert_eq!(read.tabs.len(), 1);
         assert_eq!((read.tabs[0].mode, read.tabs[0].top), (None, 0));
         assert_eq!(read.tabs[0].selection, 9..9);
+    }
+
+    #[test]
+    fn reads_the_old_mode_names() {
+        let value = json!({
+            "folder": "/notes",
+            "tabs": [
+                { "path": "a.md", "mode": "Preview", "locked": false },
+                { "path": "b.md", "mode": "Live", "locked": false },
+                { "path": "c.md", "mode": "Live", "locked": true },
+            ],
+        });
+        let read = from_json(&value, "/notes", &StoredPaths::default()).unwrap();
+        let modes = read.tabs.iter().map(|t| (t.mode.unwrap(), t.locked));
+        let visual = [true, false, true].map(|locked| (ViewMode::Visual, locked));
+        assert!(modes.eq(visual));
     }
 
     #[test]

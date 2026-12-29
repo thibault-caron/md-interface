@@ -1,4 +1,4 @@
-//! Editing in Live mode. The Source editor owns the text, the cursor and
+//! Editing in Visual mode. The Source editor owns the text, the cursor and
 //! undo; here the keys act on what the view draws: the edits come from
 //! `mdi_markdown` (`drawn_edit.rs`), and typed text and input methods go to
 //! the editor, as if it had the focus ([`LiveInput`]).
@@ -13,7 +13,7 @@ use crate::rope_text::RopeText;
 /// What `Tab` writes in a code block.
 const CODE_INDENT: &str = "    ";
 
-/// The active tab in Live mode, as a key finds it.
+/// The active tab in Visual mode, as a key finds it.
 struct Live {
     editor: Entity<EditorState>,
     source: RopeText,
@@ -63,7 +63,7 @@ fn insert(at: usize, text: String, cursor: usize) -> Transaction {
 }
 
 impl MainArea {
-    /// The view of the active tab, if it is in Live mode and takes text (no
+    /// The view of the active tab, if it is in Visual mode and takes text (no
     /// image is open over it).
     fn live_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
         let tab = self.tabs.get(self.active)?;
@@ -72,7 +72,7 @@ impl MainArea {
         live.then(|| view.clone())
     }
 
-    /// What takes the text typed in Live mode, which is drawn in `bounds`;
+    /// What takes the text typed in Visual mode, which is drawn in `bounds`;
     /// `None` if none is taken.
     pub fn live_input(&self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) -> Option<LiveInput> {
         let view = self.live_view(cx)?;
@@ -114,8 +114,7 @@ impl MainArea {
         })
     }
 
-    /// Gives tab `ix`'s Live view the editor's cursor; no cursor in the
-    /// Preview, nor locked.
+    /// Gives tab `ix`'s view the editor's cursor; none if locked.
     pub(crate) fn update_live_cursor(&self, ix: usize, cx: &mut Context<Self>) {
         let tab = &self.tabs[ix];
         let Some(preview) = &tab.preview else {
@@ -132,7 +131,7 @@ impl MainArea {
         });
     }
 
-    /// Before an edit of the editor's own: no selection but Live's, which
+    /// Before an edit of the editor's own: no selection but Visual's, which
     /// may differ (undo selects, Source has several cursors).
     fn drop_editor_selection(&self, cx: &mut Context<Self>) {
         if let Some(editor) = self.active_editor().cloned() {
@@ -148,10 +147,10 @@ impl MainArea {
     }
 
     /// Before a command on the source (bold, lists...): the editor selects
-    /// what Live does. False: the command must not run.
+    /// what Visual does. False: the command must not run.
     pub(crate) fn live_selection_to_editor(&self, cx: &mut Context<Self>) -> bool {
-        let in_live = |t: &TabItem| t.mode == ViewMode::LivePreview;
-        if !self.tabs.get(self.active).is_some_and(in_live) {
+        let visual = |t: &TabItem| t.mode == ViewMode::Visual;
+        if !self.tabs.get(self.active).is_some_and(visual) {
             return true;
         }
         if self.live_view(cx).is_none() {
@@ -179,7 +178,7 @@ impl MainArea {
         }
     }
 
-    /// After an edit, Live shows the cursor, and what the editor selects.
+    /// After an edit, Visual shows the cursor, and what the editor selects.
     pub(crate) fn live_edited(&mut self, cx: &mut Context<Self>) {
         self.live_reselect(true, cx);
     }
@@ -510,7 +509,7 @@ impl MainArea {
     }
 }
 
-/// Gives the text typed in Live mode, input methods included, to the editor.
+/// Gives the text typed in Visual mode, input methods included, to the editor.
 pub struct LiveInput {
     main: Entity<MainArea>,
     view: Entity<MarkdownView>,

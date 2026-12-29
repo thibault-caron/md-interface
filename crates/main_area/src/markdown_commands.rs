@@ -1,4 +1,4 @@
-//! Markdown commands on the active editor, in Source and in Live (bold, lists, tables,
+//! Markdown commands on the active editor, in Source and in Visual (bold, lists, tables,
 //! TOC): read the text and selection, run the command, apply its
 //! `Transaction`.
 
@@ -74,7 +74,7 @@ impl MainArea {
             let source = rope_text::RopeText(state.text().clone());
             let selection = state.selected_range();
             parsed.and_then(|parsed| {
-                // Live's cursor may be in a cell that its row does not have.
+                // Visual's cursor may be in a cell that its row does not have.
                 let pos = (tab.edits_live() && selection.is_empty())
                     .then(|| parsed.text_pos_at(selection.start))
                     .flatten();

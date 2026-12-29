@@ -62,7 +62,7 @@ impl MainArea {
         let selection = place(state.selection.start)..place(state.selection.end);
         editor.update(cx, |state, cx| state.set_selected_range(selection, cx));
         let top = state.top.min(text.lines_len().saturating_sub(1));
-        if tab.shows_preview() {
+        if tab.mode == ViewMode::Visual {
             let start = text.line_start_offset(top);
             let view = self.preview(self.active, window, cx);
             view.update(cx, |view, _| view.follow(start, false));

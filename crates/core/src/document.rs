@@ -12,34 +12,31 @@ use shared::FileKind;
 
 use crate::FileFormat;
 
-/// The three ways to look at a file. Switching mode never changes the tab or
+/// The two ways to look at a file. Switching mode never changes the tab or
 /// the buffer: it only swaps the view drawn over the same `Document`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
-    /// Rendered markdown, read-only.
-    #[default]
-    Preview,
+    /// Rendered markdown, edited in place unless the tab is locked; markup
+    /// shows near the cursor.
+    Visual,
     /// Raw text editor.
     Source,
-    /// Rendered markdown that you edit in place; markup shows near the cursor.
-    LivePreview,
 }
 
 impl ViewMode {
-    pub const ALL: [ViewMode; 3] = [Self::Preview, Self::Source, Self::LivePreview];
+    pub const ALL: [ViewMode; 2] = [Self::Visual, Self::Source];
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Preview => "Preview",
+            Self::Visual => "Visual",
             Self::Source => "Source",
-            Self::LivePreview => "Live",
         }
     }
 
     /// Default mode when opening a file of this kind.
     pub fn default_for(kind: FileKind) -> Self {
         if kind.supports_rendered_modes() {
-            Self::Preview
+            Self::Visual
         } else {
             Self::Source
         }
@@ -50,13 +47,11 @@ impl ViewMode {
         self == Self::Source || kind.supports_rendered_modes()
     }
 
-    /// Next mode available for `kind`, wrapping around.
-    pub fn next(self, kind: FileKind) -> Self {
-        let start = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
-        (1..=Self::ALL.len())
-            .map(|i| Self::ALL[(start + i) % Self::ALL.len()])
-            .find(|m| m.available_for(kind))
-            .unwrap_or(Self::Source)
+    pub fn other(self) -> Self {
+        match self {
+            Self::Visual => Self::Source,
+            Self::Source => Self::Visual,
+        }
     }
 }
 
@@ -493,7 +488,7 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, LoadedFile, OnDisk, Rope, SavedText, ViewMode, write_atomic};
+    use super::{LoadedFile, OnDisk, Rope, SavedText, write_atomic};
 
     /// Applies `text[start..end] = new` like the editor would, recording it.
     fn edit(saved: &mut SavedText, text: &mut Rope, start: usize, end: usize, new: &str) {
@@ -525,16 +520,6 @@ mod tests {
         assert!(!saved.matches(&text));
         edit(&mut saved, &mut text, 10, 11, "d");
         assert!(saved.matches(&text));
-    }
-
-    #[test]
-    fn cycling_skips_unavailable_modes() {
-        assert_eq!(ViewMode::Preview.next(FileKind::Markdown), ViewMode::Source);
-        assert_eq!(
-            ViewMode::LivePreview.next(FileKind::Markdown),
-            ViewMode::Preview
-        );
-        assert_eq!(ViewMode::Source.next(FileKind::Json), ViewMode::Source);
     }
 
     #[test]

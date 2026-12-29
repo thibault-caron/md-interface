@@ -1,5 +1,5 @@
-//! One color per kind of markup, the same in Source and in the Preview
-//! (and Live mode, later). From the theme: its syntax colors, and its base
+//! One color per kind of markup, the same in Source and in the Preview.
+//! From the theme: its syntax colors, and its base
 //! colors where the default themes have none (bold and italic).
 
 use gpui_kit::component::ActiveTheme as _;

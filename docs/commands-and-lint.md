@@ -260,7 +260,7 @@ selection; tests use `|` / `«...»` notation
 (`commands::test_util::run`). `MainArea::run_command` reads the active
 editor's text and selection, runs the command and applies the transaction.
 Tables go through `MainArea::run_table`: the tab's parse tells which lines
-are the table's and, in Live, which cell the cursor is in (`Parsed::table_at`,
+are the table's and, in Visual, which cell the cursor is in (`Parsed::table_at`,
 `table_with_cell`), then `TableAt::run` works on those lines only. Don't
 guess a table from its text: a row needs no `|`, and a heading can have one.
 
@@ -275,5 +275,5 @@ deepest matching context. App-wide bindings use the `Workspace` context, not
 `None`: GPUI counts a context-less binding as matching at the deepest level,
 so it would beat every context-specific one. Elsewhere `Ctrl+B` toggles the dock (also
 `Ctrl+Shift+E`). Check new shortcuts against `Input`'s own bindings
-(`gpui-base` `input/base/state.rs`). Live is in that context too
+(`gpui-base` `input/base/state.rs`). Visual is in that context too
 (`main_area/src/views/live.rs`), with its own keys in `MarkdownLive`.

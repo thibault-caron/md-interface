@@ -98,7 +98,7 @@ Tests live next to the code (`#[cfg(test)] mod tests`). Good candidates are
 pure logic that doesn't need a window: settings parsing, JSONC, file kinds,
 view-mode rules, the markdown parser, model and commands.
 
-**UI tests** (`app/src/ui_tests.rs`, Live mode's in `ui_tests/live.rs`; `cargo test -p md-interface`) run the
+**UI tests** (`app/src/ui_tests.rs`, Visual mode's in `ui_tests/live.rs`; `cargo test -p md-interface`) run the
 real `Workspace` and keymap in a headless window (no display needed):
 open a temp `.md` file in Source mode, place the cursor with real keys,
 press keys or type text, `Ctrl+S`, and compare the saved file. Use them to

@@ -1,4 +1,4 @@
-//! The markdown of what is selected on the drawn text (Live mode's copy and
+//! The markdown of what is selected on the drawn text (Visual mode's copy and
 //! cut): a text keeps its markup, a block its marker.
 
 use std::ops::Range;

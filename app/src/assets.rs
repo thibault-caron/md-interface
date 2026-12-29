@@ -9,6 +9,7 @@ use gpui_kit::*;
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
+        Code,
         FolderTree,
         ListTree,
         GitBranch,
@@ -69,6 +70,8 @@ mod tests {
             IconName::SquareTerminal,
             IconName::ListChevronsDownUp,
             IconName::ListChevronsUpDown,
+            IconName::BookOpen,
+            IconName::Code,
             IconName::Lock,
             IconName::LockOpen,
             IconName::PanelRight,

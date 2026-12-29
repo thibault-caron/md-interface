@@ -47,7 +47,7 @@ enum Run {
 
 struct Row {
     label: SharedString,
-    /// Where it works: empty for everywhere, else "Markdown" / "Preview". For
+    /// Where it works: empty for everywhere, else "Markdown" / "Visual". For
     /// a folder or a template, the one it is in.
     scope: SharedString,
     keys: SharedString,
@@ -230,8 +230,8 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
         let scope: SharedString = match ctx.as_str() {
             "" | "Workspace" => "".into(),
             "MarkdownEditor" => "Markdown".into(),
-            "MarkdownPreview" => "Preview".into(),
-            "MarkdownLive" => "Live".into(),
+            "MarkdownPreview" => "Visual, locked".into(),
+            "MarkdownLive" => "Visual".into(),
             "MarkdownImageViewer" => "Image".into(),
             // Not the keys left to the shell.
             "Terminal" if !b.action().partial_eq(&NoAction) => "Terminal".into(),

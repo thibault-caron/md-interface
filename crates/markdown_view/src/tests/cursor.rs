@@ -1,4 +1,4 @@
-//! Live mode's cursor: moves, clicks, the markup shown.
+//! Visual mode's cursor: moves, clicks, the markup shown.
 
 use std::{cell::RefCell, rc::Rc};
 

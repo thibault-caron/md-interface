@@ -88,8 +88,8 @@ impl MainArea {
     }
 
     /// Puts the cursor on the next problem after it (`!forward`: the one
-    /// before), wrapping around; from the Preview, switches to Source
-    /// first and starts from the top.
+    /// before), wrapping around; switches to Source first. From the top if
+    /// the tab is locked.
     pub fn go_to_problem(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_guest(window, cx);
         let Some(tab) = self.tabs.get(self.active) else {
@@ -99,9 +99,10 @@ impl MainArea {
             return;
         }
         let editor = tab.document.editor.clone();
-        let from = match tab.mode {
-            ViewMode::Source | ViewMode::LivePreview => editor.read(cx).selected_range().start,
-            ViewMode::Preview => 0,
+        // Locked, it shows no cursor.
+        let from = match tab.is_locked() {
+            true => 0,
+            false => editor.read(cx).selected_range().start,
         };
         let Some(target) = tab.lint.shown.next(from, forward) else {
             return;

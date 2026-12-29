@@ -20,7 +20,7 @@ know each other.
 | Switching modes at the same place in the file | Preview half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
 | Lint shown in the editor (underlines, `F8`, `Ctrl+.`) | `main_area` (`lint.rs`, `problems.rs`) | No: tied to gpui-component's editor. The host has its own diagnostics. |
 | Source mode | gpui-component's editor | Not needed: the host has an editor. |
-| Live mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Live mode](#live-mode). |
+| Visual mode | What a key edits: `mdi_markdown` (`drawn_edit.rs`), the markup shown (`reveal.rs`), what is copied (`copy.rs`); drawing and cursor: `mdi_markdown_view`; the rest: `main_area` (`live.rs`) | Partly: the host applies the edits to its own editor. See [Visual mode](#visual-mode). |
 | Docks, tabs, panels, settings, app wiring | everything else | Not meant to be. |
 
 ## Licence: these four crates are dual-licensed
@@ -71,7 +71,7 @@ must print nothing (`gpui_sum_tree` is allowed: a plain data structure).
 
 ## The preview: `mdi_markdown_view`
 
-Split out of `main_area` after roadmap step 4, before Live mode reuses it.
+Split out of `main_area` after roadmap step 4, before Visual mode reuses it.
 
 5. **`mdi_markdown_view` depends only on `gpui-kit` and `mdi_markdown`**,
    plus `image` (MIT/Apache-2.0, already built by GPUI: decodes images at
@@ -92,7 +92,7 @@ can read it too. `set_base_dir(folder)` finds relative image paths.
 on render; `scroll_to_anchor`, `selected_text`;
 it emits `PreviewEvent::LinkClicked(url)` and the host opens the link, and
 `Moved` when `current_offset()` (the block being read) changes.
-To edit in it (Live mode), the host gives the cursor (`set_cursor`, and
+To edit in it (Visual mode), the host gives the cursor (`set_cursor`, and
 `set_composed` for an input method), moves it on `CursorPlaced`, and
 changes the table on `TableEdited`; the text stays the host's.
 Its image viewer covers the window by itself; the host only binds its keys
@@ -122,7 +122,7 @@ per-language code colors.
 Before proposing it: the constants above into `PreviewStyle`, our own
 scrollbar, and an example app using only `mdi_markdown_view`, as a proof.
 
-## Live mode
+## Visual mode
 
 It edits, so unlike the Preview it can't be a view apart from the host's
 editor: in Zed it would have to be built on `Editor`'s own folds and blocks.

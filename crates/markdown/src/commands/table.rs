@@ -705,7 +705,7 @@ mod tests {
         );
     }
 
-    /// Live mode's cursor in a cell that its row does not have: that cell,
+    /// Visual mode's cursor in a cell that its row does not have: that cell,
     /// not the next line's.
     #[test]
     fn acts_on_a_missing_cell() {
