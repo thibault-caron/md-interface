@@ -55,6 +55,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # A dry run on main leaves its build to the tag's.
+      - uses: Swatinem/rust-cache@v2
+
       - name: Build
         run: cargo build --release --locked -p md-interface
 
@@ -64,6 +67,8 @@ jobs:
           mkdir "$NAME"
           cp target/release/mdi app/assets/md-interface.{desktop,svg} \
             README.md LICENSE.md CHANGELOG.md "$NAME"
+          cp app/assets/fonts/inter/LICENSE.txt "$NAME/LICENSE-Inter.txt"
+          cp app/assets/fonts/jetbrains-mono/OFL.txt "$NAME/LICENSE-JetBrainsMono.txt"
           tar -czf "$NAME.tar.gz" "$NAME"
           ldd target/release/mdi
 
@@ -72,6 +77,8 @@ jobs:
         run: |
           mkdir "$NAME"
           cp target/release/mdi.exe README.md LICENSE.md CHANGELOG.md "$NAME"
+          cp app/assets/fonts/inter/LICENSE.txt "$NAME/LICENSE-Inter.txt"
+          cp app/assets/fonts/jetbrains-mono/OFL.txt "$NAME/LICENSE-JetBrainsMono.txt"
           7z a "$NAME.zip" "$NAME"
 
       - uses: actions/upload-artifact@v4
