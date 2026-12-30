@@ -631,7 +631,9 @@ field):
   was selected is not any more. One diff at a time; `Escape`, `Ctrl+W` or
   showing any file closes it. `Up`/`Down`, `PageUp`/`PageDown`,
   `Home`/`End` scroll. Text is selected with the mouse, lines by their
-  number or `Shift+Up`/`Down`; `Ctrl+C` copies it without the signs. "Open file"
+  number or `Shift+Up`/`Down`; `Ctrl+C` copies it without the signs. "Side
+  by side" shows before and after next to each other, in commits too, and is
+  remembered. "Open file"
   goes to the first change, a double click on a line to that line.
 - **Discard:** the arrow shown with the mouse on a file, a folder or "Not
   staged" puts the files back as they are staged, or else committed, and

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants as _},
-    diff::{DiffFile, DiffSide, DiffState},
+    diff::{DiffFile, DiffLinePosition, DiffState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,7 +14,7 @@ use mdi_core::OpenMatch;
 
 use crate::{
     counts,
-    diff_view::{kit_diff, new_diff, page},
+    diff_view::{kit_diff, new_diff, page, side_by_side_button},
     git::Kind,
     kind_letter,
     log::{self, Details, Entry, File},
@@ -123,6 +123,14 @@ impl CommitView {
         });
     }
 
+    fn open_line(&self, line: &DiffLinePosition, cx: &mut Context<Self>) {
+        if let Some(file) = self.file(line.path()).filter(|f| f.kind != Kind::Deleted)
+            && let Some(at) = file.patch.line_to_open(line)
+        {
+            self.open(&file.path, at, cx);
+        }
+    }
+
     fn render_about(&self, details: &Details, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
@@ -147,7 +155,14 @@ impl CommitView {
             .gap_2()
             .px_3()
             .py_2()
-            .child(self.render_subject(details, cx))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .child(self.render_subject(details, cx))
+                    .child(side_by_side_button(&self.shown, cx)),
+            )
             .when(self.message_open && !details.body.is_empty(), |d| {
                 d.child(div().pl_5().text_sm().child(details.body.clone()))
             })
@@ -180,6 +195,8 @@ impl CommitView {
             .id("message")
             .debug_selector(|| "commit-message".into())
             .flex()
+            .flex_1()
+            .min_w_0()
             .cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.message_open = !this.message_open;
@@ -275,9 +292,8 @@ impl Render for CommitView {
                 }
             })
             .on_line_click(move |line, event, _, cx| {
-                if event.click_count() == 2 && line.side() == DiffSide::Modified {
-                    this.update(cx, |this, cx| this.open(line.path(), line.line(), cx))
-                        .ok();
+                if event.click_count() == 2 {
+                    this.update(cx, |this, cx| this.open_line(line, cx)).ok();
                 }
             });
         // A long message scrolls apart.

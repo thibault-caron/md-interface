@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use gpui_kit::component::diff::DiffFile;
+use gpui_kit::component::diff::{DiffFile, DiffLinePosition, DiffSide};
 
 use crate::git::Kind;
 
@@ -151,6 +151,19 @@ impl Patch {
         let changed = lines.position(|l| matches!(l.tag, Tag::Added | Tag::Removed));
         let after = &self.lines[changed.unwrap_or(0)..];
         after.iter().find_map(|line| line.new).unwrap_or(1)
+    }
+
+    /// The line of the new text to go to for one of either, from 1: for a
+    /// line removed, the next one.
+    pub fn line_to_open(&self, line: &DiffLinePosition) -> Option<usize> {
+        if line.side() == DiffSide::Modified {
+            return Some(line.line());
+        }
+        let mut lines = self.lines.iter();
+        let clicked = lines.find(|l| l.old == Some(line.line()))?;
+        let next = clicked.new.or_else(|| lines.find_map(|l| l.new));
+        // Removed at the end: the last one.
+        next.or_else(|| self.lines.iter().rev().find_map(|l| l.new))
     }
 
     fn finish(mut self, empty: &'static str) -> Self {
@@ -331,6 +344,19 @@ mod tests {
         assert_eq!((new.len(), new[0].additions()), (1, 3));
         let none = Patch::note("Not a text file").files(Kind::Deleted, "x", None);
         assert_eq!((none.len(), none[0].additions()), (1, 0));
+    }
+
+    #[test]
+    fn a_line_to_open() {
+        use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
+        let patch = Patch::parse(
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -4,5 +5,3 @@\n a\n-b\n+B\n c\n-d\n-e\n",
+        );
+        let open = |side, line| patch.line_to_open(&DiffLinePosition::new("x", side, line));
+        let old = (4..=9).map(|line| open(DiffSide::Original, line));
+        let expected = [Some(5), Some(6), Some(7), Some(7), Some(7), None];
+        assert_eq!(old.collect::<Vec<_>>(), expected);
+        assert_eq!(open(DiffSide::Modified, 6), Some(6));
     }
 
     #[test]

@@ -148,6 +148,8 @@ pub enum Choice {
     TerminalOnTheRight,
     /// The git panel's files, else a tree.
     GitAsAList,
+    /// Git's diffs: before and after next to each other.
+    DiffSideBySide,
 }
 
 impl Choice {
@@ -155,6 +157,7 @@ impl Choice {
         match self {
             Self::TerminalOnTheRight => "terminal_on_the_right",
             Self::GitAsAList => "git_as_a_list",
+            Self::DiffSideBySide => "diff_side_by_side",
         }
     }
 }

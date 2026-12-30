@@ -738,6 +738,20 @@ fn in_a_diff(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(top(cx), Some(before));
 
+    // Side by side: at the same place, also for the next diff.
+    let split = |cx: &mut TestAppContext| {
+        ws.read_with(cx, |ws, cx| ws.git.read(cx).is_diff_side_by_side(cx))
+    };
+    assert!(!split(cx));
+    click(window, cx, "side-by-side");
+    draw(window, cx);
+    assert!(split(cx));
+    let after = top(cx).unwrap();
+    assert!(after.abs_diff(before) <= 3, "{before}, then {after}");
+    keys(window, cx, "escape");
+    click(window, cx, "open-a.md");
+    assert!(split(cx));
+
     keys(window, cx, "ctrl-a ctrl-c");
     let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
     assert!(copied.contains("\tnew 11\nline 12\n"), "{copied}");

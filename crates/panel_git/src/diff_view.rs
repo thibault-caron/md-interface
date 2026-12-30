@@ -4,13 +4,13 @@
 use std::{ops::Range, path::PathBuf, sync::Arc};
 
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, Theme,
+    ActiveTheme as _, Selectable as _, Sizable as _, Theme,
     button::Button,
-    diff::{Diff, DiffHunkSeparator, DiffSide, DiffState},
+    diff::{Diff, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide, DiffState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_core::{OpenMatch, actions::CloseTab};
+use mdi_core::{Choice, OpenMatch, UiState, actions::CloseTab};
 
 use crate::{
     counts, git,
@@ -94,6 +94,11 @@ impl DiffView {
             .collect()
     }
 
+    #[doc(hidden)]
+    pub(crate) fn is_side_by_side(&self, cx: &App) -> bool {
+        self.shown.read(cx).mode() == DiffMode::Split
+    }
+
     /// The line at the top, for the UI tests.
     pub(crate) fn top(&self, cx: &App) -> Option<usize> {
         let line = self.shown.read(cx).top_visible_line(DiffSide::Modified)?;
@@ -138,6 +143,15 @@ impl DiffView {
         });
     }
 
+    fn open_line(&mut self, line: &DiffLinePosition, cx: &mut Context<Self>) {
+        let deleted = self.change.kind == Kind::Deleted;
+        if let Some(Ok(patch)) = self.patch.as_ref().filter(|_| !deleted)
+            && let Some(line) = patch.line_to_open(line)
+        {
+            self.open(line, cx);
+        }
+    }
+
     fn first_change(&self) -> usize {
         match &self.patch {
             Some(Ok(patch)) => patch.first_change(),
@@ -165,13 +179,38 @@ pub(crate) fn new_diff<V: 'static>(cx: &mut Context<V>) -> (Entity<DiffState>, S
             });
         }
     }
-    let shown = cx.new(|cx| DiffState::new([], cx));
+    let mode = match UiState::is_on(Choice::DiffSideBySide, cx) {
+        true => DiffMode::Split,
+        false => DiffMode::Unified,
+    };
+    let shown = cx.new(|cx| DiffState::new([], cx).with_mode(mode));
     color(&shown, cx);
     let theme = cx.observe_global::<Theme>({
         let shown = shown.clone();
         move |_, cx| color(&shown, cx)
     });
     (shown, theme)
+}
+
+/// Before and after next to each other, or one under the other: for this diff
+/// and the next ones.
+pub(crate) fn side_by_side_button(shown: &Entity<DiffState>, cx: &App) -> Button {
+    let is_split = shown.read(cx).mode() == DiffMode::Split;
+    let shown = shown.clone();
+    Button::new("side-by-side")
+        .debug_selector(|| "side-by-side".into())
+        .xsmall()
+        .label("Side by side")
+        .selected(is_split)
+        .on_click(move |_, _, cx| {
+            let mode = match is_split {
+                true => DiffMode::Unified,
+                false => DiffMode::Split,
+            };
+            shown.update(cx, |shown, cx| shown.set_mode(mode, cx));
+            let save = UiState::save_choice(Choice::DiffSideBySide, !is_split, cx);
+            cx.background_spawn(async move { save() }).detach();
+        })
 }
 
 /// How diffs look here.
@@ -244,6 +283,7 @@ impl Render for DiffView {
                     .map(|note| div().text_color(muted).child(note)),
             )
             .child(div().flex_1())
+            .children((!empty).then(|| side_by_side_button(&self.shown, cx)))
             .when(!deleted, |d| {
                 d.child(
                     Button::new("open-file")
@@ -263,8 +303,8 @@ impl Render for DiffView {
                     let this = cx.entity().downgrade();
                     let diff = kit_diff(&self.shown).header_visible(false).on_line_click(
                         move |line, event, _, cx| {
-                            if event.click_count() == 2 && line.side() == DiffSide::Modified {
-                                this.update(cx, |this, cx| this.open(line.line(), cx)).ok();
+                            if event.click_count() == 2 {
+                                this.update(cx, |this, cx| this.open_line(line, cx)).ok();
                             }
                         },
                     );

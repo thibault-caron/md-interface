@@ -352,6 +352,12 @@ impl GitPanel {
         self.diff.upgrade().map(|diff| diff.read(cx).text())
     }
 
+    #[doc(hidden)]
+    pub fn is_diff_side_by_side(&self, cx: &App) -> bool {
+        let diff = self.diff.upgrade();
+        diff.is_some_and(|diff| diff.read(cx).is_side_by_side(cx))
+    }
+
     /// The line at its top, for the UI tests.
     #[doc(hidden)]
     pub fn diff_top(&self, cx: &App) -> Option<usize> {

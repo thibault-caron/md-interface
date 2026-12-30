@@ -50,8 +50,8 @@ more code, and more bugs to find ourselves.
 | Dictation | `SpeechState` | keep: no recognizer on Linux |
 
 The trial (branch `feat/kit-diff`, 2026-12-30): ours is replaced, for a file
-and for a commit. Gained: copying, colors, folding a commit's files, names
-that stay at the top. Not used: side by side, showing more lines around
+and for a commit. Gained: copying, colors, side by side, folding a commit's files, names
+that stay at the top. Not used: showing more lines around
 (needs both whole texts), resolving conflicts.
 
 - Speed is no concern (dev build): 50,000 lines read in 20 ms, a frame in
