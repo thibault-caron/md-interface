@@ -534,3 +534,17 @@ fn dictates_without_running(cx: &mut TestAppContext) {
     assert_eq!(state(cx), Some(State::Writing), "hidden");
     assert_eq!(active_text(window, cx).as_deref(), Some("abc\n"));
 }
+
+#[gpui_kit::test]
+fn paste_with_the_menu(cx: &mut TestAppContext) {
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-`");
+    cx.write_to_clipboard(ClipboardItem::new_string("echo é$((40 + 2))".into()));
+    // Nothing selected to copy: "Paste" is the first.
+    super::menus::right_click(window, cx, "terminal");
+    super::menus::choose(window, cx, 1);
+    keys(window, cx, "enter");
+    wait(window, cx, "é42");
+}

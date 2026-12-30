@@ -39,6 +39,21 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   TOML cyan, other text in the text color, files that are not text (images,
   PDF, archives...) faint. By the extension alone (`FileKind`): the file is
   not read, so an unknown binary looks like text.
+- **Right-click menus**, with the shortcuts where there are some:
+  - a tab: Close, Close Others, Close to the Right, Close Saved, Close All
+    (one question for all the files not saved; "Cancel" closes none), Copy
+    Path, Show in File Manager;
+  - the text, in Source and Visual: Cut, Copy, Paste, Select All, and in
+    markdown Format, Insert, Table (on a line with a `|`) and Fix All Lint
+    Problems. The cursor goes under the mouse, unless it is on the
+    selection. Visual locked: Copy and Select All. With the `speech`
+    feature, in markdown: [Read Aloud from Here](#reading-aloud);
+  - a file or folder of the tree: Copy Path, Copy Relative Path, Show in
+    File Manager, Open in Default App (files). No new file, rename or
+    delete yet;
+  - the git panel: Stage or Unstage, Discard Changes, the paths; a commit:
+    Copy Commit Hash, Copy Subject;
+  - the terminal: Copy, Paste, unless its program takes the mouse.
 - **Search and replace in the folder** (`Ctrl+Shift+F`, `Ctrl+Shift+H`):
   [Search](#search).
 - **Outline:** the headings of the active markdown file (also those in
@@ -439,7 +454,9 @@ message instead. Try it: `samples/images/test.md`.
 
 Only in a build with the `speech` feature. `Ctrl+Alt+R` reads the Markdown
 file aloud: the selection, else from the cursor, or from the top of the
-screen when locked. Again: pauses, goes on. `Ctrl+Alt+Shift+R` stops;
+screen when locked. Again: pauses, goes on. The text's right-click menu
+reads from the block under the mouse ("Read Aloud from Here"), or the
+selection ("Read Selection Aloud"), instead of what was being read. `Ctrl+Alt+Shift+R` stops;
 `Ctrl+Alt+N` / `Ctrl+Alt+P` go to the next or the previous paragraph (also
 before where it started, but for a selection). All
 are buttons in the status bar while it reads. The block read is marked, and

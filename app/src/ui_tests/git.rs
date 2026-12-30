@@ -678,3 +678,21 @@ fn not_read_while_not_used(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(files(window, cx)[1], ["b.md"]);
 }
+
+/// The menu of a file: "Stage", then "Unstage".
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn stage_with_the_menu(cx: &mut TestAppContext) {
+    let file = repository();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    let none = Vec::<String>::new();
+    for staged in [true, false] {
+        super::menus::right_click(window, cx, "open-a.md");
+        super::menus::choose(window, cx, 1);
+        let one = vec!["a.md".to_string()];
+        let after = files(window, cx);
+        let (with, without) = if staged { (0, 1) } else { (1, 0) };
+        assert_eq!((&after[with], &after[without]), (&one, &none));
+    }
+}

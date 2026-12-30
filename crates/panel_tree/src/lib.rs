@@ -10,10 +10,10 @@ use std::{
 
 use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{ActiveTheme as _, menu::ContextMenuExt as _};
 use gpui_kit::*;
 use mdi_core::{FolderWatcher, OpenMatch, Panel};
-use shared::FileKind;
+use shared::{FileKind, menu};
 
 pub const PANEL_ID: &str = "file_tree";
 
@@ -143,7 +143,7 @@ impl FileTreePanel {
         }
     }
 
-    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let muted = cx.theme().muted_foreground;
         range
             .filter_map(|ix| {
@@ -158,13 +158,27 @@ impl FileTreePanel {
                 } else {
                     shared::ui::file_color(FileKind::from_path(&row.path), cx)
                 };
+                let (path, root, is_dir) = (row.path.clone(), self.root.clone(), row.is_dir);
                 Some(
                     shared::ui::list_row(ix, cx)
                         .text_color(color)
                         .pl(px(8. + row.depth as f32 * 12.))
                         .child(div().text_color(muted).child(marker))
                         .child(row.name.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| this.click_row(ix, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.click_row(ix, cx)))
+                        .debug_selector(|| format!("tree-{}", row.name))
+                        .context_menu(move |popup, _, _| {
+                            let popup = menu::copy_path(popup, &path, Some(&root)).separator();
+                            let popup = popup.item(menu::reveal_item(&path));
+                            if is_dir {
+                                return popup;
+                            }
+                            let path = path.clone();
+                            popup.item(menu::item("Open in Default App", move |_, cx| {
+                                cx.open_with_system(&path)
+                            }))
+                        })
+                        .into_any_element(),
                 )
             })
             .collect()

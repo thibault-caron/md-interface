@@ -576,6 +576,9 @@ impl Render for Workspace {
             .on_action(on(&self.speech, |s, _: &ReadAloud, window, cx| {
                 s.read_or_pause(window, cx)
             }))
+            .on_action(on(&self.speech, |s, _: &ReadFromHere, window, cx| {
+                s.read_from_menu(window, cx)
+            }))
             .on_action(on(&self.speech, |s, _: &ReadNext, window, cx| {
                 s.skip(true, window, cx)
             }))

@@ -12,6 +12,7 @@ mod links;
 mod lint;
 mod markdown_commands;
 mod markdownlint;
+mod menus;
 mod opening;
 mod outline;
 mod place;
@@ -33,6 +34,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     input::InputEditsEvent,
+    menu::ContextMenuExt as _,
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
@@ -136,6 +138,10 @@ pub struct MainArea {
     active: usize,
     /// Shown over the active tab.
     guest: Option<guest::Guest>,
+    /// The tab just pressed with the right button, for its menu.
+    menu_tab: Option<Shown>,
+    /// The block of the text's menu in Visual, where reading aloud starts.
+    menu_block: Option<usize>,
     /// Undo (`true`) and redo asked in Visual mode of this editor, for the
     /// next frame.
     replays: Vec<(EntityId, bool)>,
@@ -193,6 +199,8 @@ impl MainArea {
             loads: 0,
             active: 0,
             guest: None,
+            menu_tab: None,
+            menu_block: None,
             replays: Vec::new(),
             save_after: None,
             deletes: None,
@@ -568,6 +576,11 @@ impl Render for MainArea {
             }))
             .suffix(self.render_mode_switcher(cx))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));
+        let this = cx.weak_entity();
+        let tab_bar = div()
+            .id("tab-bar")
+            .child(tab_bar)
+            .context_menu(move |menu, _, cx| Self::tab_menu(&this, menu, cx));
 
         div()
             .track_focus(&self.focus)

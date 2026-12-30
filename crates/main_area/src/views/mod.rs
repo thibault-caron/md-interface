@@ -14,11 +14,18 @@ use crate::{MainArea, TabItem};
 
 pub(crate) fn render(tab: &TabItem, replays: bool, cx: &mut Context<MainArea>) -> AnyElement {
     match tab.mode {
-        ViewMode::Visual => match &tab.view {
-            Some(view) if tab.edits_visual() => visual::render(tab, &view.entity, replays, cx),
-            Some(view) => view.entity.clone().into_any_element(),
-            None => div().into_any_element(),
-        },
+        ViewMode::Visual => {
+            let content = match &tab.view {
+                Some(view) if tab.edits_visual() => visual::render(tab, &view.entity, replays, cx),
+                Some(view) => view.entity.clone().into_any_element(),
+                None => return div().into_any_element(),
+            };
+            div()
+                .size_full()
+                .child(content)
+                .on_mouse_down(MouseButton::Right, cx.listener(MainArea::visual_menu))
+                .into_any_element()
+        }
         ViewMode::Source => source::render(tab, cx),
     }
 }

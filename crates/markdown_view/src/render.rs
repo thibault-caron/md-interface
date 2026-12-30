@@ -162,6 +162,16 @@ impl Render for MarkdownView {
                             .ok();
                     }
                 })
+                .on_mouse_down(MouseButton::Right, {
+                    let (this, layouts) = (this.clone(), layouts.clone());
+                    move |event, window, cx| {
+                        let caret = hit(ix, &layouts, event.position);
+                        this.update(cx, |this, cx| {
+                            this.right_mouse_down(caret, event, window, cx)
+                        })
+                        .ok();
+                    }
+                })
                 .on_mouse_move({
                     let this = this.clone();
                     let is_table = matches!(block.kind, BlockKind::Table(_));

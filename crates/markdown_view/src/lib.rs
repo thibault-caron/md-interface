@@ -231,6 +231,8 @@ pub struct MarkdownView {
     over: Option<TextPos>,
     /// Where the word last clicked starts in the source (Visual mode).
     clicked: Option<usize>,
+    /// See [`Self::take_right_pressed`].
+    right_pressed: Option<usize>,
     rows: cursor::Rows,
     /// The left button went down in the text and is still down.
     dragging: bool,
@@ -286,6 +288,7 @@ impl MarkdownView {
             spoken: None,
             over: None,
             clicked: None,
+            right_pressed: None,
             rows: Default::default(),
             dragging: false,
             pending_scroll: None,
@@ -630,6 +633,40 @@ impl MarkdownView {
         });
         self.cursor_to_selection(caret, cx);
         cx.notify();
+    }
+
+    /// Where the block just pressed with the right button starts in the
+    /// source, once. `None`: on the selection, or beside the text.
+    pub fn take_right_pressed(&mut self) -> Option<usize> {
+        self.right_pressed.take()
+    }
+
+    /// Before a menu the app may show: the cursor goes there, unless it is on
+    /// the text selected.
+    fn right_mouse_down(
+        &mut self,
+        caret: Caret,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        let mut selection = self.ordered_selection().into_iter();
+        let selected = selection.any(|(a, b)| a <= caret.pos && caret.pos <= b);
+        let block = caret.pos.block;
+        let at = self.parsed().block(block).map(|b| b.range.start);
+        self.right_pressed = at.filter(|_| !selected);
+        if self.caret().is_none() || selected {
+            return;
+        }
+        let event = MouseDownEvent {
+            click_count: 1,
+            modifiers: Modifiers::none(),
+            ..event.clone()
+        };
+        self.mouse_down(caret, &event, window, cx);
+        self.dragging = false;
+        self.show_markup();
     }
 
     /// The mouse is over this table cell, or no table: for the `+` buttons.

@@ -74,6 +74,15 @@ pub(crate) fn tab(
         .group(group)
         .label(name)
         .suffix(button)
+        // Then the bar shows the menu.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _, window, _| {
+                // The keyboard stays where it is.
+                window.prevent_default();
+                this.menu_tab = which;
+            }),
+        )
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _, window, cx| {

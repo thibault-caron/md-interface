@@ -24,21 +24,7 @@ impl GitPanel {
         ticked: Ticked,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let list = self.list(false);
-        let one = match &ticked {
-            Ticked::All => list.iter().any(can_discard),
-            // Sorted: not the whole list for each row.
-            Ticked::Folder(path) => {
-                let from = list.partition_point(|c| c.path < *path);
-                let inside = list[from..].iter().take_while(|c| c.path.starts_with(path));
-                inside.into_iter().any(can_discard)
-            }
-            Ticked::File(path) => {
-                let at = list.binary_search_by(|c| c.path.cmp(path));
-                at.is_ok_and(|ix| can_discard(&list[ix]))
-            }
-        };
-        if !one {
+        if !self.can_discard(&ticked) {
             return None;
         }
         let name = format!("discard-{}", ticked.name());
@@ -60,11 +46,74 @@ impl GitPanel {
         Some(around)
     }
 
+    /// Whether one of these changes, not staged, can be.
+    fn can_discard(&self, ticked: &Ticked) -> bool {
+        let list = self.list(false);
+        match ticked {
+            Ticked::All => list.iter().any(can_discard),
+            // Sorted: not the whole list for each row.
+            Ticked::Folder(path) => {
+                let from = list.partition_point(|c| c.path < *path);
+                let inside = list[from..].iter().take_while(|c| c.path.starts_with(path));
+                inside.into_iter().any(can_discard)
+            }
+            Ticked::File(path) => {
+                let at = list.binary_search_by(|c| c.path.cmp(path));
+                at.is_ok_and(|ix| can_discard(&list[ix]))
+            }
+        }
+    }
+
+    /// The right-click menu of a row.
+    fn row_menu(
+        &self,
+        staged: bool,
+        ticked: Ticked,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+        let this = cx.weak_entity();
+        let path = match &ticked {
+            Ticked::All => None,
+            Ticked::Folder(path) | Ticked::File(path) => {
+                self.status().map(|status| status.top.join(path))
+            }
+        };
+        move |popup, _, cx| {
+            let Some(panel) = this.upgrade() else {
+                return popup;
+            };
+            let discards = !staged && panel.read(cx).can_discard(&ticked);
+            let name = if staged { "Unstage" } else { "Stage" };
+            let (panel, one) = (this.clone(), ticked.clone());
+            let popup = popup.item(menu::item(name, move |window, cx| {
+                panel
+                    .update(cx, |this, cx| this.move_over(staged, &one, window, cx))
+                    .ok();
+            }));
+            let (panel, one) = (this.clone(), ticked.clone());
+            let discard = menu::item("Discard Changes…", move |window, cx| {
+                panel
+                    .update(cx, |this, cx| this.discard(&one, window, cx))
+                    .ok();
+            });
+            let popup = match staged {
+                true => popup,
+                false => popup.item(discard.disabled(!discards)),
+            };
+            let Some(path) = &path else {
+                return popup;
+            };
+            let root = this.read_with(cx, |this, _| this.root.clone()).ok();
+            let popup = menu::copy_path(popup.separator(), path, root.as_deref());
+            popup.item(menu::reveal_item(path).disabled(!path.exists()))
+        }
+    }
+
     pub(super) fn render_rows(
         &mut self,
         range: Range<usize>,
         cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
+    ) -> Vec<AnyElement> {
         let shown = self.diff.upgrade().map(|diff| {
             let diff = diff.read(cx);
             (diff.staged, diff.change.path.clone())
@@ -94,6 +143,8 @@ impl GitPanel {
                             .child(div().flex_1().child(format!("{name} ({})", list.len())))
                             .children(discard(Ticked::All, staged, cx))
                             .child(counts(Some(all), cx))
+                            .context_menu(self.row_menu(staged, Ticked::All, cx))
+                            .into_any_element()
                     }
                     Row::Node {
                         staged,
@@ -106,6 +157,7 @@ impl GitPanel {
                             },
                     } => {
                         let (staged, path) = (*staged, path.clone());
+                        let menu = self.row_menu(staged, Ticked::Folder(path.clone()), cx);
                         row.pl(indent(*depth))
                             .child(self.tick(staged, Ticked::Folder(path.clone()), cx))
                             .child(div().w(px(12.)).text_color(muted).child(if *open {
@@ -118,6 +170,8 @@ impl GitPanel {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_folder(staged, path.clone(), cx)
                             }))
+                            .context_menu(menu)
+                            .into_any_element()
                     }
                     &Row::Node {
                         staged,
@@ -132,6 +186,7 @@ impl GitPanel {
                         let selected =
                             (shown.as_ref()).is_some_and(|(s, p)| *s == staged && *p == path);
                         let selector = format!("open-{path}");
+                        let menu = self.row_menu(staged, Ticked::File(path.clone()), cx);
                         row.pl(indent(depth))
                             .debug_selector(|| selector)
                             .when(selected, |d| d.bg(hover))
@@ -157,6 +212,8 @@ impl GitPanel {
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open(staged, &path, window, cx)
                             }))
+                            .context_menu(menu)
+                            .into_any_element()
                     }
                 })
             })

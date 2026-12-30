@@ -47,12 +47,62 @@ impl MainArea {
             return;
         }
         let editor = tab.document.editor.clone();
-        self.settle(Some(editor.clone()), window, cx, move |this, window, cx| {
-            // Find the tab again: others may have been closed meanwhile.
-            if let Some(ix) = this.tab_of(&editor) {
-                this.close_tab(ix, window, cx);
+        self.settle(
+            Some(vec![editor.clone()]),
+            window,
+            cx,
+            move |this, window, cx| {
+                // Find the tab again: others may have been closed meanwhile.
+                if let Some(ix) = this.tab_of(&editor) {
+                    this.close_tab(ix, window, cx);
+                }
+            },
+        );
+    }
+
+    /// Every tab, in the bar's order; not the guest's.
+    pub(crate) fn all_tabs(&self) -> Vec<Shown> {
+        let tabs = self.tabs.iter();
+        let tabs = tabs.map(|tab| Shown::Tab(tab.document.editor.entity_id()));
+        let loading = self.loading.iter().map(|l| Shown::Loading(l.id));
+        tabs.chain(loading).collect()
+    }
+
+    /// Closes these tabs, asking once for all those not saved: "Cancel"
+    /// closes none.
+    pub(crate) fn close_all(
+        &mut self,
+        which: &[Shown],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let which = which.to_vec();
+        let editors = self.tabs.iter().map(|tab| &tab.document.editor);
+        let editors = editors.filter(|editor| which.contains(&Shown::Tab(editor.entity_id())));
+        let editors = editors.cloned().collect();
+        self.settle(Some(editors), window, cx, move |this, window, cx| {
+            for one in &which {
+                if let Shown::Loading(id) = one {
+                    this.close_loading(*id, window, cx);
+                }
             }
+            this.close_tabs(&which, window, cx);
         });
+    }
+
+    fn close_tabs(&mut self, which: &[Shown], window: &mut Window, cx: &mut Context<Self>) {
+        let has_keyboard = self.has_keyboard(window, cx);
+        let closes = |tab: &TabItem| which.contains(&Shown::Tab(tab.document.editor.entity_id()));
+        let before = self.tabs.iter().take(self.active);
+        let before = before.filter(|tab| closes(tab)).count();
+        let count = self.tabs.len();
+        self.tabs.retain(|tab| !closes(tab));
+        if self.tabs.len() == count {
+            return;
+        }
+        self.watch_folders(cx);
+        self.active = (self.active - before).min(self.tab_count().saturating_sub(1));
+        self.active_changed(has_keyboard, window, cx);
     }
 
     pub(crate) fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -93,11 +143,11 @@ impl MainArea {
         self.settle(None, window, cx, then);
     }
 
-    /// Runs `then` once the tab of `only`, or all, have nothing left to save:
+    /// Runs `then` once the tabs of `only`, or all, have nothing left to save:
     /// saved, or given up by the user. Not if they cancel or a save fails.
     fn settle(
         &mut self,
-        only: Option<Entity<EditorState>>,
+        only: Option<Vec<Entity<EditorState>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
@@ -110,11 +160,11 @@ impl MainArea {
             // other tabs too.
             loop {
                 while let Ok(Some(save)) =
-                    this.read_with(cx, |this, _| this.save_going_on(only.as_ref()))
+                    this.read_with(cx, |this, _| this.save_going_on(only.as_deref()))
                 {
                     save.await;
                 }
-                // Not to close one tab.
+                // Not to close some tabs.
                 if only.is_none()
                     && let Ok(Some(Writing(writing))) = this.read_with(cx, |t, _| {
                         let mut all = t.writing.iter();
@@ -127,7 +177,7 @@ impl MainArea {
                 }
                 let asked = this.update_in(cx, |this, window, cx| {
                     let (editors, names): (Vec<_>, Vec<_>) = this
-                        .tabs_among(only.as_ref())
+                        .tabs_among(only.as_deref())
                         .filter(|t| t.is_unsaved() && !discarded.contains(&t.document.editor))
                         .map(|t| {
                             let mut name = t.document.file_name();
@@ -173,17 +223,17 @@ impl MainArea {
         .detach();
     }
 
-    /// The tab of `only`, or all of them.
+    /// The tabs of `only`, or all of them.
     fn tabs_among<'a>(
         &'a self,
-        only: Option<&'a Entity<EditorState>>,
+        only: Option<&'a [Entity<EditorState>]>,
     ) -> impl Iterator<Item = &'a TabItem> {
         self.tabs
             .iter()
-            .filter(move |t| only.is_none_or(|editor| t.document.editor == *editor))
+            .filter(move |t| only.is_none_or(|only| only.contains(&t.document.editor)))
     }
 
-    fn save_going_on(&self, only: Option<&Entity<EditorState>>) -> Option<Save> {
+    fn save_going_on(&self, only: Option<&[Entity<EditorState>]>) -> Option<Save> {
         self.tabs_among(only)
             .find(|t| t.document.is_saving())
             .and_then(|t| t.save.clone())

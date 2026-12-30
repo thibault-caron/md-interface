@@ -26,6 +26,16 @@ impl MainArea {
     /// The selection, else all, to start from the cursor, or from the top of
     /// the screen if no cursor is shown. `None`: not a markdown tab.
     pub fn spoken(&self, cx: &App) -> Option<Spoken> {
+        self.spoken_from(None, cx)
+    }
+
+    /// The same for the menu of the text: from the block it was opened on,
+    /// unless on the selection.
+    pub fn spoken_from_menu(&self, cx: &App) -> Option<Spoken> {
+        self.spoken_from(self.menu_block, cx)
+    }
+
+    fn spoken_from(&self, block: Option<usize>, cx: &App) -> Option<Spoken> {
         let tab = self
             .tabs
             .get(self.active)
@@ -45,6 +55,7 @@ impl MainArea {
             })
         };
         let (blocks, from) = match view {
+            Some(_) if let Some(block) = block => all(block),
             Some((Some(selected), _)) => (selected, 0),
             Some((None, top)) if tab.is_locked() => all(top),
             None if !editor.selected_range().is_empty() => {

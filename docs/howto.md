@@ -44,6 +44,15 @@ A binding in a new key context (a panel's own keys) is hidden until that
 context gets a scope label in the `match` in `palette.rs`'s `shortcuts()`; unknown
 contexts are skipped so the editor's internal keys stay out of the list.
 
+## Add a right-click menu
+
+- A row or a widget: `.context_menu(...)` (`ContextMenuExt`), its items
+  from `shared::menu`: they run once the menu is closed and the keyboard
+  back where it was.
+- Text with actions of its own: `NativeMenu` (`main_area/src/menus.rs`).
+- A parent with `track_focus` takes the keyboard on any press:
+  `window.prevent_default()` in the right button's `on_mouse_down`.
+
 ## Styling
 
 - **No CSS files.** Layout and spacing are Rust method calls on each

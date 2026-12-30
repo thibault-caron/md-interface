@@ -9,6 +9,7 @@
 
 pub mod file_kind;
 pub mod jsonc;
+pub mod menu;
 pub mod path;
 pub mod process;
 pub mod ui;

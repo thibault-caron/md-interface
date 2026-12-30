@@ -209,7 +209,7 @@ impl GitPanel {
         list.into_any_element()
     }
 
-    fn render_commits(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn render_commits(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let now = now.map_or(0, |now| now.as_secs());
         let theme = cx.theme();
@@ -234,8 +234,16 @@ impl GitPanel {
                 .when(ix == self.history.selected, |d| d.bg(hover))
                 .child(div().w_full().truncate().child(commit.subject.clone()))
                 .child(about.w_full())
-                .on_click(cx.listener(move |this, _, _, cx| this.open_commit(ix, cx)));
-            Some(row)
+                .on_click(cx.listener(move |this, _, _, cx| this.open_commit(ix, cx)))
+                .context_menu({
+                    let (id, subject) = (commit.id.to_string(), commit.subject.to_string());
+                    move |popup, _, _| {
+                        popup
+                            .item(menu::copy_item("Copy Commit Hash", id.clone()))
+                            .item(menu::copy_item("Copy Subject", subject.clone()))
+                    }
+                });
+            Some(row.into_any_element())
         });
         rows.collect()
     }

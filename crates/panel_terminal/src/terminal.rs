@@ -10,7 +10,7 @@ use alacritty_terminal::{
     term::{ClipboardType, TermMode, cell::Flags},
 };
 use futures::StreamExt as _;
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{ActiveTheme as _, native_menu::NativeMenu};
 use gpui_kit::*;
 use mdi_core::OpenMatch;
 
@@ -512,6 +512,14 @@ impl Terminal {
             let item = cx.read_from_primary();
             return self.paste_item(item, cx);
         }
+        if event.button == MouseButton::Right {
+            // The menu keeps the keyboard.
+            window.prevent_default();
+            NativeMenu::new()
+                .menu_with_disabled("Copy", self.selected().is_none(), Box::new(Copy))
+                .menu("Paste", Box::new(Paste))
+                .show(event.position, window, cx);
+        }
         if event.button != MouseButton::Left {
             return;
         }
@@ -694,6 +702,7 @@ impl Render for Terminal {
         let muted = cx.theme().muted_foreground;
         let root = div()
             .id("terminal")
+            .debug_selector(|| "terminal".into())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .size_full()

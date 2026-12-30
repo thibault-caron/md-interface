@@ -55,6 +55,22 @@ impl Speech {
             return;
         }
         let spoken = self.main.read(cx).spoken(cx);
+        self.start_or_warn(spoken, window, cx);
+    }
+
+    /// From the menu of the text: what was read stops.
+    pub fn read_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop(cx);
+        let spoken = self.main.read(cx).spoken_from_menu(cx);
+        self.start_or_warn(spoken, window, cx);
+    }
+
+    fn start_or_warn(
+        &mut self,
+        spoken: Option<Spoken>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match spoken {
             Some(spoken) if spoken.first < spoken.texts.len() => self.start(spoken, window, cx),
             Some(_) => warn("No text to read from here", window, cx),

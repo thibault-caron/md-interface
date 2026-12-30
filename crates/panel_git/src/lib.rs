@@ -33,10 +33,12 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Theme,
     button::{Button, ButtonVariants as _},
     input::{InputEvent, Textarea, TextareaState},
+    menu::{ContextMenuExt as _, PopupMenu},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_core::{Choice, Panel, UiState, Writing, actions::ToggleGitPanel};
+use shared::menu;
 
 use actions::Doing;
 use discard::{ToTrash, can_discard};

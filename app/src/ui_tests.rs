@@ -10,6 +10,7 @@
 mod disk;
 #[cfg(feature = "git")]
 mod git;
+mod menus;
 mod session;
 mod speech;
 mod tabs;

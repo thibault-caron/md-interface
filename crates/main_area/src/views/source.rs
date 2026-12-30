@@ -31,7 +31,17 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     .size_0();
     let root = div()
         .size_full()
-        .child(Editor::new(&tab.document.editor).appearance(false).h_full())
+        .child(
+            Editor::new(&tab.document.editor)
+                .appearance(false)
+                .h_full()
+                .context_menu({
+                    let (editor, kind) = (tab.document.editor.clone(), tab.document.kind);
+                    move |menu, window, cx| {
+                        crate::menus::source_menu(menu, &editor, kind, window, cx)
+                    }
+                }),
+        )
         .child(laid_out);
     if !markdown {
         return root.into_any_element();
