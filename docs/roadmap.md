@@ -149,9 +149,8 @@ to start with is in [status.md](status.md#next-step). More detail in the
 steps above.
 
 **Everyday use**
-- Tabs: a `×` button on each (a `•` dot while modified, `×` on hover),
-  middle-click, a menu (Close, Close Others, Close to the Right, Close
-  Saved, Close All).
+- Tabs: a menu (Close, Close Others, Close to the Right, Close Saved,
+  Close All).
 - Reopen the last closed tab. `Ctrl+Shift+T` already opens a terminal when
   the keyboard is there: one meaning per place, or another key.
 - Right-click menus: panels (file tree, git, terminal), tab bar, editor

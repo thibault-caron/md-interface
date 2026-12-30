@@ -2,6 +2,7 @@
 //! view for the active tab. A tab owns one `Document` and its current
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
+mod close_button;
 mod colors;
 mod dictated;
 mod disk;
@@ -40,6 +41,7 @@ use mdi_core::{
 };
 use mdi_markdown::commands;
 use mdi_markdown_view::{MarkdownView, MarkupColors, SharedParse, ViewEvent, ViewStyle, cursor_in};
+use opening::Shown;
 use shared::FileKind;
 
 /// Key context around the Source editor of a markdown file, for the
@@ -543,14 +545,17 @@ impl Render for MainArea {
                 None => self.active,
             })
             .children(self.tabs.iter().map(|t| {
-                let dirty = if t.document.dirty { " •" } else { "" };
-                Tab::new().label(format!("{}{dirty}", t.document.file_name()))
+                let which = Shown::Tab(t.document.editor.entity_id());
+                close_button::tab(t.document.file_name(), t.document.dirty, Some(which), cx)
             }))
-            .children(self.loading.iter().map(|l| Tab::new().label(l.file_name())))
+            .children(
+                self.loading.iter().map(|l| {
+                    close_button::tab(l.file_name(), false, Some(Shown::Loading(l.id)), cx)
+                }),
+            )
             .children(self.guest.iter().map(|g| {
-                Tab::new()
+                close_button::tab(g.title.clone(), false, None, cx)
                     .debug_selector(|| "guest-tab".into())
-                    .label(g.title.clone())
             }))
             .suffix(self.render_mode_switcher(cx))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));

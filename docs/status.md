@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-29_
+_Last updated: 2026-12-30_
 
 ## State of the build
 
@@ -19,10 +19,9 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [what is left](roadmap.md#left-for-later): everyday use, status bar, writing
 and outline are wanted fairly soon. Suggested first:
 
-1. Close tabs with the mouse (only `Ctrl+W` today).
-2. Word count, line and column in the status bar.
-3. Alerts (`> [!NOTE]`).
-4. Right-click menus.
+1. Word count, line and column in the status bar.
+2. Alerts (`> [!NOTE]`).
+3. Right-click menus.
 
 Put off: rumdl's own rules, a language server for the lint. On hold: the
 core redesign's per-block cache and stages 4-5

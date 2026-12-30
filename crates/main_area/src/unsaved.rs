@@ -4,7 +4,7 @@ use futures::{FutureExt as _, future::Shared};
 
 use mdi_core::{SaveJob, Stamp};
 
-use super::*;
+use super::{opening::Shown, *};
 
 /// A save going on: resolves to whether it worked. Shared, so that the next
 /// save, a close and a quit can all wait for it.
@@ -21,17 +21,29 @@ const CHANGED_DETAIL: &str = "What it holds now will be lost if you overwrite it
 const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
 impl MainArea {
-    /// Closes the active tab, once its saves are done, asking first if it
-    /// has unsaved changes or its file was deleted.
+    /// Closes the active tab, or the guest shown over it.
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.leave_guest(window, cx) {
             return;
         }
-        let Some(tab) = self.tabs.get(self.active) else {
-            return self.close_loading(window, cx);
+        if let Some(shown) = self.shown() {
+            self.close(shown, window, cx);
+        }
+    }
+
+    /// Closes a tab, active or not, once its saves are done, asking first if
+    /// it has unsaved changes or its file was deleted.
+    pub(crate) fn close(&mut self, which: Shown, window: &mut Window, cx: &mut Context<Self>) {
+        let ix = match which {
+            Shown::Tab(editor) => self.tab_with(editor),
+            Shown::Loading(id) => return self.close_loading(id, window, cx),
         };
+        let Some(ix) = ix else {
+            return;
+        };
+        let tab = &self.tabs[ix];
         if !tab.is_unsaved() && !tab.document.is_saving() {
-            self.close_tab(self.active, window, cx);
+            self.close_tab(ix, window, cx);
             return;
         }
         let editor = tab.document.editor.clone();

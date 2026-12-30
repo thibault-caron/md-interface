@@ -303,15 +303,22 @@ impl MainArea {
         }
     }
 
-    /// Closes the active tab if its file is still being read.
-    pub(crate) fn close_loading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_loading().is_none() {
+    /// Closes the tab of a file still being read.
+    pub(crate) fn close_loading(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.loading.iter().position(|l| l.id == id) else {
             return;
+        };
+        let has_keyboard = self.has_keyboard(window, cx);
+        let shown = self.shown();
+        let loading = self.loading.remove(at);
+        self.forget_loading(id, loading.from);
+        if shown == Some(Shown::Loading(id)) {
+            self.show(loading.from);
+            self.active_changed(has_keyboard, window, cx);
+        } else {
+            self.show(shown);
+            cx.notify();
         }
-        let loading = self.loading.remove(self.active - self.tabs.len());
-        self.forget_loading(loading.id, loading.from);
-        self.show(loading.from);
-        self.active_changed(true, window, cx);
     }
 
     /// The loading tab `id` is now `tab`: those opened over it go back there.
@@ -367,7 +374,7 @@ impl MainArea {
         self.loading.get(self.active.checked_sub(self.tabs.len())?)
     }
 
-    fn shown(&self) -> Option<Shown> {
+    pub(crate) fn shown(&self) -> Option<Shown> {
         match self.tabs.get(self.active) {
             Some(tab) => Some(Shown::Tab(tab.document.editor.entity_id())),
             None => self.active_loading().map(|l| Shown::Loading(l.id)),

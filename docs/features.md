@@ -53,7 +53,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the top fold and unfold all (a lone top heading, the title, stays open).
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
-  `Ctrl+W` closes one. Files load in the background: the tab shows at
+  `Ctrl+W` closes one, as do its `×` (a `•` while modified, `×` with the
+  mouse over the tab) and a middle click, shown or not. Files load in the background: the tab shows at
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
   shown, each one's view mode, lock, cursor and scroll (by block in
@@ -203,7 +204,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `false` mean `"all"` / `"none"`). In nested markup the innermost gives the
   color, in both. Source always has its colors. Code
   blocks stay plain in Visual.
-- **Unsaved changes are never lost silently:** `Ctrl+W` on a modified tab asks
+- **Unsaved changes are never lost silently:** closing a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
   cancels the close or quit. Both wait for a save going on, with no limit

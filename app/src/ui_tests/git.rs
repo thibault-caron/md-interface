@@ -214,6 +214,13 @@ fn the_tab_of_a_diff(cx: &mut TestAppContext) {
         assert!(typed(cx, close), "the keyboard is in the file");
     }
 
+    // Its `×`.
+    click(window, cx, "open-a.md");
+    let title = guest(cx).unwrap();
+    click(window, cx, format!("close-{title}").leak());
+    assert_eq!(guest(cx), None);
+    assert!(typed(cx, "cross"), "the keyboard is in the file");
+
     // The button pressed on the tab, released elsewhere: not a click.
     click(window, cx, "open-a.md");
     let mut visual = VisualTestContext::from_window(window.into(), cx);
