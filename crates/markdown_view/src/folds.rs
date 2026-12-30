@@ -1,5 +1,5 @@
-//! Which blocks the view shows: all but those of closed `<details>`
-//! sections. The list has one row per shown block, so a long closed section
+//! Which blocks the view shows: all but those of closed sections
+//! (`<details>`, headings). The list has one row per shown block, so a long closed section
 //! costs nothing; this maps rows to blocks and back.
 
 use std::ops::Range;
@@ -70,8 +70,8 @@ impl Fold {
 impl Folds {
     /// The folds of a new parse of `blocks` blocks. The user's choices
     /// follow their sections through `splices`. Those in a replaced part
-    /// (all, without splices) go by order, if that part has as many as
-    /// before.
+    /// (all, without splices) go by title from its start and its end, and
+    /// between by order, if there are as many as before.
     pub(crate) fn updated(
         &self,
         sections: Vec<Section>,
@@ -127,14 +127,30 @@ impl Folds {
     }
 
     /// Gives the choices of `old` to the sections in the blocks `part`
-    /// (from the section `from` on, before block `end`), if as many.
+    /// (from the section `from` on, before block `end`): see
+    /// [`Self::updated`].
     fn keep_by_order(&mut self, from: usize, part: &Range<usize>, end: usize, old: &[Fold]) {
         let count = |to: usize| self.sections.partition_point(|f| f.section.start < to);
         let start = count(part.start).max(from);
         let range = start..count(part.end.min(end)).max(start);
-        if range.len() == old.len() {
-            for (new, old) in self.sections[range].iter_mut().zip(old) {
-                new.choice = old.choice;
+        let new = &mut self.sections[range];
+        let same = |(new, old): &(&mut Fold, &Fold)| {
+            new.section.name != 0
+                && (new.section.name, new.section.heading)
+                    == (old.section.name, old.section.heading)
+        };
+        let keep = |(new, old): (&mut Fold, &Fold)| new.choice = old.choice;
+        let first = new.iter_mut().zip(old).take_while(same).map(keep).count();
+        let (new, old) = (&mut new[first..], &old[first..]);
+        let ends = new.iter_mut().rev().zip(old.iter().rev());
+        let last = ends.take_while(same).map(keep).count();
+        let (new_end, old_end) = (new.len() - last, old.len() - last);
+        let (new, old) = (&mut new[..new_end], &old[..old_end]);
+        if new.len() == old.len() {
+            for (new, old) in new.iter_mut().zip(old) {
+                if new.section.heading == old.section.heading {
+                    new.choice = old.choice;
+                }
             }
         }
     }
@@ -202,6 +218,53 @@ impl Folds {
     /// If block `ix` is the title of a section: whether that is open.
     pub(crate) fn is_open(&self, ix: usize) -> Option<bool> {
         self.find(ix).map(|i| self.sections[i].is_open())
+    }
+
+    /// Whether block `ix` is a heading that folds what is below.
+    pub(crate) fn is_heading(&self, ix: usize) -> bool {
+        self.find(ix)
+            .is_some_and(|i| self.sections[i].section.heading)
+    }
+
+    /// Whether block `ix` is a folded heading. The empty lines below are not
+    /// drawn either.
+    pub(crate) fn is_folded_heading(&self, ix: usize) -> bool {
+        self.is_heading(ix) && self.is_open(ix) == Some(false)
+    }
+
+    /// The title of the innermost section block `ix` is in (or is that of).
+    pub(crate) fn around(&self, ix: usize) -> Option<usize> {
+        let around = |f: &&Fold| (f.section.start..f.section.end).contains(&ix);
+        Some(self.sections.iter().rev().find(around)?.section.ix)
+    }
+
+    /// Opens all, or closes all but a heading that holds all the others, the
+    /// document's title.
+    pub(crate) fn set_all(&mut self, open: bool) {
+        for f in &mut self.sections {
+            f.choice = Some(open);
+        }
+        if !open {
+            let mut outer: Option<(usize, usize)> = None;
+            let mut titles = Vec::new();
+            for (i, f) in self.sections.iter().enumerate() {
+                if !f.section.heading {
+                    continue;
+                }
+                match outer {
+                    Some((title, end)) if f.section.start < end => {
+                        if titles.last() != Some(&title) {
+                            titles.push(title);
+                        }
+                    }
+                    _ => outer = Some((i, f.section.end)),
+                }
+            }
+            if let [title] = titles[..] {
+                self.sections[title].choice = Some(true);
+            }
+        }
+        self.hide();
     }
 
     fn find(&self, ix: usize) -> Option<usize> {

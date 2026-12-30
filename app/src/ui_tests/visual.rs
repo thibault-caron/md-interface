@@ -601,7 +601,7 @@ impl VisualMode<'_> {
     fn drawn(&mut self) -> String {
         self.view().update(self.cx, |view, _| {
             let parsed = view.drawn();
-            parsed.text_between(Default::default(), parsed.end_pos(), |_| true)
+            parsed.text_between(Default::default(), parsed.end_pos())
         })
     }
 

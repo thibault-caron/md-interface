@@ -69,9 +69,8 @@ impl Parsed {
     /// The rendered text between two places, as plain text: blocks on their
     /// own lines (a blank line between paragraphs, not between list items),
     /// table cells separated by tabs. List markers are not included.
-    /// Only the blocks (by index) that `shown` tells: not those of folded
-    /// sections.
-    pub fn text_between(&self, a: TextPos, b: TextPos, shown: impl Fn(usize) -> bool) -> String {
+    /// Those of folded sections too.
+    pub fn text_between(&self, a: TextPos, b: TextPos) -> String {
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
         let mut out = String::new();
         let mut prev: Option<&Block> = None;
@@ -81,7 +80,7 @@ impl Parsed {
             }
             let ix = block.ix;
             let block = block.block;
-            if !shown(ix) || block.is_blank() {
+            if block.is_blank() {
                 continue;
             }
             if let Some(prev) = prev {
@@ -324,7 +323,7 @@ mod tests {
     use crate::parse;
 
     fn copied(doc: &Parsed, a: TextPos, b: TextPos) -> String {
-        doc.text_between(a, b, |_| true)
+        doc.text_between(a, b)
     }
 
     fn p(block: usize, cell: usize, offset: usize) -> TextPos {

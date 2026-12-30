@@ -230,7 +230,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   coming from Visual there. To move a section: fold it, `Home`,
   `Shift+Down`, cut, paste: what is hidden goes with it. Limits: editing a folded heading's line opens it; a
   file that does not end with a line break shows its last line; not kept when
-  the tab closes, and not in Visual.
+  the tab closes; Visual folds apart from Source.
+- **Folding in Visual** (locked or not): the arrow left of a heading, shown
+  while the mouse is on its line or once folded, folds its section. The same
+  keys, `<details>` included; without a cursor, `Ctrl+K Ctrl+L` takes the
+  section at the top of the view. What hides the cursor, a link's or the
+  outline's target, or a match opens. To move a section: fold it, `Home`,
+  `Shift+Down`, cut, paste. Copy takes what is folded, also when locked;
+  reading a selection aloud leaves it out. Limits: not code blocks, nor
+  headings in a list or quote; not kept when the tab closes.
 - **Source mode colors for markdown:** headings, bold, italic,
   strikethrough, inline code and code blocks, links (text and url apart),
   HTML, list markers and task boxes, alerts' `[!NOTE]`, quote markers, rules, table header
@@ -456,7 +464,7 @@ message instead. Try it: `samples/images/test.md`.
 - `<details>` / `<summary>`: a section to fold, closed unless `<details open>`;
   a click on its title toggles it. Markdown inside works (after a blank line), also
   a heading as title (`<summary>`, blank line, `## Title`),
-  sections nest. Copy leaves out closed sections; a link or the outline opens
+  sections nest. Copy takes closed sections too; a link or the outline opens
   the ones around its target. What you opened is kept while editing, not after
   closing the tab. Titles keep bold, italic, strike and code.
 - `<!-- comments -->` are not shown; `<br>` breaks the line.

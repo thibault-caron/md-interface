@@ -31,9 +31,14 @@ const CURSOR_WIDTH: f32 = 2.;
 /// Indent per list or quote level.
 pub(crate) const INDENT: f32 = 24.;
 
+/// Of a heading's arrow: fits in `PADDING`, and beside the line numbers.
+const ARROW_WIDTH: f32 = 14.;
+const HEADING_GROUP: &str = "heading";
+
 impl Render for MarkdownView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.catch_up();
+        self.unfold_for_cursor();
         images::begin_render(&self.images, cx);
         let style = self.style.clone();
         let parsed = self.parsed();
@@ -125,7 +130,7 @@ impl Render for MarkdownView {
                 with_cursor,
                 over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
-                section: folds.is_open(ix),
+                section: folds.is_open(ix).filter(|_| !folds.is_heading(ix)),
                 found: found
                     .as_ref()
                     .map_or(Vec::new(), |f| found_in(&block.range, f)),
@@ -142,10 +147,20 @@ impl Render for MarkdownView {
             let numbers = numbers
                 .as_ref()
                 .and_then(|n| n.of_block(ix, &block, layouts.clone()));
+            let arrow = match block.kind {
+                BlockKind::Heading(level) if folds.is_heading(ix) => {
+                    let open = folds.is_open(ix) == Some(true);
+                    Some(fold_arrow(ix, level, open, &style, this.clone()))
+                }
+                _ => None,
+            };
             let above = (row == 0).then(|| lines(0)).flatten();
-            let below = lines(ix + 1);
+            let below = (!folds.is_folded_heading(ix))
+                .then(|| lines(ix + 1))
+                .flatten();
             div()
                 .id(ix)
+                .when(arrow.is_some(), |d| d.group(HEADING_GROUP))
                 .w_full()
                 .flex()
                 .justify_center()
@@ -155,7 +170,7 @@ impl Render for MarkdownView {
                 .cursor(CursorStyle::IBeam)
                 .on_mouse_down(MouseButton::Left, {
                     let (this, layouts) = (this.clone(), layouts.clone());
-                    let is_title = folds.is_open(ix).is_some();
+                    let is_title = folds.is_open(ix).is_some() && !folds.is_heading(ix);
                     move |event: &MouseDownEvent, window, cx| {
                         let pos = hit(ix, &layouts, event.position);
                         let mut event = event.clone();
@@ -204,7 +219,13 @@ impl Render for MarkdownView {
                             |d, color| d.bg(color).rounded(px(4.)),
                         )
                         .children(above)
-                        .child(div().relative().child(body).children(numbers))
+                        .child(
+                            div()
+                                .relative()
+                                .child(body)
+                                .children(numbers)
+                                .children(arrow),
+                        )
                         .children(below),
                 )
                 .children(margin.map(|_| div().flex_1().min_w_0()))
@@ -765,24 +786,11 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .font_weight(FontWeight::BOLD)
                 .when_some(p.colors.heading, |d, color| d.text_color(color))
                 .child(t.styled(&block.inlines));
-            // Tailwind's text-3xl ... text-base ratios, from the body size.
-            let size = |ratio: f32| p.font_size * ratio;
-            match level {
-                1 => d
-                    .text_size(size(1.875))
-                    .border_b_1()
-                    .border_color(p.border)
-                    .mb_2(),
-                2 => d
-                    .text_size(size(1.5))
-                    .border_b_1()
-                    .border_color(p.border)
-                    .mb_2(),
-                3 => d.text_size(size(1.25)),
-                4 => d.text_size(size(1.125)),
-                _ => d,
-            }
-            .into_any_element()
+            d.text_size(p.font_size * heading_ratio(*level))
+                .when(*level <= 2, |d| {
+                    d.border_b_1().border_color(p.border).mb_2()
+                })
+                .into_any_element()
         }
         BlockKind::Image(images) => images_element(images, block, t),
         BlockKind::Paragraph
@@ -923,6 +931,53 @@ fn alert_icon(kind: AlertKind) -> IconName {
         AlertKind::Warning => IconName::TriangleAlert,
         AlertKind::Caution => IconName::OctagonAlert,
     }
+}
+
+/// How much larger than the text a heading is: Tailwind's text-3xl ...
+/// text-base.
+fn heading_ratio(level: u8) -> f32 {
+    match level {
+        1 => 1.875,
+        2 => 1.5,
+        3 => 1.25,
+        4 => 1.125,
+        _ => 1.,
+    }
+}
+
+/// Left of heading `ix`, in the margin (between the text and the line
+/// numbers): folds its section or opens it. While the mouse is on the row,
+/// or if it is folded.
+fn fold_arrow(
+    ix: usize,
+    level: u8,
+    open: bool,
+    style: &ViewStyle,
+    this: WeakEntity<MarkdownView>,
+) -> impl IntoElement + use<> {
+    // Of the heading's first line, at GPUI's line height.
+    let height = style.font_size * heading_ratio(level) * 1.618;
+    div()
+        .id("fold")
+        .debug_selector(move || format!("fold-{ix}"))
+        .absolute()
+        .top_4()
+        .left(-px(ARROW_WIDTH))
+        .w(px(ARROW_WIDTH))
+        .h(height)
+        .flex()
+        .items_center()
+        .text_color(style.muted_text)
+        .cursor_pointer()
+        .when(open, |d| {
+            d.invisible().group_hover(HEADING_GROUP, |s| s.visible())
+        })
+        // The cursor stays.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, _, cx| {
+            this.update(cx, |this, cx| this.fold_clicked(ix, cx)).ok();
+        })
+        .child(if open { "▾" } else { "▸" })
 }
 
 /// `body` as the title of a `<details>` section: after a chevron; a click

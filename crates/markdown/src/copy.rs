@@ -38,14 +38,14 @@ impl Parsed {
         }
         let (Some(start), Some(end)) = (self.copy_start(a, source), self.copy_end(b, source))
         else {
-            return self.text_between(a, b, |_| true);
+            return self.text_between(a, b);
         };
         let text = source.slice(start.at..end.at.max(start.at));
         dedent(&format!("{}{text}{}", start.added, end.added))
     }
 
     fn copy_in_block(&self, a: TextPos, b: TextPos, source: &(impl TextSource + ?Sized)) -> String {
-        let plain = || self.text_between(a, b, |_| true);
+        let plain = || self.text_between(a, b);
         let Some(block) = self.block(a.block) else {
             return plain();
         };
@@ -388,7 +388,7 @@ mod tests {
             for &b in &places[i..] {
                 let (a, b) = (a.min(b), a.max(b));
                 let copy = parsed.copy_between(a, b, source);
-                for word in parsed.text_between(a, b, |_| true).split_whitespace() {
+                for word in parsed.text_between(a, b).split_whitespace() {
                     assert!(copy.contains(word), "{word:?} not in {copy:?}");
                 }
             }

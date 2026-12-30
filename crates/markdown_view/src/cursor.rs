@@ -363,9 +363,14 @@ impl MarkdownView {
     fn lines(&self, gap: usize) -> Vec<Range<usize>> {
         let below = gap.checked_sub(1);
         match self.cursor_source() {
-            Some(source) if below.is_none_or(|ix| self.folds.is_shown(ix)) => self
-                .doc
-                .read(|p| p.empty_lines(below, self.cursor, &*source)),
+            Some(source)
+                if below.is_none_or(|ix| {
+                    self.folds.is_shown(ix) && !self.folds.is_folded_heading(ix)
+                }) =>
+            {
+                self.doc
+                    .read(|p| p.empty_lines(below, self.cursor, &*source))
+            }
             _ => Vec::new(),
         }
     }
@@ -625,6 +630,38 @@ impl MarkdownView {
         }
         let pos = self.read(|p| p.text_pos_at(cursor).unwrap_or_else(|| p.end_pos()));
         Some(Caret::at(pos))
+    }
+
+    /// Something was folded: a cursor in it goes to the end of its title.
+    pub(crate) fn cursor_out_of_fold(&mut self, cx: &mut Context<Self>) {
+        let Some(caret) = self.caret() else {
+            return;
+        };
+        let title = self.folds.hiding(caret.pos.block);
+        if let Some(end) = title.and_then(|title| self.end_of(title)) {
+            self.selection = None;
+            self.put_cursor(Caret::at(end), cx);
+        }
+    }
+
+    /// The cursor went into the section of a folded heading (typed below it,
+    /// undone, moved in Source): opens it. Not at the end of a selection,
+    /// which may go over one.
+    pub(crate) fn unfold_for_cursor(&mut self) {
+        if !self.doc.is_current() || self.has_selection() {
+            return;
+        }
+        if let Undrawn::Line { below: Some(ix) } = self.undrawn
+            && self.folds.is_folded_heading(ix)
+        {
+            self.toggle_section(ix);
+        }
+        while let Some(caret) = self.caret()
+            && let Some(title) = self.folds.hiding(caret.pos.block)
+            && self.folds.is_heading(title)
+        {
+            self.toggle_section(title);
+        }
     }
 
     /// Puts the cursor there, and asks the host to do the same.

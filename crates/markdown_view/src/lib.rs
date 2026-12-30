@@ -365,7 +365,7 @@ impl MarkdownView {
         let splices = self.doc.splices_from(self.shown);
         let folds = self.doc.read(|p| {
             self.folds
-                .updated(p.sections(), p.block_count(), splices.as_deref())
+                .updated(p.all_sections(), p.block_count(), splices.as_deref())
         });
         let old = std::mem::replace(&mut self.folds, Rc::new(folds));
         // One place edited: only its rows change.
@@ -414,7 +414,64 @@ impl MarkdownView {
         }
     }
 
-    /// Opens or closes the `<details>` section whose title is block `ix`.
+    /// Folds the innermost section the cursor is in, or opens it; without a
+    /// cursor, that at the top of the view.
+    pub fn toggle_fold(&mut self, cx: &mut Context<Self>) {
+        self.catch_up();
+        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let at = self.caret().map_or(top, |c| c.pos.block);
+        if self.viewer.is_none()
+            && let Some(title) = self.folds.around(at)
+        {
+            self.fold_clicked(title, cx);
+        }
+    }
+
+    /// Folds all sections (not a lone title's), or opens all.
+    pub fn fold_all(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.catch_up();
+        if self.viewer.is_some() {
+            return;
+        }
+        let old = self.folds.clone();
+        let top = self.list.logical_scroll_top();
+        Rc::make_mut(&mut self.folds).set_all(open);
+        self.update_rows(&old, None);
+        self.scroll_out_of_fold(old.block_of(top.item_ix));
+        self.cursor_out_of_fold(cx);
+        cx.notify();
+    }
+
+    /// Where the blocks shown start in the source.
+    pub fn shown_blocks(&mut self) -> Vec<usize> {
+        self.catch_up();
+        let rows = 0..self.folds.rows();
+        self.doc.read(|p| {
+            let blocks = rows.filter_map(|row| p.block(self.folds.block_of(row)));
+            blocks.map(|b| b.range.start).collect()
+        })
+    }
+
+    /// The arrow of the section whose title is block `ix` was clicked.
+    fn fold_clicked(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        self.toggle_section(ix);
+        self.scroll_out_of_fold(top);
+        self.cursor_out_of_fold(cx);
+        cx.notify();
+    }
+
+    /// Block `top` was at the top: if it is hidden now, what hides it is.
+    fn scroll_out_of_fold(&mut self, top: usize) {
+        if let Some(title) = self.folds.hiding(top) {
+            self.list.scroll_to(ListOffset {
+                item_ix: self.folds.row_of(title),
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
+    /// Opens or closes the section whose title is block `ix`.
     fn toggle_section(&mut self, ix: usize) {
         let old = self.folds.clone();
         if let Some(blocks) = Rc::make_mut(&mut self.folds).toggle(ix) {
@@ -612,12 +669,11 @@ impl MarkdownView {
         self.ordered_selection().is_some()
     }
 
-    /// The selection as plain text (tabs between table cells).
+    /// The selection as plain text (tabs between table cells), with what is
+    /// folded in it.
     pub fn selected_text(&self) -> Option<String> {
         let (a, b) = self.ordered_selection()?;
-        let folds = &self.folds;
-        let shown = |ix| folds.is_shown(ix);
-        Some(self.parsed().text_between(a, b, shown))
+        Some(self.parsed().text_between(a, b))
     }
 
     /// What to say of the selection ([`Parsed::spoken`]).

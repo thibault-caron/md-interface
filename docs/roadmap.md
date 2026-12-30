@@ -164,7 +164,7 @@ redraw the whole workspace)
   known, kept when saving).
 
 **Writing**
-- Folding headings and code blocks in Source, multiple cursors *(done)*.
+- Folding headings (Source and Visual) and code blocks (Source), multiple cursors *(done)*.
 - Alerts (`> [!NOTE]`) *(done)*; `math`. No wikilinks (step 9).
 - Search and replace in Visual *(done)*, in the source: not yet in the text
   as drawn (`one two` in `one **two**`).

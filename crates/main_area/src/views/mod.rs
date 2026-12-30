@@ -8,7 +8,10 @@ mod source;
 mod visual;
 
 use gpui_kit::*;
-use mdi_core::ViewMode;
+use mdi_core::{
+    ViewMode,
+    actions::{FoldAll, ToggleFold, UnfoldAll},
+};
 
 use crate::{MainArea, TabItem};
 
@@ -27,6 +30,9 @@ pub(crate) fn render(tab: &TabItem, replays: bool, cx: &mut Context<MainArea>) -
                 .flex_col()
                 .children(search)
                 .child(div().flex_1().min_h_0().child(content))
+                .on_action(cx.listener(|this, _: &ToggleFold, _, cx| this.toggle_fold(cx)))
+                .on_action(cx.listener(|this, _: &FoldAll, _, cx| this.fold_all(cx)))
+                .on_action(cx.listener(|this, _: &UnfoldAll, _, cx| this.unfold_all(cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(MainArea::visual_menu))
                 .into_any_element()
         }

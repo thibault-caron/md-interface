@@ -212,6 +212,9 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys([
         // Visual mode, locked
+        KeyBinding::new("ctrl-k ctrl-l", ToggleFold, Some(VIEW)),
+        KeyBinding::new("ctrl-k ctrl-0", FoldAll, Some(VIEW)),
+        KeyBinding::new("ctrl-k ctrl-j", UnfoldAll, Some(VIEW)),
         KeyBinding::new("ctrl-c", view::Copy, Some(VIEW)),
         KeyBinding::new("ctrl-insert", view::Copy, Some(VIEW)),
         KeyBinding::new("ctrl-a", view::SelectAll, Some(VIEW)),
@@ -226,6 +229,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("end", view::ScrollToBottom, Some(VIEW)),
         KeyBinding::new("ctrl-end", view::ScrollToBottom, Some(VIEW)),
         // Visual mode, unlocked
+        KeyBinding::new("ctrl-k ctrl-l", ToggleFold, Some(VIEW_EDIT)),
+        KeyBinding::new("ctrl-k ctrl-0", FoldAll, Some(VIEW_EDIT)),
+        KeyBinding::new("ctrl-k ctrl-j", UnfoldAll, Some(VIEW_EDIT)),
         KeyBinding::new("ctrl-c", view::Copy, Some(VIEW_EDIT)),
         KeyBinding::new("ctrl-insert", view::Copy, Some(VIEW_EDIT)),
         KeyBinding::new("ctrl-a", view::SelectAll, Some(VIEW_EDIT)),

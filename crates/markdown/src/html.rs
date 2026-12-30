@@ -7,12 +7,15 @@
 //! does not depend on tags far above it, and an edit in a section re-parses
 //! as little as anywhere. [`Parsed::sections`] pairs them for the views.
 
-use std::ops::Range;
+use std::{
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    ops::Range,
+};
 
 use crate::{
     BlockRef, Parsed,
     inline_tags::Tag as Inlined,
-    model::{BlockKind, InlinesBuf, Style},
+    model::{Block, BlockKind, InlinesBuf, Style},
     source_map::Origin,
 };
 
@@ -524,10 +527,10 @@ pub(crate) fn is_blank(text: &str) -> bool {
     }
 }
 
-/// A `<details>` section.
+/// A `<details>` section, or that of a heading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Section {
-    /// The index of its [`BlockKind::Details`] block.
+    /// The index of its [`BlockKind::Details`] block, or of its heading.
     pub start: usize,
     /// The block shown as its title: `start`, or if `<summary>` is apart
     /// from `<details>`, the block it is or holds. What is between has
@@ -536,8 +539,12 @@ pub struct Section {
     /// After its last block (its `DetailsEnd` included): `ix + 1..end` is
     /// hidden while it is closed.
     pub end: usize,
-    /// `<details open>`.
+    /// Open until the user closes it: `<details open>`, a heading.
     pub open: bool,
+    pub heading: bool,
+    /// A hash of its title, to find it again after an edit; 0: not made
+    /// ([`Parsed::sections`]).
+    pub name: u64,
 }
 
 impl Parsed {
@@ -579,6 +586,85 @@ impl Parsed {
         out
     }
 
+    /// [`Self::sections`] and those of the headings that have something
+    /// below, in order: up to the next heading of their level or above, or
+    /// the end of the `<details>` they are in. Not of a heading in a list or
+    /// a quote, nor of one that is a section's title.
+    pub fn all_sections(&self) -> Vec<Section> {
+        /// What goes on.
+        enum On {
+            /// Up to this block.
+            Details(usize),
+            /// Its level, its index in `out`.
+            Heading(u8, usize),
+        }
+        // Closes the `<details>` over at block `at`, and the headings in them.
+        fn close(on: &mut Vec<On>, out: &mut [Section], at: usize) {
+            while let Some((i, end)) = on.iter().enumerate().rev().find_map(|(i, o)| match o {
+                On::Details(end) => Some((i, *end)),
+                On::Heading(..) => None,
+            }) && end <= at
+            {
+                for o in on.drain(i..) {
+                    if let On::Heading(_, ix) = o {
+                        out[ix].end = end;
+                    }
+                }
+            }
+        }
+        let count = self.block_count();
+        let mut out: Vec<Section> = Vec::new();
+        let mut on = Vec::new();
+        let name = |b: &Block| {
+            let mut hasher = DefaultHasher::new();
+            b.inlines.text.hash(&mut hasher);
+            hasher.finish() | 1
+        };
+        let details = self.sections().into_iter().map(|section| Section {
+            name: self.block(section.ix).map_or(0, |b| name(b.block)),
+            ..section
+        });
+        let mut details = details.peekable();
+        let mut title = None;
+        let headings = self.headings().filter_map(|b| match b.kind {
+            BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => {
+                Some((b.ix, level, name(b.block)))
+            }
+            _ => None,
+        });
+        for (ix, level, name) in headings {
+            while let Some(section) = details.next_if(|d| d.start < ix) {
+                close(&mut on, &mut out, section.start);
+                on.push(On::Details(section.end));
+                title = Some(section.ix);
+                out.push(section);
+            }
+            if title == Some(ix) {
+                continue;
+            }
+            close(&mut on, &mut out, ix);
+            while let Some(On::Heading(above, i)) = on.last()
+                && *above >= level
+            {
+                out[*i].end = ix;
+                on.pop();
+            }
+            on.push(On::Heading(level, out.len()));
+            out.push(Section {
+                start: ix,
+                ix,
+                end: count,
+                open: true,
+                heading: true,
+                name,
+            });
+        }
+        close(&mut on, &mut out, count);
+        out.extend(details);
+        out.retain(|s| !s.heading || s.end > s.ix + 1);
+        out
+    }
+
     /// Opens or closes a section at `b`, if it is such a tag.
     fn section_tag(&self, b: &BlockRef, out: &mut Vec<Section>, open: &mut Vec<(usize, u8, u8)>) {
         match b.kind {
@@ -595,6 +681,8 @@ impl Parsed {
                         .unwrap_or(b.ix),
                     end: self.block_count(),
                     open: is_open,
+                    heading: false,
+                    name: 0,
                 });
             }
             BlockKind::DetailsEnd => {
@@ -658,6 +746,32 @@ mod tests {
     fn sections(text: &str) -> Vec<(usize, usize)> {
         let sections = parse(text).sections();
         sections.iter().map(|s| (s.ix, s.end)).collect()
+    }
+
+    #[test]
+    fn sections_of_headings() {
+        let text = "# A\n\na\n\n## B\n\n> # no\n\n<details>\n<summary>S</summary>\n\n# C\n\nc\n\n### D\n\nd\n\n</details>\n\nb\n\n## E\n\n# F\n\n<details>\n<summary>\n\n## T\n\n</summary>\n\nt\n\n</details>\n";
+        let doc = parse(text);
+        let at = |ix: usize| {
+            doc.block(ix)
+                .map_or("end", |b| text[b.range.clone()].lines().next().unwrap())
+        };
+        let all: Vec<_> = doc
+            .all_sections()
+            .iter()
+            .map(|s| (at(s.ix), at(s.end), s.heading))
+            .collect();
+        // Nothing under E; T is a title.
+        let expected = [
+            ("# A", "# F", true),
+            ("## B", "## E", true),
+            ("<details>", "b", false),
+            ("# C", "b", true),
+            ("### D", "b", true),
+            ("# F", "end", true),
+            ("## T", "end", false),
+        ];
+        assert_eq!(all, expected);
     }
 
     #[test]

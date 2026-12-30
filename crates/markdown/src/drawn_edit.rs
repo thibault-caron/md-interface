@@ -653,6 +653,16 @@ impl Parsed {
             self.underlined(b.block, source).is_none() || self.underlined(a.block, source).is_none()
         });
         if prose(a.block) && prose(b.block) && !self.holds_unseen(a.block..b.block, source) {
+            // From start to start: whole blocks, the last one stays as it is
+            // (a heading its `##`).
+            let start_of = |pos: TextPos| {
+                let block = self.block(pos.block)?;
+                let top = (block.depth, block.quote) == (0, 0);
+                (top && (pos.cell, pos.offset) == (0, 0)).then_some(block.range.start)
+            };
+            if !typed && let (Some(start), Some(end)) = (start_of(a), start_of(b)) {
+                return std::iter::once(start..end).collect();
+            }
             let start = self.source_of(a, Side::After);
             let end = self.source_of(b, Side::After);
             let mut out = part(start.zip(end).map(|(start, end)| start..end.max(start)));
@@ -1558,7 +1568,7 @@ mod tests {
     fn joining_a_footnote() {
         let source = "x[^1]\n\n[^1]: b\n";
         let parsed = parse(source);
-        let end = parsed.text_between(TextPos::default(), TextPos::new(1, 0, 0), |_| true);
+        let end = parsed.text_between(TextPos::default(), TextPos::new(1, 0, 0));
         let place = (TextPos::new(0, 0, end.trim_end().len()), 5);
         let edit = parsed.delete_drawn(place, Undrawn::None, true, false, source, |_| true);
         assert_eq!(edit, DrawnEdit::Replace(5..13, String::new()));

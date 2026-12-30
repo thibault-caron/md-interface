@@ -122,7 +122,7 @@ fn links_in_a_title(cx: &mut TestAppContext) {
 }
 
 /// A click on a `<details>` title shows its blocks and hides them
-/// again; copy leaves out what is hidden; a link into it opens it.
+/// again; copy takes what is hidden; a link into it opens it.
 #[gpui_kit::test]
 fn sections_fold(cx: &mut TestAppContext) {
     let text = "<!-- note -->\n\nbefore\n\n<details>\n<summary>More</summary>\n\n- in<a id=\"spot\"></a>side\n\n## Deep\n\n</details>\n\nafter\n";
@@ -145,14 +145,14 @@ fn sections_fold(cx: &mut TestAppContext) {
     let rows = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.list.item_count());
     draw(cx);
     assert_eq!(rows(cx), 4); // Comment, before, title, after.
-    assert_eq!(copied(cx), "before\n\nMore\n\nafter");
+    assert_eq!(copied(cx), "before\n\nMore\n\ninside\n\nDeep\n\nafter");
 
     for open in [true, false] {
         let at = cx.debug_bounds("details-2").expect("title").center();
         cx.simulate_click(at, Modifiers::default());
         draw(cx);
         assert_eq!(rows(cx), if open { 7 } else { 4 });
-        assert_eq!(copied(cx).contains("inside"), open);
+        assert!(copied(cx).contains("inside"));
     }
     // Two quick clicks: open, closed.
     let at = cx.debug_bounds("details-2").expect("title").center();

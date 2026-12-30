@@ -126,6 +126,9 @@ impl MainArea {
 
     /// Folds the section or the code the cursor is in, or opens it.
     pub(crate) fn toggle_fold(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.shown_view() {
+            return view.update(cx, |view, cx| view.toggle_fold(cx));
+        }
         let Some(editor) = self.active_editor().cloned() else {
             return;
         };
@@ -151,6 +154,9 @@ impl MainArea {
 
     /// Folds everything; not a heading that holds all the others, the title.
     pub(crate) fn fold_all(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.shown_view() {
+            return view.update(cx, |view, cx| view.fold_all(false, cx));
+        }
         let Some(editor) = self.active_editor().cloned() else {
             return;
         };
@@ -182,6 +188,9 @@ impl MainArea {
     }
 
     pub(crate) fn unfold_all(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.shown_view() {
+            return view.update(cx, |view, cx| view.fold_all(true, cx));
+        }
         if let Some(editor) = self.active_editor().cloned() {
             editor.update(cx, |state, cx| state.unfold_all(cx));
         }

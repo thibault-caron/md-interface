@@ -1,4 +1,4 @@
-//! Folding headings and code in Source.
+//! Folding headings and code in Source, headings in Visual.
 
 use gpui_kit::component::input::RopeExt as _;
 
@@ -188,4 +188,105 @@ fn cutting_a_folded_section(cx: &mut TestAppContext) {
     assert_eq!(active_text(window, cx).unwrap(), rest);
     keys(window, cx, "ctrl-end ctrl-v");
     assert_eq!(active_text(window, cx).unwrap(), format!("{rest}{one}"));
+}
+
+/// The blocks Visual shows, by their first line in the source.
+fn shown(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Vec<String> {
+    draw(window, cx);
+    let text = active_text(window, cx).unwrap();
+    let view = main_area(window, cx).read_with(cx, |m, _| m.shown_view().unwrap());
+    view.update(cx, |view, _| {
+        let starts = view.shown_blocks();
+        let line = |at: usize| text[at..].lines().next().unwrap_or("").to_string();
+        starts.into_iter().map(line).collect()
+    })
+}
+
+#[gpui_kit::test]
+fn folding_in_visual(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, TEXT);
+    let folded = ["# Title", "intro", "## One", "## Two", "## Three"];
+    keys(window, cx, "ctrl-3 ctrl-home ctrl-k ctrl-0");
+    assert_eq!(shown(window, cx), folded);
+    keys(window, cx, "ctrl-k ctrl-j");
+    assert_eq!(shown(window, cx).len(), 9);
+
+    // From inside: the cursor goes to the heading.
+    keys(window, cx, "down down down ctrl-k ctrl-l");
+    assert_eq!(cursor(window, cx), 5);
+    assert_eq!(shown(window, cx).len(), 7);
+    // Moves go over it.
+    keys(window, cx, "down");
+    assert_eq!(cursor(window, cx), 14);
+    keys(window, cx, "up ctrl-k ctrl-l");
+    assert_eq!(shown(window, cx).len(), 9);
+
+    // Read-only: the section at the top.
+    keys(window, cx, "ctrl-1 ctrl-k ctrl-l");
+    assert_eq!(shown(window, cx), ["# Title"]);
+}
+
+/// A folded section is cut whole and pasted elsewhere, and undone.
+#[gpui_kit::test]
+fn cutting_a_folded_section_in_visual(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, TEXT);
+    keys(window, cx, "ctrl-3 ctrl-home ctrl-k ctrl-0 down down home");
+    assert_eq!(cursor(window, cx), 5);
+    keys(window, cx, "shift-down ctrl-x");
+    let from = TEXT.find("## One").unwrap();
+    let one = &TEXT[from..TEXT.find("## Two").unwrap()];
+    let rest = TEXT.replacen(one, "", 1);
+    assert_eq!(active_text(window, cx).unwrap(), rest);
+    assert_eq!(shown(window, cx).last().unwrap(), "## Three");
+    keys(window, cx, "ctrl-home down down down home");
+    keys(window, cx, "ctrl-v");
+    let moved = rest.replace("## Three", &format!("{one}## Three"));
+    assert_eq!(active_text(window, cx).unwrap(), moved);
+    assert_eq!(shown(window, cx).last().unwrap(), "## Three");
+    keys(window, cx, "ctrl-z");
+    keys(window, cx, "ctrl-end enter");
+    assert_eq!(shown(window, cx).last().unwrap(), "third", "Enter opens");
+    keys(window, cx, "ctrl-z ctrl-z");
+    assert_eq!(active_text(window, cx).unwrap(), TEXT);
+}
+
+/// What is typed under a folded heading shows; on the heading, it stays
+/// folded.
+#[gpui_kit::test]
+fn typing_at_a_folded_heading(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, TEXT);
+    let kinds = |cx: &mut TestAppContext| shown(window, cx);
+    keys(window, cx, "ctrl-3 ctrl-home ctrl-k ctrl-0 down down end");
+    keys(window, cx, "x");
+    assert_eq!(kinds(cx)[2..4], ["## Onex", "## Two"]);
+    keys(window, cx, "enter y");
+    assert_eq!(kinds(cx)[2..5], ["## Onex", "y", "first"]);
+}
+
+/// Read-only, what is copied has what is folded.
+#[gpui_kit::test]
+fn copying_what_is_folded(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, TEXT);
+    keys(window, cx, "ctrl-1 ctrl-k ctrl-0 ctrl-a ctrl-c");
+    let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+    assert!(
+        copied.contains("first") && copied.contains("third"),
+        "{copied}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_arrow_of_a_heading(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, TEXT);
+    keys(window, cx, "ctrl-3 ctrl-home");
+    draw(window, cx);
+    for rows in [7, 9] {
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let at = cx.debug_bounds("fold-2").expect("arrow").center();
+        cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_click(at, gpui_kit::Modifiers::none());
+        assert_eq!(shown(window, &mut cx).len(), rows);
+        assert_eq!(cursor(window, &mut cx), 1);
+    }
 }
