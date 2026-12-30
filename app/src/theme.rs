@@ -15,7 +15,34 @@ pub fn apply(setting: ThemeSetting, window: &mut Window, cx: &mut App) {
         ThemeSetting::Light => Theme::change(ThemeMode::Light, Some(window), cx),
         ThemeSetting::System => Theme::sync_system_appearance(Some(window), cx),
     }
+    soften_dark_text(cx);
     apply_fonts(cx);
+}
+
+/// The default dark theme's text is almost white, on almost black: tiring.
+/// This light gray has there the contrast of Obsidian's text on its own
+/// background. Before `apply_fonts`, which passes the theme on.
+const DARK_TEXT: u32 = 0xc8c8c8;
+
+fn soften_dark_text(cx: &mut App) {
+    let theme = Theme::global_mut(cx);
+    if !theme.is_dark() {
+        return;
+    }
+    let text = rgb(DARK_TEXT).into();
+    theme.foreground = text;
+    theme.accent_foreground = text;
+    theme.button_foreground = text;
+    theme.button_secondary_foreground = text;
+    theme.group_box_foreground = text;
+    theme.link = text;
+    theme.popover_foreground = text;
+    theme.secondary_foreground = text;
+    theme.sidebar_accent_foreground = text;
+    theme.sidebar_foreground = text;
+    theme.tab_active_foreground = text;
+    // The other tabs stay fainter than the active one.
+    theme.tab_foreground = theme.muted_foreground;
 }
 
 /// `ui_font_size` is the theme's `font_size`, which also sets the window's

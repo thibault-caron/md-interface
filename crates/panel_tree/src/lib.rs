@@ -13,6 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use mdi_core::{FolderWatcher, OpenMatch, Panel};
+use shared::FileKind;
 
 pub const PANEL_ID: &str = "file_tree";
 
@@ -152,8 +153,14 @@ impl FileTreePanel {
                     (true, false) => "▸ ",
                     (false, _) => "  ",
                 };
+                let color = if row.is_dir {
+                    shared::ui::folder_color(cx)
+                } else {
+                    shared::ui::file_color(FileKind::from_path(&row.path), cx)
+                };
                 Some(
                     shared::ui::list_row(ix, cx)
+                        .text_color(color)
                         .pl(px(8. + row.depth as f32 * 12.))
                         .child(div().text_color(muted).child(marker))
                         .child(row.name.clone())

@@ -11,13 +11,7 @@ use mdi_markdown_view::MarkupColors;
 pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
     let theme = cx.theme();
     let syntax = |name: &str| theme.highlight_theme.style.syntax.style(name)?.color;
-    // The light theme's base colors are too pale for text.
-    let base = |mut color: Hsla| {
-        if !theme.is_dark() {
-            color.l *= 0.8;
-        }
-        color
-    };
+    let base = |color| shared::ui::base_text_color(color, cx);
     MarkupColors {
         heading: syntax("title"),
         bold: syntax("emphasis.strong").or(Some(base(theme.cyan))),

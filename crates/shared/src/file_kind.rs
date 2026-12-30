@@ -8,9 +8,34 @@ pub enum FileKind {
     Json,
     Yaml,
     Toml,
-    /// Any other file that decodes as UTF-8 text (source code, config, ...).
+    /// Any other file, expected to be UTF-8 text (source code, config, ...).
     OtherText,
+    /// Known by its extension not to be text: the app can't open it.
+    Binary,
 }
+
+/// Extensions of common files that are not text. Not `ts` (TypeScript, more
+/// often than video) nor `svg` (text).
+#[rustfmt::skip]
+const BINARY: &[&str] = &[
+    // Images
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "icns", "tif", "tiff", "heic",
+    "jxl", "psd", "xcf", "kra",
+    // Sound and video
+    "mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac", "wma", "mp4", "m4v", "mkv", "webm",
+    "mov", "avi", "wmv", "ogv",
+    // Documents
+    "pdf", "epub", "mobi", "djvu", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
+    "odp", "odg",
+    // Archives, packages, disk images
+    "zip", "gz", "tgz", "bz2", "xz", "zst", "lz4", "7z", "rar", "tar", "jar", "apk", "deb", "rpm",
+    "appimage", "msi", "dmg", "iso", "img",
+    // Programs and data
+    "exe", "dll", "so", "dylib", "a", "o", "lib", "rlib", "rmeta", "obj", "bin", "dat", "class",
+    "pyc", "wasm", "db", "sqlite", "sqlite3", "parquet", "onnx", "gguf", "safetensors", "blend",
+    // Fonts
+    "ttf", "otf", "ttc", "woff", "woff2",
+];
 
 impl FileKind {
     /// Guess the kind from the file extension.
@@ -25,6 +50,7 @@ impl FileKind {
             Some("json" | "jsonc") => Self::Json,
             Some("yaml" | "yml") => Self::Yaml,
             Some("toml") => Self::Toml,
+            Some(ext) if BINARY.contains(&ext) => Self::Binary,
             _ => Self::OtherText,
         }
     }
@@ -50,5 +76,6 @@ mod tests {
             FileKind::from_path(Path::new("Makefile")),
             FileKind::OtherText
         );
+        assert_eq!(FileKind::from_path(Path::new("a.PNG")), FileKind::Binary);
     }
 }

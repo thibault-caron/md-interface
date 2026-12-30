@@ -34,7 +34,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
     `settings.json` (written by the app; safe to delete).
 - **Folder tree:** expands folders when clicked, reading each folder from disk
   only when opened. Clicking a file opens it in a tab, or switches to its tab if
-  it's already open. Hides `.git`, `target` and `node_modules`.
+  it's already open. Hides `.git`, `target` and `node_modules`. Names are
+  colored by type: folders blue, markdown green, JSON yellow, YAML purple,
+  TOML cyan, other text in the text color, files that are not text (images,
+  PDF, archives...) faint. By the extension alone (`FileKind`): the file is
+  not read, so an unknown binary looks like text.
 - **Search and replace in the folder** (`Ctrl+Shift+F`, `Ctrl+Shift+H`):
   [Search](#search).
 - **Outline:** the headings of the active markdown file (also those in
@@ -282,7 +286,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `app/assets/md-interface.{svg,desktop}` are installed (see
   [desktop-integration.md](desktop-integration.md)), Wayland shows the MI
   logo instead of the generic one.
-- **Theme & settings:** dark theme by default. An optional
+- **Theme & settings:** dark theme by default, its text a light gray rather
+  than white (`DARK_TEXT` in `app/src/theme.rs`). An optional
   `~/.config/md-interface/settings.json` (Windows:
   `%APPDATA%\md-interface\settings.json`; comments and trailing commas allowed)
   or, **portable mode**, a `settings.json` next to the executable (for an

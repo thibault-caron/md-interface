@@ -3,6 +3,37 @@
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, checkbox::Checkbox};
 use gpui_kit::*;
 
+use crate::FileKind;
+
+/// One of the theme's base colors (`theme.blue`...), for text: the light
+/// theme's are too pale for it.
+pub fn base_text_color(mut color: Hsla, cx: &App) -> Hsla {
+    if !cx.theme().is_dark() {
+        color.l *= 0.8;
+    }
+    color
+}
+
+/// The color of a file's name, by its kind.
+pub fn file_color(kind: FileKind, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let base = |color| base_text_color(color, cx);
+    match kind {
+        FileKind::Markdown => base(theme.green),
+        FileKind::Json => base(theme.yellow),
+        FileKind::Yaml => base(theme.magenta),
+        FileKind::Toml => base(theme.cyan),
+        FileKind::PlainText | FileKind::OtherText => theme.foreground,
+        // Faint: a click can't open it.
+        FileKind::Binary => theme.muted_foreground.opacity(0.7),
+    }
+}
+
+/// The color of a folder's name.
+pub fn folder_color(cx: &App) -> Hsla {
+    base_text_color(cx.theme().blue, cx)
+}
+
 /// A row of a panel's list: a click does something.
 pub fn list_row(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let hover = cx.theme().accent;

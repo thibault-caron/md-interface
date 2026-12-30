@@ -56,6 +56,8 @@ contexts are skipped so the editor's internal keys stay out of the list.
   themes, "Default Dark"/"Default Light"). Our Source colors look up the
   theme's highlight names (`title`, `link_uri`, ...); those Visual
   shares are in `main_area/src/colors.rs` (change a markup color there).
+  The dark theme's text color is ours (`DARK_TEXT` in `app/src/theme.rs`);
+  the colors of file names are in `shared/src/ui.rs` (`file_color`).
 - **Why gpui-kit's `tree-sitter` feature is on** (root `Cargo.toml`):
   without it gpui-component uses a stub whose editor status colors are all
   transparent (invisible warning underlines, see-through diagnostic popup,
