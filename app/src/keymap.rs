@@ -42,7 +42,9 @@ const TERMINAL: &str = panel_terminal::KEY_CONTEXT;
 /// Not here, so still the app's: the help, the panels' own keys, the tabs',
 /// the zoom, and those with `Ctrl+Shift`.
 #[cfg(feature = "terminal")]
-const TO_THE_SHELL: [&str; 13] = [
+const TO_THE_SHELL: [&str; 15] = [
+    "ctrl-f",
+    "ctrl-h",
     "ctrl-q",
     "ctrl-o",
     "ctrl-r",
@@ -113,6 +115,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-pageup", PreviousTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-w", CloseTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-s", Save, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-f", Find, Some(WORKSPACE)),
+        KeyBinding::new("ctrl-h", Replace, Some(WORKSPACE)),
         KeyBinding::new("ctrl-=", IncreaseContentFontSize, Some(WORKSPACE)),
         KeyBinding::new("ctrl-+", IncreaseContentFontSize, Some(WORKSPACE)),
         KeyBinding::new("ctrl--", DecreaseContentFontSize, Some(WORKSPACE)),

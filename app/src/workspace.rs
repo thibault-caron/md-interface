@@ -545,6 +545,12 @@ impl Render for Workspace {
             .on_action(on(&self.main, |m, _: &CloseTab, window, cx| {
                 m.close_active(window, cx)
             }))
+            .on_action(on(&self.main, |m, _: &Find, window, cx| {
+                m.find(false, window, cx)
+            }))
+            .on_action(on(&self.main, |m, _: &Replace, window, cx| {
+                m.find(true, window, cx)
+            }))
             .on_action(on(&self.main, |m, _: &Save, window, cx| {
                 m.save_active(window, cx)
             }))

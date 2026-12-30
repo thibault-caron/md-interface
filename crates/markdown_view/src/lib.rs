@@ -129,6 +129,9 @@ pub struct ViewStyle {
     pub link: Hsla,
     pub selection: Hsla,
     pub cursor: Hsla,
+    /// Behind the matches of a search ([`Found`]), and the current one.
+    pub found: Hsla,
+    pub found_current: Hsla,
     pub font_family: SharedString,
     pub mono_font_family: SharedString,
     /// Body text size; headings and code are sized from it, so the host can
@@ -179,6 +182,18 @@ pub struct MarkupColors {
     pub spoken: Option<Hsla>,
 }
 
+/// What a search of the host's has found, to mark.
+#[derive(Clone)]
+pub struct Found {
+    /// Bytes of the source, in order.
+    pub ranges: Rc<Vec<Range<usize>>>,
+    /// Which of them is the current one.
+    pub current: Option<usize>,
+    /// The parse searched ([`SharedParse::version`]): nothing is marked in
+    /// another one.
+    pub version: u64,
+}
+
 pub enum ViewEvent {
     /// [`MarkdownView::current_offset`] may have changed. Sent once the
     /// view is laid out, so after scrolling past an end is undone.
@@ -227,6 +242,9 @@ pub struct MarkdownView {
     composed: Option<Range<usize>>,
     /// The byte the block read aloud starts at.
     spoken: Option<usize>,
+    found: Option<Found>,
+    /// The byte to scroll into view instead of the cursor.
+    reveal_at: Option<usize>,
     /// The table cell under the mouse (Visual mode); its byte does not count.
     over: Option<TextPos>,
     /// Where the word last clicked starts in the source (Visual mode).
@@ -284,6 +302,8 @@ impl MarkdownView {
             goal_x: None,
             unfinished: None,
             reveal: 0,
+            found: None,
+            reveal_at: None,
             composed: None,
             spoken: None,
             over: None,
@@ -433,6 +453,23 @@ impl MarkdownView {
         if ix < count {
             self.scroll_to_block(ix);
         }
+    }
+
+    pub fn set_found(&mut self, found: Option<Found>, cx: &mut Context<Self>) {
+        self.found = found;
+        cx.notify();
+    }
+
+    /// Scrolls byte `offset` of the source into view, if it is not; opens
+    /// the sections it is in. The cursor stays.
+    pub fn reveal_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.catch_up();
+        let block = self.doc.read(|p| p.block_ix_at(offset));
+        while let Some(section) = self.folds.hiding(block) {
+            self.toggle_section(section);
+        }
+        self.reveal_cursor(cx);
+        self.reveal_at = Some(offset);
     }
 
     /// Marks the block at byte `offset` as the one read aloud, or none.

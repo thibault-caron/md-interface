@@ -53,6 +53,13 @@ contexts are skipped so the editor's internal keys stay out of the list.
 - A parent with `track_focus` takes the keyboard on any press:
   `window.prevent_default()` in the right button's `on_mouse_down`.
 
+## Use the editor's own features in Visual
+
+The editor is not drawn in Visual, but its state is there. Its search panel
+is shown by an `Editor` cropped to the panel (`main_area/src/find.rs`): its
+height is fixed there, checked by the UI test `the_panel_fits_in_visual`.
+Keys bound by gpui-kit are not in the help palette: bind an action of ours.
+
 ## Styling
 
 - **No CSS files.** Layout and spacing are Rust method calls on each

@@ -20,6 +20,8 @@ pub fn test_style() -> ViewStyle {
         link: gray,
         selection: gray,
         cursor: gray,
+        found: gray,
+        found_current: gray,
         font_family: "Arial".into(),
         mono_font_family: "Courier".into(),
         font_size: px(16.),

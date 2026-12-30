@@ -81,12 +81,17 @@ impl MainArea {
                 .menu_with_disabled("Copy", !selected, Box::new(view::Copy))
                 .menu("Paste", Box::new(input::Paste))
                 .separator()
-                .menu("Select All", Box::new(view::SelectAll));
+                .menu("Select All", Box::new(view::SelectAll))
+                .separator()
+                .menu("Find…", Box::new(Find))
+                .menu("Replace…", Box::new(Replace));
             markdown_items(menu, table)
         } else {
             menu.menu_with_disabled("Copy", !selected, Box::new(view::Copy))
                 .separator()
                 .menu("Select All", Box::new(view::SelectAll))
+                .separator()
+                .menu("Find…", Box::new(Find))
         };
         window.focus(&focus, cx);
         let on_selection = selected && self.menu_block.is_none();
@@ -111,7 +116,10 @@ pub(crate) fn source_menu(
         .menu_with_disabled("Copy", !selected, Box::new(input::Copy))
         .menu("Paste", Box::new(input::Paste))
         .separator()
-        .menu("Select All", Box::new(input::SelectAll));
+        .menu("Select All", Box::new(input::SelectAll))
+        .separator()
+        .menu("Find…", Box::new(Find))
+        .menu("Replace…", Box::new(Replace));
     match kind {
         FileKind::Markdown => {
             let menu = markdown_items(menu, in_table(state));

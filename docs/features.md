@@ -43,10 +43,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   - a tab: Close, Close Others, Close to the Right, Close Saved, Close All
     (one question for all the files not saved; "Cancel" closes none), Copy
     Path, Show in File Manager;
-  - the text, in Source and Visual: Cut, Copy, Paste, Select All, and in
+  - the text, in Source and Visual: Cut, Copy, Paste, Select All, Find, Replace, and in
     markdown Format, Insert, Table (on a line with a `|`) and Fix All Lint
     Problems. The cursor goes under the mouse, unless it is on the
-    selection. Visual locked: Copy and Select All. With the `speech`
+    selection. Visual locked: Copy, Select All and Find. With the `speech`
     feature, in markdown: [Read Aloud from Here](#reading-aloud);
   - a file or folder of the tree: Copy Path, Copy Relative Path, Show in
     File Manager, Open in Default App (files). No new file, rename or
@@ -199,9 +199,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.
-  `Ctrl+F` finds in the file, `Ctrl+H` also replaces (one or all), with
-  match case and whole word buttons; no regex, accented letters don't
-  ignore case (`é` misses `É`), and the cursor stays where it was.
+  `Ctrl+F` / `Ctrl+H`: [find and replace](#find-and-replace-in-the-file).
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
   refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
   the file had them (the editor works on `\n` text internally).
@@ -517,6 +515,21 @@ like list items with their label in the margin; several paragraphs,
 lists or code inside a note work. A reference whose note isn't written
 yet still shows as one (its card says so). Notes in another file (a
 book split by chapter) aren't found: footnotes belong to their file. Try it: `samples/footnotes/test.md`.
+
+## Find and replace in the file
+
+`Ctrl+F` finds, `Ctrl+H` also replaces (one or all, one undo step), in
+Source and Visual; also in the help palette and the text's right-click
+menu. It is the panel of gpui-kit's editor: match case, whole word, regex
+(`Alt+R`; `$1` in the replacement). It starts from the selection. `Enter` /
+`Shift+Enter`: next, previous; `Escape` closes it, the cursor stays where it
+was.
+
+In Visual the same panel is above the page, the matches marked in it (the
+current one brighter) and scrolled to. Locked: only finds, from the top of
+the screen. Limits: it searches the source, so `one two` misses
+`one **two**`, and a match in hidden markup (a link's address) counts but is
+not marked; a replacement is written as is in the source.
 
 ## Search
 

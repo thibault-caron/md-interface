@@ -96,8 +96,9 @@
    3. Replace in the folder, `Ctrl+Shift+H` *(done:
       [features.md](features.md#search))*. Exact text only, as closed files
       have no undo.
-   4. In Visual, which needs the same map from drawn
-      text to the source.
+   4. In Visual: the same panel as Source *(done:
+      [features.md](features.md#find-and-replace-in-the-file))*, on purpose
+      not one of ours.
    5. If missed: typing mistakes accepted (`bugdet`), regex and match case,
       a file's results folded, the selected text as the search.
 6. **Terminal panel:** shells in tabs, at the bottom or on the right *(done:
@@ -166,7 +167,8 @@ redraw the whole workspace)
 **Writing**
 - Folding headings and code blocks in Source; multiple cursors.
 - Alerts (`> [!NOTE]`) *(done)*; `math`. No wikilinks (step 9).
-- Search and replace in Visual.
+- Search and replace in Visual *(done)*, in the source: not yet in the text
+  as drawn (`one two` in `one **two**`).
 - Lint: the options left and rumdl's own rules
   ([commands-and-lint.md](commands-and-lint.md), "Not yet"), a language
   server ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).

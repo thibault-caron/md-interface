@@ -7,6 +7,7 @@ mod colors;
 mod dictated;
 mod disk;
 mod file_info;
+mod find;
 mod guest;
 mod links;
 mod lint;
@@ -142,6 +143,8 @@ pub struct MainArea {
     menu_tab: Option<Shown>,
     /// The block of the text's menu in Visual, where reading aloud starts.
     menu_block: Option<usize>,
+    /// The matches shown in Visual (`find.rs`).
+    marked: Option<find::Marked>,
     /// Undo (`true`) and redo asked in Visual mode of this editor, for the
     /// next frame.
     replays: Vec<(EntityId, bool)>,
@@ -201,6 +204,7 @@ impl MainArea {
             guest: None,
             menu_tab: None,
             menu_block: None,
+            marked: None,
             replays: Vec::new(),
             save_after: None,
             deletes: None,
@@ -436,6 +440,9 @@ impl MainArea {
             self.visual_unselect(cx);
         }
         self.tabs[self.active].locked = locked;
+        // As the search panel set it.
+        let editor = self.tabs[self.active].document.editor.clone();
+        editor.update(cx, |state, cx| state.set_readonly(false, cx));
         self.update_visual_cursor(self.active, cx);
         self.update_section(cx);
         cx.notify();
@@ -528,6 +535,7 @@ impl Render for MainArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.colors.set(colors::markup_colors(cx));
         self.update_view(window, cx);
+        self.update_found(window, cx);
         // Tab switches, closes, mode changes all redraw this.
         self.sync_problem_count(cx);
         self.sync_file_info(cx);

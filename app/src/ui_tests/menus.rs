@@ -124,7 +124,7 @@ fn menu_of_the_text(cx: &mut TestAppContext) {
         // Format, Bold.
         keys(window, cx, "ctrl-a");
         right_click_text(window, cx, below);
-        keys(window, cx, "down down down down down right enter");
+        keys(window, cx, "down down down down down down down right enter");
         draw(window, cx);
         assert_eq!(active_text(window, cx).unwrap().trim(), "**abc**", "{mode}");
     }
@@ -173,12 +173,12 @@ fn reading_from_the_menu(cx: &mut TestAppContext) {
     let speech = workspace(window, cx).read_with(cx, |ws, _| ws.speech.clone());
     let at = |cx: &mut TestAppContext| speech.read_with(cx, |s, _| s.at());
     keys(window, cx, "ctrl-1");
-    // Nothing selected: after "Select All".
+    // Nothing selected: after "Select All" and "Find…".
     right_click_text(window, cx, 75.);
-    choose(window, cx, 2);
+    choose(window, cx, 3);
     assert_eq!(at(cx), Some(1), "locked");
     right_click_text(window, cx, 40.);
-    choose(window, cx, 2);
+    choose(window, cx, 3);
     assert_eq!(at(cx), Some(0), "again, from another place");
     // The last item.
     for (mode, below) in [("ctrl-3", 75.), ("ctrl-2", 52.)] {

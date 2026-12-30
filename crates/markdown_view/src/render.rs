@@ -1,7 +1,7 @@
 //! Builds the elements: one list row per block, styled texts with the
 //! selection and clickable links, and mouse handling per row.
 
-use std::{cell::Cell, ops::Range, rc::Rc};
+use std::{cell::Cell, collections::VecDeque, ops::Range, rc::Rc};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, scroll::Scrollbar};
@@ -11,7 +11,7 @@ use mdi_markdown::model::{
     AlertKind, Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table,
 };
 use mdi_markdown::selection::{TextPos, selected_range};
-use mdi_markdown::{Undrawn, commands::TableEdit};
+use mdi_markdown::{Side, Undrawn, commands::TableEdit};
 
 use crate::actions::{
     Copy as CopyText, PageDown, PageUp, ScrollDown, ScrollToBottom, ScrollToTop, ScrollUp,
@@ -20,7 +20,7 @@ use crate::actions::{
 use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
 use crate::line_numbers::LineNumbers;
-use crate::{EDIT_KEY_CONTEXT, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
+use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page.
 const COLUMN_WIDTH: f32 = 820.;
@@ -82,6 +82,8 @@ impl Render for MarkdownView {
         // Its places are those of the text shown.
         let over = self.over.filter(|_| self.cursor_source().is_some());
         let spoken = self.spoken.map(|at| parsed.block_ix_at(at));
+        let version = self.doc.version();
+        let found = self.found.clone().filter(|found| found.version == version);
         let no_block = (self.folds.rows() == 0).then(|| lines(0)).flatten();
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
@@ -124,6 +126,9 @@ impl Render for MarkdownView {
                 over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
                 section: folds.is_open(ix),
+                found: found
+                    .as_ref()
+                    .map_or(Vec::new(), |f| found_in(&block.range, f)),
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
@@ -423,6 +428,9 @@ struct Texts<'a> {
     over: Option<usize>,
     /// The text an input method is composing: underlined.
     composed: Option<(TextPos, TextPos)>,
+    /// The matches of a search in this block, from its start in the source;
+    /// whether it is the current one.
+    found: Vec<(Range<usize>, bool)>,
 }
 
 impl Texts<'_> {
@@ -448,6 +456,21 @@ impl Texts<'_> {
         })
     }
 
+    /// The matches in this text, as drawn.
+    fn found_in_text(&self, inlines: &Inlines) -> Vec<(Range<usize>, bool)> {
+        if self.found.is_empty() {
+            return Vec::new();
+        }
+        let start = inlines.source_at(0, Side::Before);
+        let end = inlines.source_at(inlines.text.len(), Side::After);
+        let inside = |(range, _): &&(Range<usize>, bool)| start <= range.start && range.end <= end;
+        let drawn = |(range, current): &(Range<usize>, bool)| {
+            let range = inlines.text_at(range.start)..inlines.text_at(range.end);
+            (range, *current)
+        };
+        self.found.iter().filter(inside).map(drawn).collect()
+    }
+
     /// Text with its inline styles (bold, italic, code, links...), the
     /// selection, and clickable links.
     fn styled(&mut self, inlines: &Inlines) -> AnyElement {
@@ -464,6 +487,7 @@ impl Texts<'_> {
             background_color: Some(p.selection),
             ..Default::default()
         };
+        let spans = with_found(spans, self.found_in_text(inlines), p);
         let highlights = with_selection(spans, selected, selected_style, |mut s| {
             s.background_color = Some(p.selection);
             s
@@ -622,6 +646,7 @@ fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView
         this,
         block: usize::MAX,
         cell: 0,
+        found: Vec::new(),
         selection: None,
         layouts: Vec::new(),
         align: TextAlign::Left,
@@ -671,6 +696,58 @@ fn with_selection<T: Copy>(
     if cursor < sel.end {
         out.push((cursor..sel.end, plain));
     }
+    out
+}
+
+/// The matches of a search in the block at `block`, from its start.
+fn found_in(block: &Range<usize>, found: &Found) -> Vec<(Range<usize>, bool)> {
+    let first = found.ranges.partition_point(|r| r.start < block.start);
+    let inside = found.ranges[first..].iter().enumerate();
+    inside
+        .take_while(|(_, range)| range.start < block.end)
+        .map(|(ix, range)| {
+            let range = range.start - block.start..range.end - block.start;
+            (range, found.current == Some(first + ix))
+        })
+        .collect()
+}
+
+/// Adds the matches (in order, apart) to sorted highlights.
+fn with_found(
+    spans: Vec<(Range<usize>, HighlightStyle)>,
+    found: Vec<(Range<usize>, bool)>,
+    p: &ViewStyle,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if found.is_empty() {
+        return spans;
+    }
+    let mut out = Vec::with_capacity(spans.len() + 2 * found.len());
+    let mut left = VecDeque::from(spans);
+    for (range, current) in found.into_iter().filter(|(range, _)| !range.is_empty()) {
+        // Only the spans it touches: a long block may have many of both.
+        let mut touched = Vec::new();
+        while let Some(span) = left.pop_front_if(|span| span.0.start < range.end) {
+            match span.0.end <= range.start {
+                true => out.push(span),
+                false => touched.push(span),
+            }
+        }
+        let color = Some(if current { p.found_current } else { p.found });
+        let plain = HighlightStyle {
+            background_color: color,
+            ..Default::default()
+        };
+        let mut marked = with_selection(touched, range.clone(), plain, |mut s| {
+            s.background_color = color;
+            s
+        });
+        // What goes on after it, for the next one.
+        if let Some(rest) = marked.pop_if(|span| span.0.start >= range.end) {
+            left.push_front(rest);
+        }
+        out.extend(marked);
+    }
+    out.extend(left);
     out
 }
 
@@ -1274,6 +1351,31 @@ mod tests {
         let got = colors_of("**a** `c` [**b**](u)", MarkupColors::default());
         let got: Vec<_> = got.into_iter().map(|(_, c)| c).collect();
         assert_eq!(got, [None, None, link]);
+    }
+
+    #[test]
+    fn matches_are_marked_over_the_spans() {
+        let p = crate::tests::test_style();
+        let bold = gpui_kit::HighlightStyle {
+            font_weight: Some(gpui_kit::FontWeight::BOLD),
+            ..Default::default()
+        };
+        // Two matches in one span, the second one going on after it.
+        let found = vec![(0..2, false), (4..5, false), (7..12, true)];
+        let got = super::with_found(vec![(3..10, bold)], found, &p);
+        let got: Vec<_> = got
+            .into_iter()
+            .map(|(range, s)| (range, s.background_color.is_some(), s.font_weight.is_some()))
+            .collect();
+        let expected = [
+            (0..2, true, false),
+            (3..4, false, true),
+            (4..5, true, true),
+            (5..7, false, true),
+            (7..10, true, true),
+            (10..12, true, false),
+        ];
+        assert_eq!(got, expected);
     }
 
     #[test]

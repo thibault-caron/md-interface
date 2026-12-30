@@ -20,9 +20,13 @@ pub(crate) fn render(tab: &TabItem, replays: bool, cx: &mut Context<MainArea>) -
                 Some(view) => view.entity.clone().into_any_element(),
                 None => return div().into_any_element(),
             };
+            let search = crate::find::panel(tab, cx);
             div()
                 .size_full()
-                .child(content)
+                .flex()
+                .flex_col()
+                .children(search)
+                .child(div().flex_1().min_h_0().child(content))
                 .on_mouse_down(MouseButton::Right, cx.listener(MainArea::visual_menu))
                 .into_any_element()
         }

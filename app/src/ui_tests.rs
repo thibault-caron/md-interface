@@ -8,6 +8,7 @@
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
 mod disk;
+mod find;
 #[cfg(feature = "git")]
 mod git;
 mod menus;

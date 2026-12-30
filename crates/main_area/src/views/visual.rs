@@ -18,6 +18,7 @@ pub(super) fn render(
     cx: &mut Context<MainArea>,
 ) -> AnyElement {
     let (this, editor) = (cx.entity(), tab.document.editor.clone());
+    let searches = editor.read(cx).search_session().open;
     let input = {
         let (this, view) = (this.clone(), view.clone());
         canvas(
@@ -83,14 +84,15 @@ pub(super) fn render(
                 },
                 |_, _, _, _| {},
             );
-            d.child(
+            // With the search panel, it is there already.
+            let hidden = (!searches).then(|| {
                 div()
                     .absolute()
                     .inset_0()
                     .opacity(0.)
-                    .child(Editor::new(&editor).appearance(false).h_full()),
-            )
-            .child(run.absolute().size_0())
+                    .child(Editor::new(&editor).appearance(false).h_full())
+            });
+            d.children(hidden).child(run.absolute().size_0())
         })
         .child(visual)
         .into_any_element()

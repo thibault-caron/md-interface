@@ -51,6 +51,9 @@ gpui_kit::actions!(
         ResetContentFontSize,
         // Files
         Save,
+        /// In the active file.
+        Find,
+        Replace,
         // Markdown editing (key context `MarkdownEditor`)
         ToggleBold,
         ToggleItalic,

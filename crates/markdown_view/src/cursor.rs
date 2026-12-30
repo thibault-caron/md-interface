@@ -433,6 +433,7 @@ impl MarkdownView {
         self.dragging = false;
         self.show_markup();
         self.went_to = None;
+        self.reveal_at = None;
         self.reveal = TRIES;
         cx.emit(ViewEvent::CursorPlaced(at..at));
         cx.notify();
@@ -518,6 +519,7 @@ impl MarkdownView {
     pub fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
         self.went_to = None;
         self.goal_x = None;
+        self.reveal_at = None;
         self.reveal = TRIES;
         cx.notify();
     }
@@ -795,6 +797,7 @@ impl MarkdownView {
         };
         self.selection = Some((anchor, caret.pos));
         self.went_to = None;
+        self.reveal_at = None;
         self.reveal = TRIES;
         self.put_cursor_at(caret, outer.filter(|_| !extend), cx);
         cx.notify();
@@ -968,14 +971,19 @@ impl MarkdownView {
             }
             None => {}
         }
-        let Some(caret) = self.caret().filter(|_| self.reveal > 0) else {
+        let caret = match self.reveal_at {
+            Some(at) => self.read(|p| p.text_pos_at(at)).map(Caret::at),
+            None => self.caret(),
+        };
+        let Some(caret) = caret.filter(|_| self.reveal > 0) else {
             self.reveal = 0;
+            self.reveal_at = None;
             return;
         };
         let view = self.list.viewport_bounds();
         let placed = match self.undrawn {
             // It has no layout.
-            Undrawn::Line { .. } => {
+            Undrawn::Line { .. } if self.reveal_at.is_none() => {
                 let painted = self.painted_cursor.get();
                 painted.map(|b| (b.top(), b.size.height))
             }
@@ -985,6 +993,7 @@ impl MarkdownView {
         };
         if let Some((top, height)) = placed {
             self.reveal = 0;
+            self.reveal_at = None;
             let above = view.top() - top;
             let below = top + height - view.bottom();
             if above > px(0.) {

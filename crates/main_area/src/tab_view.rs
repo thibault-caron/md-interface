@@ -97,6 +97,8 @@ fn view_style(cx: &App) -> ViewStyle {
         link: theme.link,
         selection: theme.selection,
         cursor: theme.caret,
+        found: theme.yellow.opacity(0.25),
+        found_current: theme.yellow.opacity(0.6),
         font_family: settings.map_or(theme.font_family.clone(), |s| {
             SharedString::from(s.text_font().to_string())
         }),
