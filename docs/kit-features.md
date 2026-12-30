@@ -59,8 +59,8 @@ large commits, following the file as it changes, double click to open a line.
    palette *(done, in Source)*.
 2. Drag tabs to reorder them: `TabBar::on_reorder` *(done)*. It takes the
    tabs' hover group for itself.
-3. Fold headings and code blocks in Source: the editor folds, our highlighter
-   says where (`InputHighlighter::fold_ranges`).
+3. Fold headings and code blocks in Source *(done)*: the editor folds, we say
+   where (`main_area/src/folding.rs`) and open what is gone to.
 4. Toggle comment (knows Markdown's `<!-- -->`): needs the file's language
    set on the editor.
 5. Colors for JSON (grammar already compiled in), then TOML and YAML (each
@@ -69,5 +69,4 @@ large commits, following the file as it changes, double click to open a line.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Order: 3; then the `Diff`
-trial on a branch.
+Next: the `Diff` trial on a branch.

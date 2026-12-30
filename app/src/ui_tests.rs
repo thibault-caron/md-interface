@@ -9,6 +9,7 @@
 
 mod disk;
 mod find;
+mod folding;
 #[cfg(feature = "git")]
 mod git;
 mod menus;

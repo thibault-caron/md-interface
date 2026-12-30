@@ -168,6 +168,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-i", InsertTemplate, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
         KeyBinding::new("ctrl-.", FixLintProblem, Some(MARKDOWN_SOURCE)),
+        // As in VS Code and Zed.
+        KeyBinding::new("ctrl-k ctrl-l", ToggleFold, Some(MARKDOWN_SOURCE)),
+        KeyBinding::new("ctrl-k ctrl-0", FoldAll, Some(MARKDOWN_SOURCE)),
+        KeyBinding::new("ctrl-k ctrl-j", UnfoldAll, Some(MARKDOWN_SOURCE)),
         // gpui-kit's editor: it gives the first ones no key on Linux.
         KeyBinding::new("alt-up", input::MoveLineUp, Some(SOURCE)),
         KeyBinding::new("alt-down", input::MoveLineDown, Some(SOURCE)),

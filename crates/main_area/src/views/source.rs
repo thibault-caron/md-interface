@@ -4,10 +4,10 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    DeleteTableColumn, DeleteTableRow, FixAllLint, FixLintProblem, FormatTable, HeadingDown,
-    HeadingUp, InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
-    InsertTableRowBelow, InsertTemplate, InsertToc, ToggleBold, ToggleCode, ToggleItalic,
-    ToggleStrikethrough, ToggleTask,
+    DeleteTableColumn, DeleteTableRow, FixAllLint, FixLintProblem, FoldAll, FormatTable,
+    HeadingDown, HeadingUp, InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight,
+    InsertTableRowAbove, InsertTableRowBelow, InsertTemplate, InsertToc, ToggleBold, ToggleCode,
+    ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask, UnfoldAll,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -48,6 +48,9 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     }
     let root = root.key_context(MARKDOWN_CONTEXT);
     markdown_actions(root, cx)
+        .on_action(cx.listener(|this, _: &ToggleFold, _, cx| this.toggle_fold(cx)))
+        .on_action(cx.listener(|this, _: &FoldAll, _, cx| this.fold_all(cx)))
+        .on_action(cx.listener(|this, _: &UnfoldAll, _, cx| this.unfold_all(cx)))
         .on_action(
             cx.listener(|this, _: &FixLintProblem, window, cx| this.fix_lint_at_cursor(window, cx)),
         )

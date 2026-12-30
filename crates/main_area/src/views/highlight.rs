@@ -85,7 +85,13 @@ impl InputHighlighter for MarkdownHighlighter {
         })
     }
 
-    fn fold_ranges(&self, _text: &Rope) -> Vec<FoldRange> {
+    fn fold_ranges(&self, text: &Rope) -> Vec<FoldRange> {
+        self.parse
+            .read(|parsed| crate::folding::ranges(parsed, text))
+    }
+
+    // `MainArea::update_folds` gives them all once the edit is parsed.
+    fn fold_ranges_for_edit(&self, _range: Range<usize>, _text: &Rope) -> Vec<FoldRange> {
         Vec::new()
     }
 }

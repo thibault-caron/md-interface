@@ -78,6 +78,8 @@ pub(crate) struct Content {
     headings: u32,
     /// How many are `<details>` or `</details>`.
     details: u32,
+    /// How many can be folded in the source ([`Parsed::folds`]).
+    folds: u32,
     /// The marks starting in this chunk, sorted (see [`Mark`]).
     marks: Box<[ChunkMark]>,
     /// The link definitions starting in this chunk, ranges relative to it.
@@ -126,6 +128,26 @@ pub(crate) fn is_heading(b: &Block) -> bool {
 
 fn is_details(b: &Block) -> bool {
     matches!(b.kind, BlockKind::Details { .. } | BlockKind::DetailsEnd)
+}
+
+/// A heading (not in a list or a quote, where it has no section), fenced code
+/// or front matter.
+fn is_fold(b: &Block) -> bool {
+    match b.kind {
+        BlockKind::Heading(_) => b.depth == 0 && b.quote == 0,
+        BlockKind::CodeBlock { fenced, .. } => fenced,
+        BlockKind::FrontMatter => true,
+        _ => false,
+    }
+}
+
+/// A part of the source that an editor can fold under its first line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fold {
+    pub range: Range<usize>,
+    /// A heading with all that is under it; else a block, its own last line
+    /// included.
+    pub section: bool,
 }
 
 /// Blocks, marks and definitions of a stretch of text, with positions
@@ -282,6 +304,7 @@ impl Flat {
                 len: small(end - start),
                 headings: small(own.iter().filter(|b| is_heading(b)).count()),
                 details: small(own.iter().filter(|b| is_details(b)).count()),
+                folds: small(own.iter().filter(|b| is_fold(b)).count()),
                 blocks: own.into(),
                 marks,
                 defs,
@@ -303,6 +326,7 @@ impl sum_tree::Item for Chunk {
             blocks: self.blocks.len(),
             headings: self.headings as usize,
             details: self.details as usize,
+            folds: self.folds as usize,
             defs: self.defs.len(),
             targets: self.targets.len(),
         }
@@ -316,6 +340,7 @@ pub(crate) struct Summary {
     blocks: usize,
     headings: usize,
     details: usize,
+    folds: usize,
     defs: usize,
     targets: usize,
 }
@@ -330,6 +355,7 @@ impl ContextLessSummary for Summary {
         self.blocks += other.blocks;
         self.headings += other.headings;
         self.details += other.details;
+        self.folds += other.folds;
         self.defs += other.defs;
         self.targets += other.targets;
     }
@@ -500,6 +526,39 @@ impl Parsed {
         let (chunk, start, k) = self.chunk_at(offset);
         let inside = chunk?.blocks[..k].iter().filter(|b| is_heading(b)).count();
         (start.headings + inside).checked_sub(1)
+    }
+
+    /// How long the source is, in bytes.
+    pub fn source_len(&self) -> usize {
+        self.tree.summary().bytes
+    }
+
+    /// What can be folded in the source, by start: each heading up to the
+    /// next one of its level or above, fenced code, front matter.
+    pub fn folds(&self) -> Vec<Fold> {
+        let mut folds: Vec<Fold> = Vec::new();
+        // The headings whose section goes on: level, index in `folds`.
+        let mut open: Vec<(u8, usize)> = Vec::new();
+        for b in self.find_all(|s| s.folds, is_fold) {
+            let section = match b.kind {
+                BlockKind::Heading(level) => {
+                    while let Some((_, ix)) = open.pop_if(|(above, _)| *above >= level) {
+                        folds[ix].range.end = b.range.start;
+                    }
+                    open.push((level, folds.len()));
+                    true
+                }
+                _ => false,
+            };
+            folds.push(Fold {
+                range: b.range.clone(),
+                section,
+            });
+        }
+        for (_, ix) in open {
+            folds[ix].range.end = self.source_len();
+        }
+        folds
     }
 
     /// The `<details>` and `</details>` blocks, in order.
@@ -775,6 +834,35 @@ mod tests {
         for text in texts {
             check_readers(text);
         }
+    }
+
+    #[test]
+    fn folds() {
+        let text =
+            "---\na: 1\n---\n# A\n\n## B\n\n```\nx\n```\n\n> # no\n\n## C\n\n    code\n\n# D\nend";
+        let folds = parse(text).folds();
+        let of: Vec<_> = folds
+            .iter()
+            .map(|f| (&text[f.range.clone()], f.section))
+            .map(|(t, section)| {
+                (
+                    t.lines().next().unwrap(),
+                    t.lines().last().unwrap(),
+                    section,
+                )
+            })
+            .collect();
+        let expected = [
+            ("---", "---", false),
+            ("# A", "", true),
+            ("## B", "", true),
+            ("```", "```", false),
+            ("## C", "", true),
+            ("# D", "end", true),
+        ];
+        assert_eq!(of, expected);
+        assert_eq!(folds[1].range.end, text.find("# D").unwrap());
+        assert_eq!(folds[2].range.end, text.find("## C").unwrap());
     }
 
     fn check_readers(text: &str) {

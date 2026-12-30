@@ -133,9 +133,10 @@ code blocks, by language (one grammar feature per language, ~seconds to
 tens of seconds of one-time build each, by `parser.c` size), and folding
 from the syntax tree. If wanted later, enable tree-sitter only for code
 block contents (their ranges are in the marks) and keep our marks for the
-markdown itself. Folding sections can come from our blocks:
-`InputHighlighter::fold_ranges` (today empty) would return heading
-sections and code blocks as line ranges.
+markdown itself. Folding comes from our blocks too:
+`Parsed::folds` lists heading sections, fenced code and front matter, and
+`main_area/src/folding.rs` gives them to the editor as line ranges, after each
+edit (the editor forgets those around it).
 
 ### Measured cost (debug build, 2026-12-12)
 

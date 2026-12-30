@@ -247,6 +247,7 @@ impl MainArea {
         let cursor = cx.observe(&document.editor, move |this, editor, cx| {
             this.sync_file_info(cx);
             if markdown {
+                this.unfold_for_cursor(&editor, cx);
                 this.lint_popup_follow_cursor(editor, cx);
                 this.update_section(cx);
             }
@@ -264,6 +265,8 @@ impl MainArea {
             spoken,
             view: None,
             source_row: None,
+            unfolded_for: Default::default(),
+            folding: None,
             restored: None,
             lint: lint::Lint::default(),
             outline: outline::Outline::default(),

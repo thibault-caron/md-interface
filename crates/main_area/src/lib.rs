@@ -9,6 +9,7 @@ mod dictated;
 mod disk;
 mod file_info;
 mod find;
+mod folding;
 mod guest;
 mod links;
 mod lint;
@@ -85,6 +86,9 @@ pub struct TabItem {
     view: Option<TabView>,
     /// The line Source must have at its top once laid out (`place.rs`).
     source_row: Option<usize>,
+    /// The cursor and the search's match last shown (`folding.rs`).
+    unfolded_for: (usize, Option<usize>),
+    folding: Option<Task<()>>,
     /// From a session and not shown yet: where to go then (`session.rs`).
     restored: Option<mdi_core::TabState>,
     lint: lint::Lint,
@@ -374,6 +378,7 @@ impl MainArea {
             .document
             .editor
             .update(cx, |_, cx| cx.notify());
+        self.update_folds(ix, edited, cx);
         self.schedule_outline(ix, edited, cx);
         self.update_section(cx);
         cx.notify();

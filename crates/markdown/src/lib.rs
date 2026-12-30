@@ -26,7 +26,7 @@ mod source_map;
 mod spoken;
 pub mod tables;
 
-pub use blocks::{BlockRef, Definition};
+pub use blocks::{BlockRef, Definition, Fold};
 pub use copy::pasted;
 pub use drawn_edit::{DrawnEdit, Undrawn};
 pub use html::{Section, Tag, tags};

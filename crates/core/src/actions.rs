@@ -76,6 +76,9 @@ gpui_kit::actions!(
         // Lint (key context `MarkdownEditor`)
         FixAllLint,
         FixLintProblem,
+        ToggleFold,
+        FoldAll,
+        UnfoldAll,
         // Lint, anywhere in the window: the status bar's problem count
         NextProblem,
         PreviousProblem,
