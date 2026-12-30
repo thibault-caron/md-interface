@@ -22,6 +22,11 @@ UI framework behind Zed.
 > [docs/roadmap.md](docs/roadmap.md) for what comes next.
 > Contributing or hacking on it: [docs/development.md](docs/development.md).
 
+## Download
+
+Linux and Windows packages:
+[releases](https://github.com/thibault-caron/md-interface/releases).
+
 ## Build & run
 
 Needs **Rust 1.100+** (`rustup update stable`). On Linux, you also need the

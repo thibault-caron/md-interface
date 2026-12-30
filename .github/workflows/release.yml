@@ -1,0 +1,107 @@
+name: Release
+
+# A tag `v1.2.3` builds the packages and puts them in a draft release, to be
+# checked and published by hand. "Run workflow" only builds them (dry run).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu there is: the binary needs its glibc or newer.
+          - os: ubuntu-22.04
+            target: x86_64-linux
+          - os: windows-latest
+            target: x86_64-windows
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: The version, the same in the tag, Cargo.toml and CHANGELOG.md
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ $GITHUB_REF == refs/tags/* && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml has $version"
+            exit 1
+          fi
+          grep -q "^## $version" CHANGELOG.md || { echo "::error::no $version in CHANGELOG.md"; exit 1; }
+          echo "NAME=md-interface-$version-${{ matrix.target }}" >> "$GITHUB_ENV"
+
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libfontconfig-dev libwayland-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev
+
+      # No C runtime to install beside `mdi.exe`.
+      - name: Static C runtime
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --locked -p md-interface
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir "$NAME"
+          cp target/release/mdi app/assets/md-interface.{desktop,svg} \
+            README.md LICENSE.md CHANGELOG.md "$NAME"
+          tar -czf "$NAME.tar.gz" "$NAME"
+          ldd target/release/mdi
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir "$NAME"
+          cp target/release/mdi.exe README.md LICENSE.md CHANGELOG.md "$NAME"
+          7z a "$NAME.zip" "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            *.tar.gz
+            *.zip
+          if-no-files-found: error
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Draft release
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          (cd packages && sha256sum * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --draft \
+            --prerelease --title "md-interface $version" --notes-file notes.md

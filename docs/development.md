@@ -48,6 +48,17 @@ While developing: `cargo run -F speech -- .`.
 
 **App icon, launcher:** see [desktop-integration.md](desktop-integration.md).
 
+### Publishing a release
+
+`.github/workflows/release.yml` builds the Linux and Windows packages.
+
+1. Set `version` in `Cargo.toml` (then `cargo check`, for `Cargo.lock`) and
+   add its section to `CHANGELOG.md`: it becomes the release notes.
+2. Commit, push, and try the build: `gh workflow run release.yml`.
+3. `git tag -a v0.1.0 -m "md-interface 0.1.0"`, `git push origin v0.1.0`:
+   the packages go in a draft pre-release.
+4. Try them, then `gh release edit v0.1.0 --draft=false`.
+
 ## Disk space (`target/`)
 
 `target/` holds build output only: one shared folder for the whole workspace,
