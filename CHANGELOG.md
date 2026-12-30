@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The packages have the licences of the libraries built into `mdi`
+  (`LICENSES-libraries.txt`).
+
 ## 0.1.0
 
 First release: an early version of a fast, markdown-first editor.

@@ -1,0 +1,14 @@
+Licences of the libraries built into mdi
+========================================
+
+mdi itself is under the GNU GPL, version 3 or later: see LICENSE.md.
+{{#each licenses}}
+
+--------------------------------------------------------------------------------
+{{{name}}} ({{{id}}}), used by:
+{{#each used_by}}
+  - {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

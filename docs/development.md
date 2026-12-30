@@ -50,7 +50,9 @@ While developing: `cargo run -F speech -- .`.
 
 ### Publishing a release
 
-`.github/workflows/release.yml` builds the Linux and Windows packages.
+`.github/workflows/release.yml` builds the Linux and Windows packages,
+with the notices of the libraries' licences (`cargo-about`: `about.toml`,
+`about.hbs`). A new dependency under a licence not in `about.toml` fails it.
 
 1. Set `version` in `Cargo.toml` (then `cargo check`, for `Cargo.lock`) and
    add its section to `CHANGELOG.md`: it becomes the release notes.

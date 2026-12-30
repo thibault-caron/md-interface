@@ -14,7 +14,29 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The notices the libraries' licences ask for (about.toml, about.hbs).
+  licences:
+    runs-on: ubuntu-latest
+    env:
+      ABOUT: cargo-about-0.9.3-x86_64-unknown-linux-musl
+      SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Generate
+        run: |
+          curl -sSfLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$ABOUT.tar.gz"
+          echo "$SHA256  $ABOUT.tar.gz" | sha256sum -c
+          tar -xzf "$ABOUT.tar.gz"
+          "$ABOUT/cargo-about" generate --locked --fail -m app/Cargo.toml about.hbs -o LICENSES-libraries.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: licences
+          path: LICENSES-libraries.txt
+          if-no-files-found: error
+
   build:
+    needs: licences
     strategy:
       fail-fast: false
       matrix:
@@ -61,12 +83,16 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p md-interface
 
+      - uses: actions/download-artifact@v5
+        with:
+          name: licences
+
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           mkdir "$NAME"
           cp target/release/mdi app/assets/md-interface.{desktop,svg} \
-            README.md LICENSE.md CHANGELOG.md "$NAME"
+            README.md LICENSE.md LICENSES-libraries.txt CHANGELOG.md "$NAME"
           cp app/assets/fonts/inter/LICENSE.txt "$NAME/LICENSE-Inter.txt"
           cp app/assets/fonts/jetbrains-mono/OFL.txt "$NAME/LICENSE-JetBrainsMono.txt"
           tar -czf "$NAME.tar.gz" "$NAME"
@@ -76,7 +102,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           mkdir "$NAME"
-          cp target/release/mdi.exe README.md LICENSE.md CHANGELOG.md "$NAME"
+          cp target/release/mdi.exe README.md LICENSE.md LICENSES-libraries.txt CHANGELOG.md "$NAME"
           cp app/assets/fonts/inter/LICENSE.txt "$NAME/LICENSE-Inter.txt"
           cp app/assets/fonts/jetbrains-mono/OFL.txt "$NAME/LICENSE-JetBrainsMono.txt"
           7z a "$NAME.zip" "$NAME"
@@ -103,6 +129,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: packages
+          pattern: x86_64-*
           merge-multiple: true
 
       - name: Draft release
