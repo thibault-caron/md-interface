@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(shell.term.lock().columns(), 60);
         assert!(shell.term.lock().topmost_line() <= Line(0));
 
-        assert_eq!(shell.running(), None);
+        wait("ended", || shell.running().is_none());
         shell.write(&b"sleep 100\r"[..]);
         wait("running", || shell.running().is_some());
         if cfg!(target_os = "linux") {
