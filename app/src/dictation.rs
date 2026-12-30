@@ -5,6 +5,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::*;
 use mdi_core::Settings;
@@ -49,7 +50,7 @@ impl Dictation {
     /// Turns the microphone on, to write in `target`, or off.
     pub fn toggle(&mut self, target: Option<Target>, window: &mut Window, cx: &mut Context<Self>) {
         if self.dictating.is_some() {
-            return self.finish(cx);
+            return self.stop(cx);
         }
         let Some(target) = target else {
             let where_ = "Dictation needs a terminal, or a Markdown file that is not locked";
@@ -90,6 +91,17 @@ impl Dictation {
         {
             self.finish(cx);
         }
+    }
+
+    /// Stops listening; again while the end is written: drops that, as the
+    /// command may never answer.
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        let writing = |d: &Dictating| d.state == State::Writing;
+        if self.dictating.as_ref().is_some_and(writing) {
+            self.dictating = None;
+            return cx.notify();
+        }
+        self.finish(cx);
     }
 
     fn finish(&mut self, cx: &mut Context<Self>) {
@@ -150,20 +162,25 @@ impl Render for Dictation {
         };
         let listening = dictating.state == State::Listening;
         let icon = Icon::new(IconName::Mic);
-        let button = Button::new("dictate").ghost().xsmall().compact();
+        let button = Button::new("dictate")
+            .debug_selector(|| "dictate".into())
+            .ghost()
+            .xsmall()
+            .compact();
         let button = match listening {
             true => button
                 .icon(icon.text_color(cx.theme().danger_foreground))
                 .bg(cx.theme().danger),
-            false => button.icon(icon).loading(true),
+            // Not `loading`: it could not be pressed.
+            false => button.child(Spinner::new().xsmall()),
         };
         let tooltip = match dictating.state {
-            State::Writing => "Writing the end",
+            State::Writing => "Writing the end; again to cancel",
             _ => "Stop dictating",
         };
         button
             .tooltip_with_action(tooltip, &Dictate, Some(WORKSPACE))
-            .on_click(cx.listener(|this, _, _, cx| this.finish(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
             .into_any_element()
     }
 }

@@ -343,3 +343,28 @@ fn dictates_a_paragraph_of_its_own(cx: &mut TestAppContext) {
     keys(window, cx, "ctrl-home shift-end");
     assert!(say(window, cx, "First.").starts_with("First.\n\n"));
 }
+
+/// The command may never answer: the key again cancels.
+#[cfg(feature = "speech")]
+#[gpui_kit::test]
+fn dictation_is_cancelled(cx: &mut TestAppContext) {
+    use crate::dictation::State;
+    let (_file, window) = start(cx, "one\n");
+    keys(window, cx, "ctrl-2");
+    pretend(window, cx);
+    let dictation = workspace(window, cx).read_with(cx, |ws, _| ws.dictation.clone());
+    let state = |cx: &mut TestAppContext| dictation.read_with(cx, |d, _| d.state());
+    keys(window, cx, "ctrl-alt-d");
+    assert_eq!(state(cx), Some(State::Writing));
+    keys(window, cx, "ctrl-alt-d");
+    assert_eq!(state(cx), None);
+    // The button too.
+    pretend(window, cx);
+    for left in [Some(State::Writing), None] {
+        draw(window, cx);
+        let mut view = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let at = view.debug_bounds("dictate").unwrap().center();
+        view.simulate_click(at, gpui_kit::Modifiers::none());
+        assert_eq!(state(cx), left);
+    }
+}

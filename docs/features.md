@@ -505,7 +505,8 @@ on, in a Markdown file that is not locked, or in the terminal if it has the
 keyboard (nothing runs until you press `Enter`); a red button shows it is on. What
 you say is written at the cursor each time you pause, one undo step per
 phrase. `Ctrl+Alt+D` again, the button, or another file or terminal turns it off; the end
-is still written. All on the machine, by the program that
+is still written, and once more cancels that. If the microphone fails, what was said
+before is written. All on the machine, by the program that
 `"speech": { "stt": "..." }` names, which must be set; `"corrections"`
 replaces words it gets wrong. Setup and limits:
 [speech.md](speech.md#dictation-built).

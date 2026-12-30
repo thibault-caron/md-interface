@@ -2,9 +2,9 @@
 //! another has an engine write each one.
 
 use std::io::{Read as _, Write as _};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::engine::Engine;
@@ -29,6 +29,8 @@ pub enum Dictated {
 #[derive(Default)]
 struct Shared {
     finished: AtomicBool,
+    /// Why the microphone stopped.
+    failed: Mutex<Option<String>>,
     process: Process,
 }
 
@@ -53,11 +55,12 @@ impl Listener {
         let (say, said) = channel();
         let (heard, hears) = (tell.clone(), shared.clone());
         std::thread::spawn(move || {
-            let listened = listen(open, &hears, &say, &*heard);
-            if let Err(why) = listened {
-                heard(Dictated::Failed(why));
-                hears.process.stop();
+            // Told once what was said before is written: `say` is dropped
+            // after this.
+            if let Err(why) = listen(open, &hears, &say, &*heard) {
+                *hears.failed.lock().unwrap() = Some(why);
             }
+            drop(say);
         });
         std::thread::spawn(move || {
             for phrase in said {
@@ -75,7 +78,8 @@ impl Listener {
                 }
             }
             if !shared.process.is_stopped() {
-                tell(Dictated::Done);
+                let failed = shared.failed.lock().unwrap().take();
+                tell(failed.map_or(Dictated::Done, Dictated::Failed));
             }
         });
         listener
@@ -108,11 +112,16 @@ fn listen<S>(
     let (stream, rate, sound) = open()?;
     let mut phrases = Phrases::new(rate);
     tell(Dictated::Listening);
+    let mut result = Ok(());
     while !shared.finished.load(Ordering::Relaxed) {
         match sound.recv_timeout(Duration::from_millis(50)) {
-            Ok(part) => phrases.push(&part?).into_iter().for_each(|phrase| {
+            Ok(Ok(part)) => phrases.push(&part).into_iter().for_each(|phrase| {
                 say.send(phrase).ok();
             }),
+            Ok(Err(why)) => {
+                result = Err(why);
+                break;
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -123,7 +132,7 @@ fn listen<S>(
     last.for_each(|phrase| {
         say.send(phrase).ok();
     });
-    Ok(())
+    result
 }
 
 /// What `phrase` says, on one line.
@@ -239,6 +248,24 @@ mod tests {
             let engine = Engine::command("cat", &[]);
             let _listener = Listener::start_on(none, engine, move |e| drop(tx.send(e)));
             assert_eq!(next(&rx), Dictated::Failed("no microphone".into()));
+        }
+
+        /// What was said before is written first.
+        #[test]
+        fn the_microphone_fails() {
+            let open = || {
+                let (sound, heard) = channel();
+                sound.send(Ok(vec![0.01; 16_000])).unwrap();
+                sound.send(Ok(vec![0.5; 16_000])).unwrap();
+                sound.send(Err("unplugged".to_string())).unwrap();
+                Ok(((), 16_000, heard))
+            };
+            let (tx, events) = channel();
+            let engine = Engine::command("cat > /dev/null; echo said", &[]);
+            let _listener = Listener::start_on(open, engine, move |e| drop(tx.send(e)));
+            assert_eq!(next(&events), Dictated::Listening);
+            assert_eq!(next(&events), Dictated::Text("said".into()));
+            assert_eq!(next(&events), Dictated::Failed("unplugged".into()));
         }
 
         #[test]
