@@ -240,6 +240,9 @@ impl Document {
     pub fn new(path: PathBuf, file: LoadedFile, window: &mut Window, cx: &mut App) -> Self {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
+                .language(shared::file_kind::language(&path))
+                // Brackets and quotes stay as they are typed.
+                .auto_close(false)
                 .line_number(true)
                 .soft_wrap(true)
                 .default_value(file.text)

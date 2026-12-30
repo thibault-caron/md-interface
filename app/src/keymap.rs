@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use crate::palette;
-use gpui_kit::component::input;
+use gpui_kit::component::input::{self, language_config::LanguageConfig};
 use main_area::markdown_view::actions as view;
 use mdi_core::actions::*;
 
@@ -87,6 +87,9 @@ pub(crate) fn without_key() -> [Box<dyn Action>; 2] {
 }
 
 pub fn bind(cx: &mut App) {
+    // Prose: `Enter` between brackets is a line break as any other.
+    let prose = LanguageConfig::default().brackets([]);
+    input::set_language_config("markdown", prose.auto_closing_pairs([]), cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, Some(WORKSPACE)),
         KeyBinding::new("ctrl-o", OpenFolder, Some(WORKSPACE)),
@@ -176,6 +179,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-up", input::MoveLineUp, Some(SOURCE)),
         KeyBinding::new("alt-down", input::MoveLineDown, Some(SOURCE)),
         KeyBinding::new("ctrl-shift-k", input::DeleteLine, Some(SOURCE)),
+        KeyBinding::new("ctrl-/", input::ToggleComments, Some(SOURCE)),
         KeyBinding::new("ctrl-d", input::SelectNextOccurrence, Some(SOURCE)),
         KeyBinding::new("ctrl-shift-d", input::SelectAllOccurrences, Some(SOURCE)),
         // Palette: beats its filter field's own keys (same depth, added later).

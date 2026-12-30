@@ -1783,3 +1783,43 @@ fn find_and_replace_in_the_file(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// `Ctrl+/`, by the file's language; again takes it away.
+#[gpui_kit::test]
+fn toggle_comment(cx: &mut TestAppContext) {
+    for (name, text, commented) in [
+        ("a.md", "- one\n- two\n", "<!-- - one -->\n- two\n"),
+        ("a.toml", "a = 1\nb = 2\n", "# a = 1\nb = 2\n"),
+        ("a.yml", "  a: 1\nb: 2\n", "  # a: 1\nb: 2\n"),
+        ("a.jsonc", "{\n}\n", "// {\n}\n"),
+        ("a.sh", "ls\n", "# ls\n"),
+        ("a.py", "a\n", "# a\n"),
+        ("a.rs", "a\n", "// a\n"),
+        ("a.js", "a\n", "// a\n"),
+        ("a.ts", "a\n", "// a\n"),
+        ("a.html", "a\n", "<!-- a -->\n"),
+        ("a.css", "a\n", "/* a */\n"),
+        // It has none.
+        ("a.txt", "a\n", "a\n"),
+    ] {
+        let file = TempFile::named(name, text);
+        let window = session::window(cx, &file, true);
+        session::keys(window, cx, "ctrl-2 ctrl-home ctrl-/");
+        assert_eq!(active_text(window, cx).unwrap(), commented, "{name}");
+        session::keys(window, cx, "ctrl-/");
+        assert_eq!(active_text(window, cx).unwrap(), text, "{name}");
+    }
+}
+
+/// What the language brings is kept out of prose, and closes nothing.
+#[gpui_kit::test]
+fn typed_as_it_is(cx: &mut TestAppContext) {
+    assert_eq!(run(cx, "[^]", &[Key("enter")]), "[\n^]");
+    assert_eq!(run(cx, "a ^", &[Type("(")]), "a (^");
+    let file = TempFile::named("a.json", "");
+    let window = session::window(cx, &file, true);
+    for typed in ["{", "\"", "'"] {
+        cx.simulate_input(window.into(), typed);
+    }
+    assert_eq!(active_text(window, cx).unwrap(), "{\"'");
+}

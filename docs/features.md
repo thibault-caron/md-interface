@@ -211,7 +211,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   "down" are in the help palette. Moving lines of an ordered list does not
   renumber it. `Ctrl+D` selects the word, then its next occurrence too,
   `Ctrl+Shift+D` all of them; `Alt+Shift+Up` / `Down` (Windows:
-  `Ctrl+Alt`) add a cursor above or below. Not in Visual.
+  `Ctrl+Alt`) add a cursor above or below. `Ctrl+/` comments the lines out,
+  or back in: `<!-- -->` in Markdown, `#` in TOML, YAML, shell and Python,
+  `//` in JSON (plain JSON does not allow comments), Rust, JavaScript and
+  TypeScript, also HTML and CSS. In Markdown it is `<!-- -->` everywhere, in
+  front matter and code blocks too, where it is wrong. Not in Visual.
+  JSON files have colors; a key takes longer in a big one (dev build, 5 MB:
+  45 ms, 9 ms as `.txt`; 200 KB: 15 and 9 ms).
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
   refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
   the file had them (the editor works on `\n` text internally).
@@ -715,7 +721,7 @@ field):
   re-read on each run (a few file checks up the folder tree).
 - **Source highlighting limits:** code inside fenced blocks is one color
   (no per-language colors), headings keep the editor's font size, other
-  file types (JSON, TOML...) have no colors and no folding
+  file types (TOML, YAML...) have no colors and no folding
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
 - **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).

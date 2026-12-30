@@ -37,6 +37,31 @@ const BINARY: &[&str] = &[
     "ttf", "otf", "ttc", "woff", "woff2",
 ];
 
+/// The language of a file, as gpui-kit's editor names it: for its comments,
+/// and its colors if the grammar is built in.
+pub fn language(path: &Path) -> &'static str {
+    match FileKind::from_path(path) {
+        FileKind::Markdown => "markdown",
+        FileKind::Json => "json",
+        FileKind::Yaml => "yaml",
+        FileKind::Toml => "toml",
+        FileKind::PlainText | FileKind::Binary => "text",
+        FileKind::OtherText => {
+            let ext = path.extension().and_then(|ext| ext.to_str());
+            match ext.unwrap_or_default() {
+                "sh" | "bash" | "zsh" | "fish" => "bash",
+                "py" => "python",
+                "rs" => "rust",
+                "js" => "javascript",
+                "ts" => "typescript",
+                "html" | "htm" => "html",
+                "css" => "css",
+                _ => "text",
+            }
+        }
+    }
+}
+
 impl FileKind {
     /// Guess the kind from the file extension.
     pub fn from_path(path: &Path) -> Self {
