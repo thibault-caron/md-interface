@@ -44,13 +44,12 @@ more code, and more bugs to find ourselves.
 | Outline | `Tree` | keep: less to gain |
 | Search and replace in the folder | none | keep |
 | Git: staging, commit, history, push, discard | none | keep |
-| Git diff view | `Diff` | replaced, on trial |
+| Git diff view | `Diff` | replaced *(done)* |
 | Terminal | none | keep |
 | Read aloud | none | keep |
 | Dictation | `SpeechState` | keep: no recognizer on Linux |
 
-The trial (branch `feat/kit-diff`, 2026-12-30): ours is replaced, for a file
-and for a commit. Gained: copying, colors, side by side, folding a commit's files, names
+Since 2026-12-30 the kit's `Diff` shows a file's changes and a commit. Gained: copying, colors, side by side, folding a commit's files, names
 that stay at the top. Not used: showing more lines around
 (needs both whole texts), resolving conflicts.
 
@@ -79,4 +78,4 @@ that stay at the top. Not used: showing more lines around
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Next: decide on the `Diff` trial, then 4.
+Next: 4.
