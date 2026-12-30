@@ -53,6 +53,7 @@ fn spoken(block: &Block, part: impl Fn(usize, usize) -> Range<usize>) -> Option<
     let said = |cell, inlines: &Inlines| said(inlines, part(cell, inlines.text.len()));
     let text = match &block.kind {
         _ if block.is_blank() => return None,
+        BlockKind::Alert(kind) => kind.label().to_string(),
         BlockKind::CodeBlock { .. }
         | BlockKind::Html
         | BlockKind::FrontMatter

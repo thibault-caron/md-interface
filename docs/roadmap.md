@@ -33,9 +33,7 @@
    Then **footnotes** (`gfm`) *(done:
    [features.md](features.md#footnotes-visual))*: superscript references,
    notes drawn in place, click to go and come back, the note in a pop-up
-   on hover (Visual and Source). Later from `gfm`: alerts
-   (`> [!NOTE]`), each as a parser option, a model type and its own
-   module like `footnotes.rs`.
+   on hover (Visual and Source). Alerts (`> [!NOTE]`) *(done)*.
 4. **Markdown commands:** bold/italic/... shortcuts, list continuation, table
    insert/format, TOC. They need only the edit API. Bold, italic,
    strikethrough, inline code, toggle task, heading up/down, list
@@ -168,7 +166,7 @@ redraw the whole workspace)
 
 **Writing**
 - Folding headings and code blocks in Source; multiple cursors.
-- Alerts (`> [!NOTE]`); `math`. No wikilinks (step 9).
+- Alerts (`> [!NOTE]`) *(done)*; `math`. No wikilinks (step 9).
 - Search and replace in Visual.
 - Lint: the options left and rumdl's own rules
   ([commands-and-lint.md](commands-and-lint.md), "Not yet"), a language

@@ -586,6 +586,7 @@ mod tests {
             "* b\n\n",
             "1. one\n",
             "> q\n",
+            "> [!NOTE]\n",
             "```\n",
             "| a |\n|---|\n| 1 |\n\n",
             "<div>\n",

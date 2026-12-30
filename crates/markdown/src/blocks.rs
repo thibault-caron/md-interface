@@ -715,7 +715,7 @@ type BlockFields<'a> = (
     Range<usize>,
     &'a BlockKind,
     u8,
-    u8,
+    (u8, Option<(crate::model::AlertKind, u8)>),
     &'a crate::model::Inlines,
     // Not part of the texts' own equality.
     Vec<&'a [crate::source_map::Piece]>,
@@ -726,7 +726,14 @@ fn block_fields(p: &Parsed) -> Vec<BlockFields<'_>> {
         .map(|b| {
             let k = b.block;
             let pieces = k.texts().map(|t| &*t.pieces).collect();
-            (b.range, &k.kind, k.depth, k.quote, &k.inlines, pieces)
+            (
+                b.range,
+                &k.kind,
+                k.depth,
+                (k.quote, k.alert),
+                &k.inlines,
+                pieces,
+            )
         })
         .collect()
 }

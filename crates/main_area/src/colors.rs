@@ -5,7 +5,7 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use mdi_core::{Settings, VisualColors};
-use mdi_markdown_view::MarkupColors;
+use mdi_markdown_view::{AlertColors, MarkupColors};
 
 /// Every color. Source always shows them.
 pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
@@ -21,6 +21,13 @@ pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
         link: syntax("link_text"),
         list_marker: syntax("punctuation.list_marker").or(syntax("keyword")),
         table_header: syntax("title"),
+        alerts: Some(AlertColors {
+            note: base(theme.blue),
+            tip: base(theme.green),
+            important: base(theme.magenta),
+            warning: base(theme.yellow),
+            caution: base(theme.red),
+        }),
         // Fainter than a selection.
         spoken: Some(theme.selection.opacity(0.7)),
     }

@@ -21,6 +21,9 @@ pub struct Block {
     pub depth: u8,
     /// Block quote nesting: 0 outside quotes.
     pub quote: u8,
+    /// The innermost alert it is in, and the nesting of that quote (1: the
+    /// outermost one).
+    pub alert: Option<(AlertKind, u8)>,
     /// Text to show with inline styles. Code blocks keep their raw text;
     /// tables keep theirs in `BlockKind::Table`.
     pub inlines: Inlines,
@@ -62,6 +65,9 @@ pub enum BlockKind {
     /// its lines between the delimiters, shown as text.
     FrontMatter,
     Rule,
+    /// `[!NOTE]` at the start of a block quote: its title. No text: the host
+    /// draws the kind's.
+    Alert(AlertKind),
     /// A link reference definition (`[label]: url`): nothing to show. Not
     /// one that starts a list item or a note, nor a second one of a label.
     Definition,
@@ -91,6 +97,29 @@ pub struct Image {
     pub title: Box<str>,
     /// The link around the image (`[![alt](a.png)](url)`).
     pub link: Option<Box<str>>,
+}
+
+/// The kinds of GitHub's alerts (`> [!NOTE]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertKind {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
+impl AlertKind {
+    /// The title it is drawn with.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Note => "Note",
+            Self::Tip => "Tip",
+            Self::Important => "Important",
+            Self::Warning => "Warning",
+            Self::Caution => "Caution",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +242,8 @@ pub enum MarkKind {
     TaskMarker,
     /// One `>` of a block quote.
     QuoteMarker,
+    /// The `[!NOTE]` of an alert.
+    Alert,
     /// `---`, `***`, `___`.
     Rule,
     /// The header row of a table.
@@ -314,7 +345,7 @@ impl Block {
     /// Whether a cursor can be in it: it is drawn, or its source is then.
     pub fn takes_cursor(&self) -> bool {
         match self.kind {
-            BlockKind::Rule | BlockKind::Image(_) => true,
+            BlockKind::Rule | BlockKind::Alert(_) | BlockKind::Image(_) => true,
             _ => !self.is_blank() || self.is_unseen(),
         }
     }
@@ -331,10 +362,13 @@ impl Block {
         matches!(&*self.inlines.spans, [s] if s.style == Style::MARKUP && s.range == all)
     }
 
-    /// Drawn, but with no text (a rule, images without a caption): a cursor
-    /// there shows its markup.
+    /// Drawn, but with no text (a rule, an alert's title, images without a
+    /// caption): a cursor there shows its markup.
     pub fn is_textless(&self) -> bool {
-        matches!(self.kind, BlockKind::Rule | BlockKind::Image(_)) && self.inlines.text.is_empty()
+        matches!(
+            self.kind,
+            BlockKind::Rule | BlockKind::Alert(_) | BlockKind::Image(_)
+        ) && self.inlines.text.is_empty()
     }
 
     /// The texts shown for this block, in reading order: a table's cells row

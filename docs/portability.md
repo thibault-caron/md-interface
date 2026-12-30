@@ -108,6 +108,8 @@ constants, not in `ViewStyle`.
 - Map its theme to `ViewStyle`.
 - Feed buffer edits to `SharedParse::note_edit` + `sync`, with a
   `TextSource` over its rope.
+- Bundle the icons of alert titles (`alert_icon` in the view's `render.rs`)
+  in the host's assets, or the titles show without them.
 - Match the GPUI version: `gpui-kit` uses the published `gpui` 0.3 crates,
   Zed a git revision of `zed-industries/gpui`. To Rust these are different
   types, so the `use gpui_kit::*;` imports must become Zed's `gpui`.

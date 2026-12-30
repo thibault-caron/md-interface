@@ -199,7 +199,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   overwriting it.
 - **Source mode colors for markdown:** headings, bold, italic,
   strikethrough, inline code and code blocks, links (text and url apart),
-  HTML, list markers and task boxes, quote markers, rules, table header
+  HTML, list markers and task boxes, alerts' `[!NOTE]`, quote markers, rules, table header
   and pipes; syntax characters (`#`, `**`, fences...) are dimmed. Same
   parser as Visual, so both agree; colors follow the theme.
 - **The same colors in Visual:** headings, bold, italic,
@@ -364,6 +364,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   every edit in a file that opens with a `---` / `+++` line but has no
   front matter (a closing line typed anywhere would change the top), and
   an edit that breaks the front matter's closing line.
+- **Alerts** (GitHub's): a quote that starts with a line `> [!NOTE]`,
+  `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (any case, nothing
+  else on the line) is drawn in Visual with an icon and a title in its
+  color, its bar too (no colors with `"visual_colors"` other than `"all"`). With the
+  cursor on the title, its `[!NOTE]` shows and is edited like a text;
+  `Enter` there starts the text below. Also in lists and quotes, where
+  GitHub shows a plain quote. No command writes one. Sample:
+  `samples/alerts/alerts.md`.
 - **Visual: selection, links, keys.** Drag to select across blocks and
   table cells (double-click: word, triple-click: paragraph/cell,
   `Shift`+click: extend); `Ctrl+C` (or `Ctrl+Insert`) copies it as plain text (tabs between

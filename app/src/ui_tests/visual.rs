@@ -918,6 +918,33 @@ fn visual_edits_rules_and_images(cx: &mut TestAppContext) {
     assert_eq!(visual.typed("x"), "a\n\nx|---\n\n![](x.pn)\n\nb\n");
 }
 
+/// An alert's title: the cursor goes in, its markup shows there; `Enter`
+/// goes on in the alert.
+#[gpui_kit::test]
+fn visual_edits_alerts(cx: &mut TestAppContext) {
+    let text = "a\n\n> [!TIP]\n> b\n";
+    let mut visual = VisualMode::new(text, cx);
+    assert_eq!(visual.keys("end right"), text.replace("[!", "|[!"));
+    assert_eq!(visual.keys("end"), text.replace("TIP]", "TIP]|"));
+    assert_eq!(visual.keys("right"), text.replace("b", "|b"));
+    assert_eq!(visual.keys("left"), text.replace("TIP]", "TIP]|"));
+    // Another kind.
+    visual.keys("left backspace backspace backspace");
+    let note = text.replace("TIP", "NOTE");
+    assert_eq!(visual.typed("NOTE"), note.replace("NOTE", "NOTE|"));
+    visual.keys("end enter");
+    assert_eq!(visual.typed("x"), note.replace("> b", "> x|\n>\n> b"));
+}
+
+/// The same, all typed.
+#[gpui_kit::test]
+fn visual_types_an_alert(cx: &mut TestAppContext) {
+    let mut visual = VisualMode::new("", cx);
+    visual.typed("> [!NOTE]");
+    visual.keys("enter");
+    assert_eq!(visual.typed("hi"), "> [!NOTE]\n> hi|\n");
+}
+
 /// A comment and a link definition are drawn while the cursor is in them;
 /// the arrows go through, `Backspace` after one goes into it.
 #[gpui_kit::test]

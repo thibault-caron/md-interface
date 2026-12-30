@@ -19,8 +19,7 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [what is left](roadmap.md#left-for-later): everyday use, status bar, writing
 and outline are wanted fairly soon. Suggested first:
 
-1. Alerts (`> [!NOTE]`).
-2. Right-click menus.
+1. Right-click menus.
 
 Put off: rumdl's own rules, a language server for the lint. On hold: the
 core redesign's per-block cache and stages 4-5

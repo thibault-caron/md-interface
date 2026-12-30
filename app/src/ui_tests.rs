@@ -1410,6 +1410,7 @@ fn visual_colors_follow_the_setting(cx: &mut TestAppContext) {
         all.link,
         all.list_marker,
         all.table_header,
+        all.alerts.map(|a| a.note),
     ];
     assert!(each.iter().all(Option::is_some), "{all:?}");
     let headings = shown(VisualColors::Headings, cx);

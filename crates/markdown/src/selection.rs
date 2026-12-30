@@ -89,6 +89,12 @@ impl Parsed {
                 out.push_str(if both_items { "\n" } else { "\n\n" });
             }
             prev = Some(block);
+            if let BlockKind::Alert(kind) = block.kind
+                && block.is_textless()
+                && start.block != end.block
+            {
+                out.push_str(kind.label());
+            }
             let mut cell = 0;
             let rows: Vec<&[_]> = match &block.kind {
                 BlockKind::Table(t) => t.rows.iter().map(Vec::as_slice).collect(),

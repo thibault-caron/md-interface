@@ -3,10 +3,13 @@
 
 use std::{cell::Cell, ops::Range, rc::Rc};
 
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, scroll::Scrollbar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_markdown::model::{Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table};
+use mdi_markdown::model::{
+    AlertKind, Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table,
+};
 use mdi_markdown::selection::{TextPos, selected_range};
 use mdi_markdown::{Undrawn, commands::TableEdit};
 
@@ -739,6 +742,24 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             let line = div().py_4().child(div().h(px(1.)).bg(p.border));
             t.textless(line).into_any_element()
         }
+        // Its `[!NOTE]`, at the cursor.
+        BlockKind::Alert(_) if !block.inlines.text.is_empty() => div()
+            .pb_1()
+            .child(t.styled(&block.inlines))
+            .into_any_element(),
+        BlockKind::Alert(kind) => {
+            let color = p.colors.alerts.map_or(p.text, |c| c.of(*kind));
+            let title = div()
+                .pb_1()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_color(color)
+                .font_weight(FontWeight::BOLD)
+                .child(Icon::new(alert_icon(*kind)).size(p.font_size))
+                .child(kind.label());
+            t.textless(title).into_any_element()
+        }
         BlockKind::Table(table) => table_element(table, t),
     };
 
@@ -753,15 +774,32 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
         _ => block.depth,
     };
     let mut el = div().pl(px(INDENT * levels as f32)).child(body);
-    for _ in 0..block.quote {
+    // From the inside out.
+    for quote in (1..=block.quote).rev() {
+        let alert = block.alert.filter(|&(_, of)| of == quote);
+        let bar = alert.and_then(|(kind, _)| Some(p.colors.alerts?.of(kind)));
         el = div()
             .border_l_2()
-            .border_color(p.border)
+            .border_color(bar.unwrap_or(p.border))
             .pl_3()
-            .text_color(p.muted_text)
+            .text_color(match alert {
+                Some(_) => p.text,
+                None => p.muted_text,
+            })
             .child(el);
     }
     el.into_any_element()
+}
+
+/// The host's assets must have them.
+fn alert_icon(kind: AlertKind) -> IconName {
+    match kind {
+        AlertKind::Note => IconName::Info,
+        AlertKind::Tip => IconName::Lightbulb,
+        AlertKind::Important => IconName::MessageSquareWarning,
+        AlertKind::Warning => IconName::TriangleAlert,
+        AlertKind::Caution => IconName::OctagonAlert,
+    }
 }
 
 /// `body` as the title of a `<details>` section: after a chevron; a click

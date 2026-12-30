@@ -80,6 +80,10 @@ crates/markdown/src/
   window whose footnote definitions changed. `Parsed::footnote_blocks`
   gives a note's blocks (both views' hover pop-ups);
   `footnotes::{reference_at, note_markdown}` serve the Source's.
+- **Alerts** (`gfm`): the `[!NOTE]` line of a quote is a
+  `BlockKind::Alert(kind)` block with no text, like a rule: the view draws
+  the title, and its source at the cursor. The blocks in it have
+  `Block::alert` (the kind, and which quote's bar to color).
 - **Selection** in the preview is a pair of `selection::TextPos` (block,
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
@@ -102,7 +106,7 @@ crates/markdown/src/
 | Group | Contents | Priority |
 |---|---|---|
 | base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML shown as text | first |
-| `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, footnotes, *not yet:* alerts `> [!NOTE]`, bare-URL autolinks | done |
+| `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, footnotes, alerts `> [!NOTE]`, *not yet:* bare-URL autolinks | done |
 | `html` | a short allowlist of tags rendered: `<details>`/`<summary>`, comments hidden, `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>` (see below) | done |
 | front matter (always on) | YAML or TOML block at the top of the file, shown as a code block | done |
 | `math` | `$inline$` and `$$block$$` | low |

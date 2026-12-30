@@ -12,14 +12,15 @@ use std::{
 use sum_tree::SumTree;
 
 use pulldown_cmark::{
-    Alignment, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd,
+    Alignment, BlockQuoteKind, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser,
+    Tag, TagEnd,
 };
 
 use crate::blocks::{Chunk, Flat, small, tree};
 use crate::inline_tags::Tag as InlineTag;
 use crate::model::{
-    Align, Block, BlockKind, Image, Inlines, InlinesBuf, Link, ListMarker, Mark, MarkKind, Style,
-    Table,
+    AlertKind, Align, Block, BlockKind, Image, Inlines, InlinesBuf, Link, ListMarker, Mark,
+    MarkKind, Style, Table,
 };
 use crate::source_map::{Origin, Piece, source_of};
 
@@ -31,6 +32,8 @@ pub(crate) fn options() -> Options {
         options |= Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
         options |= Options::ENABLE_STRIKETHROUGH;
         options |= Options::ENABLE_FOOTNOTES;
+        // Alerts (`> [!NOTE]`), nothing else.
+        options |= Options::ENABLE_GFM;
     }
     options
 }
@@ -261,6 +264,8 @@ struct Builder<'a> {
     /// One entry per open list: next number for ordered lists.
     lists: Vec<Option<u64>>,
     quote: u8,
+    /// The alerts open, each with its quote's nesting.
+    alerts: Vec<(AlertKind, u8)>,
     /// Marker of a list item whose first block has not started yet.
     marker: Option<ListMarker>,
     /// The inline markup before the block's first text: part of the block.
@@ -365,6 +370,7 @@ impl<'a> Builder<'a> {
             range: small(range.start)..small(range.end),
             depth: self.depth(),
             quote: self.quote,
+            alert: self.alerts.last().copied(),
             inlines,
         });
     }
@@ -890,6 +896,25 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The quote at `range` is an alert: its `[!NOTE]` line as a block.
+    fn start_alert(&mut self, kind: BlockQuoteKind, range: Range<usize>) {
+        let kind = match kind {
+            BlockQuoteKind::Note => AlertKind::Note,
+            BlockQuoteKind::Tip => AlertKind::Tip,
+            BlockQuoteKind::Important => AlertKind::Important,
+            BlockQuoteKind::Warning => AlertKind::Warning,
+            BlockQuoteKind::Caution => AlertKind::Caution,
+        };
+        self.alerts.push((kind, self.quote));
+        let src = self.src(&range);
+        let start = src.find('[').unwrap_or(0);
+        let end = src[start..].find('\n').map_or(src.len(), |i| start + i + 1);
+        let title = range.start + start..range.start + end;
+        let written = self.src(&title).trim_end().len();
+        self.mark(title.start..title.start + written, MarkKind::Alert);
+        self.push_block(BlockKind::Alert(kind), title, Inlines::default());
+    }
+
     fn start_tag(&mut self, tag: Tag, range: Range<usize>) {
         match tag {
             Tag::Paragraph => self.start(BlockKind::Paragraph, range),
@@ -919,11 +944,17 @@ impl<'a> Builder<'a> {
                 self.flush();
                 self.start(BlockKind::Html, range)
             }
-            Tag::BlockQuote(_) => {
+            Tag::BlockQuote(kind) => {
                 self.flush();
                 self.push_footnote_label();
+                if let Some(marker) = self.marker.take_if(|_| kind.is_some()) {
+                    self.push_marker(marker, range.start);
+                }
                 self.quote = self.quote.saturating_add(1);
                 self.mark_quote(&range, self.quote);
+                if let Some(kind) = kind {
+                    self.start_alert(kind, range);
+                }
             }
             Tag::List(first) => {
                 self.flush();
@@ -1068,6 +1099,7 @@ impl<'a> Builder<'a> {
             }
             TagEnd::BlockQuote(_) => {
                 self.flush();
+                self.alerts.pop_if(|(_, quote)| *quote == self.quote);
                 self.quote = self.quote.saturating_sub(1);
             }
             TagEnd::List(_) => {
@@ -1184,6 +1216,49 @@ mod tests {
             &"# Title\n\nSome *em* and **bold**.\n"[p.range.clone()],
             "Some *em* and **bold**.\n"
         );
+    }
+
+    #[cfg(feature = "gfm")]
+    #[test]
+    fn alerts() {
+        type Row = (String, u8, Option<(AlertKind, u8)>);
+        let of = |text: &str| -> Vec<Row> {
+            let blocks = parse(text);
+            let blocks = blocks.blocks();
+            blocks
+                .map(|b| (text[b.range.clone()].trim_end().into(), b.quote, b.alert))
+                .collect()
+        };
+        let note = Some((AlertKind::Note, 1));
+        assert_eq!(
+            of("> [!note]  \n> a\n>\n> > b\n\nc\n"),
+            [
+                ("[!note]".into(), 1, note),
+                ("a".into(), 1, note),
+                ("b".into(), 2, note),
+                ("c".into(), 0, None),
+            ]
+        );
+        let tip = Some((AlertKind::Tip, 2));
+        assert_eq!(
+            of("> a\n>\n> > [!TIP]\n> > b\n>\n> c"),
+            [
+                ("a".into(), 1, None),
+                ("[!TIP]".into(), 2, tip),
+                ("b".into(), 2, tip),
+                ("c".into(), 1, None),
+            ]
+        );
+        assert_eq!(of("> [!CAUTION]").len(), 1);
+        // In an item: after its marker.
+        let kinds: Vec<_> = kinds("- > [!NOTE]\n  > a\n").into_iter().collect();
+        assert_eq!(kinds[0].0, BlockKind::ListItem(ListMarker::Bullet));
+        assert_eq!(kinds[1].0, BlockKind::Alert(AlertKind::Note));
+        assert_eq!(kinds[2].0, BlockKind::Paragraph);
+        // Plain quotes, as on GitHub.
+        for text in ["> [!NOTE] a\n", "> [!OTHER]\n> a\n", "> a\n> [!NOTE]\n"] {
+            assert!(of(text).iter().all(|b| b.2.is_none()), "{text}");
+        }
     }
 
     #[test]

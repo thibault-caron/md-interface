@@ -25,7 +25,13 @@ gpui_kit::assets::icon_assets!(
         Mic,
         Pause,
         Play,
-        Square
+        Square,
+        // The titles of alerts, in the view.
+        Info,
+        Lightbulb,
+        MessageSquareWarning,
+        TriangleAlert,
+        OctagonAlert
     ]
 );
 
@@ -88,6 +94,11 @@ mod tests {
             IconName::Pause,
             IconName::Play,
             IconName::Square,
+            IconName::Info,
+            IconName::Lightbulb,
+            IconName::MessageSquareWarning,
+            IconName::TriangleAlert,
+            IconName::OctagonAlert,
             IconName::Search,
             IconName::Check,
         ] {

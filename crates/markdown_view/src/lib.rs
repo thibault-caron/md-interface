@@ -42,7 +42,10 @@ use std::{
 
 use gpui_kit::*;
 use mdi_markdown::{Splice, Undrawn, commands::TableEdit};
-use mdi_markdown::{model::BlockKind, selection::TextPos};
+use mdi_markdown::{
+    model::{AlertKind, BlockKind},
+    selection::TextPos,
+};
 
 pub use cursor::cursor_in;
 pub use doc::SharedParse;
@@ -132,6 +135,28 @@ pub struct ViewStyle {
     pub font_size: Pixels,
 }
 
+/// A color per kind of alert.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AlertColors {
+    pub note: Hsla,
+    pub tip: Hsla,
+    pub important: Hsla,
+    pub warning: Hsla,
+    pub caution: Hsla,
+}
+
+impl AlertColors {
+    pub(crate) fn of(&self, kind: AlertKind) -> Hsla {
+        match kind {
+            AlertKind::Note => self.note,
+            AlertKind::Tip => self.tip,
+            AlertKind::Important => self.important,
+            AlertKind::Warning => self.warning,
+            AlertKind::Caution => self.caution,
+        }
+    }
+}
+
 /// A color per kind of markup, to tell them apart at a glance. `None`:
 /// drawn without one (`text`, or the `ViewStyle` color for it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -145,6 +170,8 @@ pub struct MarkupColors {
     pub link: Option<Hsla>,
     pub list_marker: Option<Hsla>,
     pub table_header: Option<Hsla>,
+    /// The bar and the title of alerts (`> [!NOTE]`).
+    pub alerts: Option<AlertColors>,
     /// Behind the block read aloud ([`MarkdownView::set_spoken`]).
     pub spoken: Option<Hsla>,
 }

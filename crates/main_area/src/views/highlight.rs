@@ -208,7 +208,9 @@ fn style(
         MarkKind::Html => named(&["tag", "keyword"]),
         MarkKind::Link => colored(colors.link),
         MarkKind::LinkUrl => named(&["link_uri"]),
-        MarkKind::ListMarker | MarkKind::TaskMarker => colored(colors.list_marker),
+        MarkKind::ListMarker | MarkKind::TaskMarker | MarkKind::Alert => {
+            colored(colors.list_marker)
+        }
         MarkKind::QuoteMarker | MarkKind::Rule => named(&["punctuation.special", "comment"]),
         MarkKind::TableHeader => colored(colors.table_header).highlight(bold),
         MarkKind::Delimiter => named(&["punctuation.delimiter", "comment"]),

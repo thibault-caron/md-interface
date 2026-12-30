@@ -772,14 +772,19 @@ impl Parsed {
         text: &str,
         source: &(impl TextSource + ?Sized),
     ) -> Option<(String, usize)> {
-        if let Undrawn::Line { .. } = undrawn {
+        if let Undrawn::Line { below: block } = undrawn {
             let (start, line) = line_before(source, cursor)?;
             let end = line_end(source, cursor);
-            let above = start.checked_sub(1).is_some_and(|end| {
-                let from = line_before(source, end).map_or(end, |(from, _)| from);
-                from == end && end > 0 && source.byte(end - 1) != Some(b'\n')
-                    || !is_empty_line(source, from..end)
-            });
+            // An alert's text goes right under its title.
+            let title = block
+                .and_then(|ix| self.block(ix))
+                .is_some_and(|b| matches!(b.kind, BlockKind::Alert(_)));
+            let above = !title
+                && start.checked_sub(1).is_some_and(|end| {
+                    let from = line_before(source, end).map_or(end, |(from, _)| from);
+                    from == end && end > 0 && source.byte(end - 1) != Some(b'\n')
+                        || !is_empty_line(source, from..end)
+                });
             let below =
                 end < source.len() && !is_empty_line(source, end + 1..line_end(source, end + 1));
             // The last line of a file ends too.
@@ -895,7 +900,10 @@ impl Parsed {
     /// images, what is not drawn.
     fn is_apart(&self, ix: usize) -> bool {
         self.block(ix).is_some_and(|b| {
-            matches!(b.kind, BlockKind::Rule | BlockKind::Image(_)) || b.is_unseen()
+            matches!(
+                b.kind,
+                BlockKind::Rule | BlockKind::Alert(_) | BlockKind::Image(_)
+            ) || b.is_unseen()
         })
     }
 
@@ -1104,6 +1112,12 @@ impl Parsed {
             BlockKind::Table(_) => return DrawnEdit::RowDown,
             BlockKind::ListItem(_) if !shift => return DrawnEdit::AsSource,
             BlockKind::Heading(_) if shift => return DrawnEdit::Nothing,
+            BlockKind::Alert(_) => {
+                // Its text starts right below; above, it would be no alert.
+                let end = self.written_end(pos.block, source).unwrap_or(cursor);
+                let prefix = self.prefix_of(block.range.start, source);
+                return DrawnEdit::Replace(end..end, format!("\n{prefix}"));
+            }
             BlockKind::Rule | BlockKind::Image(_) | BlockKind::Definition => {
                 return self.enter_beside(pos.block, cursor, source);
             }
@@ -1175,6 +1189,18 @@ impl Parsed {
         DrawnEdit::Replace(cursor..cursor, text)
     }
 
+    /// What starts a line in the same quote or list item as the block that
+    /// starts at `start`.
+    fn prefix_of(&self, start: usize, source: &(impl TextSource + ?Sized)) -> String {
+        match line_before(source, start) {
+            Some((_, line)) => line
+                .chars()
+                .map(|c| if c == '>' { '>' } else { ' ' })
+                .collect(),
+            None => String::new(),
+        }
+    }
+
     /// `Enter` in block `ix`, a rule, images or a link definition: a line above or below, which
     /// stays apart from it. In its markup: the closest side.
     fn enter_beside(
@@ -1187,14 +1213,7 @@ impl Parsed {
             return DrawnEdit::Nothing;
         };
         let start = block.range.start;
-        // In the same quote or list item.
-        let prefix: String = match line_before(source, start) {
-            Some((_, line)) => line
-                .chars()
-                .map(|c| if c == '>' { '>' } else { ' ' })
-                .collect(),
-            None => String::new(),
-        };
+        let prefix = self.prefix_of(start, source);
         if cursor <= start {
             return DrawnEdit::Replace(start..start, format!("\n{prefix}"));
         }
@@ -1388,6 +1407,22 @@ mod tests {
         assert_eq!(del("a|\n\n[r]: u\n\nb\n"), "Nothing");
         assert_eq!(back("```\n|x\n```\n"), "Nothing");
         assert_eq!(back("|a\n"), "Nothing");
+    }
+
+    #[cfg(feature = "gfm")]
+    #[test]
+    fn alert_titles() {
+        // Out of the quote first, as from another.
+        assert_eq!(back("> [!NOTE]\n> |a\n"), "> [!NOTE]\n|a\n");
+        assert_eq!(back("> [!NOTE]\n|a\n"), "> [!NOTE]|\na\n");
+        let enter = |text: &str| {
+            key(text, |p, pos, cursor, undrawn, source| {
+                p.enter_drawn((pos, cursor), undrawn, false, source)
+            })
+        };
+        assert_eq!(enter("> [!NOTE]|"), "> [!NOTE]\n> |");
+        assert_eq!(enter("> |[!NOTE]\n> a\n"), "> [!NOTE]\n> |\n> a\n");
+        assert_eq!(enter("- > [!TIP]|\n"), "- > [!TIP]\n  > |\n");
     }
 
     #[test]
