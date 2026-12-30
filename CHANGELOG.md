@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - The packages have the licences of the libraries built into `mdi`
   (`LICENSES-libraries.txt`).
+
+The app is the same as 0.1.0. To install it, and its known limits: see
+[0.1.0](https://github.com/thibault-caron/md-interface/releases/tag/v0.1.0).
 
 ## 0.1.0
 
