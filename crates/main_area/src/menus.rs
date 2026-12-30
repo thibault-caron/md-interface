@@ -10,12 +10,16 @@ use shared::{FileKind, menu};
 use super::{opening::Shown, *};
 
 impl MainArea {
-    /// The menu of the tab last pressed; empty beside the tabs.
-    pub(crate) fn tab_menu(this: &WeakEntity<Self>, popup: PopupMenu, cx: &mut App) -> PopupMenu {
-        let read = this.update(cx, |this, _| {
-            let which = this.menu_tab.take()?;
+    /// The menu of tab `at` of the bar; empty for the guest's.
+    pub(crate) fn tab_menu(
+        this: &WeakEntity<Self>,
+        at: usize,
+        popup: PopupMenu,
+        cx: &mut App,
+    ) -> PopupMenu {
+        let read = this.read_with(cx, |this, _| {
             let all = this.all_tabs();
-            let at = all.iter().position(|tab| *tab == which)?;
+            let which = *all.get(at)?;
             let saved = this.tabs.iter().filter(|tab| !tab.is_unsaved());
             let saved = saved.map(|tab| Shown::Tab(tab.document.editor.entity_id()));
             let path = match which {
@@ -25,9 +29,9 @@ impl MainArea {
                 }
                 Shown::Loading(_) => None,
             };
-            Some((at, saved.collect::<Vec<_>>(), all, path, this.has_closed()))
+            Some((saved.collect::<Vec<_>>(), all, path, this.has_closed()))
         });
-        let Ok(Some((at, saved, all, path, has_closed))) = read else {
+        let Ok(Some((saved, all, path, has_closed))) = read else {
             return popup;
         };
         let close = |label: &'static str, tabs: Vec<Shown>| -> PopupMenuItem {
@@ -77,15 +81,7 @@ impl MainArea {
         let menu = NativeMenu::new();
         let menu = if tab.edits_visual() {
             let table = in_table(tab.document.editor.read(cx));
-            let menu = menu
-                .menu_with_disabled("Cut", !selected, Box::new(input::Cut))
-                .menu_with_disabled("Copy", !selected, Box::new(view::Copy))
-                .menu("Paste", Box::new(input::Paste))
-                .separator()
-                .menu("Select All", Box::new(view::SelectAll))
-                .separator()
-                .menu("Find…", Box::new(Find))
-                .menu("Replace…", Box::new(Replace));
+            let menu = edit_items(menu, selected, view::Copy, view::SelectAll);
             markdown_items(menu, table)
         } else {
             menu.menu_with_disabled("Copy", !selected, Box::new(view::Copy))
@@ -112,15 +108,7 @@ pub(crate) fn source_menu(
 ) -> NativeMenu {
     let state = editor.read(cx);
     let selected = !state.selected_range().is_empty();
-    let menu = menu
-        .menu_with_disabled("Cut", !selected, Box::new(input::Cut))
-        .menu_with_disabled("Copy", !selected, Box::new(input::Copy))
-        .menu("Paste", Box::new(input::Paste))
-        .separator()
-        .menu("Select All", Box::new(input::SelectAll))
-        .separator()
-        .menu("Find…", Box::new(Find))
-        .menu("Replace…", Box::new(Replace));
+    let menu = edit_items(menu, selected, input::Copy, input::SelectAll);
     match kind {
         FileKind::Markdown => {
             let menu = markdown_items(menu, in_table(state));
@@ -128,6 +116,22 @@ pub(crate) fn source_menu(
         }
         _ => menu,
     }
+}
+
+fn edit_items(
+    menu: NativeMenu,
+    selected: bool,
+    copy: impl Action,
+    select_all: impl Action,
+) -> NativeMenu {
+    menu.menu_with_disabled("Cut", !selected, Box::new(input::Cut))
+        .menu_with_disabled("Copy", !selected, Box::new(copy))
+        .menu("Paste", Box::new(input::Paste))
+        .separator()
+        .menu("Select All", Box::new(select_all))
+        .separator()
+        .menu("Find…", Box::new(Find))
+        .menu("Replace…", Box::new(Replace))
 }
 
 /// Only if the app is built with it: then something listens to its action.

@@ -553,7 +553,7 @@ impl Parsed {
     /// where the list item or quote it is in does, or the document. Cheap:
     /// reads only the parts of the document that have such tags, and the
     /// blocks after one in a list or quote.
-    pub fn sections(&self) -> Vec<Section> {
+    pub(crate) fn sections(&self) -> Vec<Section> {
         let mut out: Vec<Section> = Vec::new();
         // Those open: index in `out`, depth, quote.
         let mut open: Vec<(usize, u8, u8)> = Vec::new();

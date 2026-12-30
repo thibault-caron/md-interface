@@ -37,7 +37,6 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     input::InputEditsEvent,
-    menu::ContextMenuExt as _,
     tab::{Tab, TabBar},
 };
 use gpui_kit::*;
@@ -152,8 +151,6 @@ pub struct MainArea {
     active: usize,
     /// Shown over the active tab.
     guest: Option<guest::Guest>,
-    /// The tab just pressed with the right button, for its menu.
-    menu_tab: Option<Shown>,
     /// The tab under the mouse (`close_button.rs`).
     hovered_tab: Option<Shown>,
     /// The block of the text's menu in Visual, where reading aloud starts.
@@ -218,7 +215,6 @@ impl MainArea {
             closed: Vec::new(),
             active: 0,
             guest: None,
-            menu_tab: None,
             hovered_tab: None,
             menu_block: None,
             marked: None,
@@ -623,6 +619,10 @@ impl Render for MainArea {
             }))
             .suffix(self.render_mode_switcher(cx))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)))
+            .context_menu({
+                let this = cx.weak_entity();
+                move |ix, menu, _, cx| Self::tab_menu(&this, ix, menu, cx)
+            })
             .on_reorder({
                 let this = cx.weak_entity();
                 move |from, to, window, cx| {
@@ -630,11 +630,6 @@ impl Render for MainArea {
                         .ok();
                 }
             });
-        let this = cx.weak_entity();
-        let tab_bar = div()
-            .id("tab-bar")
-            .child(tab_bar)
-            .context_menu(move |menu, _, cx| Self::tab_menu(&this, menu, cx));
 
         div()
             .track_focus(&self.focus)

@@ -19,8 +19,8 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [what is left](roadmap.md#left-for-later): everyday use, status bar, writing
 and outline are wanted fairly soon. Suggested first:
 
-1. The review's fixes: `history/checkpoint-report-2026-12-30.md`.
-2. Toggle comment, then colors for JSON, TOML, YAML in Source
+1. Toggle comment.
+2. Colors for JSON, TOML, YAML in Source
    ([kit-features.md](kit-features.md#kit-features-to-switch-on)).
 
 Put off: rumdl's own rules, a language server for the lint. On hold: the
@@ -39,4 +39,4 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 ## Next review
 
 At ~60,600 lines of Rust ([code-review.md](code-review.md)).
-Last: 2026-12-30, fixes to do.
+Last: 2026-12-30.

@@ -134,16 +134,12 @@ impl MainArea {
         };
         editor.update(cx, |state, cx| {
             let row = state.text().offset_to_point(state.cursor()).row;
-            let is_folded = |state: &EditorState, start: usize| {
-                let folded = state.display_map().folded_ranges();
-                folded.iter().any(|fold| fold.start_line == start)
-            };
             let around = state.fold_candidates().iter();
             let around = around.filter(|fold| (fold.start_line..fold.end_line).contains(&row));
             let Some(start) = around.map(|fold| fold.start_line).next_back() else {
                 return;
             };
-            let folds = !is_folded(state, start);
+            let folds = !state.display_map().is_folded_at(start);
             state.set_folded(start, folds, cx);
             if folds && row != start {
                 let end = state.text().line_end_offset(start);

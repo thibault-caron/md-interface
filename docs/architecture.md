@@ -164,7 +164,7 @@ app ──► mdi_speech
   (the GPUI part).
 - **`app`** is the only place where feature crates meet. It builds the panels,
   puts them in docks, and routes events (for example, the tree emits
-  `OpenFile`, and the app forwards it to the main area).
+  `OpenMatch`, and the app forwards it to the main area).
 
 ### External crates
 
@@ -183,9 +183,9 @@ alone use, or a second version of one, adds build time and size.
 | `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
 | `serde_json` | `app`, `mdi_core`, `main_area`, `mdi_speech`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
-| `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |
+| `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_git`, `panel_search`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |
 | `notify` | `mdi_core` | files changed by other programs | yes |
-| `similar` | `main_area`, `panel_git` | comparing texts by line, by word | yes |
+| `similar` | `main_area` | comparing texts by line | yes |
 | `alacritty_terminal` | `panel_terminal` | the terminal: pty, escape codes, screen | no (only ours) |
 | `lsp-types` | `main_area` | the editor's hover pop-up type (footnote notes in the Source) | yes |
 | `cpal` | `mdi_speech` | the sound card, the microphone | no (four small crates on Linux) |

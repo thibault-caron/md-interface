@@ -43,21 +43,12 @@ impl MainArea {
         };
         let tab = &self.tabs[ix];
         if !tab.is_unsaved() && !tab.document.is_saving() {
-            self.close_tab(ix, window, cx);
-            return;
+            return self.close_tabs(&[which], window, cx);
         }
         let editor = tab.document.editor.clone();
-        self.settle(
-            Some(vec![editor.clone()]),
-            window,
-            cx,
-            move |this, window, cx| {
-                // Find the tab again: others may have been closed meanwhile.
-                if let Some(ix) = this.tab_of(&editor) {
-                    this.close_tab(ix, window, cx);
-                }
-            },
-        );
+        self.settle(Some(vec![editor]), window, cx, move |this, window, cx| {
+            this.close_tabs(&[which], window, cx)
+        });
     }
 
     /// Every tab, in the bar's order; not the guest's.
@@ -90,7 +81,9 @@ impl MainArea {
         });
     }
 
+    /// Those still there: some may have been closed meanwhile.
     fn close_tabs(&mut self, which: &[Shown], window: &mut Window, cx: &mut Context<Self>) {
+        // The user may be in a panel by the time a save ends.
         let has_keyboard = self.has_keyboard(window, cx);
         let closes = |tab: &TabItem| which.contains(&Shown::Tab(tab.document.editor.entity_id()));
         let before = self.tabs.iter().take(self.active);
@@ -106,22 +99,6 @@ impl MainArea {
         }
         self.watch_folders(cx);
         self.active = (self.active - before).min(self.tab_count().saturating_sub(1));
-        self.active_changed(has_keyboard, window, cx);
-    }
-
-    pub(crate) fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if ix >= self.tabs.len() {
-            return;
-        }
-        // The user may be in a panel by the time a save ends.
-        let has_keyboard = self.has_keyboard(window, cx);
-        let tab = self.tabs.remove(ix);
-        self.remember_closed(tab.id, session::tab_state(&tab, cx));
-        self.watch_folders(cx);
-        if ix < self.active {
-            self.active -= 1;
-        }
-        self.active = self.active.min(self.tab_count().saturating_sub(1));
         self.active_changed(has_keyboard, window, cx);
     }
 

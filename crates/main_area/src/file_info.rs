@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
+use gpui_kit::component::input::{EditorState, Rope};
 use gpui_kit::component::{ActiveTheme as _, tooltip::Tooltip};
 use gpui_kit::*;
 use mdi_core::ViewMode;
@@ -108,10 +108,8 @@ fn grouped(n: usize) -> String {
 
 /// Line and column (in characters) of the cursor, from 1.
 fn position(editor: &EditorState) -> (usize, usize) {
-    let (text, cursor) = (editor.text(), editor.cursor());
-    let row = text.offset_to_point(cursor).row;
-    let before = text.slice(text.line_start_offset(row)..cursor);
-    (row + 1, before.chars().count() + 1)
+    let at = editor.cursor_position();
+    (at.line as usize + 1, at.character as usize + 1)
 }
 
 impl MainArea {

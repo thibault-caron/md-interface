@@ -13,7 +13,7 @@
 - Files load in the background (`main_area/src/opening.rs`):
   `LoadedFile::read` (UTF-8 only) off the UI thread, then `Document::new`
   creates the editor state. Creating it **needs the `Window`**, which is
-  why `MainArea::open` and the `OpenFile` subscriptions take a window
+  why `MainArea::open` and the `OpenMatch` subscriptions take a window
   (`cx.subscribe_in`). Until then the tab is a `Loading`, not a `TabItem`:
   loading tabs come after the others and `active` counts them too, so
   `tabs.get(active)` is `None` while the active file loads. Never index

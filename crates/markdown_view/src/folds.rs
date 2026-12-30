@@ -280,7 +280,7 @@ mod tests {
     use super::*;
 
     fn folds(parsed: &Parsed) -> Folds {
-        Folds::default().updated(parsed.sections(), parsed.block_count(), None)
+        Folds::default().updated(parsed.all_sections(), parsed.block_count(), None)
     }
 
     /// Blocks: 0 a, 1 [2 b, 3 [4 c, 5 end], 6 end], 7 d, 8 (open) [9 e, 10 end].
@@ -349,7 +349,7 @@ mod tests {
             change.note(at, at + insert.len(), new.len());
             let splice = parsed.reparse(new.as_str(), change, usize::MAX).unwrap();
             let f = f.updated(
-                parsed.sections(),
+                parsed.all_sections(),
                 parsed.block_count(),
                 Some(std::slice::from_ref(&splice)),
             );
@@ -400,7 +400,7 @@ mod tests {
             assert_eq!(text.len(), old_len - del + insert.len());
             splices.push(parsed.reparse(text.as_str(), change, usize::MAX).unwrap());
         }
-        let f = f.updated(parsed.sections(), parsed.block_count(), Some(&splices));
+        let f = f.updated(parsed.all_sections(), parsed.block_count(), Some(&splices));
         let last = f.sections.last().unwrap();
         assert!(last.section.open && last.choice == Some(false));
         assert!(f.sections[0].choice.is_none(), "the new one");

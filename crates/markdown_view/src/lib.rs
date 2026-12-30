@@ -443,7 +443,8 @@ impl MarkdownView {
         cx.notify();
     }
 
-    /// Where the blocks shown start in the source.
+    /// Where the blocks shown start in the source, for the UI tests.
+    #[doc(hidden)]
     pub fn shown_blocks(&mut self) -> Vec<usize> {
         self.catch_up();
         let rows = 0..self.folds.rows();

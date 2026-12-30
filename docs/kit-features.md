@@ -67,7 +67,7 @@ that stay at the top. Not used: showing more lines around
 1. The editor's line and occurrence commands: keys, and listed in the help
    palette *(done, in Source)*.
 2. Drag tabs to reorder them: `TabBar::on_reorder` *(done)*. It takes the
-   tabs' hover group for itself.
+   tabs' hover group for itself. Their menu: `TabBar::context_menu`.
 3. Fold headings and code blocks in Source *(done)*: the editor folds, we say
    where (`main_area/src/folding.rs`) and open what is gone to.
 4. Toggle comment (knows Markdown's `<!-- -->`): needs the file's language

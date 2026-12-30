@@ -54,7 +54,7 @@ crates/markdown/src/
   cursor, and mode switching uses it to keep the scroll position.
 - **`parse`** uses `pulldown-cmark` (fast, gives source ranges, no default
   features). The model is **flat** (list items and quoted paragraphs are
-  separate blocks with `depth` / `quote` numbers) so the preview list can
+  separate blocks with `depth` / `quote` numbers) so the view's list can
   virtualize long lists. The GFM options (tables, task lists, strikethrough, footnotes)
   are behind the `gfm` feature (default on).
 - **Links** keep their url in `Inlines::links` (byte ranges of the
@@ -84,7 +84,7 @@ crates/markdown/src/
   `BlockKind::Alert(kind)` block with no text, like a rule: the view draws
   the title, and its source at the cursor. The blocks in it have
   `Block::alert` (the kind, and which quote's bar to color).
-- **Selection** in the preview is a pair of `selection::TextPos` (block,
+- **Selection** in the view is a pair of `selection::TextPos` (block,
   table cell, byte of the rendered text), so copying is a pure function
   (`Parsed::text_between`) tested on strings; the view only maps mouse
   positions to `TextPos` through GPUI's text layouts.

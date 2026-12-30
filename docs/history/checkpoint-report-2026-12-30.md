@@ -7,6 +7,10 @@ read by a reviewer. Not run: Windows, macOS, a real microphone.
 
 One case loses unsaved text (T1). The dependency rules hold.
 
+**All done** the same day but F3 (see there), L6 (nothing gained: the tests
+would be longer) and memory, not measured. S1: the kit ignores a click on a
+button that is `loading`, the spinner is drawn in it instead.
+
 ## Plan
 
 One commit each, in this order, each fix with its test:
