@@ -82,6 +82,19 @@ fn find_when_locked(cx: &mut TestAppContext) {
     assert_eq!(active_text(window, cx).unwrap(), TEXT);
 }
 
+/// Finding when locked does not lose the undo history.
+#[gpui_kit::test]
+fn find_when_locked_keeps_undo(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.md", TEXT);
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-3");
+    type_text(window, cx, "y");
+    keys(window, cx, "ctrl-1 ctrl-f");
+    type_text(window, cx, "foo");
+    keys(window, cx, "escape ctrl-3 ctrl-z");
+    assert_eq!(active_text(window, cx).unwrap(), TEXT);
+}
+
 /// It scrolls to the match, from the selection.
 #[gpui_kit::test]
 fn find_scrolls_visual(cx: &mut TestAppContext) {

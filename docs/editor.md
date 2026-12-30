@@ -276,7 +276,8 @@ Its parts:
 
 - The lock (`TabItem::locked`): the view gets no cursor and no editing keys.
   Ask `TabItem::edits_visual`, not the mode, for what
-  needs a cursor. Not the editor's own read-only mode: that clears its undo.
+  needs a cursor. The editor's own read-only mode (it keeps the undo steps) is
+  only set while its search panel is open in a locked view (`find.rs`).
 
 Its limits: [features.md](features.md).
 
