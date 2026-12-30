@@ -173,3 +173,19 @@ fn folds_of_a_big_file(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(count(cx), 4001);
 }
+
+/// A folded section is cut whole, to be pasted elsewhere.
+#[gpui_kit::test]
+fn cutting_a_folded_section(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, TEXT);
+    keys(window, cx, "ctrl-k ctrl-0 down down down down");
+    assert_eq!(cursor(window, cx), 5);
+    keys(window, cx, "shift-down ctrl-x");
+    let from = TEXT.find("## One").unwrap();
+    let to = TEXT.find("\n## Two").unwrap();
+    let one = &TEXT[from..to];
+    let rest = TEXT.replacen(one, "", 1);
+    assert_eq!(active_text(window, cx).unwrap(), rest);
+    keys(window, cx, "ctrl-end ctrl-v");
+    assert_eq!(active_text(window, cx).unwrap(), format!("{rest}{one}"));
+}

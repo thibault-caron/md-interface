@@ -227,7 +227,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   front matter. `Ctrl+K Ctrl+L` folds or opens the one the cursor is in,
   `Ctrl+K Ctrl+0` all of them (a lone title stays open), `Ctrl+K Ctrl+J` opens
   all. Going to a hidden place opens it: the outline, `F8`, a link, the search,
-  coming from Visual there. Limits: editing a folded heading's line opens it; a
+  coming from Visual there. To move a section: fold it, `Home`,
+  `Shift+Down`, cut, paste: what is hidden goes with it. Limits: editing a folded heading's line opens it; a
   file that does not end with a line break shows its last line; not kept when
   the tab closes, and not in Visual.
 - **Source mode colors for markdown:** headings, bold, italic,
