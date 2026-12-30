@@ -6,7 +6,7 @@ use std::{ops::Range, path::PathBuf, sync::Arc};
 use gpui_kit::component::{
     ActiveTheme as _, Selectable as _, Sizable as _, Theme,
     button::Button,
-    diff::{Diff, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide, DiffState},
+    diff::{Diff, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide, DiffState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -107,21 +107,26 @@ impl DiffView {
 
     fn follow(&mut self, cx: &mut Context<Self>) {
         let (top, change, staged) = (self.top.clone(), self.change.clone(), self.staged);
-        let read = move || git::diff(&top, &change, staged);
+        // Written for the kit there too: a big one takes time.
+        let read = move || {
+            let patch = git::diff(&top, &change, staged)?;
+            let files = match patch.lines.is_empty() {
+                true => Vec::new(),
+                false => patch.files(change.kind, &change.path, None),
+            };
+            Ok((patch, files))
+        };
         self.following = Some(read_again_and_again(read, Self::set_patch, true, cx));
     }
 
-    fn set_patch(&mut self, patch: Result<Patch, String>, cx: &mut Context<Self>) {
-        let patch = Some(patch);
+    fn set_patch(&mut self, read: Result<(Patch, Vec<DiffFile>), String>, cx: &mut Context<Self>) {
+        let (patch, files) = match read {
+            Ok((patch, files)) => (Some(Ok(patch)), files),
+            Err(said) => (Some(Err(said)), Vec::new()),
+        };
         if self.patch == patch {
             return;
         }
-        let files = match &patch {
-            Some(Ok(patch)) if !patch.lines.is_empty() => {
-                patch.files(self.change.kind, &self.change.path, None)
-            }
-            _ => Vec::new(),
-        };
         self.shown.update(cx, |shown, cx| {
             // The same place, in the new lines.
             let top = [DiffSide::Modified, DiffSide::Original];
@@ -144,11 +149,19 @@ impl DiffView {
     }
 
     fn open_line(&mut self, line: &DiffLinePosition, cx: &mut Context<Self>) {
-        let deleted = self.change.kind == Kind::Deleted;
-        if let Some(Ok(patch)) = self.patch.as_ref().filter(|_| !deleted)
+        if let Some(Ok(patch)) = self.patch.as_ref().filter(|_| !self.is_deleted())
             && let Some(line) = patch.line_to_open(line)
         {
             self.open(line, cx);
+        }
+    }
+
+    /// It may be back since.
+    fn is_deleted(&self) -> bool {
+        let kind = self.change.kind;
+        match &self.patch {
+            Some(Ok(patch)) => patch.kind(kind) == Kind::Deleted,
+            _ => kind == Kind::Deleted,
         }
     }
 
@@ -264,7 +277,7 @@ impl Render for DiffView {
             }
         };
         let empty = self.shown.read(cx).files().is_empty();
-        let deleted = self.change.kind == Kind::Deleted;
+        let deleted = self.is_deleted();
         let header = div()
             .flex()
             .flex_shrink_0()

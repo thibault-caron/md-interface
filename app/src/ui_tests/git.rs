@@ -783,3 +783,25 @@ fn in_a_diff(cx: &mut TestAppContext) {
     }
     panic!("no line opened the file");
 }
+
+/// The diff of a new file, left open while it is committed then changed.
+#[gpui_kit::test]
+fn a_new_file_committed_under_its_diff(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "open-a.md");
+    draw(window, cx);
+    git(folder, &["add", "a.md"]);
+    git(folder, &["commit", "--quiet", "-m", "First"]);
+    std::fs::write(&file.0, "# B\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    let ws = workspace(window, cx);
+    let shown = ws.read_with(cx, |ws, cx| {
+        let git = ws.git.read(cx);
+        (git.diff_top(cx), git.diff(cx).unwrap())
+    });
+    assert_eq!(shown, (Some(1), "-# A\n+# B\n".to_string()));
+}

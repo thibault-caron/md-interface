@@ -687,6 +687,8 @@ field):
 - Read again every 2 seconds while the panel is shown and the window used
   (less often if git takes over 100 ms); nothing runs while it and the diff
   are hidden.
+- A line whose ending alone changed says which it has now (`CRLF`, `LF`, no
+  line break at the end of the file).
 - Not yet: editing in a diff, colors in it for other files than Markdown, staging
   only some lines, changing branch, choosing files with the keyboard. The message is lost
   when the window closes.

@@ -47,7 +47,14 @@ impl CommitView {
     pub(crate) fn new(top: PathBuf, entry: Entry, cx: &mut Context<Self>) -> Self {
         let read = cx.background_spawn({
             let (top, id) = (top.clone(), entry.id.clone());
-            async move { log::details(&top, &id) }
+            // Written for the kit there too: a big one takes time.
+            async move {
+                let details = log::details(&top, &id)?;
+                let files = details.files.iter();
+                let files = files.flat_map(|f| f.patch.files(f.kind, &f.path, f.old.as_deref()));
+                let files: Vec<_> = files.collect();
+                Ok((details, files))
+            }
         });
         let read = cx.spawn(async move |this, cx| {
             let details = read.await;
@@ -67,15 +74,16 @@ impl CommitView {
         }
     }
 
-    fn set_details(&mut self, details: Result<Details, String>, cx: &mut Context<Self>) {
-        if let Ok(details) = &details {
-            let files = details.files.iter();
-            let files = files.flat_map(|f| f.patch.files(f.kind, &f.path, f.old.as_deref()));
-            let files: Vec<_> = files.collect();
+    fn set_details(
+        &mut self,
+        read: Result<(Details, Vec<DiffFile>), String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.details = Some(read.map(|(details, files)| {
             self.shown
                 .update(cx, |shown, cx| shown.set_files(files, cx));
-        }
-        self.details = Some(details);
+            details
+        }));
         cx.notify();
     }
 

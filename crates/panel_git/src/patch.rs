@@ -1,8 +1,11 @@
 //! A file's changes, line by line, from what `git diff` prints.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use gpui_kit::component::diff::{DiffFile, DiffLinePosition, DiffSide};
+
+use shared::FileKind;
 
 use crate::git::Kind;
 
@@ -27,6 +30,16 @@ pub struct Line {
     pub old: Option<usize>,
     pub new: Option<usize>,
     pub text: String,
+    pub end: LineEnd,
+}
+
+/// How a line ends: a change can be of nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEnd {
+    Lf,
+    Crlf,
+    /// The last one of a file.
+    None,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,8 +62,11 @@ impl Patch {
     /// A new file: every line is added.
     pub fn new_file(text: &str) -> Self {
         let mut patch = Self::default();
-        for (ix, line) in text.lines().enumerate() {
+        for (ix, line) in text.split_terminator('\n').enumerate() {
             patch.push(Tag::Added, None, Some(ix + 1), line);
+        }
+        if !text.ends_with('\n') {
+            patch.without_line_break();
         }
         patch.finish("An empty file")
     }
@@ -93,6 +109,11 @@ impl Patch {
         let (mut old_left, mut new_left) = (0, 0);
         let mut binary = false;
         for line in output.split_terminator('\n') {
+            // "No newline at end of file"
+            if line.starts_with("\\ ") {
+                patch.without_line_break();
+                continue;
+            }
             if old_left == 0 && new_left == 0 {
                 if line.starts_with("diff --git ") {
                     let last = header.replace(line);
@@ -115,11 +136,9 @@ impl Patch {
                 continue;
             }
             let text = line.get(1..).unwrap_or_default();
-            let text = text.strip_suffix('\r').unwrap_or(text);
             let tag = match line.as_bytes().first() {
                 Some(b'+') => Tag::Added,
                 Some(b'-') => Tag::Removed,
-                Some(b'\\') => continue, // "No newline at end of file"
                 _ => Tag::Same,
             };
             let (in_old, in_new) = (tag != Tag::Added, tag != Tag::Removed);
@@ -180,6 +199,10 @@ impl Patch {
             self.note = Some("Only the first 50,000 lines are shown");
             return;
         }
+        let (text, end) = match text.strip_suffix('\r') {
+            Some(text) => (text, LineEnd::Crlf),
+            None => (text, LineEnd::Lf),
+        };
         let mut shown = text.to_string();
         if let Some((end, _)) = shown.char_indices().nth(MAX_CHARS) {
             shown.truncate(end);
@@ -190,7 +213,29 @@ impl Patch {
             old,
             new,
             text: shown,
+            end,
         });
+    }
+
+    /// The last line read has none.
+    fn without_line_break(&mut self) {
+        // It may be one of those not kept.
+        if self.lines.len() < MAX_LINES
+            && let Some(line) = self.lines.last_mut()
+        {
+            line.end = LineEnd::None;
+        }
+    }
+
+    /// `kind`, unless the lines tell otherwise: the file may have changed
+    /// since (a new one committed, a deleted one back).
+    pub fn kind(&self, kind: Kind) -> Kind {
+        let other_side = match kind {
+            Kind::New | Kind::Added => self.lines.iter().any(|line| line.old.is_some()),
+            Kind::Deleted => self.lines.iter().any(|line| line.new.is_some()),
+            Kind::Modified | Kind::Renamed | Kind::Conflict => false,
+        };
+        if other_side { Kind::Modified } else { kind }
     }
 
     /// For the kit's view: a patch written again, clean. What git prints can
@@ -199,7 +244,7 @@ impl Patch {
         let (before, after) = (quoted("a/", old.unwrap_or(path)), quoted("b/", path));
         let mut header = format!("diff --git {before} {after}\n");
         let (mut from, mut to) = (&*before, &*after);
-        match kind {
+        match self.kind(kind) {
             Kind::New | Kind::Added => {
                 header += "new file mode 100644\n";
                 from = "/dev/null";
@@ -235,13 +280,26 @@ impl Patch {
             let (old, new) = (start(old, new), start(new, old));
             _ = writeln!(text, "@@ -{old},{removed} +{new},{added} @@");
             for line in lines {
-                _ = writeln!(text, "{}{}", sign(line.tag), line.text);
+                let end = match line.end {
+                    LineEnd::Lf => "\n",
+                    LineEnd::Crlf => "\r\n",
+                    LineEnd::None => "\n\\ No newline at end of file\n",
+                };
+                _ = write!(text, "{}{}{end}", sign(line.tag), line.text);
             }
         }
-        DiffFile::parse(&text).unwrap_or_else(|_| {
+        let files = DiffFile::parse(&text).unwrap_or_else(|_| {
             // Never seen: at least its name.
             DiffFile::parse(&header).unwrap_or_default()
-        })
+        });
+        // The kit knows `.md` only.
+        match FileKind::from_path(Path::new(path)) {
+            FileKind::Markdown => {
+                let files = files.into_iter();
+                files.map(|file| file.with_language("markdown")).collect()
+            }
+            _ => files,
+        }
     }
 }
 
@@ -281,7 +339,7 @@ fn hunk(line: &str) -> Option<((usize, usize), (usize, usize))> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Patch, Tag};
+    use super::{Kind, LineEnd, Patch, Tag};
 
     #[test]
     fn numbers() {
@@ -344,6 +402,39 @@ mod tests {
         assert_eq!((new.len(), new[0].additions()), (1, 3));
         let none = Patch::note("Not a text file").files(Kind::Deleted, "x", None);
         assert_eq!((none.len(), none[0].additions()), (1, 0));
+    }
+
+    /// Its diff stays open while it is committed, then changed.
+    #[test]
+    fn a_file_of_another_kind_since() {
+        let git = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n";
+        for kind in [Kind::New, Kind::Added, Kind::Deleted] {
+            let files = Patch::parse(git).files(kind, "x", None);
+            assert_eq!((files[0].additions(), files[0].deletions()), (1, 1));
+        }
+    }
+
+    /// Only the line endings changed: the kit says so, if it has them.
+    #[test]
+    fn line_endings() {
+        let git = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\r\n-b\n\\ No newline at end of file\n+a\n+b\n";
+        let patch = Patch::parse(git);
+        let ends: Vec<_> = patch.lines.iter().map(|l| (&*l.text, l.end)).collect();
+        let (lf, crlf, none) = (LineEnd::Lf, LineEnd::Crlf, LineEnd::None);
+        assert_eq!(ends, [("a", crlf), ("b", none), ("a", lf), ("b", lf)]);
+        let files = patch.files(Kind::Modified, "x", None);
+        assert_eq!((files[0].additions(), files[0].deletions()), (2, 2));
+        assert_eq!(Patch::new_file("a\r\nb").lines[1].end, none);
+        let new = Patch::new_file("a\r\nb").files(Kind::New, "x", None);
+        assert_eq!(new[0].additions(), 2);
+    }
+
+    #[test]
+    fn markdown_by_another_name() {
+        let language = |path| Patch::new_file("a").files(Kind::New, path, None)[0].language();
+        assert_eq!(language("a.markdown"), language("a.mkd"));
+        assert_eq!(language("a.mdown"), "markdown");
+        assert_ne!(language("a.txt"), "markdown");
     }
 
     #[test]
