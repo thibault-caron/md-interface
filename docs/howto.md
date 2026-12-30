@@ -26,8 +26,7 @@ in this code base. Commands and build setup:
 ## Add a setting
 
 Add the field to `mdi_core::Settings` (`crates/core/src/settings.rs`) with its
-default, its name to `KNOWN_KEYS`, and a line in the `match` in
-`Settings::parse`. Apply it in the `app` crate (see `app/src/theme.rs` for
+default, and a line in the `match` in `Settings::parse`. Apply it in the `app` crate (see `app/src/theme.rs` for
 `theme`). Document it in `docs/features.md` ("Theme & settings").
 
 ## Add an action and a shortcut

@@ -30,6 +30,7 @@ mod cursor;
 mod doc;
 mod folds;
 mod images;
+mod line_numbers;
 mod render;
 mod viewer;
 
@@ -133,6 +134,8 @@ pub struct ViewStyle {
     /// Body text size; headings and code are sized from it, so the host can
     /// size the document apart from its UI.
     pub font_size: Pixels,
+    /// The source's line numbers, in the margin.
+    pub line_numbers: bool,
 }
 
 /// A color per kind of alert.

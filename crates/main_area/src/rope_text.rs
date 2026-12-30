@@ -4,7 +4,7 @@
 
 use std::{borrow::Cow, ops::Range};
 
-use gpui_kit::component::input::Rope;
+use gpui_kit::component::input::{Rope, RopeExt as _};
 use mdi_markdown::TextSource;
 
 /// A snapshot of the text (cloning a rope is cheap: it shares its nodes).
@@ -22,6 +22,10 @@ impl TextSource for RopeText {
     /// Borrowed when the range lies in one chunk of the rope.
     fn slice(&self, range: Range<usize>) -> Cow<'_, str> {
         self.0.slice(range).into()
+    }
+
+    fn line_of(&self, pos: usize) -> usize {
+        self.0.offset_to_point(pos.min(self.0.len())).row
     }
 }
 
@@ -83,6 +87,15 @@ pub(crate) fn changed(old: &Rope, new: &Rope) -> Option<(usize, usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines() {
+        let text = "a\né\n\nb";
+        let rope = RopeText(Rope::from(text));
+        for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+            assert_eq!(rope.line_of(at), text.line_of(at), "{at}");
+        }
+    }
 
     #[test]
     fn what_changed() {

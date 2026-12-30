@@ -39,6 +39,13 @@ pub trait TextSource {
 
     /// The text in `range` (on char boundaries).
     fn slice(&self, range: Range<usize>) -> Cow<'_, str>;
+
+    /// The line byte `pos` is in, from 0. This reads all the text before: a
+    /// host whose text knows its lines should give its own.
+    fn line_of(&self, pos: usize) -> usize {
+        let before = self.slice(0..pos.min(self.len()));
+        before.bytes().filter(|&b| b == b'\n').count()
+    }
 }
 
 impl TextSource for str {

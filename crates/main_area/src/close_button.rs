@@ -44,7 +44,9 @@ pub(crate) fn tab(
         .debug_selector(move || selector)
         .relative()
         .size_4()
-        .mr_1()
+        // Into the label's own padding.
+        .ml(rems(-0.375))
+        .mr_0p5()
         .rounded_sm()
         .text_color(muted)
         .hover(move |style| style.bg(hover))

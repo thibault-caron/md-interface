@@ -19,10 +19,14 @@ use crate::actions::{
 };
 use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
+use crate::line_numbers::LineNumbers;
 use crate::{EDIT_KEY_CONTEXT, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page.
 const COLUMN_WIDTH: f32 = 820.;
+/// Left and right of the text in a narrow window; a wide one has larger
+/// margins, around the column.
+pub(crate) const PADDING: f32 = 16.;
 const CURSOR_WIDTH: f32 = 2.;
 /// Indent per list or quote level.
 pub(crate) const INDENT: f32 = 24.;
@@ -48,16 +52,31 @@ impl Render for MarkdownView {
         // On an empty line, that is drawn for it.
         let on_line = matches!(undrawn, Undrawn::Line { .. });
         let cursor = self.caret().filter(|_| !on_line);
+        let numbers = style.line_numbers.then(|| {
+            let source = self.doc.source();
+            Rc::new(LineNumbers::new(parsed.clone(), source, &style))
+        });
+        let margin = numbers.as_ref().map(|n| n.margin);
         // Visual mode's empty lines, read from the text for the rows drawn.
         let lines = {
             let (parsed, source, at) = (parsed.clone(), self.cursor_source(), self.cursor);
             let (style, painted, this) = (style.clone(), painted.clone(), cx.entity().downgrade());
+            let numbers = numbers.clone();
             move |gap: usize| {
                 let source = source.as_ref()?;
                 let lines = parsed.empty_lines(gap.checked_sub(1), at, &**source);
                 let at = at.filter(|_| on_line);
-                (!lines.is_empty())
-                    .then(|| empty_lines(gap, lines, at, style.cursor, &painted, &this))
+                (!lines.is_empty()).then(|| {
+                    empty_lines(
+                        gap,
+                        lines,
+                        at,
+                        style.cursor,
+                        &painted,
+                        &this,
+                        numbers.as_ref(),
+                    )
+                })
             }
         };
         // Its places are those of the text shown.
@@ -115,6 +134,9 @@ impl Render for MarkdownView {
                 }
                 cursor_element(c, layouts.clone(), style.cursor, painted.clone())
             });
+            let numbers = numbers
+                .as_ref()
+                .and_then(|n| n.of_block(ix, &block, layouts.clone()));
             let above = (row == 0).then(|| lines(0)).flatten();
             let below = lines(ix + 1);
             div()
@@ -122,7 +144,7 @@ impl Render for MarkdownView {
                 .w_full()
                 .flex()
                 .justify_center()
-                .px_8()
+                .px(px(PADDING))
                 .when(row == 0, |d| d.pt_6())
                 .when(row + 1 == count, |d| d.pb_16())
                 .cursor(CursorStyle::IBeam)
@@ -154,18 +176,23 @@ impl Render for MarkdownView {
                         .ok();
                     }
                 })
+                // The margins share the space left: the text moves only if
+                // the left one is too small for the numbers.
+                .children(margin.map(|margin| div().flex_1().min_w(margin - px(PADDING))))
                 .child(
                     div()
                         .w_full()
+                        .min_w_0()
                         .max_w(px(COLUMN_WIDTH))
                         .when_some(
                             style.colors.spoken.filter(|_| spoken == Some(ix)),
                             |d, color| d.bg(color).rounded(px(4.)),
                         )
                         .children(above)
-                        .child(body)
+                        .child(div().relative().child(body).children(numbers))
                         .children(below),
                 )
+                .children(margin.map(|_| div().flex_1().min_w_0()))
                 .children(cursor)
                 // Prepaints after the texts, which then know where they are.
                 .child({
@@ -210,7 +237,14 @@ impl Render for MarkdownView {
             // No row to draw it in.
             .when_some(no_block, |d, lines| {
                 let column = div().w_full().max_w(px(COLUMN_WIDTH)).child(lines);
-                let row = div().flex().justify_center().px_8().pt_6().child(column);
+                let row = div()
+                    .flex()
+                    .justify_center()
+                    .px(px(PADDING))
+                    .pt_6()
+                    .children(margin.map(|margin| div().flex_1().min_w(margin - px(PADDING))))
+                    .child(column.min_w_0())
+                    .children(margin.map(|_| div().flex_1().min_w_0()));
                 d.child(row.absolute().inset_0())
             })
             // Prepaints after the list, which then knows where it is.
@@ -308,6 +342,7 @@ fn empty_lines(
     color: Hsla,
     painted: &PaintedCursor,
     this: &WeakEntity<MarkdownView>,
+    numbers: Option<&Rc<LineNumbers>>,
 ) -> Div {
     let lines = lines.into_iter().map(|line| {
         let here = at.is_some_and(|at| (line.start..=line.end).contains(&at));
@@ -327,6 +362,7 @@ fn empty_lines(
             .debug_selector(move || format!("empty-line-{start}"))
             .relative()
             .child(" ")
+            .children(numbers.map(|n| n.of_empty_line(start)))
             .children(cursor)
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 if event.modifiers.shift {
@@ -1083,7 +1119,12 @@ fn add_button(cell: usize, edit: TableEdit, t: &Texts) -> impl IntoElement + use
     let size = px(14.);
     // It touches the table: the mouse goes from one to the other.
     let place = match row {
-        true => div().left(px(-22.)).bottom(px(-8.)).w(px(22.)).h(px(16.)),
+        // Within the padding of a narrow window.
+        true => div()
+            .left(px(-PADDING))
+            .bottom(px(-8.))
+            .w(px(PADDING))
+            .h(px(16.)),
         false => div().top(px(-16.)).right(px(-9.)).w(px(18.)).h(px(16.)),
     };
     place

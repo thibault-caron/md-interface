@@ -52,6 +52,8 @@ pub enum VisualColors {
 pub struct Settings {
     pub theme: ThemeSetting,
     pub visual_colors: VisualColors,
+    /// Visual shows the line numbers of the file in its margin.
+    pub visual_line_numbers: bool,
     /// Font families; `None`: those in the app ([`Settings::ui_font`]...).
     /// The app drops at startup those not installed.
     pub ui_font: Option<String>,
@@ -278,6 +280,10 @@ impl Settings {
                         _ => warnings.push(bad("\"all\", \"headings\" or \"none\"")),
                     },
                 },
+                "visual_line_numbers" => match value {
+                    Value::Bool(on) => settings.visual_line_numbers = *on,
+                    _ => warnings.push(bad("true or false")),
+                },
                 "gpu_drivers" => match value.as_str() {
                     Some("display") => settings.gpu_drivers = GpuDrivers::Display,
                     Some("all") => settings.gpu_drivers = GpuDrivers::All,
@@ -484,6 +490,19 @@ mod tests {
             let (settings, warnings) = Settings::parse(&text);
             assert_eq!(settings.visual_colors, expected, "{value}");
             assert_eq!(warnings.len(), warned, "{value}");
+        }
+    }
+
+    #[test]
+    fn reads_visual_line_numbers() {
+        for (text, expected, warned) in [
+            ("{}", false, 0),
+            ("{ \"visual_line_numbers\": true }", true, 0),
+            ("{ \"visual_line_numbers\": 1 }", false, 1),
+        ] {
+            let (settings, warnings) = Settings::parse(text);
+            assert_eq!(settings.visual_line_numbers, expected, "{text}");
+            assert_eq!(warnings.len(), warned, "{text}");
         }
     }
 

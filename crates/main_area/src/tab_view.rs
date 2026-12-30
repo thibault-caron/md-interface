@@ -106,5 +106,6 @@ fn view_style(cx: &App) -> ViewStyle {
         font_size: settings.map_or(theme.font_size, |s| {
             px(s.content_size(theme.font_size.as_f32() + 1.0))
         }),
+        line_numbers: settings.is_some_and(|s| s.visual_line_numbers),
     }
 }

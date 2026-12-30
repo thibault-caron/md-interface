@@ -5,7 +5,7 @@ use std::{cell::RefCell, rc::Rc};
 use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 
 use crate::cursor::Motion;
-use crate::render::PAINTED_CURSOR;
+use crate::render::{PADDING, PAINTED_CURSOR};
 use crate::{MarkdownView, SharedParse, ViewEvent, cursor_in, test_style};
 
 /// The view of `text`, a host that moves its cursor as asked, and the
@@ -194,7 +194,7 @@ fn a_click_on_the_cursor_leaves_it_there(cx: &mut TestAppContext) {
 fn links_need_ctrl(cx: &mut TestAppContext) {
     let (view, followed, cx) = with_cursor("[wwwwwwww](u)\n", cx);
     painted(cx);
-    // 32 px padding, 24 px above.
+    // 16 px padding, 24 px above.
     let link = point(px(60.), px(34.));
     cx.simulate_click(link, Modifiers::none());
     assert_eq!(followed.take(), ["u"], "read-only");
@@ -422,17 +422,23 @@ fn aligned_cells(cx: &mut TestAppContext) {
         });
         painted(cx).expect("drawn")
     };
-    // Three columns of the same width in the 736 px of the text.
-    let column = px(736. / 3.);
+    // Three columns of the same width in the text's width.
+    let column = px((800. - 2. * PADDING) / 3.);
     let near = |a: gpui_kit::Pixels, b: gpui_kit::Pixels| (a - b).abs() < px(3.);
     for row in [0, 1] {
         let len = [4, 5][row];
         let start = at(row * 3, 0, cx).left();
         let end = at(row * 3, len, cx).left();
         assert!(end - start > px(10.));
-        assert!(near((start + end) / 2., px(32.) + column / 2.), "centered");
+        assert!(
+            near((start + end) / 2., px(PADDING) + column / 2.),
+            "centered"
+        );
         let end = at(row * 3 + 1, len, cx).left();
-        assert!(near(end, px(32.) + column * 2. - px(8.)), "right: {end:?}");
+        assert!(
+            near(end, px(PADDING) + column * 2. - px(8.)),
+            "right: {end:?}"
+        );
     }
     // Each place of the wrapped ones: a click on it finds it.
     for cell in [6, 7] {

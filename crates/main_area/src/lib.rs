@@ -548,6 +548,7 @@ impl Render for MainArea {
             .map(|err| div().px_3().py_1().text_sm().text_color(danger).child(err));
 
         let tab_bar = TabBar::new("main-tabs")
+            .small()
             .selected_index(match self.guest {
                 Some(_) => self.tab_count(),
                 None => self.active,

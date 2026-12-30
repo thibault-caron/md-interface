@@ -208,6 +208,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `false` mean `"all"` / `"none"`). In nested markup the innermost gives the
   color, in both. Source always has its colors. Code
   blocks stay plain in Visual.
+- **Line numbers in Visual**, off by default: `"visual_line_numbers": true`
+  shows in the margin the file's line of each block, line of code and table
+  row (and of the empty lines drawn, with a cursor). They skip what is not
+  drawn, such as blank lines and code fences; a paragraph written on
+  several lines has only its first. The text moves only in a window too
+  narrow for its margin to hold them.
 - **Unsaved changes are never lost silently:** closing a modified tab asks
   Save / Don't Save / Cancel. `Ctrl+Q` and the window's close button ask once
   for all modified files (Save All / Don't Save / Cancel). A failed save
@@ -302,7 +308,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has eleven keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has twelve keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and

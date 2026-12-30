@@ -1,5 +1,6 @@
 mod cursor;
 mod footnotes;
+mod line_numbers;
 mod sections;
 
 use gpui_kit::px;
@@ -22,6 +23,7 @@ pub fn test_style() -> ViewStyle {
         font_family: "Arial".into(),
         mono_font_family: "Courier".into(),
         font_size: px(16.),
+        line_numbers: false,
     }
 }
 

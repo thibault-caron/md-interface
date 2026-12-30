@@ -57,7 +57,7 @@ fn hovering_a_reference_shows_its_note(cx: &mut TestAppContext) {
     };
     draw(cx);
     assert!(cx.debug_bounds("footnote-popup").is_none());
-    // `[Note]` starts the first row: 32 px padding, 24 px above.
+    // `[Note]` starts the first row: 16 px padding, 24 px above.
     cx.simulate_mouse_move(
         gpui_kit::point(px(38.), px(34.)),
         None,
