@@ -660,8 +660,17 @@ impl Parsed {
                 let top = (block.depth, block.quote) == (0, 0);
                 (top && (pos.cell, pos.offset) == (0, 0)).then_some(block.range.start)
             };
-            if !typed && let (Some(start), Some(end)) = (start_of(a), start_of(b)) {
-                return std::iter::once(start..end).collect();
+            if !typed && let Some(start) = start_of(a) {
+                // To the end of the text: whole blocks too.
+                let last = || self.written_end(b.block, source);
+                let end = match start_of(b) {
+                    Some(end) => Some(self.kept_apart(start, end, source)),
+                    None if b == self.end_pos() => last(),
+                    None => None,
+                };
+                if let Some(end) = end.filter(|&end| end >= start) {
+                    return std::iter::once(start..end).collect();
+                }
             }
             let start = self.source_of(a, Side::After);
             let end = self.source_of(b, Side::After);
@@ -687,6 +696,9 @@ impl Parsed {
                 // Its line break stays for what is typed there.
                 let end = match typed && ix == a.block {
                     true => self.written_end(ix, source),
+                    false if matches!(block.kind, BlockKind::Alert { .. }) => {
+                        self.after_quote_marks(&block, source)
+                    }
                     false => None,
                 };
                 out.push(block.range.start..end.unwrap_or(block.range.end));
@@ -701,6 +713,48 @@ impl Parsed {
             }
         }
         merged(out)
+    }
+
+    /// Where to stop deleting the blocks from `start` to the start of
+    /// another one, `end`: before the last line break if that one would go
+    /// on with the text above `start`.
+    fn kept_apart(&self, start: usize, end: usize, source: &(impl TextSource + ?Sized)) -> usize {
+        let above = start.checked_sub(1);
+        let above = above.map(|at| line_start(source, at)..at);
+        let joins = above.is_some_and(|line| !is_empty_line(source, line));
+        if !joins || source.byte(end) == Some(b'#') {
+            return end;
+        }
+        let text = source.slice(start..end);
+        let line_break = match text.ends_with("\r\n") {
+            true => 2,
+            false => usize::from(text.ends_with('\n')),
+        };
+        end - line_break
+    }
+
+    /// The end of the `>` of the line below an alert's title: those of the
+    /// title stay, in their place. `None` if it has fewer.
+    fn after_quote_marks(
+        &self,
+        title: &crate::blocks::BlockRef,
+        source: &(impl TextSource + ?Sized),
+    ) -> Option<usize> {
+        let mut at = title.range.end;
+        let skip_spaces = |at: &mut usize| {
+            while matches!(source.byte(*at), Some(b' ' | b'\t')) {
+                *at += 1;
+            }
+        };
+        let (_, before) = line_before(source, title.range.start)?;
+        for _ in before.matches('>') {
+            skip_spaces(&mut at);
+            if source.byte(at) != Some(b'>') {
+                return None;
+            }
+            at += 1;
+        }
+        Some(at + usize::from(source.byte(at) == Some(b' ')))
     }
 
     /// What closes heading `ix`, with the space before.
@@ -1500,6 +1554,29 @@ mod tests {
     }
 
     /// Deletes the text drawn from the first `|` to the second.
+    #[test]
+    fn whole_blocks_cut() {
+        // What follows does not join what is above.
+        assert_eq!(cut("intro\n|# H\n|body\n", ""), "intro\n\nbody\n");
+        assert_eq!(cut("intro\n|# H\n\n|body\n", ""), "intro\n\nbody\n");
+        assert_eq!(cut("a\r\n|# H\r\n|b\r\n", ""), "a\r\n\r\nb\r\n");
+        assert_eq!(cut("- item\n|# H\n|body\n", ""), "- item\n\nbody\n");
+        assert_eq!(cut("# A\n|## B\n|## C\n", ""), "# A\n## C\n");
+        assert_eq!(cut("a\n\n|# H\n\n|body\n", ""), "a\n\nbody\n");
+        // To the end.
+        assert_eq!(cut("a\n\n|## H\n\nb\n\nc|\n", ""), "a\n\n\n");
+        assert_eq!(cut("a\n\n|## H\n\n- b\n- c|\n", ""), "a\n\n\n");
+        assert_eq!(cut("a\n\n|## H\n\nb|\n", "x"), "a\n\n## x\n");
+    }
+
+    #[test]
+    fn an_alert_title_cut() {
+        assert_eq!(cut("> |[!NOTE]\n> |a\n", ""), "> a\n");
+        assert_eq!(cut("- > |[!NOTE]\n  > |a\n", ""), "- > a\n");
+        assert_eq!(cut("> > |[!NOTE]\n> > |a\n", ""), "> > a\n");
+        assert_eq!(cut("> |[!NOTE]\n> |- a\n", ""), "> - a\n");
+    }
+
     fn cut(text: &str, typed: &str) -> String {
         let mark = if text.contains('^') { '^' } else { '|' };
         let a = text.find(mark).unwrap();

@@ -800,7 +800,16 @@ impl MarkdownView {
             (Motion::Char(true), Some((_, end))) => Some(end),
             (Motion::Char(forward), None) => step(forward, false),
             (Motion::Word(forward), _) => step(forward, true),
-            (Motion::DocEdge(end), _) => parsed.first_or_last(!end, shown),
+            (Motion::DocEdge(end), _) => {
+                let to = parsed.first_or_last(!end, shown);
+                to.map(|to| {
+                    if end && extend {
+                        self.over_last_fold(to)
+                    } else {
+                        to
+                    }
+                })
+            }
             (Motion::RowEdge(end), _) => return self.go_to_row_edge(caret, end, extend, cx),
             (Motion::Row(down), _) => return self.go_to_next_row(down, extend, false, cx),
             (Motion::Page(down), _) => return self.go_to_next_page(caret, down, extend, cx),
@@ -941,6 +950,11 @@ impl MarkdownView {
             // No row that way: the start or the end of this one.
             None if on_screen || laid_out => {
                 let (start, end) = parsed.text_around(caret.pos);
+                let end = if extend {
+                    self.over_last_fold(end)
+                } else {
+                    end
+                };
                 self.moved(Caret::at(if down { end } else { start }), extend, cx)
             }
             next => {
@@ -952,6 +966,15 @@ impl MarkdownView {
                 self.unfinished = Some(Unfinished::Row { down, extend });
                 cx.notify();
             }
+        }
+    }
+
+    /// Where a selection to `end`, the end of the last block shown, goes: to
+    /// that of the document if the block is a folded title.
+    fn over_last_fold(&self, end: TextPos) -> TextPos {
+        match self.folds.is_open(end.block) {
+            Some(false) => self.parsed().end_pos(),
+            _ => end,
         }
     }
 

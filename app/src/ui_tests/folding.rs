@@ -290,3 +290,39 @@ fn the_arrow_of_a_heading(cx: &mut TestAppContext) {
         assert_eq!(cursor(window, &mut cx), 1);
     }
 }
+
+/// The last section, folded: nothing shows below, it goes whole all the same.
+#[gpui_kit::test]
+fn cutting_the_last_section_folded_in_visual(cx: &mut TestAppContext) {
+    let text = "# T\n\n## One\n\na\n\n## Three\n\nthird\n";
+    let (_file, window) = start(cx, text);
+    keys(window, cx, "ctrl-3 ctrl-home ctrl-k ctrl-0 down down home");
+    keys(window, cx, "shift-down ctrl-x");
+    assert_eq!(active_text(window, cx).unwrap(), "# T\n\n## One\n\na\n\n\n");
+    keys(window, cx, "ctrl-home down home ctrl-v");
+    let moved = active_text(window, cx).unwrap();
+    assert!(moved.contains("## Three\n\nthird"), "{moved:?}");
+    // The selection comes back over it.
+    let (_file, window) = start(cx, text);
+    keys(window, cx, "ctrl-3 ctrl-home ctrl-k ctrl-0 down home");
+    keys(window, cx, "ctrl-shift-end shift-up delete");
+    let left = active_text(window, cx).unwrap();
+    assert!(
+        left.ends_with("\n\nthird\n") && left.len() < text.len() - 8,
+        "{left:?}"
+    );
+    keys(window, cx, "ctrl-z");
+    assert_eq!(active_text(window, cx).unwrap(), text);
+    keys(window, cx, "ctrl-home down home ctrl-shift-end delete");
+    assert_eq!(active_text(window, cx).unwrap(), "# T\n\n\n");
+    // `<details>`.
+    let text = "a\n\nb\n\n<details>\n<summary>S</summary>\n\nin\n\n</details>\n";
+    let (_file, window) = start(cx, text);
+    keys(
+        window,
+        cx,
+        "ctrl-3 ctrl-home down home ctrl-shift-end delete",
+    );
+    let left = active_text(window, cx).unwrap();
+    assert_eq!(left.trim_end(), "a");
+}
