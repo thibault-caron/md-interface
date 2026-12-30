@@ -238,31 +238,10 @@ impl Folds {
         Some(self.sections.iter().rev().find(around)?.section.ix)
     }
 
-    /// Opens all, or closes all but a heading that holds all the others, the
-    /// document's title.
-    pub(crate) fn set_all(&mut self, open: bool) {
+    /// Opens all, or closes all but the document's `title`.
+    pub(crate) fn set_all(&mut self, open: bool, title: Option<usize>) {
         for f in &mut self.sections {
-            f.choice = Some(open);
-        }
-        if !open {
-            let mut outer: Option<(usize, usize)> = None;
-            let mut titles = Vec::new();
-            for (i, f) in self.sections.iter().enumerate() {
-                if !f.section.heading {
-                    continue;
-                }
-                match outer {
-                    Some((title, end)) if f.section.start < end => {
-                        if titles.last() != Some(&title) {
-                            titles.push(title);
-                        }
-                    }
-                    _ => outer = Some((i, f.section.end)),
-                }
-            }
-            if let [title] = titles[..] {
-                self.sections[title].choice = Some(true);
-            }
+            f.choice = Some(open || title == Some(f.section.ix));
         }
         self.hide();
     }

@@ -150,3 +150,36 @@ fn the_panel_fits_in_visual(cx: &mut TestAppContext) {
         keys(window, cx, "escape");
     }
 }
+
+/// A dead key in the page before a match: the marks wait for its end.
+#[gpui_kit::test]
+fn composing_before_a_match(cx: &mut TestAppContext) {
+    use gpui_kit::{Focusable as _, InputHandler as _};
+    let file = TempFile::named("a.md", "été\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-3 ctrl-home ctrl-f");
+    type_text(window, cx, "t");
+    let main = main_area(window, cx);
+    in_main(window, cx, |m, window, cx| {
+        let view = m.shown_view().unwrap();
+        window.focus(&view.focus_handle(cx), cx);
+    });
+    draw(window, cx);
+    keys(window, cx, "ctrl-home");
+    let compose = |text: &str, done: bool, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| {
+            let input = main.update(cx, |m, cx| m.visual_input(Default::default(), cx));
+            let mut input = input.unwrap();
+            match done {
+                false => input.replace_and_mark_text_in_range(None, text, None, window, cx),
+                true => input.replace_text_in_range(None, text, window, cx),
+            }
+        })
+        .unwrap();
+        draw(window, cx);
+    };
+    compose("^", false, cx);
+    compose("ê", true, cx);
+    assert_eq!(active_text(window, cx).unwrap(), "êété\n");
+    assert_eq!(found(window, cx).unwrap().0, 1);
+}

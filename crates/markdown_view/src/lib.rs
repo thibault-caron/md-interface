@@ -435,7 +435,8 @@ impl MarkdownView {
         }
         let old = self.folds.clone();
         let top = self.list.logical_scroll_top();
-        Rc::make_mut(&mut self.folds).set_all(open);
+        let title = self.doc.read(|p| p.title().map(|b| b.ix));
+        Rc::make_mut(&mut self.folds).set_all(open, title);
         self.update_rows(&old, None);
         self.scroll_out_of_fold(old.block_of(top.item_ix));
         self.cursor_out_of_fold(cx);
@@ -513,6 +514,9 @@ impl MarkdownView {
     }
 
     pub fn set_found(&mut self, found: Option<Found>, cx: &mut Context<Self>) {
+        if self.found.is_none() && found.is_none() {
+            return;
+        }
         self.found = found;
         cx.notify();
     }

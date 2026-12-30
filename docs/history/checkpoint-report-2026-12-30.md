@@ -65,8 +65,9 @@ One commit each, in this order, each fix with its test:
   opens again at once. Fix: `cursor_out_of_fold` handles that line.
 - **F3** Visual lists all the headings at each key: ~0.5 ms for 1,000 (dev).
   110,000 in 8 MB: 56-62 ms of the 65 ms a key takes; 149 ms once with all
-  folded, not explained. Fix: hash titles only if something is folded, or wait
-  for a pause as Source does.
+  folded, not explained. Left as
+  it is: optimised, listing 110,000 takes 5.6 ms (0.05 ms for 1,000), against
+  37 ms for the same file in dev.
 
 ## Dictation
 

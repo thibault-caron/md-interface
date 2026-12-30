@@ -637,7 +637,12 @@ impl MarkdownView {
         let Some(caret) = self.caret() else {
             return;
         };
-        let title = self.folds.hiding(caret.pos.block);
+        // On an empty line below, not drawn, `caret` is the title's end.
+        let line = match self.undrawn {
+            Undrawn::Line { below, .. } => below.filter(|&ix| self.folds.is_folded_heading(ix)),
+            _ => None,
+        };
+        let title = self.folds.hiding(caret.pos.block).or(line);
         if let Some(end) = title.and_then(|title| self.end_of(title)) {
             self.selection = None;
             self.put_cursor(Caret::at(end), cx);

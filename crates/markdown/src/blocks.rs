@@ -520,6 +520,31 @@ impl Parsed {
         self.find_all(|s| s.headings, is_heading)
     }
 
+    /// The document's title, which folding everything leaves open: its only
+    /// heading of the highest level, if others follow. Not one in a list or
+    /// a quote.
+    pub fn title(&self) -> Option<BlockRef<'_>> {
+        let level = |b: &BlockRef| match b.kind {
+            BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => Some(level),
+            _ => None,
+        };
+        let mut title: Option<(u8, BlockRef)> = None;
+        let (mut alone, mut last) = (false, 0);
+        for b in self.headings() {
+            let Some(level) = level(&b) else {
+                continue;
+            };
+            last = b.ix;
+            match &title {
+                Some((highest, _)) if level > *highest => {}
+                Some((highest, _)) if level == *highest => alone = false,
+                _ => (title, alone) = (Some((level, b)), true),
+            }
+        }
+        let (_, title) = title.filter(|_| alone)?;
+        (title.ix < last).then_some(title)
+    }
+
     /// The heading whose section holds byte `offset`: the last one starting
     /// at or before it, by index in [`Self::headings`].
     pub fn heading_ix_at(&self, offset: usize) -> Option<usize> {

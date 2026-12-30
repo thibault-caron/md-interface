@@ -90,6 +90,13 @@ impl MainArea {
             }
             return;
         }
+        if state.is_composing() {
+            // The kit searches again at the end only.
+            if self.marked.is_some() {
+                view.update(cx, |view, cx| view.set_found(None, cx));
+            }
+            return;
+        }
         if !tab.parse.is_current() {
             return; // The matches are of a newer text.
         }

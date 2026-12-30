@@ -326,3 +326,48 @@ fn cutting_the_last_section_folded_in_visual(cx: &mut TestAppContext) {
     let left = active_text(window, cx).unwrap();
     assert_eq!(left.trim_end(), "a");
 }
+
+/// Folding everything leaves the document's title open, only that.
+#[gpui_kit::test]
+fn the_title_stays_open(cx: &mut TestAppContext) {
+    for (text, visual, source) in [
+        ("# A\n\n## x\n\nt\n\n# B\n\ny\n", vec!["# A", "# B"], 3),
+        (
+            "## A\n\n```\na\nb\n```\n\n## B\n\ny\n",
+            vec!["## A", "## B"],
+            2,
+        ),
+        (
+            "# T\n\n## x\n\nt\n\n## y\n\ny\n",
+            vec!["# T", "## x", "## y"],
+            2,
+        ),
+    ] {
+        let (_file, window) = start(cx, text);
+        keys(window, cx, "ctrl-3 ctrl-home ctrl-k ctrl-0");
+        assert_eq!(shown(window, cx), visual);
+        let (_file, window) = start(cx, text);
+        keys(window, cx, "ctrl-k ctrl-0");
+        let main = main_area(window, cx);
+        let folded = main.read_with(cx, |m, cx| {
+            let state = m.active_editor().unwrap().read(cx);
+            let folded = state.display_map().folded_ranges();
+            let rows = folded.iter().map(|fold| fold.start_line);
+            let line = |row: usize| text.lines().nth(row).unwrap().to_string();
+            rows.map(line)
+                .filter(|l| l.starts_with('#'))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(folded.len(), source, "{folded:?}");
+        assert!(!folded.contains(&"# T".to_string()));
+    }
+}
+
+/// Folded from an empty line below the title: it stays folded.
+#[gpui_kit::test]
+fn folding_from_an_empty_line_in_visual(cx: &mut TestAppContext) {
+    let (_file, window) = start(cx, "# A\n\n\n\nx\n\n# B\n\ny\n");
+    keys(window, cx, "ctrl-3 ctrl-home down ctrl-k ctrl-l");
+    assert_eq!(shown(window, cx), ["# A", "# B", "y"]);
+    assert_eq!(cursor(window, cx), 1);
+}

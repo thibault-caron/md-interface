@@ -152,29 +152,21 @@ impl MainArea {
         });
     }
 
-    /// Folds everything; not a heading that holds all the others, the title.
+    /// Folds everything but the document's title.
     pub(crate) fn fold_all(&mut self, cx: &mut Context<Self>) {
         if let Some(view) = self.shown_view() {
             return view.update(cx, |view, cx| view.fold_all(false, cx));
         }
-        let Some(editor) = self.active_editor().cloned() else {
+        let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
+        let title = tab.parse.read(|p| p.title().map(|b| b.range.start));
+        let editor = tab.document.editor.clone();
         editor.update(cx, |state, cx| {
-            let mut titles = Vec::new();
-            let mut end = 0;
-            let mut last: Option<FoldRange> = None;
-            for fold in state.fold_candidates() {
-                if fold.start_line >= end {
-                    last = Some(*fold);
-                    end = fold.end_line;
-                } else if let Some(outer) = last.take() {
-                    titles.push(outer.start_line);
-                }
-            }
             state.fold_all(cx);
-            if let [title] = titles[..] {
-                state.set_folded(title, false, cx);
+            if let Some(at) = title {
+                let row = state.text().offset_to_point(at).row;
+                state.set_folded(row, false, cx);
             }
             // The cursor may be hidden now: to the line that hides it.
             let row = state.text().offset_to_point(state.cursor()).row;
