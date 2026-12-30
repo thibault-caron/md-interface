@@ -1,7 +1,6 @@
 //! The tabs of the bar, closed with their `×` or a middle click.
 
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::prelude::FluentBuilder as _;
 
 use super::{opening::Shown, *};
 
@@ -11,6 +10,7 @@ pub(crate) fn tab(
     name: impl Into<SharedString>,
     modified: bool,
     which: Option<Shown>,
+    main: &MainArea,
     cx: &Context<MainArea>,
 ) -> Tab {
     let name = name.into();
@@ -26,23 +26,19 @@ pub(crate) fn tab(
         Some(Shown::Loading(id)) => ElementId::from(("close-loading", id)),
         None => "close-guest".into(),
     };
-    let group = SharedString::from(format!("{id:?}"));
     let theme = cx.theme();
     let (hover, muted) = (theme.secondary_hover, theme.muted_foreground);
-    let mark = |mark: &'static str| {
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(mark)
+    let mark = match modified && (which.is_none() || main.hovered_tab != which) {
+        true => "•",
+        false => "×",
     };
     let selector = format!("close-{name}");
     let button = div()
         .id(id)
         .debug_selector(move || selector)
-        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
         .size_4()
         // Into the label's own padding.
         .ml(rems(-0.375))
@@ -51,16 +47,7 @@ pub(crate) fn tab(
         .text_color(muted)
         .hover(move |style| style.bg(hover))
         .tooltip(|window, cx| Tooltip::new("Close").build(window, cx))
-        .map(|button| match modified {
-            true => button
-                .child(mark("•").group_hover(group.clone(), |style| style.invisible()))
-                .child(
-                    mark("×")
-                        .invisible()
-                        .group_hover(group.clone(), |style| style.visible()),
-                ),
-            false => button.child(mark("×")),
-        })
+        .child(div().debug_selector(move || mark.into()).child(mark))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             // Not a press on the tab; the keyboard stays where it is.
             window.prevent_default();
@@ -71,9 +58,19 @@ pub(crate) fn tab(
             close(this, window, cx);
         }));
     Tab::new()
-        .group(group)
         .label(name)
         .suffix(button)
+        // Not a hover group: the bar gives the tab its own, for the dragging.
+        .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+            if *over {
+                this.hovered_tab = which;
+            } else if this.hovered_tab == which {
+                this.hovered_tab = None;
+            }
+            if modified {
+                cx.notify();
+            }
+        }))
         // Then the bar shows the menu.
         .on_mouse_down(
             MouseButton::Right,

@@ -107,6 +107,8 @@ fn the_mark_follows_the_edits(cx: &mut TestAppContext) {
 #[cfg(all(unix, feature = "speech"))]
 #[gpui_kit::test]
 fn the_keys_start_and_stop_it(cx: &mut TestAppContext) {
+    // The reading thread tells the app when it likes.
+    cx.executor().allow_parking();
     let (_file, window) = start(cx, "one\n");
     let speech = workspace(window, cx).read_with(cx, |ws, _| ws.speech.clone());
     let reads = |cx: &mut TestAppContext| speech.read_with(cx, |s, _| s.is_reading());
@@ -122,7 +124,6 @@ fn the_keys_start_and_stop_it(cx: &mut TestAppContext) {
     assert!(!reads(cx));
     // One that fails ends it.
     set("exit 1", cx);
-    cx.executor().allow_parking();
     keys(window, cx, "ctrl-alt-r");
     for _ in 0..200 {
         if !reads(cx) {
@@ -138,6 +139,8 @@ fn the_keys_start_and_stop_it(cx: &mut TestAppContext) {
 #[cfg(all(unix, feature = "speech"))]
 #[gpui_kit::test]
 fn the_keys_go_from_one_to_the_next(cx: &mut TestAppContext) {
+    // The reading thread tells the app when it likes.
+    cx.executor().allow_parking();
     let (_file, window) = start(cx, "one\n\ntwo\n\nthree\n");
     cx.update(|cx| cx.global_mut::<Settings>().speech.tts = "exec sleep 60".into());
     let speech = workspace(window, cx).read_with(cx, |ws, _| ws.speech.clone());
@@ -232,6 +235,8 @@ fn long_lines_are_shown_whole(cx: &mut TestAppContext) {
 #[cfg(all(unix, feature = "speech"))]
 #[gpui_kit::test]
 fn closing_the_tab_ends_it(cx: &mut TestAppContext) {
+    // The reading thread tells the app when it likes.
+    cx.executor().allow_parking();
     let (_file, window) = start(cx, "one\n\ntwo\n");
     cx.update(|cx| cx.global_mut::<Settings>().speech.tts = "exec sleep 60".into());
     let speech = workspace(window, cx).read_with(cx, |ws, _| ws.speech.clone());

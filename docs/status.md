@@ -19,7 +19,8 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [what is left](roadmap.md#left-for-later): everyday use, status bar, writing
 and outline are wanted fairly soon. Suggested first:
 
-1. Reopen the last closed tab, and drag tabs to reorder them
+1. Reopen the last closed tab.
+2. Fold headings and code blocks in Source
    ([kit-features.md](kit-features.md#kit-features-to-switch-on)).
 
 Put off: rumdl's own rules, a language server for the lint. On hold: the

@@ -57,7 +57,8 @@ large commits, following the file as it changes, double click to open a line.
 
 1. The editor's line and occurrence commands: keys, and listed in the help
    palette *(done, in Source)*.
-2. Drag tabs to reorder them: `TabBar::on_reorder`; we keep the order.
+2. Drag tabs to reorder them: `TabBar::on_reorder` *(done)*. It takes the
+   tabs' hover group for itself.
 3. Fold headings and code blocks in Source: the editor folds, our highlighter
    says where (`InputHighlighter::fold_ranges`).
 4. Toggle comment (knows Markdown's `<!-- -->`): needs the file's language
@@ -68,5 +69,5 @@ large commits, following the file as it changes, double click to open a line.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Order: 2 with "reopen the last closed tab"; then 3; then the `Diff`
+Order: "reopen the last closed tab"; then 3; then the `Diff`
 trial on a branch.

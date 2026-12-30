@@ -167,6 +167,8 @@ fn menu_of_the_file_tree(cx: &mut TestAppContext) {
 #[cfg(all(unix, feature = "speech"))]
 #[gpui_kit::test]
 fn reading_from_the_menu(cx: &mut TestAppContext) {
+    // The reading thread tells the app when it likes.
+    cx.executor().allow_parking();
     let file = TempFile::named("a.md", "one\n\ntwo\n\nthree\n");
     let window = window(cx, &file, true);
     cx.update(|cx| cx.global_mut::<Settings>().speech.tts = "exec sleep 60".into());

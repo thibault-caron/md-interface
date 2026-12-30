@@ -1,6 +1,6 @@
-//! Tabs closed with the mouse.
+//! Tabs closed and moved with the mouse.
 
-use gpui_kit::{Modifiers, MouseButton, VisualTestContext};
+use gpui_kit::{Modifiers, MouseButton, VisualTestContext, point, px};
 
 use super::session::{draw, keys, window};
 use super::*;
@@ -88,4 +88,88 @@ fn closing_a_loading_tab_with_the_mouse(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(tabs(window, cx), 1);
     assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+}
+
+/// Drags a tab onto another, past its middle or not.
+fn drag(
+    window: WindowHandle<Root>,
+    cx: &mut TestAppContext,
+    from: &'static str,
+    to: &'static str,
+    after: bool,
+) {
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    // The `×` is near the end of a tab, the name before it.
+    let name = |at: gpui_kit::Point<gpui_kit::Pixels>, by| point(at.x - px(by), at.y);
+    let start = name(visual.debug_bounds(from).expect(from).center(), 16.);
+    let end = visual.debug_bounds(to).expect(to).center();
+    let end = if after { end } else { name(end, 32.) };
+    let (left, none) = (MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_down(start, left, none);
+    visual.simulate_mouse_move(name(start, 6.), left, none);
+    visual.simulate_mouse_move(end, left, none);
+    visual.simulate_mouse_move(end, left, none);
+    visual.simulate_mouse_up(end, left, none);
+    draw(window, cx);
+}
+
+fn names(window: WindowHandle<Root>, cx: &mut TestAppContext) -> String {
+    let (tabs, active) = main_area(window, cx).read_with(cx, |m, cx| m.session(cx));
+    let name = |(ix, tab): (usize, &mdi_core::TabState)| {
+        let name = tab.path.file_stem().unwrap().to_string_lossy();
+        if ix == active {
+            name.to_uppercase()
+        } else {
+            name.into_owned()
+        }
+    };
+    tabs.iter().enumerate().map(name).collect()
+}
+
+/// The tab moved is shown, with the keyboard; the order is the session's, and
+/// that of the keys. A file opened afterwards comes last.
+#[gpui_kit::test]
+fn dragging_tabs(cx: &mut TestAppContext) {
+    let files = ["a", "b", "c", "d"].map(|t| TempFile::named(&format!("{t}.txt"), t));
+    let window = window(cx, &files[0], true);
+    for file in &files[1..3] {
+        open_file(window, cx, &file.0);
+        draw(window, cx);
+    }
+    assert_eq!(names(window, cx), "abC");
+    drag(window, cx, "close-a.txt", "close-c.txt", true);
+    assert_eq!(names(window, cx), "bcA");
+    cx.simulate_input(window.into(), "x");
+    assert_eq!(active_text(window, cx).as_deref(), Some("xa"));
+    drag(window, cx, "close-c.txt", "close-b.txt", false);
+    assert_eq!(names(window, cx), "Cba");
+    keys(window, cx, "ctrl-tab");
+    assert_eq!(names(window, cx), "cBa");
+    open_file(window, cx, &files[3].0);
+    draw(window, cx);
+    assert_eq!(names(window, cx), "cbaD");
+    drag(window, cx, "close-d.txt", "close-c.txt", false);
+    assert_eq!(names(window, cx), "Dcba");
+    // Onto itself: only shown.
+    keys(window, cx, "ctrl-tab");
+    drag(window, cx, "close-d.txt", "close-d.txt", true);
+    assert_eq!(names(window, cx), "Dcba");
+}
+
+/// A modified tab shows its `×` with the mouse over it, and only then.
+#[gpui_kit::test]
+fn the_cross_of_a_modified_tab(cx: &mut TestAppContext) {
+    let a = TempFile::named("a.txt", "a");
+    let window = window(cx, &a, true);
+    cx.simulate_input(window.into(), "x");
+    draw(window, cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let tab = visual.debug_bounds("close-a.txt").unwrap().center();
+    let far = point(tab.x, tab.y + px(200.));
+    for (at, shown) in [(far, "•"), (tab, "×"), (far, "•")] {
+        visual.simulate_mouse_move(at, None, Modifiers::none());
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(visual.debug_bounds(shown).is_some(), "{shown}");
+    }
 }

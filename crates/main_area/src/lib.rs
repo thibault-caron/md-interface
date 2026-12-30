@@ -64,7 +64,8 @@ pub use visual_edit::VisualInput;
 type Command = fn(&str, Range<usize>) -> Transaction;
 
 pub struct TabItem {
-    /// Tabs are in the order of these, the order they were opened in.
+    /// Tabs are in the order of these: the order they were opened in, until
+    /// one is moved.
     id: usize,
     pub document: Document,
     /// The file's canonical path when it was read.
@@ -141,6 +142,8 @@ pub struct MainArea {
     guest: Option<guest::Guest>,
     /// The tab just pressed with the right button, for its menu.
     menu_tab: Option<Shown>,
+    /// The tab under the mouse (`close_button.rs`).
+    hovered_tab: Option<Shown>,
     /// The block of the text's menu in Visual, where reading aloud starts.
     menu_block: Option<usize>,
     /// The matches shown in Visual (`find.rs`).
@@ -203,6 +206,7 @@ impl MainArea {
             active: 0,
             guest: None,
             menu_tab: None,
+            hovered_tab: None,
             menu_block: None,
             marked: None,
             replays: Vec::new(),
@@ -466,6 +470,23 @@ impl MainArea {
         }
     }
 
+    /// Puts a tab at another place and shows it, as Zed does. A file still
+    /// being read and a guest keep theirs, after the others.
+    fn move_tab(&mut self, from: usize, to: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if from >= self.tabs.len() {
+            return;
+        }
+        let to = to.min(self.tabs.len() - 1);
+        // The order is that of the ids: each place keeps its own.
+        let ids: Vec<_> = self.tabs.iter().map(|tab| tab.id).collect();
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        for (tab, id) in self.tabs.iter_mut().zip(ids) {
+            tab.id = id;
+        }
+        self.activate(to, window, cx);
+    }
+
     pub fn activate_offset(&mut self, offset: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tab_count() > 0 {
             let len = self.tab_count() as isize;
@@ -571,19 +592,30 @@ impl Render for MainArea {
             })
             .children(self.tabs.iter().map(|t| {
                 let which = Shown::Tab(t.document.editor.entity_id());
-                close_button::tab(t.document.file_name(), t.document.dirty, Some(which), cx)
+                close_button::tab(
+                    t.document.file_name(),
+                    t.document.dirty,
+                    Some(which),
+                    self,
+                    cx,
+                )
             }))
-            .children(
-                self.loading.iter().map(|l| {
-                    close_button::tab(l.file_name(), false, Some(Shown::Loading(l.id)), cx)
-                }),
-            )
+            .children(self.loading.iter().map(|l| {
+                close_button::tab(l.file_name(), false, Some(Shown::Loading(l.id)), self, cx)
+            }))
             .children(self.guest.iter().map(|g| {
-                close_button::tab(g.title.clone(), false, None, cx)
+                close_button::tab(g.title.clone(), false, None, self, cx)
                     .debug_selector(|| "guest-tab".into())
             }))
             .suffix(self.render_mode_switcher(cx))
-            .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)));
+            .on_click(cx.listener(|this, ix: &usize, window, cx| this.activate(*ix, window, cx)))
+            .on_reorder({
+                let this = cx.weak_entity();
+                move |from, to, window, cx| {
+                    this.update(cx, |this, cx| this.move_tab(from, to, window, cx))
+                        .ok();
+                }
+            });
         let this = cx.weak_entity();
         let tab_bar = div()
             .id("tab-bar")

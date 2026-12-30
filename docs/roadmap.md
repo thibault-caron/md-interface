@@ -148,7 +148,7 @@ to start with is in [status.md](status.md#next-step). More detail in the
 steps above.
 
 **Everyday use**
-- Tabs: a menu *(done)*.
+- Tabs: a menu, dragging to reorder *(done)*.
 - Reopen the last closed tab. `Ctrl+Shift+T` already opens a terminal when
   the keyboard is there: one meaning per place, or another key.
 - Right-click menus: panels, tab bar, editor *(done)*. Not yet: new file,

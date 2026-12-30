@@ -73,7 +73,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
   `Ctrl+W` closes one, as do its `×` (a `•` while modified, `×` with the
-  mouse over the tab) and a middle click, shown or not. Files load in the background: the tab shows at
+  mouse over the tab) and a middle click, shown or not. Drag a tab onto
+  another to move it, before or after it (a line shows where); it is then the
+  one shown, and the order is kept with the session. Not the tab of a file
+  still loading, nor a diff's. Files load in the background: the tab shows at
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
   shown, each one's view mode, lock, cursor and scroll (by block in
