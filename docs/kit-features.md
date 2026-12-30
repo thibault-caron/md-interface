@@ -73,8 +73,12 @@ that stay at the top. Not used: showing more lines around
 4. Toggle comment *(done, in Source)*: the file's language is set on the
    editor (`shared::file_kind::language`), its automatic closing of brackets
    is off.
-5. Colors: JSON *(done, with 4)*, then TOML and YAML (each a Cargo feature,
-   `tree-sitter-toml`, `tree-sitter-yaml`).
+5. Colors for JSON, TOML and YAML files *(done)*: each a Cargo feature of the
+   kit, and a line in `shared::file_kind::language`. Both added 0.2 MB.
+   In Markdown, for code blocks and front matter: not yet. Our highlighter
+   (`main_area/src/views/highlight.rs`) and the view would call the kit's
+   `SyntaxHighlighter`; a new one takes 4 ms for YAML (dev), so keep one per
+   language and the colors of each block.
 6. Show spaces and tabs: `EditorState::set_show_whitespaces`.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.

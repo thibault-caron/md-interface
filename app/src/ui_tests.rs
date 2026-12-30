@@ -1823,3 +1823,26 @@ fn typed_as_it_is(cx: &mut TestAppContext) {
     }
     assert_eq!(active_text(window, cx).unwrap(), "{\"'");
 }
+
+/// The grammars built in: a file of theirs has several colors.
+#[gpui_kit::test]
+fn colors_by_language(cx: &mut TestAppContext) {
+    use gpui_kit::component::{ActiveTheme as _, highlighter::SyntaxHighlighter, input::Rope};
+    cx.update(gpui_kit::init);
+    for (name, text) in [
+        ("a.json", "{ \"a\": 1, \"b\": \"c\" }\n"),
+        ("a.toml", "# note\n[a]\nb = \"c\"\nd = 1\n"),
+        ("a.yml", "# note\na: \"b\"\nc: 1\n"),
+    ] {
+        let language = shared::file_kind::language(std::path::Path::new(name));
+        let mut colors = SyntaxHighlighter::new(language);
+        assert!(colors.update(None, &Rope::from(text), None), "{name}");
+        let styles = cx.update(|cx| {
+            let theme = cx.theme().highlight_theme.clone();
+            colors.styles(&(0..text.len()), &*theme)
+        });
+        let mut found: Vec<_> = styles.iter().filter_map(|(_, style)| style.color).collect();
+        found.dedup();
+        assert!(found.len() > 2, "{name}: {found:?}");
+    }
+}

@@ -216,8 +216,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `//` in JSON (plain JSON does not allow comments), Rust, JavaScript and
   TypeScript, also HTML and CSS. In Markdown it is `<!-- -->` everywhere, in
   front matter and code blocks too, where it is wrong. Not in Visual.
-  JSON files have colors; a key takes longer in a big one (dev build, 5 MB:
-  45 ms, 9 ms as `.txt`; 200 KB: 15 and 9 ms).
+  JSON, TOML and YAML files have colors; a key takes longer in a big one
+  (dev build, 200 KB: 13-15 ms, 9 as `.txt`; 5 MB of JSON: 45 and 9 ms).
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
   refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
   the file had them (the editor works on `\n` text internally).
@@ -721,7 +721,7 @@ field):
   re-read on each run (a few file checks up the folder tree).
 - **Source highlighting limits:** code inside fenced blocks is one color
   (no per-language colors), headings keep the editor's font size, other
-  file types (TOML, YAML...) have no colors and no folding
+  file types than JSON, TOML and YAML have no colors
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
 - **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
