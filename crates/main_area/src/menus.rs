@@ -25,9 +25,9 @@ impl MainArea {
                 }
                 Shown::Loading(_) => None,
             };
-            Some((at, saved.collect::<Vec<_>>(), all, path))
+            Some((at, saved.collect::<Vec<_>>(), all, path, this.has_closed()))
         });
-        let Ok(Some((at, saved, all, path))) = read else {
+        let Ok(Some((at, saved, all, path, has_closed))) = read else {
             return popup;
         };
         let close = |label: &'static str, tabs: Vec<Shown>| -> PopupMenuItem {
@@ -45,7 +45,8 @@ impl MainArea {
             .item(close("Close Others", others))
             .item(close("Close to the Right", all[at + 1..].to_vec()))
             .item(close("Close Saved", saved))
-            .item(close("Close All", all));
+            .item(close("Close All", all))
+            .menu_with_disabled("Reopen Closed Tab", Box::new(ReopenClosedTab), !has_closed);
         let Some((path, deleted)) = path else {
             return popup;
         };

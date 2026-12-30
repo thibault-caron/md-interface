@@ -95,10 +95,14 @@ impl MainArea {
         let closes = |tab: &TabItem| which.contains(&Shown::Tab(tab.document.editor.entity_id()));
         let before = self.tabs.iter().take(self.active);
         let before = before.filter(|tab| closes(tab)).count();
-        let count = self.tabs.len();
-        self.tabs.retain(|tab| !closes(tab));
-        if self.tabs.len() == count {
+        let (closed, kept) = std::mem::take(&mut self.tabs).into_iter().partition(closes);
+        self.tabs = kept;
+        let closed: Vec<TabItem> = closed;
+        if closed.is_empty() {
             return;
+        }
+        for tab in &closed {
+            self.remember_closed(tab.id, session::tab_state(tab, cx));
         }
         self.watch_folders(cx);
         self.active = (self.active - before).min(self.tab_count().saturating_sub(1));
@@ -111,7 +115,8 @@ impl MainArea {
         }
         // The user may be in a panel by the time a save ends.
         let has_keyboard = self.has_keyboard(window, cx);
-        self.tabs.remove(ix);
+        let tab = self.tabs.remove(ix);
+        self.remember_closed(tab.id, session::tab_state(&tab, cx));
         self.watch_folders(cx);
         if ix < self.active {
             self.active -= 1;

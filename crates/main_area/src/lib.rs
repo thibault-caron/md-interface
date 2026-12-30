@@ -3,6 +3,7 @@
 //! `ViewMode`; switching mode keeps the same tab and the same buffer.
 
 mod close_button;
+mod closed;
 mod colors;
 mod dictated;
 mod disk;
@@ -99,6 +100,10 @@ pub struct TabItem {
 }
 
 impl TabItem {
+    fn is_of(&self, path: &std::path::Path) -> bool {
+        self.document.path == path || self.real_path == path
+    }
+
     /// Its file was deleted: the tab has the only copy.
     fn is_deleted(&self) -> bool {
         self.disk.notice == Some(disk::Notice::Gone)
@@ -135,6 +140,8 @@ pub struct MainArea {
     loading: Vec<opening::Loading>,
     /// Counts the files read, to tell them apart.
     loads: usize,
+    /// The last one closed at the end.
+    closed: Vec<closed::Closed>,
     /// The tab shown: an index in `tabs`, or past its end in `loading`, so
     /// `tabs.get(active)` is `None` while the file is read.
     active: usize,
@@ -203,6 +210,7 @@ impl MainArea {
             tabs: Vec::new(),
             loading: Vec::new(),
             loads: 0,
+            closed: Vec::new(),
             active: 0,
             guest: None,
             menu_tab: None,

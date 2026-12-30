@@ -41,8 +41,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   not read, so an unknown binary looks like text.
 - **Right-click menus**, with the shortcuts where there are some:
   - a tab: Close, Close Others, Close to the Right, Close Saved, Close All
-    (one question for all the files not saved; "Cancel" closes none), Copy
-    Path, Show in File Manager;
+    (one question for all the files not saved; "Cancel" closes none), Reopen
+    Closed Tab, Copy Path, Show in File Manager;
   - the text, in Source and Visual: Cut, Copy, Paste, Select All, Find, Replace, and in
     markdown Format, Insert, Table (on a line with a `|`) and Fix All Lint
     Problems. The cursor goes under the mouse, unless it is on the
@@ -76,7 +76,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   mouse over the tab) and a middle click, shown or not. Drag a tab onto
   another to move it, before or after it (a line shows where); it is then the
   one shown, and the order is kept with the session. Not the tab of a file
-  still loading, nor a diff's. Files load in the background: the tab shows at
+  still loading, nor a diff's. `Ctrl+Shift+T` (not in the terminal, where it
+  opens a shell) opens the last tab closed again, then the one before...: at
+  its place, with its mode, lock, cursor and scroll, but not its undo nor what
+  was not saved. Forgotten when the window closes or changes folder. Files load in the background: the tab shows at
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
   shown, each one's view mode, lock, cursor and scroll (by block in

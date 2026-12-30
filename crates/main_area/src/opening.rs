@@ -30,16 +30,14 @@ impl Loading {
 
     /// For a session saved before it is read.
     pub(crate) fn state(&self) -> TabState {
-        match &self.place {
-            Some(Place::Restored(state)) => state.clone(),
-            _ => TabState {
-                path: self.path.clone(),
-                mode: None,
-                locked: true,
-                selection: 0..0,
-                top: 0,
-            },
-        }
+        let state = self.place.as_ref().and_then(Place::state);
+        state.cloned().unwrap_or_else(|| TabState {
+            path: self.path.clone(),
+            mode: None,
+            locked: true,
+            selection: 0..0,
+            top: 0,
+        })
     }
 
     pub(crate) fn message(&self) -> SharedString {
@@ -58,6 +56,17 @@ pub(crate) enum Place {
     Anchor(String),
     /// As it was in a session, the view mode too.
     Restored(TabState),
+    /// The same for a tab closed: says so if the file is gone.
+    Reopened(TabState),
+}
+
+impl Place {
+    fn state(&self) -> Option<&TabState> {
+        match self {
+            Self::Restored(state) | Self::Reopened(state) => Some(state),
+            _ => None,
+        }
+    }
 }
 
 /// What the active tab is, whatever its index becomes.
@@ -90,8 +99,7 @@ impl MainArea {
         self.leave_guest(window, cx);
         // Paths compared as they are: resolving them reads the disk. Another
         // spelling of an open file is found once it is read.
-        let open = |t: &TabItem| t.document.path == path || t.real_path == path;
-        if let Some(ix) = self.tabs.iter().position(open) {
+        if let Some(ix) = self.tabs.iter().position(|t| t.is_of(&path)) {
             self.active = ix;
             self.active_changed(true, window, cx);
             self.go_to(place, window, cx);
@@ -173,7 +181,7 @@ impl MainArea {
                 let open = self.tabs.iter().position(|t| t.real_path == real_path);
                 let ix = open.unwrap_or_else(|| {
                     let ix = self.add_tab(id, loading.path, real_path, file, window, cx);
-                    if let Some(Place::Restored(state)) = &loading.place {
+                    if let Some(state) = loading.place.as_ref().and_then(Place::state) {
                         let tab = &mut self.tabs[ix];
                         if let Some(mode) =
                             state.mode.filter(|m| m.available_for(tab.document.kind))
@@ -315,6 +323,7 @@ impl MainArea {
         let has_keyboard = self.has_keyboard(window, cx);
         let shown = self.shown();
         let loading = self.loading.remove(at);
+        self.remember_closed(id, loading.state());
         self.forget_loading(id, loading.from);
         if shown == Some(Shown::Loading(id)) {
             self.show(loading.from);
@@ -369,6 +378,11 @@ impl MainArea {
         self.focus.contains(&focused, window) || self.focus == focused || view == Some(focused)
     }
 
+    pub(crate) fn is_open(&self, path: &std::path::Path) -> bool {
+        let loading = self.loading.iter().any(|l| l.path == path);
+        loading || self.tabs.iter().any(|t| t.is_of(path))
+    }
+
     /// The tabs, those of files being read included.
     pub(crate) fn tab_count(&self) -> usize {
         self.tabs.len() + self.loading.len()
@@ -386,7 +400,7 @@ impl MainArea {
     }
 
     /// Makes `shown` the active tab, or the nearest one if it is gone.
-    fn show(&mut self, shown: Option<Shown>) {
+    pub(crate) fn show(&mut self, shown: Option<Shown>) {
         let ix = shown.and_then(|shown| match shown {
             Shown::Tab(editor) => self.tab_with(editor),
             Shown::Loading(id) => {

@@ -545,6 +545,9 @@ impl Render for Workspace {
             .on_action(on(&self.main, |m, _: &CloseTab, window, cx| {
                 m.close_active(window, cx)
             }))
+            .on_action(on(&self.main, |m, _: &ReopenClosedTab, window, cx| {
+                m.reopen_closed(window, cx)
+            }))
             .on_action(on(&self.main, |m, _: &Find, window, cx| {
                 m.find(false, window, cx)
             }))

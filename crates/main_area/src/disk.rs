@@ -307,6 +307,12 @@ impl MainArea {
         Some(notice)
     }
 
+    /// The message shown above the text, for the UI tests.
+    #[doc(hidden)]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     /// What the active tab's notice says, for the UI tests.
     #[doc(hidden)]
     pub fn notice(&self) -> Option<String> {

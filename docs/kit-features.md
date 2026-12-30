@@ -69,5 +69,5 @@ large commits, following the file as it changes, double click to open a line.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Order: "reopen the last closed tab"; then 3; then the `Diff`
+Order: 3; then the `Diff`
 trial on a branch.

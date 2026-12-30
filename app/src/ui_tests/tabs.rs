@@ -173,3 +173,68 @@ fn the_cross_of_a_modified_tab(cx: &mut TestAppContext) {
         assert!(visual.debug_bounds(shown).is_some(), "{shown}");
     }
 }
+
+/// Each one at its place, though tabs moved, with its mode, lock and cursor.
+#[gpui_kit::test]
+fn reopening_closed_tabs(cx: &mut TestAppContext) {
+    let files = ["a", "b", "c", "d"].map(|t| TempFile::named(&format!("{t}.md"), "one\ntwo\n"));
+    let window = window(cx, &files[0], true);
+    keys(window, cx, "ctrl-shift-t");
+    assert_eq!(names(window, cx), "A", "none was closed");
+    for file in &files[1..] {
+        open_file(window, cx, &file.0);
+        draw(window, cx);
+    }
+    keys(
+        window,
+        cx,
+        "ctrl-shift-tab ctrl-shift-tab ctrl-3 down right",
+    );
+    let state = |cx: &mut TestAppContext| {
+        let (tabs, active) = main_area(window, cx).read_with(cx, |m, cx| m.session(cx));
+        tabs[active].clone()
+    };
+    let before = state(cx);
+    keys(window, cx, "ctrl-w ctrl-w");
+    assert_eq!(names(window, cx), "aD");
+    drag(window, cx, "close-d.md", "close-a.md", false);
+    assert_eq!(names(window, cx), "Da");
+    keys(window, cx, "ctrl-shift-t");
+    assert_eq!(names(window, cx), "dCa");
+    keys(window, cx, "ctrl-shift-t");
+    assert_eq!(names(window, cx), "dBca");
+    assert_eq!(state(cx), before);
+    // The keyboard is in it.
+    cx.simulate_input(window.into(), "x");
+    assert_ne!(active_text(window, cx).as_deref(), Some("one\ntwo\n"));
+    keys(window, cx, "ctrl-z ctrl-shift-t");
+    assert_eq!(names(window, cx), "dBca", "no more");
+}
+
+/// One opened again since is passed over; one deleted says so.
+#[gpui_kit::test]
+fn reopening_a_tab_open_or_gone(cx: &mut TestAppContext) {
+    let files = ["a", "b", "c"].map(|t| TempFile::named(&format!("{t}.txt"), t));
+    let window = window(cx, &files[0], true);
+    for file in &files[1..] {
+        open_file(window, cx, &file.0);
+        draw(window, cx);
+    }
+    // From the menu: all three, then one of them again.
+    super::menus::right_click(window, cx, "close-a.txt");
+    super::menus::choose(window, cx, 5);
+    assert_eq!(names(window, cx), "");
+    open_file(window, cx, &files[2].0);
+    draw(window, cx);
+    std::fs::remove_file(&files[1].0).unwrap();
+    super::menus::right_click(window, cx, "close-c.txt");
+    // Those closing others or on the right can't be chosen.
+    keys(window, cx, "down down down down enter");
+    draw(window, cx);
+    assert_eq!(names(window, cx), "C");
+    let error = main_area(window, cx).read_with(cx, |m, _| m.error().map(str::to_owned));
+    assert!(error.unwrap().contains("b.txt"));
+    keys(window, cx, "ctrl-shift-t");
+    assert_eq!(names(window, cx), "Ac");
+    assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+}

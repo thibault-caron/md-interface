@@ -134,6 +134,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-pageup", PreviousTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-w", CloseTab, Some(WORKSPACE)),
+        // In the terminal, it opens one more: its own key, below.
+        KeyBinding::new("ctrl-shift-t", ReopenClosedTab, Some(WORKSPACE)),
         KeyBinding::new("ctrl-s", Save, Some(WORKSPACE)),
         KeyBinding::new("ctrl-f", Find, Some(WORKSPACE)),
         KeyBinding::new("ctrl-h", Replace, Some(WORKSPACE)),

@@ -72,7 +72,7 @@ impl MainArea {
     }
 }
 
-fn tab_state(tab: &TabItem, cx: &App) -> TabState {
+pub(crate) fn tab_state(tab: &TabItem, cx: &App) -> TabState {
     // Never shown: as it was.
     let restored = tab.restored.as_ref();
     let (selection, top) = match restored {

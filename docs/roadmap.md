@@ -149,8 +149,7 @@ steps above.
 
 **Everyday use**
 - Tabs: a menu, dragging to reorder *(done)*.
-- Reopen the last closed tab. `Ctrl+Shift+T` already opens a terminal when
-  the keyboard is there: one meaning per place, or another key.
+- Reopen the last closed tab *(done)*.
 - Right-click menus: panels, tab bar, editor *(done)*. Not yet: new file,
   rename, delete in the file tree; copy a link's address.
 - Settings reload on save.
