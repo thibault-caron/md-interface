@@ -19,7 +19,7 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [what is left](roadmap.md#left-for-later): everyday use, status bar, writing
 and outline are wanted fairly soon. Suggested first:
 
-1. The review, due (below).
+1. The review's fixes: `history/checkpoint-report-2026-12-30.md`.
 2. Toggle comment, then colors for JSON, TOML, YAML in Source
    ([kit-features.md](kit-features.md#kit-features-to-switch-on)).
 
@@ -38,6 +38,5 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 
 ## Next review
 
-Due: it was for ~55,700 lines of Rust, we are at ~57,600 ([code-review.md](code-review.md)).
-Last: 2026-12-29, fixes all done:
-`history/checkpoint-report-2026-12-29-speech.md`.
+At ~60,600 lines of Rust ([code-review.md](code-review.md)).
+Last: 2026-12-30, fixes to do.
