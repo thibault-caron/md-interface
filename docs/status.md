@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-30_
+_Last updated: 2026-12-31_
 
 ## State of the build
 
@@ -32,8 +32,8 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 ## Known problems
 
 - Big files: no freeze since gpui-kit 1.1 (our #4920); in Source the
-  scrollbar is approximate until the background wrap ends (~100 s on
-  9 MB with 1.1, to measure again) ([performance.md](performance.md#known-slow-spots-on-big-files)).
+  scrollbar is approximate until the background wrap ends (~19 s on
+  a 9 MB `.md` with 1.2, was ~100 s) ([performance.md](performance.md#known-slow-spots-on-big-files)).
 - Linux: a browser started by a link in mdi gets no OpenGL
   ([gpui-kit-upstream.md](gpui-kit-upstream.md#what-to-remove-in-mdi-once-it-is-fixed)).
 

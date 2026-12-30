@@ -102,9 +102,11 @@ reads every byte for `*` and `_`), then MD034 (~5 ms).
   rows near the screen wrap at once, the rest under a per-frame budget,
   so neither the first switch to Source nor a resize freezes. Until it
   finishes, rows off screen are estimates (scrollbar not exact). 9 MB
-  book (`Super Supportive.md`, 123k lines, release): ~103 s at ~20 % of
-  a core (with 1.1; gpui-kit 1.2 says monospaced text now wraps far
-  faster on Linux: to measure again). Private memory: 108 MB in Visual, 147 MB in Source, flat
+  book (`Super Supportive.md`, 123k lines, release, gpui-kit 1.2,
+  2026-12-31): **~19 s** at ~15 % of a core as `.md`, ~9 s at ~35 % as
+  `.txt` (was ~103 s with 1.1). Plain ASCII is faster still: ~1 s for
+  9 MB of made-up prose, ~6 s with curly quotes.
+  Private memory (1.1): 108 MB in Visual, 147 MB in Source, flat
   through the wrap (fix 8). The old freeze and 1.8 GB peak:
   `history/performance-fixes.md`.
 
