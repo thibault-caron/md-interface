@@ -175,7 +175,7 @@ impl FileTreePanel {
                             }
                             let path = path.clone();
                             popup.item(menu::item("Open in Default App", move |_, cx| {
-                                cx.open_with_system(&path)
+                                shared::process::open_with_system(&path, cx)
                             }))
                         })
                         .into_any_element(),

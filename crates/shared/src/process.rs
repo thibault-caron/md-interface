@@ -6,8 +6,11 @@
 //! environment as one started from the user's own shell.
 
 use std::ffi::OsStr;
+use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
+
+use gpui_kit::App;
 
 static SET_BY_APP: OnceLock<Vec<&'static str>> = OnceLock::new();
 
@@ -29,4 +32,34 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
         command.env_remove(var);
     }
     command
+}
+
+/// Opens a file in the system's default app for it.
+///
+/// On Linux, not with GPUI's `cx.open_with_system`: its `xdg-open` inherits
+/// the app's own variables, and an app started without OpenGL may show no
+/// window at all (calibre's viewer). To remove with `app/src/gpu.rs`
+/// (`docs/gpui-kit-upstream.md`).
+#[cfg(target_os = "linux")]
+pub fn open_with_system(path: &Path, cx: &App) {
+    let mut open = command("xdg-open");
+    open.arg(path);
+    if let Some(environment) = cx.graphical_environment() {
+        environment.apply_to(&mut open);
+    }
+    cx.background_executor()
+        .spawn(async move {
+            match open.status() {
+                Ok(status) if status.success() => {}
+                Ok(status) => eprintln!("mdi: xdg-open failed: {status}"),
+                Err(error) => eprintln!("mdi: can't start xdg-open: {error}"),
+            }
+        })
+        .detach();
+}
+
+/// Opens a file in the system's default app for it.
+#[cfg(not(target_os = "linux"))]
+pub fn open_with_system(path: &Path, cx: &App) {
+    cx.open_with_system(path);
 }

@@ -143,7 +143,8 @@ mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
   `app/src/gpu.rs`, drop the OpenGL part: `USER_EGL`, `NO_EGL_VENDOR`,
   the `__EGL_VENDOR_LIBRARY_FILENAMES` push in `plan()`, its test
   expectations, and "turns OpenGL off" in `docs/features.md`. Keep the
-  Vulkan driver choice.
+  Vulkan driver choice, and everything that hides it from other programs
+  (listed below): they would still see one Vulkan driver only.
 - **Fully fixed** (only the screen GPU's Vulkan driver mapped): remove
   - `app/src/gpu.rs`, `mod gpu` and its two calls in `app/src/main.rs`
     (`keep_display_driver_only`, `retry_with_all_drivers`; the `match`
@@ -154,10 +155,20 @@ mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
   - in `crates/shared/src/process.rs`, `set_by_app`, `vars_of_app` and
     `SET_BY_APP`; `command()` becomes a plain `Command::new` (keep it, or
     replace its callers);
+  - what hides the variables from other programs: `open_with_system` in the
+    same file (back to `cx.open_with_system` in
+    `crates/panel_tree/src/lib.rs`); `user_shell`, `without` and their test
+    in `crates/panel_terminal/src/shell.rs`; the `vars_of_app()` arguments
+    in `app/src/speech.rs` and `app/src/dictation.rs`, with the parameter
+    they fill in `crates/speech`;
   - the docs: the "Only the screen's GPU driver" item in
     `docs/features.md`, the dual-GPU paragraph in
     `docs/desktop-integration.md`, the "Starting another program" item in
     `docs/howto.md`, and this section (keep a line in the history).
+- **Goes away by itself:** a browser started by a link clicked in mdi
+  inherits the variables (`cx.open_url`; not when it already runs). Not
+  worked around: starting it ourselves loses GPUI's Wayland token that
+  brings the browser to the front.
 - Users who set `"gpu_drivers"` then get an "unknown key" warning; keep
   the key as ignored for a release if that matters.
 
