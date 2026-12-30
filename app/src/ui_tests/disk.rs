@@ -299,3 +299,29 @@ fn a_folder_back(cx: &mut TestAppContext) {
     save("three\n");
     wait(cx, None, "three\n");
 }
+
+/// Read again while a search is open, locked: undo brings the text back.
+#[gpui_kit::test]
+fn read_again_while_searching(cx: &mut TestAppContext) {
+    for unsaved in [false, true] {
+        let file = TempFile::named("a.md", "one\n");
+        let window = window(cx, &file, true);
+        keys(window, cx, "ctrl-2 x");
+        if !unsaved {
+            keys(window, cx, "ctrl-s");
+            settle(window, cx);
+        }
+        keys(window, cx, "ctrl-1 ctrl-f");
+        write(window, cx, &file.0, "theirs\n");
+        if unsaved {
+            in_main(window, cx, |main, window, cx| main.click_reload(window, cx));
+            settle(window, cx);
+        }
+        assert_eq!(active_text(window, cx).unwrap(), "theirs\n");
+        // Still locked.
+        cx.simulate_input(window.into(), "y");
+        assert_eq!(active_text(window, cx).unwrap(), "theirs\n");
+        keys(window, cx, "escape ctrl-2 ctrl-z");
+        assert_eq!(active_text(window, cx).unwrap(), "xone\n", "{unsaved}");
+    }
+}

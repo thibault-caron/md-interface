@@ -25,7 +25,10 @@ pub trait TransactionExt {
 
 impl TransactionExt for Transaction {
     fn apply(&self, editor: &Entity<EditorState>, window: &mut Window, cx: &mut App) {
-        editor.update(cx, |state, _| {
+        editor.update(cx, |state, cx| {
+            // Read-only while a locked text is searched: the kit would forget
+            // the undo history at this edit. The search panel sets it again.
+            state.set_readonly(false, cx);
             // A composed text has a group of its own.
             if !state.is_composing() {
                 state.end_undo_group();
