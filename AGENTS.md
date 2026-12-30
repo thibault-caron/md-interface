@@ -22,6 +22,7 @@ depth. Don't re-read docs unless needed:
 | Speed work: how to measure, current figures, open fixes | `docs/performance.md` |
 | Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
 | Writing a speed trick in the core crates | `docs/fast-code.md` |
+| Whether gpui-kit already has a feature, kit features to switch on | `docs/kit-features.md` |
 | gpui-kit bugs, upstream issues/PRs, contributing there | `docs/gpui-kit-upstream.md` |
 
 Not for routine context: `docs/history/` (past reviews, finished fixes,
