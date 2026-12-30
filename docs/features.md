@@ -8,13 +8,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 
 - **Help palette** (`F1` or `Ctrl+Shift+P`): a centered popup that lists
   the shortcuts, built from the keymap, with where they work (Markdown,
-  Visual, "Visual, locked", Image, Terminal, or everywhere). Not those inside the
+  Source, Visual, "Visual, locked", Image, Terminal, or everywhere). Not those inside the
   search, the git panel and a diff. Typing filters it by name, scope or key.
   `Up`/`Down` + `Enter`, or a click, closes the popup and runs the command
   on the view that had focus (for example bold on the Source selection).
   Commands that don't apply to that view are grayed out. `Escape`, the same
-  shortcut again, or a click outside closes it. Only commands that have a
-  shortcut are listed.
+  shortcut again, or a click outside closes it. The commands listed are those
+  that have a shortcut, and "Copy line up" / "Copy line down".
 - **Docks:** the left dock (Files and Search), the right dock (Outline and Git) and
   the bottom dock (Terminal) open and close on their own, so the file tree
   and the outline can be shown together, like Zed.
@@ -200,6 +200,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.
   `Ctrl+F` / `Ctrl+H`: [find and replace](#find-and-replace-in-the-file).
+  The editor's line commands, in every file: `Alt+Up` / `Alt+Down` move the
+  line (or the selected ones), `Ctrl+Shift+K` deletes it, "Copy line up" /
+  "down" are in the help palette. Moving lines of an ordered list does not
+  renumber it. `Ctrl+D` selects the word, then its next occurrence too,
+  `Ctrl+Shift+D` all of them; `Alt+Shift+Up` / `Down` (Windows:
+  `Ctrl+Alt`) add a cursor above or below. Not in Visual.
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
   refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
   the file had them (the editor works on `\n` text internally).
@@ -300,8 +306,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   8.5 MB, dev build). The nearest `.markdownlint.jsonc` /
   `.markdownlint.json` in the file's folder or above turns rules on/off and
   sets their options (unreadable file or bad option: a banner once,
-  defaults used). `Ctrl+.` (the editor's own
-  key, so the help palette doesn't list it) fixes the problem under the cursor (else the first fixable one on its line);
+  defaults used). `Ctrl+.` fixes the problem under the cursor (else the first fixable one on its line);
   `Alt+Shift+L` fixes all, as one undo step, from the current results
   (right after typing: once a background run ends; typing meanwhile
   cancels it). Comments turn rules off inside a file:

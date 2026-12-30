@@ -318,14 +318,10 @@ impl MainArea {
     }
 
     /// `Ctrl+.`: fixes the problem under the cursor, else the first fixable
-    /// one on its line. Returns false if there is none.
-    pub(crate) fn fix_lint_at_cursor(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    /// one on its line.
+    pub(crate) fn fix_lint_at_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
-            return false;
+            return;
         };
         let editor = tab.document.editor.clone();
         let (cursor, line) = {
@@ -339,19 +335,18 @@ impl MainArea {
             )
         };
         if !tab.lint.fresh || !lint_enabled(cx) {
-            return false;
+            return;
         }
         let fixable = || tab.lint.diagnostics.iter().filter(|d| d.is_fixable());
         let found = fixable()
             .find(|d| d.range.start <= cursor && cursor <= d.range.end)
             .or_else(|| fixable().find(|d| d.range.start <= line.end && line.start <= d.range.end));
         let Some(fix) = found.and_then(Diagnostic::fix) else {
-            return false;
+            return;
         };
         let cursor = fix.map_offset(cursor);
         fix.with_selection(cursor..cursor)
             .apply(&editor, window, cx);
-        true
     }
 
     /// `Alt+Shift+L`: every fix that applies, as one undo step. Uses the

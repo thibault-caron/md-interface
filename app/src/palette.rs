@@ -15,6 +15,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_core::actions::OpenFolder;
 
+use crate::keymap;
+
 /// Set around the palette; its keys (`keymap.rs`) use `Palette > Input`
 /// so they beat the filter field's own Up/Down/Enter/Escape.
 pub const KEY_CONTEXT: &str = "Palette";
@@ -216,13 +218,14 @@ fn folder(path: PathBuf) -> Row {
     }
 }
 
-/// One row per command and scope, its key bindings joined.
+/// One row per command and scope, its key bindings joined; then the commands
+/// without a key.
 fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
     let os = cx.platform_info().os;
-    let keymap = cx.key_bindings();
-    let keymap = keymap.borrow();
+    let bindings = cx.key_bindings();
+    let bindings = bindings.borrow();
     let mut rows: Vec<Row> = Vec::new();
-    for b in keymap.bindings() {
+    for b in bindings.bindings() {
         let ctx = b.predicate().map(|p| p.to_string()).unwrap_or_default();
         if ctx.contains(KEY_CONTEXT) {
             continue; // The palette's own keys.
@@ -230,6 +233,8 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
         let scope: SharedString = match ctx.as_str() {
             "" | "Workspace" => "".into(),
             "MarkdownEditor" => "Markdown".into(),
+            keymap::SOURCE | keymap::MARKDOWN_SOURCE => "Source".into(),
+            "Input" if keymap::LISTED.contains(&b.action().name()) => "Source".into(),
             "MarkdownView" => "Visual, locked".into(),
             "MarkdownViewEdit" => "Visual".into(),
             "MarkdownImageViewer" => "Image".into(),
@@ -259,6 +264,13 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
             }),
         }
     }
+    rows.extend(keymap::without_key().map(|action| Row {
+        label: humanize(action.name()).into(),
+        scope: "Source".into(),
+        keys: "".into(),
+        enabled: window.is_action_available(&*action, cx),
+        run: Run::Action(action),
+    }));
     rows
 }
 

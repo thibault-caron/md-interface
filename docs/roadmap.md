@@ -154,8 +154,8 @@ steps above.
 - Right-click menus: panels, tab bar, editor *(done)*. Not yet: new file,
   rename, delete in the file tree; copy a link's address.
 - Settings reload on save.
-- Help palette: list commands without a shortcut (a hand-written list, the
-  step to a full command palette).
+- Help palette: list more commands without a shortcut (`without_key` in
+  `keymap.rs`, so far "Copy line").
 
 **Status bar** (estimates; keep it its own entity, so cursor moves don't
 redraw the whole workspace)
@@ -165,7 +165,7 @@ redraw the whole workspace)
   known, kept when saving).
 
 **Writing**
-- Folding headings and code blocks in Source; multiple cursors.
+- Folding headings and code blocks in Source; multiple cursors *(done)*.
 - Alerts (`> [!NOTE]`) *(done)*; `math`. No wikilinks (step 9).
 - Search and replace in Visual *(done)*, in the source: not yet in the text
   as drawn (`one two` in `one **two**`).

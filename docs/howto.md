@@ -43,6 +43,8 @@ The help palette (`app/src/palette.rs`) lists it by itself, from the keymap.
 A binding in a new key context (a panel's own keys) is hidden until that
 context gets a scope label in the `match` in `palette.rs`'s `shortcuts()`; unknown
 contexts are skipped so the editor's internal keys stay out of the list.
+In `keymap.rs`: `LISTED` names the gpui-kit commands to list with their own keys,
+`without_key` the commands that have none.
 
 ## Add a right-click menu
 
@@ -58,7 +60,8 @@ contexts are skipped so the editor's internal keys stay out of the list.
 The editor is not drawn in Visual, but its state is there. Its search panel
 is shown by an `Editor` cropped to the panel (`main_area/src/find.rs`): its
 height is fixed there, checked by the UI test `the_panel_fits_in_visual`.
-Keys bound by gpui-kit are not in the help palette: bind an action of ours.
+Keys bound by gpui-kit are not in the help palette, but for `LISTED` in
+`keymap.rs`: name the command there, or bind an action of ours.
 
 ## Styling
 

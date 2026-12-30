@@ -183,6 +183,44 @@ fn help_palette_runs_a_command_on_the_editor(cx: &mut TestAppContext) {
     assert_eq!(run(cx, "wo^rd", &close), "wo^rd");
 }
 
+/// The editor's own commands, with their keys and from the palette, where
+/// some have no key.
+#[gpui_kit::test]
+fn line_and_occurrence_commands(cx: &mut TestAppContext) {
+    let from_palette = |cx: &mut TestAppContext, text, name| {
+        let pick = [Key("f1"), Park, Type(name), Park, Key("enter"), Park];
+        run(cx, text, &pick)
+    };
+    let text = "one\ntw^o\nthree\n";
+    for (key, name, expected) in [
+        ("alt-up", "move line up", "tw^o\none\nthree\n"),
+        ("alt-down", "move line down", "one\nthree\ntw^o\n"),
+        ("ctrl-shift-k", "delete line", "one\nth^ree\n"),
+        ("", "copy line up", "one\ntw^o\ntwo\nthree\n"),
+        ("", "copy line down", "one\ntwo\ntw^o\nthree\n"),
+        ("ctrl-]", "indent source", "one\n  tw^o\nthree\n"),
+    ] {
+        if !key.is_empty() {
+            assert_eq!(run(cx, text, &[Key(key)]), expected, "{key}");
+            let undone = run(cx, text, &[Key(key), Key("ctrl-z")]);
+            assert_eq!(undone.replace('^', ""), text.replace('^', ""), "{key}");
+        }
+        assert_eq!(from_palette(cx, text, name), expected, "{name}");
+    }
+    // Every cursor types.
+    let typed = |cx: &mut TestAppContext, keys: &[&'static str]| {
+        let mut steps: Vec<Step> = keys.iter().map(|key| Key(key)).collect();
+        steps.push(Type("x"));
+        run(cx, "a^b\nab\nab\n", &steps).replace('^', "")
+    };
+    assert_eq!(typed(cx, &["ctrl-d", "ctrl-d"]), "x\nx\nab\n");
+    assert_eq!(typed(cx, &["ctrl-shift-d"]), "x\nx\nx\n");
+    #[cfg(target_os = "linux")]
+    assert_eq!(typed(cx, &["alt-shift-down"]), "axb\naxb\nab\n");
+    let fixed = from_palette(cx, "# Title\n\nSome text^   \n", "fix lint problem");
+    assert_eq!(fixed, "# Title\n\nSome text^\n");
+}
+
 #[gpui_kit::test]
 fn f1_twice_gives_the_keyboard_back(cx: &mut TestAppContext) {
     let steps = [Key("f1"), Park, Key("f1"), Park, Type("x")];

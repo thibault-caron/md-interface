@@ -74,6 +74,7 @@ gpui_kit::actions!(
         InsertTemplate,
         // Lint (key context `MarkdownEditor`)
         FixAllLint,
+        FixLintProblem,
         // Lint, anywhere in the window: the status bar's problem count
         NextProblem,
         PreviousProblem,

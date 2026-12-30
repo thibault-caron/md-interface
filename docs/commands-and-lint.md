@@ -118,8 +118,8 @@ results pushed into the editor's built-in diagnostics (gpui-component
 edit). A later edit cancels a pending run, so results always match the
 text. Config keys come from `main_area/src/markdownlint.rs` (nearest
 `.markdownlint.jsonc`/`.json`, keys in file order: serde_json
-`preserve_order`). Fix one captures the editor's `ToggleCodeActions`
-(`Ctrl+.`); the editor's code-action menu is not used (it takes
+`preserve_order`). Fix one is our `FixLintProblem`
+(`Ctrl+.`, bound over the editor's code actions); the editor's code-action menu is not used (it takes
 `lsp_types::CodeAction`; `main_area` depends on `lsp-types` since the footnote
 hover, so it could be).
 

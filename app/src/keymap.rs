@@ -13,6 +13,10 @@ use mdi_core::actions::*;
 pub(crate) const WORKSPACE: &str = "Workspace";
 /// Set by `main_area` around the editor of a markdown file.
 const MARKDOWN: &str = main_area::MARKDOWN_CONTEXT;
+/// Set by gpui-kit's code editor: Source, for every file.
+pub(crate) const SOURCE: &str = "Input && mode == editor";
+/// Source, for a markdown file.
+pub(crate) const MARKDOWN_SOURCE: &str = "MarkdownEditor > Input";
 /// Set by Visual mode's view (`mdi_markdown_view`), locked.
 const VIEW: &str = main_area::markdown_view::KEY_CONTEXT;
 /// The same, unlocked.
@@ -65,6 +69,22 @@ const ENTER: input::Enter = input::Enter {
     secondary: false,
     shift: false,
 };
+
+/// The commands of gpui-kit's fields listed in the help palette, for Source,
+/// with the keys it gives them. The others are too plain (arrows...).
+pub(crate) const LISTED: [&str; 6] = [
+    "input::AddCursorAbove",
+    "input::AddCursorBelow",
+    "input::Undo",
+    "input::Redo",
+    "input::Indent",
+    "input::Outdent",
+];
+
+/// The commands of Source without a key, for the help palette.
+pub(crate) fn without_key() -> [Box<dyn Action>; 2] {
+    [Box::new(input::CopyLineUp), Box::new(input::CopyLineDown)]
+}
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
@@ -145,6 +165,13 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-alt-f", InsertFootnote, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-i", InsertTemplate, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
+        KeyBinding::new("ctrl-.", FixLintProblem, Some(MARKDOWN_SOURCE)),
+        // gpui-kit's editor: it gives the first ones no key on Linux.
+        KeyBinding::new("alt-up", input::MoveLineUp, Some(SOURCE)),
+        KeyBinding::new("alt-down", input::MoveLineDown, Some(SOURCE)),
+        KeyBinding::new("ctrl-shift-k", input::DeleteLine, Some(SOURCE)),
+        KeyBinding::new("ctrl-d", input::SelectNextOccurrence, Some(SOURCE)),
+        KeyBinding::new("ctrl-shift-d", input::SelectAllOccurrences, Some(SOURCE)),
         // Palette: beats its filter field's own keys (same depth, added later).
         KeyBinding::new("up", palette::SelectPrev, Some(PALETTE)),
         KeyBinding::new("down", palette::SelectNext, Some(PALETTE)),

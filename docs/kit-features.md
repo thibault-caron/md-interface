@@ -56,8 +56,7 @@ large commits, following the file as it changes, double click to open a line.
 ## Kit features to switch on
 
 1. The editor's line and occurrence commands: keys, and listed in the help
-   palette (the kit gives them no key on Linux, and the palette skips the
-   kit's own bindings).
+   palette *(done, in Source)*.
 2. Drag tabs to reorder them: `TabBar::on_reorder`; we keep the order.
 3. Fold headings and code blocks in Source: the editor folds, our highlighter
    says where (`InputHighlighter::fold_ranges`).
@@ -69,5 +68,5 @@ large commits, following the file as it changes, double click to open a line.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Order: 1; then 2 with "reopen the last closed tab"; then 3; then the `Diff`
+Order: 2 with "reopen the last closed tab"; then 3; then the `Diff`
 trial on a branch.

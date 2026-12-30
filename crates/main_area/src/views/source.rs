@@ -1,11 +1,11 @@
 //! Raw text editor: gpui-component's code editor (rope, undo, selections,
 //! search, soft wrap; only visible lines are laid out).
 
-use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline, ToggleCodeActions};
+use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    DeleteTableColumn, DeleteTableRow, FixAllLint, FormatTable, HeadingDown, HeadingUp,
-    InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
+    DeleteTableColumn, DeleteTableRow, FixAllLint, FixLintProblem, FormatTable, HeadingDown,
+    HeadingUp, InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
     InsertTableRowBelow, InsertTemplate, InsertToc, ToggleBold, ToggleCode, ToggleItalic,
     ToggleStrikethrough, ToggleTask,
 };
@@ -48,13 +48,9 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     }
     let root = root.key_context(MARKDOWN_CONTEXT);
     markdown_actions(root, cx)
-        // `Ctrl+.` (the editor's code actions): fix the lint problem under
-        // the cursor; with none, the editor gets the key.
-        .capture_action(cx.listener(|this, _: &ToggleCodeActions, window, cx| {
-            if this.fix_lint_at_cursor(window, cx) {
-                cx.stop_propagation();
-            }
-        }))
+        .on_action(
+            cx.listener(|this, _: &FixLintProblem, window, cx| this.fix_lint_at_cursor(window, cx)),
+        )
         // Runs before the editor's own `Enter` (capture phase); when it
         // continues a list, the editor never sees the key.
         .capture_action(cx.listener(|this, action: &Enter, window, cx| {
