@@ -235,11 +235,13 @@ impl MainArea {
             views::footnote_hover::install(&document.editor, parse.clone(), cx);
         }
         let changes = cx.subscribe(&document.editor, Self::on_editor_event);
-        let cursor = (document.kind == FileKind::Markdown).then(|| {
-            cx.observe(&document.editor, |this, editor, cx| {
+        let markdown = document.kind == FileKind::Markdown;
+        let cursor = cx.observe(&document.editor, move |this, editor, cx| {
+            this.sync_file_info(cx);
+            if markdown {
                 this.lint_popup_follow_cursor(editor, cx);
                 this.update_section(cx);
-            })
+            }
         });
         let shown = self.shown();
         let ix = self.tabs.partition_point(|t| t.id < id);
@@ -257,6 +259,7 @@ impl MainArea {
             restored: None,
             lint: lint::Lint::default(),
             outline: outline::Outline::default(),
+            word_count: Default::default(),
             disk: Default::default(),
             save: None,
             _changes: changes,
@@ -266,6 +269,7 @@ impl MainArea {
         self.watch_folders(cx);
         self.show(shown);
         self.schedule_lint(ix, false, cx);
+        self.schedule_word_count(ix, false, cx);
         self.sync_parse(ix, false, cx);
         ix
     }

@@ -161,9 +161,8 @@ steps above.
 
 **Status bar** (estimates; keep it its own entity, so cursor moves don't
 redraw the whole workspace)
-- Cursor `Ln:Col` in Source (~40 lines; updates on each cursor move).
-- Word and character count (~40 lines), computed in the outline's
-  off-thread pass after typing stops, not on the UI thread.
+- Cursor `Ln:Col` in Source *(done)*.
+- Word and character count *(done)*. Of the selection: not yet.
 - Line ending (`LF`/`CRLF`) and `BOM` of the file (~20 lines; already
   known, kept when saving).
 

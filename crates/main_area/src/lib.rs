@@ -6,6 +6,7 @@ mod close_button;
 mod colors;
 mod dictated;
 mod disk;
+mod file_info;
 mod guest;
 mod links;
 mod lint;
@@ -49,6 +50,7 @@ use shared::FileKind;
 pub const MARKDOWN_CONTEXT: &str = "MarkdownEditor";
 
 pub use colors::visual_colors;
+pub use file_info::{Counts, FileInfo};
 /// The view's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
@@ -82,13 +84,14 @@ pub struct TabItem {
     restored: Option<mdi_core::TabState>,
     lint: lint::Lint,
     outline: outline::Outline,
+    word_count: file_info::WordCount,
     disk: disk::DiskCheck,
     /// The last save started, finished or not; the next one waits for it.
     save: Option<unsaved::Save>,
     _changes: Subscription,
-    /// Markdown: when the cursor moves, closes the lint pop-up and tells
-    /// the outline.
-    _cursor: Option<Subscription>,
+    /// When the cursor moves: the status bar follows; for markdown, closes
+    /// the lint pop-up and tells the outline.
+    _cursor: Subscription,
 }
 
 impl TabItem {
@@ -160,6 +163,8 @@ pub struct MainArea {
     reading: Option<spoken::Places>,
     /// The status bar's problem count.
     problem_count: Entity<ProblemCount>,
+    /// Its word count and cursor position.
+    file_info: Entity<FileInfo>,
     /// The outline panel is built in: list each tab's headings.
     outline_enabled: bool,
     /// The section last sent to it (`outline.rs`).
@@ -181,6 +186,7 @@ impl MainArea {
         let this = cx.weak_entity();
         Self {
             problem_count: cx.new(|_| ProblemCount::new(this)),
+            file_info: cx.new(|_| FileInfo::default()),
             focus: cx.focus_handle(),
             tabs: Vec::new(),
             loading: Vec::new(),
@@ -302,6 +308,7 @@ impl MainArea {
     fn edited(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.saved_flash = None;
         self.schedule_lint(ix, true, cx);
+        self.schedule_word_count(ix, true, cx);
         // Before the next frame, which asks the parse for the colors.
         self.sync_parse(ix, true, cx);
         // The next key may come before that frame.
@@ -515,6 +522,7 @@ impl Render for MainArea {
         self.update_view(window, cx);
         // Tab switches, closes, mode changes all redraw this.
         self.sync_problem_count(cx);
+        self.sync_file_info(cx);
         let notice = match self.guest {
             Some(_) => None,
             None => self.render_notice(cx),

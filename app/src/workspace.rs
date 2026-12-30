@@ -428,8 +428,8 @@ impl Workspace {
 
     /// Bottom bar: buttons for the left dock's panels on the left, then the
     /// active file's problem count, and the key pressed when it waits for
-    /// a second one; the terminal (bottom dock), then the
-    /// right dock's panels on the right.
+    /// a second one; on the right the cursor's position and the word count,
+    /// the terminal (bottom dock), then the right dock's panels.
     fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let buttons = |dock| Dock::panel_buttons(dock, crate::keymap::WORKSPACE, cx);
         let pending = window.pending_input_keystrokes().map(|keys| {
@@ -451,6 +451,7 @@ impl Workspace {
         let right = div()
             .flex()
             .items_center()
+            .child(self.main.read(cx).file_info())
             .children(buttons(&self.bottom))
             .children(buttons(&self.right));
         let theme = cx.theme();

@@ -24,7 +24,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
     Pressing the shortcut of the panel already shown hides its dock, like Zed (Search, Git and Terminal: only if it has the keyboard,
     else it gets it).
   - **Status bar** (bottom of the window): one small icon button per panel,
-    Files and Search on the left; Terminal, then Outline / Git on the right. Click shows or
+    Files and Search on the left; the cursor's position and the word count, Terminal, then Outline / Git on the right. Click shows or
     hides the panel; the button is highlighted while its panel is shown,
     and its tooltip gives the shortcut.
   - **Resize:** drag the edge of a dock that touches the main area; a
@@ -256,6 +256,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   copy big documents. These shortcuts only apply inside a markdown editor
   (key context `MarkdownEditor`); elsewhere `Ctrl+B` still toggles the
   left dock.
+- **Cursor position and word count** (status bar, right;
+  `main_area/src/file_info.rs`): `Ln 12, Col 5` in Source, for every file
+  (the column in characters); the words of markdown and plain text files, in
+  both modes, counted off the UI thread once typing stops, the characters
+  (without line breaks) in the tooltip. Counted in the file's text, so front
+  matter, code and link addresses count too, but not lone marks (`#`, `-`,
+  `|`). Not yet: the count of the selection.
 - **Problem count** (status bar, left; `main_area/src/problem_count.rs`):
   the active markdown file's lint problems (a check mark when none;
   hidden for other files or with lint off), updated as edits drop the

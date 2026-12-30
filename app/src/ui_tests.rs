@@ -1047,6 +1047,33 @@ fn status_bar_counts_the_problems(cx: &mut TestAppContext) {
     assert_eq!(count.read_with(cx, |c, _| c.count()), Some(3));
 }
 
+/// The status bar shows the cursor's place in Source only, and the words of
+/// prose, counted again after an edit.
+#[gpui_kit::test]
+fn status_bar_shows_position_and_words(cx: &mut TestAppContext) {
+    let shown = |file: &TempFile, cx: &mut TestAppContext, steps: &[Step]| {
+        let window = open(cx, file);
+        at_once(window, cx, steps);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update_window(window.into(), |root, _, cx| {
+            let ws = workspace_in(root, cx).read(cx);
+            let info = ws.main.read(cx).file_info().read(cx);
+            (info.position(), info.counts().map(|c| c.words))
+        })
+        .unwrap()
+    };
+    let file = TempFile::new("# Été one\n\ntwo\n");
+    assert_eq!(shown(&file, cx, &[]), (None, Some(3)), "Visual");
+    let steps = [Key("ctrl-2"), Key("ctrl-home"), Key("end")];
+    assert_eq!(shown(&file, cx, &steps), (Some((1, 10)), Some(3)));
+    let steps = [Key("ctrl-2"), Key("ctrl-end"), Type("four five")];
+    assert_eq!(shown(&file, cx, &steps), (Some((4, 10)), Some(5)));
+    let file = TempFile::named("a.json", "{}");
+    assert_eq!(shown(&file, cx, &[Key("ctrl-end")]), (Some((1, 3)), None));
+}
+
 /// After F8 the editor's pop-up shows the message of the problem jumped
 /// to, not one a hover left; moving the cursor closes it.
 #[gpui_kit::test]
