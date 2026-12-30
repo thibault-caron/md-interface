@@ -49,7 +49,7 @@ use running::Running;
 use tree::Node;
 
 pub use commit_view::CommitView;
-pub use diff_view::{Close, DIFF_CONTEXT, DiffView, PageDown, PageUp, ScrollDown, ScrollUp};
+pub use diff_view::{Close, DIFF_CONTEXT, DiffColors, DiffView, TextColors};
 pub use history::{HISTORY_CONTEXT, OpenSelected, SelectNext, SelectPrev};
 
 pub const PANEL_ID: &str = "git";
@@ -350,6 +350,12 @@ impl GitPanel {
     #[doc(hidden)]
     pub fn diff(&self, cx: &App) -> Option<String> {
         self.diff.upgrade().map(|diff| diff.read(cx).text())
+    }
+
+    /// The line at its top, for the UI tests.
+    #[doc(hidden)]
+    pub fn diff_top(&self, cx: &App) -> Option<usize> {
+        self.diff.upgrade()?.read(cx).top(cx)
     }
 
     /// What the last action did, or why not, for the UI tests.

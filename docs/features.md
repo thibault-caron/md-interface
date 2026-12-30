@@ -626,9 +626,12 @@ field):
   the first 200 of them.
 - **Diff:** a click on a file shows its changes in the main area, as a tab
   after the others: lines added and removed with their numbers, 3 lines
-  around them, the words that changed marked, long lines wrapped. It
-  follows the file. One diff at a time; `Escape`, `Ctrl+W` or showing any
-  file closes it. `Up`/`Down`, `PageUp`/`PageDown` scroll. "Open file"
+  around them, the words that changed marked, long lines wrapped, Markdown
+  in Source's colors. It follows the file and stays at the same line; what
+  was selected is not any more. One diff at a time; `Escape`, `Ctrl+W` or
+  showing any file closes it. `Up`/`Down`, `PageUp`/`PageDown`,
+  `Home`/`End` scroll. Text is selected with the mouse, lines by their
+  number or `Shift+Up`/`Down`; `Ctrl+C` copies it without the signs. "Open file"
   goes to the first change, a double click on a line to that line.
 - **Discard:** the arrow shown with the mouse on a file, a folder or "Not
   staged" puts the files back as they are staged, or else committed, and
@@ -656,7 +659,9 @@ field):
   More are read as you scroll, and new ones show by themselves. A click, or
   `Up`/`Down` then `Enter`, shows one in the main area as a diff is: its
   message, author, date and id (a click copies it), then each file it
-  changed with its lines. `Escape` or `Ctrl+W` closes it. "Open file" and a
+  changed with its lines, under its name (a click on the arrow folds it).
+  Of the message, the first line shows; a click on it shows the rest (a
+  long one scrolls apart). `Escape` or `Ctrl+W` closes it. "Open file" and a
   double click on a line open the file as it is now. A merge shows what it
   brought to the branch. Over 50,000 lines changed, the biggest files are
   only named, and renamed files show as deleted and added. In a commit with
@@ -680,7 +685,7 @@ field):
 - Read again every 2 seconds while the panel is shown and the window used
   (less often if git takes over 100 ms); nothing runs while it and the diff
   are hidden.
-- Not yet: copying from a diff, editing in it, syntax colors in it, staging
+- Not yet: editing in a diff, colors in it for other files than Markdown, staging
   only some lines, changing branch, choosing files with the keyboard. The message is lost
   when the window closes.
 

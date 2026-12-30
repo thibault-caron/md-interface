@@ -44,14 +44,24 @@ more code, and more bugs to find ourselves.
 | Outline | `Tree` | keep: less to gain |
 | Search and replace in the folder | none | keep |
 | Git: staging, commit, history, push, discard | none | keep |
-| **Git diff view** | `Diff` | **replace, after a trial** |
+| Git diff view | `Diff` | replaced, on trial |
 | Terminal | none | keep |
 | Read aloud | none | keep |
 | Dictation | `SpeechState` | keep: no recognizer on Linux |
 
-`Diff` has what ours lacks: copying text, syntax colors; also side by side,
-unfolding unchanged lines, resolving conflicts. To check in the trial: very
-large commits, following the file as it changes, double click to open a line.
+The trial (branch `feat/kit-diff`, 2026-12-30): ours is replaced, for a file
+and for a commit. Gained: copying, colors, folding a commit's files, names
+that stay at the top. Not used: side by side, showing more lines around
+(needs both whole texts), resolving conflicts.
+
+- Speed is no concern (dev build): 50,000 lines read in 20 ms, a frame in
+  under 2 ms; 1,000 files take 2 s to color, in the background.
+- We still read what git prints (`patch.rs`): the kit refuses names that are
+  no UTF-8 and git's notes. It gets a patch written again from ours.
+- `set_files` goes back to the top and drops the selection: we go back to
+  the line.
+- It has no Markdown grammar: `main_area::text_colors` colors, given by the
+  app (`DiffColors`).
 
 ## Kit features to switch on
 
@@ -69,4 +79,4 @@ large commits, following the file as it changes, double click to open a line.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Next: the `Diff` trial on a branch.
+Next: decide on the `Diff` trial, then 4.

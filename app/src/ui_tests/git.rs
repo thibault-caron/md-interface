@@ -348,6 +348,12 @@ fn history(cx: &mut TestAppContext) {
     keys(window, cx, "ctrl-shift-g down enter");
     let first = "First\nWhy.\n== a.md\n+# A\n";
     assert_eq!(shown(cx).as_deref(), Some(first));
+    // Its message: the first line, all of it, the first line.
+    for open in [true, false] {
+        click(window, cx, "commit-message");
+        let shown = ws.read_with(cx, |ws, cx| ws.git.read(cx).message_open(cx));
+        assert_eq!(shown, open);
+    }
     keys(window, cx, "ctrl-w");
 
     // Hidden with its key or `Escape`: the file has the keyboard.
@@ -695,4 +701,71 @@ fn stage_with_the_menu(cx: &mut TestAppContext) {
         let (with, without) = if staged { (0, 1) } else { (1, 0) };
         assert_eq!((&after[with], &after[without]), (&one, &none));
     }
+}
+
+/// The kit's diff: copied, its place kept as the file changes, a line opened
+/// by a double click.
+#[gpui_kit::test]
+fn in_a_diff(cx: &mut TestAppContext) {
+    let file = repository();
+    let folder = file.0.parent().unwrap();
+    let old: Vec<_> = (1..=400).map(|n| format!("line {n}\n")).collect();
+    std::fs::write(&file.0, old.concat()).unwrap();
+    git(folder, &["add", "a.md"]);
+    git(folder, &["commit", "--quiet", "-m", "First"]);
+    let mut new = old.clone();
+    for line in new.iter_mut().step_by(10) {
+        *line = line.replace("line", "\tnew");
+    }
+    std::fs::write(&file.0, new.concat()).unwrap();
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-shift-g");
+    click(window, cx, "open-a.md");
+    let ws = workspace(window, cx);
+    let top = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.git.read(cx).diff_top(cx));
+    draw(window, cx);
+    assert_eq!(top(cx), Some(1));
+    for _ in 0..3 {
+        keys(window, cx, "pagedown");
+    }
+    let before = top(cx).unwrap();
+    assert!(before > 50, "{before}");
+
+    new[399] = "the end\n".into();
+    std::fs::write(&file.0, new.concat()).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    draw(window, cx);
+    draw(window, cx);
+    assert_eq!(top(cx), Some(before));
+
+    keys(window, cx, "ctrl-a ctrl-c");
+    let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+    assert!(copied.contains("\tnew 11\nline 12\n"), "{copied}");
+
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    // Some row there is a line of the file as it is now.
+    for y in (200..500).step_by(30) {
+        for click_count in [1, 2] {
+            let position = gpui_kit::point(gpui_kit::px(700.), gpui_kit::px(y as f32));
+            let (button, modifiers) = (gpui_kit::MouseButton::Left, Modifiers::none());
+            cx.simulate_event(gpui_kit::MouseDownEvent {
+                position,
+                modifiers,
+                button,
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(gpui_kit::MouseUpEvent {
+                position,
+                modifiers,
+                button,
+                click_count,
+            });
+        }
+        cx.run_until_parked();
+        if ws.read_with(&cx, |ws, cx| ws.main.read(cx).guest_title().is_none()) {
+            return;
+        }
+    }
+    panic!("no line opened the file");
 }

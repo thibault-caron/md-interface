@@ -205,10 +205,6 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("down", panel_git::SelectNext, Some(HISTORY)),
         KeyBinding::new("enter", panel_git::OpenSelected, Some(HISTORY)),
         KeyBinding::new("escape", panel_git::Close, Some(DIFF)),
-        KeyBinding::new("up", panel_git::ScrollUp, Some(DIFF)),
-        KeyBinding::new("down", panel_git::ScrollDown, Some(DIFF)),
-        KeyBinding::new("pageup", panel_git::PageUp, Some(DIFF)),
-        KeyBinding::new("pagedown", panel_git::PageDown, Some(DIFF)),
     ]);
     cx.bind_keys([
         // Visual mode, locked

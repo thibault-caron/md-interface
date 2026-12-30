@@ -13,6 +13,7 @@ use gpui_kit::component::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
     InputHighlighterFactory, Rope,
 };
+use gpui_kit::component::{ActiveTheme as _, highlighter::HighlightTheme};
 use gpui_kit::*;
 use mdi_markdown::model::{Mark, MarkKind};
 use mdi_markdown_view::{MarkupColors, SharedParse};
@@ -33,6 +34,33 @@ pub(crate) fn install(
         }) as Box<dyn InputHighlighter>)
     });
     editor.update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
+}
+
+/// The theme's syntax colors, by name.
+struct Syntax(std::sync::Arc<HighlightTheme>);
+
+impl HighlightStyleResolver for Syntax {
+    fn style(&self, name: &str) -> Option<HighlightStyle> {
+        self.0.style.syntax.style(name)
+    }
+}
+
+/// Colors a part of a file as Source does, off the UI thread; given its
+/// language, and its text. For git's diffs.
+pub fn text_colors(
+    cx: &App,
+) -> impl Fn(&str, &str) -> Vec<(Range<usize>, HighlightStyle)> + Send + Sync + use<> {
+    let colors = crate::colors::markup_colors(cx);
+    let syntax = Syntax(cx.theme().highlight_theme.clone());
+    move |language, text| {
+        if language != "markdown" {
+            return Vec::new();
+        }
+        let parsed = mdi_markdown::parse(text);
+        let range = 0..text.len();
+        let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
+        flatten(&range, &marks, |kind| style(kind, &colors, &syntax))
+    }
 }
 
 struct MarkdownHighlighter {
@@ -278,6 +306,20 @@ mod tests {
             runs.push((range.clone(), HighlightStyle::default()));
         }
         runs
+    }
+
+    /// Git's diffs, by hunk.
+    #[gpui_kit::test]
+    fn colors_of_a_text(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        let colors = cx.update(|cx| super::text_colors(cx));
+        let runs = colors("markdown", "# A\n\ntext\n");
+        let bold = Some(gpui_kit::FontWeight::BOLD);
+        assert!(
+            runs.iter()
+                .any(|(range, s)| range.contains(&2) && s.font_weight == bold)
+        );
+        assert!(colors("rust", "fn a() {}").is_empty());
     }
 
     #[test]

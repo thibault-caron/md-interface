@@ -135,6 +135,10 @@ impl Workspace {
             right.update(cx, |dock, cx| dock.add_panel(Box::new(outline), cx));
         }
         #[cfg(feature = "git")]
+        cx.set_global(panel_git::DiffColors(|cx| {
+            std::sync::Arc::new(main_area::text_colors(cx))
+        }));
+        #[cfg(feature = "git")]
         let git = cx.new(|cx| panel_git::GitPanel::new(root.clone(), window, cx));
         #[cfg(feature = "git")]
         {

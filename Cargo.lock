@@ -5461,7 +5461,6 @@ dependencies = [
  "libc",
  "mdi_core",
  "shared",
- "similar",
  "trash",
 ]
 

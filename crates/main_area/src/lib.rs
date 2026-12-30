@@ -60,6 +60,7 @@ pub use file_info::{Counts, FileInfo};
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
 pub use spoken::Spoken;
+pub use views::highlight::text_colors;
 pub use visual_edit::VisualInput;
 
 /// A markdown command: `(text, selection) -> Transaction`.

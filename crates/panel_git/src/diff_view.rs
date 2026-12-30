@@ -1,9 +1,13 @@
 //! The changes of one file, shown in the main area. Read again and again
 //! while shown, as the panel's list.
 
-use std::path::PathBuf;
+use std::{ops::Range, path::PathBuf, sync::Arc};
 
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, button::Button};
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, Theme,
+    button::Button,
+    diff::{Diff, DiffHunkSeparator, DiffSide, DiffState},
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_core::{OpenMatch, actions::CloseTab};
@@ -11,14 +15,14 @@ use mdi_core::{OpenMatch, actions::CloseTab};
 use crate::{
     counts, git,
     git::{Change, Kind},
-    patch::{Line, Patch, Tag},
+    patch::{Patch, sign},
     read_again_and_again,
 };
 
-/// Its keys: scrolling, and `Escape`.
+/// Its key: `Escape`. The kit's view has the others.
 pub const DIFF_CONTEXT: &str = "GitDiff";
 
-actions!(git_diff, [ScrollUp, ScrollDown, PageUp, PageDown, Close]);
+actions!(git_diff, [Close]);
 
 pub struct DiffView {
     top: PathBuf,
@@ -26,11 +30,12 @@ pub struct DiffView {
     pub(crate) staged: bool,
     /// `None`: not read yet.
     patch: Option<Result<Patch, String>>,
-    list: ListState,
+    shown: Entity<DiffState>,
     focus: FocusHandle,
     /// Reads it, until dropped.
     following: Option<Task<()>>,
     _activation: Subscription,
+    _theme: Subscription,
 }
 
 /// To open the file at a line.
@@ -56,12 +61,14 @@ impl DiffView {
                 this.follow(cx);
             }
         });
+        let (shown, theme) = new_diff(cx);
         let mut this = Self {
             top,
             change,
             staged,
             patch: None,
-            list: ListState::new(0, ListAlignment::Top, px(400.)),
+            shown,
+            _theme: theme,
             focus: cx.focus_handle(),
             following: None,
             _activation: activation,
@@ -87,6 +94,12 @@ impl DiffView {
             .collect()
     }
 
+    /// The line at the top, for the UI tests.
+    pub(crate) fn top(&self, cx: &App) -> Option<usize> {
+        let line = self.shown.read(cx).top_visible_line(DiffSide::Modified)?;
+        Some(line.line())
+    }
+
     fn follow(&mut self, cx: &mut Context<Self>) {
         let (top, change, staged) = (self.top.clone(), self.change.clone(), self.staged);
         let read = move || git::diff(&top, &change, staged);
@@ -98,16 +111,21 @@ impl DiffView {
         if self.patch == patch {
             return;
         }
-        let count = match &patch {
-            Some(Ok(patch)) => patch.lines.len(),
-            _ => 0,
+        let files = match &patch {
+            Some(Ok(patch)) if !patch.lines.is_empty() => {
+                patch.files(self.change.kind, &self.change.path, None)
+            }
+            _ => Vec::new(),
         };
-        // The same place, in the new lines.
-        let place = self.list.logical_scroll_top();
-        self.list.reset(count);
-        if place.item_ix < count {
-            self.list.scroll_to(place);
-        }
+        self.shown.update(cx, |shown, cx| {
+            // The same place, in the new lines.
+            let top = [DiffSide::Modified, DiffSide::Original];
+            let top = top.map(|side| shown.top_visible_line(side));
+            shown.set_files(files, cx);
+            if let Some(line) = top.into_iter().flatten().find(|line| shown.has_line(line)) {
+                shown.scroll_to_line(line, cx);
+            }
+        });
         self.patch = patch;
         cx.notify();
     }
@@ -126,114 +144,75 @@ impl DiffView {
             _ => 1,
         }
     }
-
-    fn render_line(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(line) = self.line(ix) else {
-            return div().into_any_element();
-        };
-        let at = line.new;
-        line_row(ix, line, cx)
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                if let Some(at) = at.filter(|_| event.click_count() == 2) {
-                    this.open(at, cx);
-                }
-            }))
-            .into_any_element()
-    }
-
-    fn line(&self, ix: usize) -> Option<&Line> {
-        self.patch.as_ref()?.as_ref().ok()?.lines.get(ix)
-    }
 }
 
-/// A line of a patch.
-pub(crate) fn line_row(ix: usize, line: &Line, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let row = div()
-        .id(ix)
-        .w_full()
-        .font_family(theme.mono_font_family.clone())
-        .text_size(theme.mono_font_size);
-    if line.tag == Tag::Gap {
-        return row.px_3().bg(theme.muted).text_color(muted).child("⋯");
+/// Colors a text (the second), given its language. Off the UI thread.
+pub type TextColors = Arc<dyn Fn(&str, &str) -> Vec<(Range<usize>, HighlightStyle)> + Send + Sync>;
+
+/// Makes it for the theme used: given by the app, which knows the editor's.
+#[derive(Clone, Copy)]
+pub struct DiffColors(pub fn(&App) -> TextColors);
+
+impl Global for DiffColors {}
+
+/// The kit's view of a diff, empty, with the colors of the theme.
+pub(crate) fn new_diff<V: 'static>(cx: &mut Context<V>) -> (Entity<DiffState>, Subscription) {
+    fn color(shown: &Entity<DiffState>, cx: &mut App) {
+        if let Some(DiffColors(make)) = cx.try_global::<DiffColors>().copied() {
+            let colors = make(cx);
+            shown.update(cx, |shown, cx| {
+                shown.set_syntax_highlighter(move |language, text| colors(language, text), cx)
+            });
+        }
     }
-    let color = match line.tag {
-        Tag::Added => Some(theme.success),
-        Tag::Removed => Some(theme.danger),
-        _ => None,
-    };
-    let number = |number: Option<usize>| {
-        div()
-            .flex_shrink_0()
-            .w(theme.mono_font_size * 3.2)
-            .text_right()
-            .text_color(muted)
-            .child(number.map(|n| n.to_string()).unwrap_or_default())
-    };
-    let highlight = HighlightStyle {
-        background_color: color.map(|color| color.opacity(0.3)),
-        ..Default::default()
-    };
-    let marks = line.words.iter().map(|range| (range.clone(), highlight));
-    // An empty text would have no height.
-    let text = match line.text.is_empty() {
-        true => " ".to_string(),
-        false => line.text.clone(),
-    };
-    let text = StyledText::new(text).with_highlights(marks.collect::<Vec<_>>());
-    row.flex()
-        .items_start()
-        .gap_2()
-        .pr_3()
-        .when_some(color, |d, color| d.bg(color.opacity(0.12)))
-        .child(number(line.old))
-        .child(number(line.new))
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_color(color.unwrap_or(muted))
-                .child(sign(line.tag)),
-        )
-        .child(div().flex_1().min_w_0().child(text))
+    let shown = cx.new(|cx| DiffState::new([], cx));
+    color(&shown, cx);
+    let theme = cx.observe_global::<Theme>({
+        let shown = shown.clone();
+        move |_, cx| color(&shown, cx)
+    });
+    (shown, theme)
 }
 
-/// A view of the main area made of one list: its keys scroll it, or close it.
-pub(crate) fn page<V: 'static>(
+/// How diffs look here.
+pub(crate) fn kit_diff(shown: &Entity<DiffState>) -> Diff {
+    Diff::new(shown)
+        .soft_wrap(true)
+        .hunk_separator(DiffHunkSeparator::LineInfo)
+        .size_full()
+}
+
+/// A view of the main area made of a diff. `Escape` closes it; the diff has
+/// the keyboard, if there is something in it (`focus` else).
+pub(crate) fn page(
     id: &'static str,
     focus: &FocusHandle,
-    list: fn(&V) -> &ListState,
-    cx: &mut Context<V>,
+    shown: &Entity<DiffState>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
-    let scroll = move |this: &V, by: fn(Pixels) -> Pixels, cx: &mut Context<V>| {
-        let list = list(this);
-        list.scroll_by(by(list.viewport_bounds().size.height));
-        cx.notify();
+    let diff = shown.read(cx);
+    let (empty, inner) = (diff.files().is_empty(), diff.focus_handle(cx));
+    let (from, to) = if empty {
+        (&inner, focus)
+    } else {
+        (focus, &inner)
     };
+    if from.is_focused(window) {
+        window.focus(to, cx);
+    }
     div()
         .id(id)
         .key_context(DIFF_CONTEXT)
         .track_focus(focus)
-        .on_action(cx.listener(move |this, _: &ScrollUp, _, cx| scroll(this, |_| px(-40.), cx)))
-        .on_action(cx.listener(move |this, _: &ScrollDown, _, cx| scroll(this, |_| px(40.), cx)))
-        .on_action(cx.listener(move |this, _: &PageUp, _, cx| scroll(this, |h| h * -0.9, cx)))
-        .on_action(cx.listener(move |this, _: &PageDown, _, cx| scroll(this, |h| h * 0.9, cx)))
         .on_action(|_: &Close, window, cx| window.dispatch_action(Box::new(CloseTab), cx))
         .size_full()
         .flex()
         .flex_col()
 }
 
-pub(crate) fn sign(tag: Tag) -> &'static str {
-    match tag {
-        Tag::Added => "+",
-        Tag::Removed => "-",
-        Tag::Same | Tag::Gap => " ",
-    }
-}
-
 impl Render for DiffView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (muted, border) = (theme.muted_foreground, theme.border);
         let patch = self.patch.as_ref();
@@ -245,7 +224,7 @@ impl Render for DiffView {
                 (Some(lines), patch.note.map(SharedString::from))
             }
         };
-        let empty = self.list.item_count() == 0;
+        let empty = self.shown.read(cx).files().is_empty();
         let deleted = self.change.kind == Kind::Deleted;
         let header = div()
             .flex()
@@ -276,21 +255,21 @@ impl Render for DiffView {
                         })),
                 )
             });
-        page("git-diff", &self.focus, |this: &Self| &this.list, cx)
+        page("git-diff", &self.focus, &self.shown, window, cx)
             .child(header)
             .child(match empty {
                 true => shared::ui::placeholder(note.unwrap_or_default(), cx).into_any_element(),
-                false => div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        list(
-                            self.list.clone(),
-                            cx.processor(|this, ix, _, cx| this.render_line(ix, cx)),
-                        )
-                        .size_full(),
-                    )
-                    .into_any_element(),
+                false => {
+                    let this = cx.entity().downgrade();
+                    let diff = kit_diff(&self.shown).header_visible(false).on_line_click(
+                        move |line, event, _, cx| {
+                            if event.click_count() == 2 && line.side() == DiffSide::Modified {
+                                this.update(cx, |this, cx| this.open(line.line(), cx)).ok();
+                            }
+                        },
+                    );
+                    div().flex_1().min_h_0().child(diff).into_any_element()
+                }
             })
     }
 }

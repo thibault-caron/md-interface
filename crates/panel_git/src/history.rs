@@ -171,6 +171,13 @@ impl GitPanel {
         Some(view.read(cx).text())
     }
 
+    /// Whether its whole message shows, for the UI tests.
+    #[doc(hidden)]
+    pub fn message_open(&self, cx: &App) -> bool {
+        let view = self.history.opened.upgrade();
+        view.is_some_and(|view| view.read(cx).message_open())
+    }
+
     pub(crate) fn render_history(&self, cx: &mut Context<Self>) -> AnyElement {
         let history = &self.history;
         let count = history.commits.len();

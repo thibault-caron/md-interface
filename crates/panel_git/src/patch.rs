@@ -1,23 +1,15 @@
 //! A file's changes, line by line, from what `git diff` prints.
 
-use std::{
-    ops::Range,
-    time::{Duration, Instant},
-};
+use std::fmt::Write as _;
 
-use similar::{ChangeTag, TextDiff};
+use gpui_kit::component::diff::DiffFile;
+
+use crate::git::Kind;
 
 /// More are not shown.
 const MAX_LINES: usize = 50_000;
 /// Nor the rest of a longer line (a file made by a program).
 const MAX_CHARS: usize = 5_000;
-/// Longer lines, in bytes, are not compared word by word.
-const MAX_COMPARED: usize = 4_000;
-/// Nor any line after this time, for all the files of a commit: long lines
-/// can take a minute.
-const COMPARING: Duration = Duration::from_millis(500);
-/// Lines with less in common than this are just another text.
-const ALIKE: f32 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tag {
@@ -35,8 +27,6 @@ pub struct Line {
     pub old: Option<usize>,
     pub new: Option<usize>,
     pub text: String,
-    /// The words that changed in it.
-    pub words: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -95,7 +85,6 @@ impl Patch {
         output: &'a str,
         mut same_file: impl FnMut(Option<&'a str>, &'a str) -> bool,
     ) -> Vec<Self> {
-        let mut to_compare = COMPARING;
         let mut patches = Vec::new();
         let mut patch = Self::default();
         let mut header = None;
@@ -110,7 +99,7 @@ impl Patch {
                     if !same_file(last, line) {
                         if last.is_some() {
                             let patch = std::mem::take(&mut patch);
-                            patches.push(patch.end(binary, &mut to_compare));
+                            patches.push(patch.end(binary));
                         }
                         binary = false;
                     }
@@ -143,13 +132,12 @@ impl Patch {
             }
         }
         if header.is_some() || !patch.lines.is_empty() || binary {
-            patches.push(patch.end(binary, &mut to_compare));
+            patches.push(patch.end(binary));
         }
         patches
     }
 
-    fn end(mut self, binary: bool, to_compare: &mut Duration) -> Self {
-        self.compare_words(to_compare);
+    fn end(self, binary: bool) -> Self {
         self.finish(match binary {
             true => "Not a text file",
             false => "No changed lines",
@@ -179,7 +167,7 @@ impl Patch {
             self.note = Some("Only the first 50,000 lines are shown");
             return;
         }
-        let mut shown = text.replace('\t', "    ");
+        let mut shown = text.to_string();
         if let Some((end, _)) = shown.char_indices().nth(MAX_CHARS) {
             shown.truncate(end);
             shown.push('…');
@@ -189,68 +177,81 @@ impl Patch {
             old,
             new,
             text: shown,
-            words: Vec::new(),
         });
     }
 
-    /// Lines removed, then as many added: each is the new text of the other.
-    fn compare_words(&mut self, left: &mut Duration) {
-        let mut ix = 0;
-        while ix < self.lines.len() {
-            let run = |from: usize, tag| {
-                let lines = self.lines[from..].iter();
-                lines.take_while(|line| line.tag == tag).count()
-            };
-            let removed = run(ix, Tag::Removed);
-            let added = run(ix + removed, Tag::Added);
-            if removed == added {
-                for old in ix..ix + removed {
-                    if left.is_zero() {
-                        return;
-                    }
-                    let start = Instant::now();
-                    let new = old + removed;
-                    let (a, b) = words(&self.lines[old].text, &self.lines[new].text, *left);
-                    *left = left.saturating_sub(start.elapsed());
-                    self.lines[old].words = a;
-                    self.lines[new].words = b;
-                }
+    /// For the kit's view: a patch written again, clean. What git prints can
+    /// have names that are no text, or notes, which the kit refuses.
+    pub fn files(&self, kind: Kind, path: &str, old: Option<&str>) -> Vec<DiffFile> {
+        let (before, after) = (quoted("a/", old.unwrap_or(path)), quoted("b/", path));
+        let mut header = format!("diff --git {before} {after}\n");
+        let (mut from, mut to) = (&*before, &*after);
+        match kind {
+            Kind::New | Kind::Added => {
+                header += "new file mode 100644\n";
+                from = "/dev/null";
             }
-            ix += (removed + added).max(1);
+            Kind::Deleted => {
+                header += "deleted file mode 100644\n";
+                to = "/dev/null";
+            }
+            Kind::Renamed => {
+                let (old, new) = (quoted("", old.unwrap_or(path)), quoted("", path));
+                _ = write!(header, "rename from {old}\nrename to {new}\n");
+            }
+            Kind::Modified | Kind::Conflict => {}
         }
+        let mut text = header.clone();
+        if !self.lines.is_empty() {
+            _ = write!(text, "--- {from}\n+++ {to}\n");
+        }
+        for lines in self.lines.split(|line| line.tag == Tag::Gap) {
+            let first = |number: fn(&Line) -> Option<usize>| {
+                let count = lines.iter().filter_map(number).count();
+                (lines.iter().find_map(number), count)
+            };
+            let ((old, removed), (new, added)) = (first(|l| l.old), first(|l| l.new));
+            if lines.is_empty() {
+                continue;
+            }
+            // Without lines on a side, git names the one before.
+            let start = |first: Option<usize>, other: Option<usize>| match first {
+                Some(first) => first,
+                None => other.map_or(0, |other| other.saturating_sub(1)),
+            };
+            let (old, new) = (start(old, new), start(new, old));
+            _ = writeln!(text, "@@ -{old},{removed} +{new},{added} @@");
+            for line in lines {
+                _ = writeln!(text, "{}{}", sign(line.tag), line.text);
+            }
+        }
+        DiffFile::parse(&text).unwrap_or_else(|_| {
+            // Never seen: at least its name.
+            DiffFile::parse(&header).unwrap_or_default()
+        })
     }
 }
 
-/// The parts of each line that are not in the other; none if they have
-/// little in common, or if it takes longer than `most`.
-fn words(old: &str, new: &str, most: Duration) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    let mut found = (Vec::new(), Vec::new());
-    if old.len().max(new.len()) > MAX_COMPARED {
-        return found;
+pub(crate) fn sign(tag: Tag) -> &'static str {
+    match tag {
+        Tag::Added => "+",
+        Tag::Removed => "-",
+        Tag::Same | Tag::Gap => " ",
     }
-    let diff = TextDiff::configure().timeout(most).diff_words(old, new);
-    if diff.ratio() < ALIKE {
-        return found;
-    }
-    let (mut a, mut b) = (0, 0);
-    for change in diff.iter_all_changes() {
-        let len = change.value().len();
-        match change.tag() {
-            ChangeTag::Equal => (a, b) = (a + len, b + len),
-            ChangeTag::Delete => add(&mut found.0, &mut a, len),
-            ChangeTag::Insert => add(&mut found.1, &mut b, len),
-        }
-    }
-    found
 }
 
-fn add(ranges: &mut Vec<Range<usize>>, at: &mut usize, len: usize) {
-    let range = *at..*at + len;
-    *at = range.end;
-    match ranges.last_mut() {
-        Some(last) if last.end == range.start => last.end = range.end,
-        _ => ranges.push(range),
+/// A name as git quotes them.
+fn quoted(side: &str, name: &str) -> String {
+    let mut out = format!("\"{side}");
+    for c in name.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_ascii_control() => _ = write!(out, "\\{:03o}", c as u32),
+            c => out.push(c),
+        }
     }
+    out.push('"');
+    out
 }
 
 /// The first line and the count of lines, before and after, of
@@ -267,10 +268,10 @@ fn hunk(line: &str) -> Option<((usize, usize), (usize, usize))> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Patch, Tag};
+    use super::{Kind, Patch, Tag};
 
     #[test]
-    fn numbers_and_words() {
+    fn numbers() {
         let patch = Patch::parse(
             "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n\
              @@ -1,3 +1,3 @@\n one\n-the old text\r\n+the new text\r\n three\n\
@@ -292,11 +293,6 @@ mod tests {
             ]
         );
         assert_eq!((patch.added, patch.removed), (3, 2));
-        for line in &patch.lines[1..3] {
-            assert_eq!(line.words.first(), Some(&(4..7)));
-            assert_eq!(line.words.len(), 1);
-        }
-        assert!(patch.lines[5].words.is_empty(), "not as many added");
     }
 
     #[test]
@@ -305,6 +301,36 @@ mod tests {
         let binary = "diff --git a/a b/a\nBinary files a/a and b/a differ\n";
         assert_eq!(Patch::parse(binary).note, Some("Not a text file"));
         assert_eq!(Patch::new_file("a\nb\n").added, 2);
+    }
+
+    /// The kit reads what is written for it, whatever the name and the lines.
+    #[test]
+    fn for_the_kit() {
+        let patch = Patch::parse(
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1 @@\n one\n-two\n\
+             @@ -9,0 +9,2 @@\n+a\n+\n@@ -20,2 +21,0 @@\n-\tb\n-c\n",
+        );
+        for (kind, path, old) in [
+            (Kind::Modified, "a \"b\"\\\n\u{fffd}é.md", None),
+            (Kind::Conflict, "a", None),
+            (Kind::Renamed, "new name", Some("old name")),
+        ] {
+            let files = patch.files(kind, path, old);
+            assert_eq!(files.len(), 1, "{path}");
+            assert_eq!(files[0].path(), path);
+            assert_eq!(files[0].original_path().unwrap(), old.unwrap_or(path));
+            assert_eq!((files[0].additions(), files[0].deletions()), (2, 3));
+        }
+        // A file that became a link: removed, then added.
+        let both = "diff --git a/x b/x\n--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n\
+                    diff --git a/x b/x\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+y\n";
+        let files = Patch::parse(both).files(Kind::Modified, "x", None);
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].additions(), files[0].deletions()), (1, 1));
+        let new = Patch::new_file("a\n\nb").files(Kind::New, "x", None);
+        assert_eq!((new.len(), new[0].additions()), (1, 3));
+        let none = Patch::note("Not a text file").files(Kind::Deleted, "x", None);
+        assert_eq!((none.len(), none[0].additions()), (1, 0));
     }
 
     #[test]
