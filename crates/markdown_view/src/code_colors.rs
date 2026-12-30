@@ -36,6 +36,17 @@ struct Done {
     blocks: HashMap<(&'static str, Arc<str>), Runs>,
 }
 
+/// By the names used after a fence: the kit's, and some it does not know.
+fn language(name: &str) -> Language {
+    Language::from_str(match name {
+        "shell" | "zsh" | "fish" => "bash",
+        "htm" => "html",
+        "h" => "c",
+        "mjs" | "cjs" => "javascript",
+        name => name,
+    })
+}
+
 impl PartialEq for CodeColors {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
@@ -56,7 +67,7 @@ impl CodeColors {
     /// The colors in the text of `block`, if it is code in a known language,
     /// and where the code is in it: not the fences, if they show.
     pub(crate) fn of(&self, block: &Block) -> Option<(Range<usize>, Runs)> {
-        let language = Language::from_str(&block.code_language()?.to_lowercase());
+        let language = language(&block.code_language()?.to_lowercase());
         if matches!(language, Language::Plain) {
             return None;
         }
@@ -236,6 +247,7 @@ mod tests {
         };
         assert!(found("---\na: 1\n---\n") && found("+++\na = 1\n+++\n"));
         assert!(found("```yml\na: 1\n```\n"));
+        assert!(found("```shell\nif a; then b; fi\n```\n"));
         assert!(!found("```\na: 1\n```\n") && !found("```nothing\na: 1\n```\n"));
         assert!(!found("    a: 1\n") && !found("a: 1\n"));
         let long = format!("```yaml\n{}```\n", "a: 1\n".repeat(MAX_BYTES / 5 + 1));

@@ -14,8 +14,20 @@ rust-version = "1.100"
 # `tree-sitter`: only for the editor's real status colors (warning
 # underline, diagnostic popup); without it they are transparent stubs. No
 # grammar for markdown: our own parser highlights it (docs/editor.md). JSON's
-# comes with it; the others color files of these languages.
-gpui-kit = { version = "1.2", features = ["tree-sitter", "tree-sitter-toml", "tree-sitter-yaml"] }
+# comes with it; the others color files and
+# code blocks of these languages.
+gpui-kit = { version = "1.2", features = [
+    "tree-sitter",
+    "tree-sitter-bash",
+    "tree-sitter-c",
+    "tree-sitter-css",
+    "tree-sitter-html",
+    "tree-sitter-javascript",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-toml",
+    "tree-sitter-yaml",
+] }
 anyhow = "1"
 # `Shared`: several waiters on one save; already built for GPUI.
 futures = { version = "0.3", default-features = false, features = ["std"] }

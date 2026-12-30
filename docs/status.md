@@ -19,9 +19,8 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [what is left](roadmap.md#left-for-later): everyday use, status bar, writing
 and outline are wanted fairly soon. Suggested first:
 
-1. More languages for the colors of code
+1. Show spaces and tabs
    ([kit-features.md](kit-features.md#kit-features-to-switch-on)).
-2. Show spaces and tabs (same list).
 
 Put off: rumdl's own rules, a language server for the lint. On hold: the
 core redesign's per-block cache and stages 4-5

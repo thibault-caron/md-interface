@@ -213,10 +213,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+Shift+D` all of them; `Alt+Shift+Up` / `Down` (Windows:
   `Ctrl+Alt`) add a cursor above or below. `Ctrl+/` comments the lines out,
   or back in: `<!-- -->` in Markdown, `#` in TOML, YAML, shell and Python,
-  `//` in JSON (plain JSON does not allow comments), Rust, JavaScript and
+  `//` in JSON (plain JSON does not allow comments), C, Rust, JavaScript and
   TypeScript, also HTML and CSS. In Markdown it is `<!-- -->` everywhere, in
   front matter and code blocks too, where it is wrong. Not in Visual.
-  JSON, TOML and YAML files have colors; a key takes longer in a big one
+  Files in [these languages](#limits) have colors; a key takes longer in a big one
   (dev build, 200 KB: 13-15 ms, 9 as `.txt`; 5 MB of JSON: 45 and 9 ms).
   `Ctrl+S` saves (temporary file + rename, keeps symlinks and permissions;
   refuses read-only files). CRLF line endings and a UTF-8 BOM are kept as
@@ -719,11 +719,12 @@ field):
   [commands-and-lint.md](commands-and-lint.md) are read. No rumdl engine
   yet. Settings are read at startup only (no reload on save yet). Lint config is
   re-read on each run (a few file checks up the folder tree).
-- **Colors of code:** in Markdown, in Source and Visual (there with
-  `"visual_colors": "all"`), front matter and the code blocks that name JSON,
-  TOML or YAML have their language's colors. Not those over 32 KB, nor in
-  git's diffs; other languages are one color. Headings keep the editor's font
-  size in Source. Other files than JSON, TOML and YAML have no colors
+- **Colors of code:** JSON, TOML, YAML, HTML, CSS, JavaScript, Python, C,
+  Rust and shell, in their own files and, in Markdown, in the code blocks
+  that name them and in front matter: in Source and in Visual (there with
+  `"visual_colors": "all"`). Not in blocks over 32 KB, nor in git's diffs;
+  other languages are one color. Headings keep the editor's font size in
+  Source
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
 - **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).

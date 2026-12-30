@@ -73,15 +73,17 @@ that stay at the top. Not used: showing more lines around
 4. Toggle comment *(done, in Source)*: the file's language is set on the
    editor (`shared::file_kind::language`), its automatic closing of brackets
    is off.
-5. Colors for JSON, TOML and YAML files *(done)*: each a Cargo feature of the
-   kit, and a line in `shared::file_kind::language`. Both added 0.2 MB.
+5. Colors for files *(done)*: JSON, TOML, YAML, HTML, CSS, JavaScript,
+   Python, C, Rust, Bash. Each is a Cargo feature of the kit, and a line in
+   `shared::file_kind::language`. All: 4.3 MB.
    In Markdown, for code blocks and front matter *(done)*:
    `markdown_view/src/code_colors.rs` keeps a highlighter per language and the
-   colors of each block. A language more: only its Cargo feature, as the kit
-   knows the names used after a fence. Size of the grammars (KB, `cc -O2`):
-   HTML 20, CSS 94, JavaScript 352, Python 451, C 605, Rust 1,090, Bash 1,316.
+   colors of each block. A language more: its Cargo feature
+   and, if the kit does not know a name used after a fence, a line there. The
+   first block of a language costs 20 ms for JavaScript and Rust, 5 or less
+   for the others (dev).
 6. Show spaces and tabs: `EditorState::set_show_whitespaces`.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Next: 6, or more languages for 5.
+Next: 6.

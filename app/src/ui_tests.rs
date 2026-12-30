@@ -1799,6 +1799,7 @@ fn toggle_comment(cx: &mut TestAppContext) {
         ("a.ts", "a\n", "// a\n"),
         ("a.html", "a\n", "<!-- a -->\n"),
         ("a.css", "a\n", "/* a */\n"),
+        ("a.c", "a\n", "// a\n"),
         // It has none.
         ("a.txt", "a\n", "a\n"),
     ] {
@@ -1833,6 +1834,13 @@ fn colors_by_language(cx: &mut TestAppContext) {
         ("a.json", "{ \"a\": 1, \"b\": \"c\" }\n"),
         ("a.toml", "# note\n[a]\nb = \"c\"\nd = 1\n"),
         ("a.yml", "# note\na: \"b\"\nc: 1\n"),
+        ("a.html", "<!-- note -->\n<p class=\"a\">b</p>\n"),
+        ("a.css", "/* note */\np { color: red; top: 1px; }\n"),
+        ("a.js", "// note\nconst a = \"b\" + 1;\n"),
+        ("a.py", "# note\ndef a():\n    return \"b\"\n"),
+        ("a.c", "// note\nint a(void) { return 1; }\n"),
+        ("a.rs", "// note\nfn a() -> &str { \"b\" }\n"),
+        ("a.sh", "# note\nif true; then echo \"b\"; fi\n"),
     ] {
         let language = shared::file_kind::language(std::path::Path::new(name));
         let mut colors = SyntaxHighlighter::new(language);
