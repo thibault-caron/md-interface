@@ -300,3 +300,29 @@ fn recent_folders_from_the_help_palette(cx: &mut TestAppContext) {
     keys(window, cx, "enter");
     assert_eq!(folder(window, cx), in_b);
 }
+
+/// From the help palette, in any file; the next windows have it too.
+#[gpui_kit::test]
+fn spaces_and_tabs_shown(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.txt", "a b\n");
+    let first = window(cx, &file, true);
+    let shows = |window, cx: &mut TestAppContext| {
+        main_area(window, cx).read_with(cx, |m, _| m.shows_whitespace())
+    };
+    let toggle = |cx: &mut TestAppContext| {
+        keys(first, cx, "f1");
+        cx.simulate_input(first.into(), "toggle whitespace");
+        keys(first, cx, "enter");
+    };
+    assert!(!shows(first, cx));
+    toggle(cx);
+    assert!(shows(first, cx));
+    let second = window(cx, &file, true);
+    assert!(shows(second, cx));
+    toggle(cx);
+    let third = window(cx, &file, true);
+    assert!(!shows(first, cx) && !shows(third, cx));
+    // The keyboard is back in the text, as it was.
+    cx.simulate_input(first.into(), "x");
+    assert_eq!(active_text(first, cx).unwrap(), "xa b\n");
+}

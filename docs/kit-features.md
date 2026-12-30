@@ -82,8 +82,9 @@ that stay at the top. Not used: showing more lines around
    and, if the kit does not know a name used after a fence, a line there. The
    first block of a language costs 20 ms for JavaScript and Rust, 5 or less
    for the others (dev).
-6. Show spaces and tabs: `EditorState::set_show_whitespaces`.
+6. Show spaces and tabs *(done, in Source)*:
+   `EditorState::set_show_whitespaces`, "Toggle whitespace" in the palette.
 7. Lint marks beside the scrollbar: the overview ruler decorations.
 8. A settings form: the largest, so last.
 
-Next: 6.
+Next: 7.

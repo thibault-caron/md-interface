@@ -48,7 +48,8 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use mdi_core::actions::{ShowSource, SwitchViewMode, ToggleLock};
 use mdi_core::{
-    Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode, Writing,
+    Choice, Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, UiState,
+    ViewMode, Writing,
 };
 use mdi_markdown::commands;
 use mdi_markdown_view::{
@@ -201,6 +202,8 @@ pub struct MainArea {
     /// The markup's colors, for the Source highlighters; kept current on
     /// each render, so they follow the theme.
     colors: Rc<Cell<MarkupColors>>,
+    /// Source shows spaces and tabs.
+    whitespace: bool,
     /// Those of code, the same way.
     code_colors: Rc<RefCell<CodeColors>>,
     /// Redraws when the settings change (content zoom): the view reads
@@ -242,11 +245,30 @@ impl MainArea {
             outline_enabled: false,
             section: None,
             colors: Rc::new(Cell::new(colors::markup_colors(cx))),
+            whitespace: UiState::is_on(Choice::Whitespace, cx),
             code_colors: Rc::new(RefCell::new(CodeColors::new(
                 cx.theme().highlight_theme.clone(),
             ))),
             _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
         }
+    }
+
+    /// In every tab of the window, and at the next launch.
+    fn toggle_whitespace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.whitespace = !self.whitespace;
+        for tab in &self.tabs {
+            tab.document.editor.update(cx, |state, cx| {
+                state.set_show_whitespaces(self.whitespace, window, cx)
+            });
+        }
+        let save = UiState::save_choice(Choice::Whitespace, self.whitespace, cx);
+        cx.background_spawn(async move { save() }).detach();
+    }
+
+    /// Whether Source shows spaces and tabs, for the UI tests.
+    #[doc(hidden)]
+    pub fn shows_whitespace(&self) -> bool {
+        self.whitespace
     }
 
     /// The texts of the open files (cloning a rope is cheap). Not only those

@@ -7,7 +7,7 @@ use mdi_core::actions::{
     DeleteTableColumn, DeleteTableRow, FixAllLint, FixLintProblem, FoldAll, FormatTable,
     HeadingDown, HeadingUp, InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight,
     InsertTableRowAbove, InsertTableRowBelow, InsertTemplate, InsertToc, ToggleBold, ToggleCode,
-    ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask, UnfoldAll,
+    ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask, ToggleWhitespace, UnfoldAll,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -29,20 +29,24 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     )
     .absolute()
     .size_0();
-    let root = div()
-        .size_full()
-        .child(
-            Editor::new(&tab.document.editor)
-                .appearance(false)
-                .h_full()
-                .context_menu({
-                    let (editor, kind) = (tab.document.editor.clone(), tab.document.kind);
-                    move |menu, window, cx| {
-                        crate::menus::source_menu(menu, &editor, kind, window, cx)
-                    }
-                }),
-        )
-        .child(laid_out);
+    let root =
+        div()
+            .size_full()
+            .child(
+                Editor::new(&tab.document.editor)
+                    .appearance(false)
+                    .h_full()
+                    .context_menu({
+                        let (editor, kind) = (tab.document.editor.clone(), tab.document.kind);
+                        move |menu, window, cx| {
+                            crate::menus::source_menu(menu, &editor, kind, window, cx)
+                        }
+                    }),
+            )
+            .child(laid_out)
+            .on_action(cx.listener(|this, _: &ToggleWhitespace, window, cx| {
+                this.toggle_whitespace(window, cx)
+            }));
     if !markdown {
         return root.into_any_element();
     }

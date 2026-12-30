@@ -235,6 +235,10 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) -> usize {
         let document = Document::new(path, file, window, cx);
+        if self.whitespace {
+            let editor = document.editor.clone();
+            editor.update(cx, |state, cx| state.set_show_whitespaces(true, window, cx));
+        }
         let parse = SharedParse::default();
         let spoken = Rc::<Cell<_>>::default();
         if document.kind == FileKind::Markdown {

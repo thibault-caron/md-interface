@@ -141,7 +141,7 @@ impl UiState {
     }
 }
 
-/// What the user can turn on in a panel.
+/// What the user can turn on in the app itself.
 #[derive(Debug, Clone, Copy)]
 pub enum Choice {
     /// Else it is at the bottom.
@@ -150,6 +150,8 @@ pub enum Choice {
     GitAsAList,
     /// Git's diffs: before and after next to each other.
     DiffSideBySide,
+    /// Source shows spaces and tabs.
+    Whitespace,
 }
 
 impl Choice {
@@ -158,6 +160,7 @@ impl Choice {
             Self::TerminalOnTheRight => "terminal_on_the_right",
             Self::GitAsAList => "git_as_a_list",
             Self::DiffSideBySide => "diff_side_by_side",
+            Self::Whitespace => "whitespace",
         }
     }
 }

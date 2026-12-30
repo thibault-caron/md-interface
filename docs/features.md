@@ -250,6 +250,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   HTML, list markers and task boxes, alerts' `[!NOTE]`, quote markers, rules, table header
   and pipes; syntax characters (`#`, `**`, fences...) are dimmed. Same
   parser as Visual, so both agree; colors follow the theme.
+- **Spaces and tabs in Source**, off by default: "Toggle whitespace" in the
+  help palette (no key) shows a `•` for each space and a `→` for each tab, in
+  every tab of the window. Remembered for the next windows and launches. Not
+  in Visual.
 - **The same colors in Visual:** headings, bold, italic,
   strikethrough, inline code, links, list markers and table headers.
   `"visual_colors": "all" | "headings" | "none"` (default `"all"`; `true` /

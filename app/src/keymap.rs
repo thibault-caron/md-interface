@@ -82,8 +82,12 @@ pub(crate) const LISTED: [&str; 6] = [
 ];
 
 /// The commands of Source without a key, for the help palette.
-pub(crate) fn without_key() -> [Box<dyn Action>; 2] {
-    [Box::new(input::CopyLineUp), Box::new(input::CopyLineDown)]
+pub(crate) fn without_key() -> [Box<dyn Action>; 3] {
+    [
+        Box::new(input::CopyLineUp),
+        Box::new(input::CopyLineDown),
+        Box::new(ToggleWhitespace),
+    ]
 }
 
 pub fn bind(cx: &mut App) {

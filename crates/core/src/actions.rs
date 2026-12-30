@@ -46,6 +46,8 @@ gpui_kit::actions!(
         PreviousTab,
         CloseTab,
         ReopenClosedTab,
+        /// Source shows spaces and tabs, or not.
+        ToggleWhitespace,
         // Content text size (Source, Visual), this session only
         IncreaseContentFontSize,
         DecreaseContentFontSize,
