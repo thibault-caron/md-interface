@@ -495,12 +495,36 @@ impl Texts<'_> {
     /// Text with its inline styles (bold, italic, code, links...), the
     /// selection, and clickable links.
     fn styled(&mut self, inlines: &Inlines) -> AnyElement {
+        self.colored(inlines, Vec::new())
+    }
+
+    /// The text of a block of code, with the colors of its language.
+    fn code(&mut self, block: &Block) -> AnyElement {
+        let colors = self.p.code_colors.as_ref().and_then(|c| c.of(block));
+        let colors = colors.map_or(Vec::new(), |(code, runs)| {
+            let place = |run: &Range<usize>| code.start + run.start..code.start + run.end;
+            runs.iter().map(|(run, s)| (place(run), *s)).collect()
+        });
+        self.colored(&block.inlines, colors)
+    }
+
+    /// `colors`: styles of parts without a span, in order.
+    fn colored(
+        &mut self,
+        inlines: &Inlines,
+        mut colors: Vec<(Range<usize>, HighlightStyle)>,
+    ) -> AnyElement {
         let p = self.p;
-        let spans: Vec<(Range<usize>, HighlightStyle)> = inlines
-            .spans
-            .iter()
-            .map(|span| (span.range.clone(), highlight(span.style, p)))
-            .collect();
+        let spans = inlines.spans.iter();
+        let spans = spans.map(|span| (span.range.clone(), highlight(span.style, p)));
+        let spans = match colors.is_empty() {
+            true => spans.collect(),
+            false => {
+                colors.extend(spans);
+                colors.sort_by_key(|(range, _)| range.start);
+                colors
+            }
+        };
         let selected = self.selection.map_or(0..0, |(a, b)| {
             selected_range(a, b, self.block, self.cell, inlines.text.len())
         });
@@ -853,14 +877,14 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .pb_3()
             .child(t.styled(&block.inlines))
             .into_any_element(),
-        BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter => div()
+        BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter { .. } => div()
             .mb_3()
             .p_3()
             .rounded_md()
             .bg(p.code_background)
             .font_family(p.mono_font_family.clone())
             .text_size(p.font_size * 0.875)
-            .child(t.styled(&block.inlines))
+            .child(t.code(block))
             .into_any_element(),
         // As high with its markup shown: what is below does not move.
         BlockKind::Rule if !block.inlines.text.is_empty() => div()

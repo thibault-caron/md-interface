@@ -29,7 +29,13 @@ mod unsaved;
 mod views;
 mod visual_edit;
 
-use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range,
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
@@ -45,7 +51,9 @@ use mdi_core::{
     Document, EditOpenFiles, OpenMatch, Transaction, TransactionExt as _, ViewMode, Writing,
 };
 use mdi_markdown::commands;
-use mdi_markdown_view::{MarkdownView, MarkupColors, SharedParse, ViewEvent, ViewStyle, cursor_in};
+use mdi_markdown_view::{
+    CodeColors, MarkdownView, MarkupColors, SharedParse, ViewEvent, ViewStyle, cursor_in,
+};
 use opening::Shown;
 use shared::FileKind;
 
@@ -193,6 +201,8 @@ pub struct MainArea {
     /// The markup's colors, for the Source highlighters; kept current on
     /// each render, so they follow the theme.
     colors: Rc<Cell<MarkupColors>>,
+    /// Those of code, the same way.
+    code_colors: Rc<RefCell<CodeColors>>,
     /// Redraws when the settings change (content zoom): the view reads
     /// its text size from them while rendering.
     _settings: Subscription,
@@ -232,6 +242,9 @@ impl MainArea {
             outline_enabled: false,
             section: None,
             colors: Rc::new(Cell::new(colors::markup_colors(cx))),
+            code_colors: Rc::new(RefCell::new(CodeColors::new(
+                cx.theme().highlight_theme.clone(),
+            ))),
             _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
         }
     }
@@ -565,6 +578,10 @@ impl MainArea {
 impl Render for MainArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.colors.set(colors::markup_colors(cx));
+        let theme = &cx.theme().highlight_theme;
+        if !self.code_colors.borrow().are_of(theme) {
+            self.code_colors.replace(CodeColors::new(theme.clone()));
+        }
         self.update_view(window, cx);
         self.update_found(window, cx);
         // Tab switches, closes, mode changes all redraw this.

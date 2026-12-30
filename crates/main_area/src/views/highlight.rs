@@ -7,7 +7,11 @@
 //! parse runs off the UI thread, the old colors stay. Colors come from the
 //! theme's syntax styles, by name, so they follow the app's light/dark theme.
 
-use std::{cell::Cell, ops::Range, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range,
+    rc::Rc,
+};
 
 use gpui_kit::component::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
@@ -15,14 +19,17 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::component::{ActiveTheme as _, highlighter::HighlightTheme};
 use gpui_kit::*;
-use mdi_markdown::model::{Mark, MarkKind};
-use mdi_markdown_view::{MarkupColors, SharedParse};
+use mdi_markdown::{
+    Parsed,
+    model::{Mark, MarkKind},
+};
+use mdi_markdown_view::{CodeColors, MarkupColors, SharedParse};
 
 /// Installs the markdown highlighter on a Source editor, reading `parse`.
 pub(crate) fn install(
     editor: &Entity<EditorState>,
     parse: SharedParse,
-    colors: Rc<Cell<MarkupColors>>,
+    (colors, code_colors): (Rc<Cell<MarkupColors>>, Rc<RefCell<CodeColors>>),
     spoken: Rc<Cell<Option<usize>>>,
     cx: &mut App,
 ) {
@@ -30,6 +37,7 @@ pub(crate) fn install(
         Some(Box::new(MarkdownHighlighter {
             parse: parse.clone(),
             colors: colors.clone(),
+            code_colors: code_colors.clone(),
             spoken: spoken.clone(),
         }) as Box<dyn InputHighlighter>)
     });
@@ -66,6 +74,7 @@ pub fn text_colors(
 struct MarkdownHighlighter {
     parse: SharedParse,
     colors: Rc<Cell<MarkupColors>>,
+    code_colors: Rc<RefCell<CodeColors>>,
     /// Where the block read aloud starts.
     spoken: Rc<Cell<Option<usize>>>,
 }
@@ -103,8 +112,7 @@ impl InputHighlighter for MarkdownHighlighter {
     ) -> Vec<(Range<usize>, HighlightStyle)> {
         let colors = self.colors.get();
         self.parse.read(|parsed| {
-            let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
-            let runs = flatten(range, &marks, |kind| style(kind, &colors, resolver));
+            let runs = runs(parsed, range, &colors, resolver, &self.code_colors.borrow());
             let spoken = self.spoken.get().zip(colors.spoken);
             match spoken.and_then(|(at, color)| Some((parsed.block_at(at)?.range, color))) {
                 Some((block, color)) => with_background(runs, &block, color),
@@ -122,6 +130,59 @@ impl InputHighlighter for MarkdownHighlighter {
     fn fold_ranges_for_edit(&self, _range: Range<usize>, _text: &Rope) -> Vec<FoldRange> {
         Vec::new()
     }
+}
+
+/// The markup's colors in `range`, and those of the code in it.
+fn runs(
+    parsed: &Parsed,
+    range: &Range<usize>,
+    colors: &MarkupColors,
+    resolver: &dyn HighlightStyleResolver,
+    code: &CodeColors,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let marks: Vec<Mark> = parsed.marks_in(range.clone()).collect();
+    let runs = flatten(range, &marks, |kind| style(kind, colors, resolver));
+    let mut ix = parsed.block_ix_at(range.start);
+    let mut in_code = Vec::new();
+    while let Some(block) = parsed.block(ix).filter(|b| b.range.start < range.end) {
+        in_code.extend(code.in_source(&block, range));
+        ix += 1;
+    }
+    replaced(runs, in_code)
+}
+
+/// `runs`, with those of `by` in their place where there are some. Both are
+/// in order.
+fn replaced(
+    runs: Vec<(Range<usize>, HighlightStyle)>,
+    by: Vec<(Range<usize>, HighlightStyle)>,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if by.is_empty() {
+        return runs;
+    }
+    let mut out = Vec::with_capacity(runs.len() + by.len());
+    let mut by = by.into_iter().peekable();
+    for (run, style) in runs {
+        let mut at = run.start;
+        while let Some((part, new)) = by.peek().filter(|(part, _)| part.start < run.end) {
+            let (start, end) = (part.start.max(at), part.end.min(run.end));
+            if at < start {
+                out.push((at..start, style));
+            }
+            if start < end {
+                out.push((start..end, *new));
+                at = end;
+            }
+            if part.end > run.end {
+                break;
+            }
+            by.next();
+        }
+        if at < run.end {
+            out.push((at..run.end, style));
+        }
+    }
+    out
 }
 
 /// `runs`, with a background over `block`.
@@ -320,6 +381,64 @@ mod tests {
                 .any(|(range, s)| range.contains(&2) && s.font_weight == bold)
         );
         assert!(colors("rust", "fn a() {}").is_empty());
+    }
+
+    /// Whatever part is asked, all of it is covered; the fences keep their
+    /// color, the code has its own.
+    #[gpui_kit::test]
+    fn code_in_markdown(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::component::ActiveTheme as _;
+        cx.update(gpui_kit::component::init);
+        let text = "---\na: 1\n---\n\n**b**\n\n> ```toml\n> c = 2\n> ```\n\n```\nd = 3\n```\n";
+        let parsed = mdi_markdown::parse(text);
+        cx.update(|cx| {
+            let theme = cx.theme().highlight_theme.clone();
+            let colors = crate::colors::markup_colors(cx);
+            let code = mdi_markdown_view::CodeColors::new(theme.clone());
+            let syntax = super::Syntax(theme);
+            let runs = |range| super::runs(&parsed, &range, &colors, &syntax, &code);
+            let all = runs(0..text.len());
+            let color = |what: &str| {
+                let at = text.find(what).unwrap();
+                all.iter()
+                    .find(|(run, _)| run.contains(&at))
+                    .unwrap()
+                    .1
+                    .color
+            };
+            assert_eq!(color("1"), color("2"));
+            assert!(color("1").is_some() && color("1") != color("3"));
+            assert_eq!(color("```toml"), color("---"));
+            for start in 0..text.len() {
+                for end in [start + 1, start + 9] {
+                    let mut at = start;
+                    for (run, style) in runs(start..end) {
+                        assert_eq!(run.start, at);
+                        at = run.end;
+                        let whole = all.iter().find(|(r, _)| r.contains(&run.start));
+                        assert_eq!(style, whole.unwrap().1, "{run:?}");
+                    }
+                    assert_eq!(at, end);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn runs_replaced() {
+        let (a, b, c) = (color(0.1), color(0.2), color(0.3));
+        let runs = vec![(2..6, a), (6..9, b)];
+        let by = vec![(0..3, c), (4..7, c), (8..12, c)];
+        let expected = [
+            (2..3, c),
+            (3..4, a),
+            (4..6, c),
+            (6..7, c),
+            (7..8, b),
+            (8..9, c),
+        ];
+        assert_eq!(super::replaced(runs.clone(), by), expected);
+        assert_eq!(super::replaced(runs.clone(), Vec::new()), runs);
     }
 
     #[test]

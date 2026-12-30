@@ -79,7 +79,8 @@ Split out of `main_area` after roadmap step 4, before Visual mode reuses it.
    `Document` or the editor.
 6. **No theme reads:** colors, fonts and the text size come in a
    `ViewStyle` (the app
-   maps its theme to it in `main_area::view_style`).
+   maps its theme to it in `main_area::view_style`). Those of code too, as
+   `CodeColors`, made by the host from its `HighlightTheme`.
 7. **Its own actions and key context** (`actions::*`, `KEY_CONTEXT`); the
    host binds the keys.
 

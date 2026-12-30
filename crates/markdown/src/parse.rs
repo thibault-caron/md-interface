@@ -704,13 +704,14 @@ impl<'a> Builder<'a> {
         let block = self.trim_end(0..end);
         self.mark(block.clone(), MarkKind::CodeBlock);
         let s = self.src(&block);
+        let toml = s.starts_with('+');
         let open = s.find('\n').unwrap_or(s.len());
         let close = s.rfind('\n').map_or(s.len(), |nl| nl + 1);
         self.mark(self.trim_end(0..open), MarkKind::Delimiter);
         self.mark(close..block.end, MarkKind::Delimiter);
         let content = (open + 1).min(close)..close;
         let text = self.src(&content).trim_end_matches(['\n', '\r']);
-        self.start(BlockKind::FrontMatter, 0..end);
+        self.start(BlockKind::FrontMatter { toml }, 0..end);
         let from = Origin::Copied(content.start);
         self.text_from(text, Style::PLAIN, 0..end, from);
         self.flush();
@@ -1646,7 +1647,10 @@ mod tests {
     fn front_matter_at_the_start_only() {
         use BlockKind::*;
         let blocks = kinds("---\ntitle: A\n---\n# H\n");
-        assert_eq!(blocks[0], (FrontMatter, 0, 0, "title: A".into()));
+        assert_eq!(
+            blocks[0],
+            (FrontMatter { toml: false }, 0, 0, "title: A".into())
+        );
         assert_eq!(blocks[1].0, Heading(1));
         assert_eq!(blocks.len(), 2);
         // Elsewhere, `---` / text / `---` is a rule and a setext heading.

@@ -255,7 +255,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `"visual_colors": "all" | "headings" | "none"` (default `"all"`; `true` /
   `false` mean `"all"` / `"none"`). In nested markup the innermost gives the
   color, in both. Source always has its colors. Code
-  blocks stay plain in Visual.
+  blocks: "Colors of code", further down.
 - **Line numbers in Visual**, off by default: `"visual_line_numbers": true`
   shows in the margin the file's line of each block, line of code and table
   row (and of the empty lines drawn, with a cursor). They skip what is not
@@ -719,9 +719,11 @@ field):
   [commands-and-lint.md](commands-and-lint.md) are read. No rumdl engine
   yet. Settings are read at startup only (no reload on save yet). Lint config is
   re-read on each run (a few file checks up the folder tree).
-- **Source highlighting limits:** code inside fenced blocks is one color
-  (no per-language colors), headings keep the editor's font size, other
-  file types than JSON, TOML and YAML have no colors
+- **Colors of code:** in Markdown, in Source and Visual (there with
+  `"visual_colors": "all"`), front matter and the code blocks that name JSON,
+  TOML or YAML have their language's colors. Not those over 32 KB, nor in
+  git's diffs; other languages are one color. Headings keep the editor's font
+  size in Source. Other files than JSON, TOML and YAML have no colors
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
 - **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).

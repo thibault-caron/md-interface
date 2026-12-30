@@ -136,7 +136,7 @@ fn is_fold(b: &Block) -> bool {
     match b.kind {
         BlockKind::Heading(_) => b.depth == 0 && b.quote == 0,
         BlockKind::CodeBlock { fenced, .. } => fenced,
-        BlockKind::FrontMatter => true,
+        BlockKind::FrontMatter { .. } => true,
         _ => false,
     }
 }

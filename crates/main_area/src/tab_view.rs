@@ -19,7 +19,7 @@ impl MainArea {
         let dir = tab.document.path.parent().map(Into::into);
         let spoken = tab.spoken.get();
         let view = self.tab_view(self.active, window, cx);
-        let style = view_style(cx);
+        let style = view_style(&self.code_colors.borrow(), cx);
         view.update(cx, |view, cx| {
             view.set_style(style, cx);
             view.set_base_dir(dir, cx);
@@ -47,7 +47,7 @@ impl MainArea {
         if let Some(view) = &self.tabs[ix].view {
             return view.entity.clone();
         }
-        let style = view_style(cx);
+        let style = view_style(&self.code_colors.borrow(), cx);
         let parse = self.tabs[ix].parse.clone();
         let view = cx.new(|cx| MarkdownView::new(parse, style, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
@@ -84,12 +84,13 @@ impl MainArea {
 }
 
 /// The view's colors and fonts, from the app theme.
-fn view_style(cx: &App) -> ViewStyle {
+fn view_style(code: &CodeColors, cx: &App) -> ViewStyle {
     let theme = cx.theme();
     let settings = cx.try_global::<mdi_core::Settings>();
     ViewStyle {
         text: theme.foreground,
         colors: crate::colors::visual_colors(cx),
+        code_colors: crate::colors::shows_all(cx).then(|| code.clone()),
         muted_text: theme.muted_foreground,
         border: theme.border,
         code_background: theme.muted,

@@ -33,11 +33,20 @@ pub(crate) fn markup_colors(cx: &App) -> MarkupColors {
     }
 }
 
+fn setting(cx: &App) -> VisualColors {
+    let setting = cx.try_global::<Settings>().map(|s| s.visual_colors);
+    setting.unwrap_or_default()
+}
+
+/// Whether the view shows every color, those of code too.
+pub(crate) fn shows_all(cx: &App) -> bool {
+    matches!(setting(cx), VisualColors::All)
+}
+
 /// Those the view shows (`"visual_colors"`).
 pub fn visual_colors(cx: &App) -> MarkupColors {
     let all = markup_colors(cx);
-    let setting = cx.try_global::<Settings>().map(|s| s.visual_colors);
-    match setting.unwrap_or_default() {
+    match setting(cx) {
         VisualColors::All => all,
         VisualColors::Headings => MarkupColors {
             heading: all.heading,

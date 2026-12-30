@@ -160,7 +160,7 @@ impl<'a> Doc<'a> {
             items.add(&b, self.text, &mut markers);
             let unseen = b.kind == BlockKind::Definition
                 || b.kind == BlockKind::Html && b.inlines.text.trim_start().starts_with("<!--");
-            if first && !unseen && b.kind != BlockKind::FrontMatter {
+            if first && !unseen && !matches!(b.kind, BlockKind::FrontMatter { .. }) {
                 first = false;
                 self.starts_with_heading = matches!(b.kind, BlockKind::Heading(_));
             }

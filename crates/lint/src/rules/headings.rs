@@ -212,7 +212,7 @@ pub(super) fn md041(doc: &Doc, sink: &mut Sink) {
     for b in doc.parsed.blocks() {
         let source = &doc.text[b.range.clone()];
         let level = match b.kind {
-            BlockKind::FrontMatter | BlockKind::Definition => continue,
+            BlockKind::FrontMatter { .. } | BlockKind::Definition => continue,
             BlockKind::Html if source.trim_start().starts_with("<!--") => continue,
             BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => Some(level),
             BlockKind::Html => mdi_markdown::tags(source).next().and_then(|(_, tag)| {

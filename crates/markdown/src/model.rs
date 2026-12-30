@@ -63,7 +63,10 @@ pub enum BlockKind {
     SummaryEnd,
     /// YAML or TOML at the start of the text ([`crate::front_matter`]):
     /// its lines between the delimiters, shown as text.
-    FrontMatter,
+    FrontMatter {
+        /// Between `+++`: TOML, else YAML.
+        toml: bool,
+    },
     Rule,
     /// `[!NOTE]` at the start of a block quote: its title. No text: the host
     /// draws the kind's.
@@ -360,6 +363,17 @@ impl Block {
     pub fn shows_source(&self) -> bool {
         let all = 0..self.inlines.text.len();
         matches!(&*self.inlines.spans, [s] if s.style == Style::MARKUP && s.range == all)
+    }
+
+    /// The language of its code, as it is named there: a code block that
+    /// tells, front matter.
+    pub fn code_language(&self) -> Option<&str> {
+        match &self.kind {
+            BlockKind::CodeBlock { lang, .. } => lang.as_deref(),
+            BlockKind::FrontMatter { toml: true } => Some("toml"),
+            BlockKind::FrontMatter { toml: false } => Some("yaml"),
+            _ => None,
+        }
     }
 
     /// Drawn, but with no text (a rule, an alert's title, images without a

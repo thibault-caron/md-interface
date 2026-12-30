@@ -114,7 +114,7 @@ impl Parsed {
         let bare = block.is_textless() || block.is_unseen();
         let mut wanted: Vec<Range<usize>> = Vec::new();
         match block.kind {
-            BlockKind::CodeBlock { fenced: true, .. } | BlockKind::FrontMatter => {
+            BlockKind::CodeBlock { fenced: true, .. } | BlockKind::FrontMatter { .. } => {
                 wanted = self.lines_of(&block.inlines, range.clone(), source);
                 // The line break after the closing fence is not its own.
                 if !self.is_open_code(pos.block, source)

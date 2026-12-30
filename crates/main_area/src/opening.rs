@@ -238,8 +238,9 @@ impl MainArea {
         let parse = SharedParse::default();
         let spoken = Rc::<Cell<_>>::default();
         if document.kind == FileKind::Markdown {
-            let (from, colors) = (parse.clone(), self.colors.clone());
-            views::highlight::install(&document.editor, from, colors, spoken.clone(), cx);
+            let colors = (self.colors.clone(), self.code_colors.clone());
+            let (from, spoken) = (parse.clone(), spoken.clone());
+            views::highlight::install(&document.editor, from, colors, spoken, cx);
             views::footnote_hover::install(&document.editor, parse.clone(), cx);
         }
         let changes = cx.subscribe(&document.editor, Self::on_editor_event);

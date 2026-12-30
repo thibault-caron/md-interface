@@ -13,6 +13,7 @@ pub fn test_style() -> ViewStyle {
     ViewStyle {
         text: gray,
         colors: MarkupColors::default(),
+        code_colors: None,
         muted_text: gray,
         border: gray,
         code_background: gray,

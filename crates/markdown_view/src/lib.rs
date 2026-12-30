@@ -26,6 +26,7 @@
 //! [`actions`] in the [`KEY_CONTEXT`] context, and handles the events.
 //! See docs/portability.md.
 
+mod code_colors;
 mod cursor;
 mod doc;
 mod folds;
@@ -48,6 +49,7 @@ use mdi_markdown::{
     selection::TextPos,
 };
 
+pub use code_colors::CodeColors;
 pub use cursor::cursor_in;
 pub use doc::SharedParse;
 pub use viewer::VIEWER_KEY_CONTEXT;
@@ -118,6 +120,8 @@ pub mod actions {
 pub struct ViewStyle {
     pub text: Hsla,
     pub colors: MarkupColors,
+    /// Of the code in code blocks and front matter; `None`: as the text.
+    pub code_colors: Option<CodeColors>,
     /// List markers, quotes.
     pub muted_text: Hsla,
     /// Rules, table and heading borders, quote bars.

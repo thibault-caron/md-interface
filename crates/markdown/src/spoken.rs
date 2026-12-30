@@ -36,7 +36,7 @@ impl Parsed {
     /// The language the front matter gives: `lang: fr`, `lang = "fr"`.
     pub fn language(&self) -> Option<String> {
         let first = self.block(0)?.block;
-        if first.kind != BlockKind::FrontMatter {
+        if !matches!(first.kind, BlockKind::FrontMatter { .. }) {
             return None;
         }
         first.inlines.text.lines().find_map(|line| {
@@ -56,7 +56,7 @@ fn spoken(block: &Block, part: impl Fn(usize, usize) -> Range<usize>) -> Option<
         BlockKind::Alert(kind) => kind.label().to_string(),
         BlockKind::CodeBlock { .. }
         | BlockKind::Html
-        | BlockKind::FrontMatter
+        | BlockKind::FrontMatter { .. }
         | BlockKind::Rule
         | BlockKind::Definition
         | BlockKind::Image(_) => return None,

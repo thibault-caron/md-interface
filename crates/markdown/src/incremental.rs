@@ -151,7 +151,7 @@ impl Parsed {
         if opens_front_matter
             && self
                 .block(0)
-                .is_none_or(|b| b.kind != BlockKind::FrontMatter)
+                .is_none_or(|b| !matches!(b.kind, BlockKind::FrontMatter { .. }))
         {
             return None;
         }
@@ -241,7 +241,7 @@ impl Parsed {
                 && window
                     .blocks
                     .first()
-                    .is_none_or(|b| b.kind != BlockKind::FrontMatter);
+                    .is_none_or(|b| !matches!(b.kind, BlockKind::FrontMatter { .. }));
             if start == 0 && front_matter_open && end < new_len {
                 return None;
             }
