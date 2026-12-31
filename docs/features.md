@@ -21,8 +21,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   - `Ctrl+B`: left dock. `Ctrl+Alt+B`: right dock. `Ctrl+J`: bottom dock.
   - `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+O` / `Ctrl+Shift+G` / `` Ctrl+` ``: file
     tree / search / outline / git / terminal.
-    Pressing the shortcut of the panel already shown hides its dock, like Zed (Search, Git and Terminal: only if it has the keyboard,
-    else it gets it).
+    Pressing the shortcut of the panel already shown gives it the keyboard;
+    if it has it, hides its dock, like Zed.
   - **Status bar** (bottom of the window): one small icon button per panel,
     Files and Search on the left; the cursor's position and the word count, Terminal, then Outline / Git on the right. Click shows or
     hides the panel; the button is highlighted while its panel is shown,
@@ -43,6 +43,15 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folder too), and opens it; its menu does the same in any folder. A name
   that is taken is refused: nothing is overwritten. Open files follow a rename
   or a move, with their undo and unsaved changes.
+  - **Keys:** `Ctrl+Shift+E` gives it the keyboard, as does clicking a
+    folder. `Up` / `Down`, `Home` / `End`; `Right` opens a folder, `Left`
+    closes it or goes to the one around; `Enter` opens; `F2` renames;
+    `Delete` moves to the trash (asks first); `Escape` goes back to the text.
+  - **Several files:** `Ctrl+click`, `Shift+click`, `Shift+Up` / `Down`,
+    `Ctrl+A`. `Enter`, `Delete` and the right-click menu (Open Files, Copy
+    Paths, Move to Trash) are then for all of them; more than 10 files open
+    only after a question. The selection stays when the folder changes on
+    disk; closing a folder and opening it again drops what was selected in it.
 - **Right-click menus**, with the shortcuts where there are some:
   - a tab: Close, Close Others, Close to the Right, Close Saved, Close All
     (one question for all the files not saved; "Cancel" closes none), Reopen
@@ -55,7 +64,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   - a link: also Copy Link Address;
   - a file or folder of the tree: New File…, New Folder…, Copy Path, Copy
     Relative Path, Show in File Manager, Open in Default App (files),
-    Rename…, Move to Trash… (asks first);
+    Rename…, Move to Trash… (asks first); several selected: see above;
   - a heading of the outline: Move Section Up / Down, Promote, Demote;
   - the git panel: Stage or Unstage, Discard Changes, the paths; a commit:
     Copy Commit Hash, Copy Subject;

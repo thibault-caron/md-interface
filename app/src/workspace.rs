@@ -618,10 +618,20 @@ impl Render for Workspace {
             .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
 
         #[cfg(feature = "file-tree")]
+        let root = root.on_action(cx.listener(|this, _: &panel_tree::Dismiss, window, cx| {
+            this.main
+                .update(cx, |main, cx| main.focus_active(window, cx));
+        }));
+        #[cfg(feature = "file-tree")]
         let root = root.on_action(cx.listener(|this, _: &NewFile, window, cx| {
+            // Given back once the name is typed.
+            let before = window.focused(cx);
             this.left.update(cx, |dock, cx| {
                 dock.show_panel(panel_tree::PANEL_ID, window, cx);
             });
+            if let Some(before) = before {
+                window.focus(&before, cx);
+            }
             // Next to the file shown.
             let folder = this.main.read(cx).active_folder();
             let folder = folder.unwrap_or(this.keeper.folder.clone());

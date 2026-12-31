@@ -40,7 +40,7 @@ more code, and more bugs to find ourselves.
 
 | Ours | The kit's | Verdict |
 |---|---|---|
-| File tree | `Tree` | possible, for its features, not for less code: see [below](#the-file-tree-on-the-kits-tree) |
+| File tree | `Tree` | replaced *(done)*: see [below](#the-file-tree-on-the-kits-tree) |
 | Outline | `Tree` | keep: less to gain |
 | Search and replace in the folder | none | keep |
 | Git: staging, commit, history, push, discard | none | keep |
@@ -64,21 +64,18 @@ that stay at the top. Not used: showing more lines around
 
 ## The file tree on the kit's `Tree`
 
-The "Files" panel on the left. Checked in the kit's source on 2026-12-31, not
-tried; not decided.
+Since 2026-12-31. Gained: arrow keys, multiple selection, roles for screen
+readers. Ours still: reading a folder only when it is opened, colors, menus,
+names, the trash, watching. Not less code: the panel went from 633 to 947
+lines, for what the kit leaves to do and the commands on several files.
 
-- **Gained:** arrow keys, multiple selection (`TreeState::multiple`),
-  `Shift+F10` for a row's menu, roles for screen readers.
-- **Kept:** colors by type, as we draw each row (`render_item`); the
-  right-click menus (`Tree::context_menu`); reading a folder only when it is
-  opened (`TreeItem::folder(true)`, then `TreeEvent::Expanded`).
-- **Code:** about the same. Of the panel's 633 lines, the kit replaces some
-  40-60 (list, click, open and close); names, files on disk, menus and
-  watching stay (~500). What is below adds about as many.
-- **To write:** `set_items` drops the selection, so put it back after each
-  reload; its ids are text, so keep a map to the paths (names that are no
-  UTF-8); a row for the name being typed; a click on a file opens it.
-- Without the kit: arrow keys alone are perhaps 50 lines in our panel.
+- `set_items` forgets the selection: `show_rows` puts it back, by id.
+- Ids are text: `id_of` makes one of any path, `path` finds it again.
+- It emits `Expanded` / `Collapsed`; we read the folder then, and give all
+  the rows again. A folder not read yet is `TreeItem::folder(true)`.
+- The field for a new name is a disabled item: no selection, no click.
+- `Enter` is not bound by the kit; `Confirm` opens and closes a folder.
+- A right click would take the keyboard: `prevent_default` as it goes down.
 
 ## Kit features to switch on
 

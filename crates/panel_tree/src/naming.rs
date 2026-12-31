@@ -4,7 +4,6 @@
 use gpui_kit::component::{
     Sizable as _, WindowExt as _,
     input::{Escape, Input, InputEvent, InputState},
-    menu::PopupMenu,
     notification::Notification,
 };
 use mdi_core::FileMoved;
@@ -53,7 +52,6 @@ impl FileTreePanel {
         // Its row must be there.
         let shown = folder.ancestors().take_while(|f| **f != self.root);
         self.expanded.extend(shown.map(Path::to_path_buf));
-        self.rebuild_rows();
         self.watch(cx);
 
         let name = match &what {
@@ -96,10 +94,13 @@ impl FileTreePanel {
             busy: false,
             _events: events,
         });
-        if let Some((at, _)) = self.naming_at() {
-            self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
-        }
-        cx.notify();
+        self.rebuild_rows(cx);
+        let id = self.naming_id();
+        self.state.update(cx, |state, _| {
+            if let Some(at) = id.and_then(|id| state.index_of(&id)) {
+                state.scroll_to_item(at, ScrollStrategy::Nearest);
+            }
+        });
     }
 
     fn is_folder(&self, what: &What) -> bool {
@@ -107,15 +108,36 @@ impl FileTreePanel {
         matches!(what, What::Of(path) if is(path))
     }
 
-    /// The row of the field, and whether it is one more: a new name goes
-    /// first in its folder.
-    pub(crate) fn naming_at(&self) -> Option<(usize, bool)> {
+    /// The id of the row that is the field.
+    fn naming_id(&self) -> Option<SharedString> {
+        Some(match &self.naming.as_ref()?.what {
+            What::Of(path) => id_of(path),
+            _ => NEW.into(),
+        })
+    }
+
+    /// Where the row of a new name goes, and its depth: first in its folder.
+    pub(crate) fn new_name_at(&self) -> Option<(usize, usize)> {
         let naming = self.naming.as_ref()?;
-        let row = |path: &Path| self.rows.iter().position(|row| row.path == path);
-        match &naming.what {
-            What::Of(path) => Some((row(path)?, false)),
-            _ if naming.folder == self.root => Some((0, true)),
-            _ => Some((row(&naming.folder)? + 1, true)),
+        if matches!(naming.what, What::Of(_)) {
+            return None;
+        }
+        if naming.folder == self.root {
+            return Some((0, 0));
+        }
+        let folder = (self.rows.iter()).position(|row| row.path == naming.folder)?;
+        Some((folder + 1, self.rows[folder].depth + 1))
+    }
+
+    /// Another name for what is selected, if it is alone.
+    pub(crate) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.naming.is_some() {
+            return;
+        }
+        if let [row] = self.selected(cx)[..] {
+            let path = row.path.clone();
+            let folder = path.parent().unwrap_or(&path).to_path_buf();
+            self.ask_name(What::Of(path), &folder, window, cx);
         }
     }
 
@@ -128,7 +150,7 @@ impl FileTreePanel {
         if refocus && let Some(before) = naming.and_then(|n| n.before) {
             window.focus(&before, cx);
         }
-        cx.notify();
+        self.show_rows(cx);
     }
 
     fn name_given(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -166,6 +188,7 @@ impl FileTreePanel {
                     return false;
                 }
                 this.stop_naming(true, window, cx);
+                this.wanted = Some(to.clone());
                 match what {
                     What::File => cx.emit(OpenMatch {
                         path: to,
@@ -191,11 +214,23 @@ impl FileTreePanel {
     }
 
     /// Asks first.
-    fn trash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if window.has_active_prompt() {
+    pub(crate) fn trash(
+        &mut self,
+        mut paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_prompt() || self.naming.is_some() {
             return;
         }
-        let message = format!("Move \"{}\" to the trash?", file_name(&path));
+        // What is in a folder goes with it.
+        let all = paths.clone();
+        paths.retain(|path| !path.ancestors().skip(1).any(|f| all.iter().any(|p| p == f)));
+        let message = match &paths[..] {
+            [] => return,
+            [path] => format!("Move \"{}\" to the trash?", file_name(path)),
+            _ => format!("Move {} items to the trash?", paths.len()),
+        };
         let buttons = &["Move to Trash", "Cancel"];
         let answer = window.prompt(PromptLevel::Warning, &message, None, buttons, cx);
         let to_trash = self.to_trash;
@@ -203,29 +238,93 @@ impl FileTreePanel {
             if answer.await != Ok(0) {
                 return;
             }
-            let name = file_name(&path);
-            let done = cx.background_spawn(async move { to_trash(&path) }).await;
-            if let Err(why) = done {
-                let why = format!("{name} can't go to the trash, so it is kept: {why}");
-                cx.update(|window, cx| warn(why, window, cx)).ok();
-            }
+            let going = paths.clone();
+            let done = cx.background_spawn(async move {
+                let kept = going.into_iter().filter_map(|path| {
+                    let why = to_trash(&path).err()?;
+                    let name = file_name(&path);
+                    Some(format!(
+                        "{name} can't go to the trash, so it is kept: {why}"
+                    ))
+                });
+                kept.collect::<Vec<_>>()
+            });
+            let kept = done.await;
+            this.update_in(cx, |this, window, cx| {
+                if kept.is_empty() {
+                    this.select_after(&paths, cx);
+                }
+                for why in kept {
+                    warn(why, window, cx);
+                }
+            })
+            .ok();
             Self::list_again(&this, cx).await.ok();
         })
         .detach();
     }
 
-    pub(crate) fn render_naming(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Once `gone` is, the arrows go on from the row below it, or above, if
+    /// it was selected.
+    fn select_after(&mut self, gone: &[PathBuf], cx: &App) {
+        let is_gone = |row: &&Row| gone.iter().any(|path| row.path.starts_with(path));
+        if !self.selected(cx).iter().any(is_gone) {
+            return;
+        }
+        let Some(first) = self.rows.iter().position(|row| is_gone(&row)) else {
+            return;
+        };
+        let below = self.rows[first..].iter().find(|row| !is_gone(row));
+        let next = below.or_else(|| self.rows[..first].last());
+        self.wanted = next.map(|row| row.path.clone());
+    }
+
+    /// The field, if it is the row `id`.
+    pub(crate) fn render_naming(
+        &self,
+        id: &SharedString,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let naming = self.naming.as_ref()?;
+        if self.naming_id().as_ref() != Some(id) {
+            return None;
+        }
         let depth = naming.folder.strip_prefix(&self.root).ok()?;
         let depth = depth.components().count();
         let row = shared::ui::list_title("naming")
-            .pl(px(8. + depth as f32 * 12.))
+            .pl(px(indent(depth)))
             .pr_1()
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.stop_naming(true, window, cx);
             }))
+            // Not one on the row.
+            .on_click(|_, _, cx| cx.stop_propagation())
             .child(Input::new(&naming.input).xsmall());
         Some(row.into_any_element())
+    }
+
+    /// For several rows.
+    pub(crate) fn many_items(
+        this: &WeakEntity<Self>,
+        menu: PopupMenu,
+        paths: Vec<PathBuf>,
+    ) -> PopupMenu {
+        let text: Vec<_> = paths.iter().map(|p| p.display().to_string()).collect();
+        let trash = format!("Move {} Items to Trash…", paths.len());
+        let (tree, files) = (this.clone(), paths.clone());
+        let open = menu::item("Open Files", move |window, cx| {
+            tree.update(cx, |this, cx| this.open_files(files.clone(), window, cx))
+                .ok();
+        });
+        let tree = this.clone();
+        let trash = menu::item(trash, move |window, cx| {
+            tree.update(cx, |this, cx| this.trash(paths.clone(), window, cx))
+                .ok();
+        });
+        menu.item(open)
+            .item(menu::copy_item("Copy Paths", text.join("\n")))
+            .separator()
+            .item(trash)
     }
 
     /// To make something in `folder`.
@@ -254,7 +353,7 @@ impl FileTreePanel {
         });
         let (tree, path) = (this.clone(), path.to_path_buf());
         let trash = menu::item("Move to Trash…", move |window, cx| {
-            tree.update(cx, |this, cx| this.trash(path.clone(), window, cx))
+            tree.update(cx, |this, cx| this.trash(vec![path.clone()], window, cx))
                 .ok();
         });
         menu.item(rename).item(trash)

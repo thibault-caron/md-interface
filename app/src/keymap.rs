@@ -28,6 +28,8 @@ const PALETTE: &str = palette::INPUT_CONTEXT;
 /// The folder search's field.
 #[cfg(feature = "search")]
 const SEARCH: &str = panel_search::INPUT_CONTEXT;
+#[cfg(feature = "file-tree")]
+const FILE_TREE: &str = panel_tree::KEY_CONTEXT;
 #[cfg(feature = "outline")]
 const OUTLINE: &str = panel_outline::INPUT_CONTEXT;
 
@@ -216,6 +218,14 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", panel_search::Confirm, Some(SEARCH)),
         KeyBinding::new("escape", panel_search::Dismiss, Some(SEARCH)),
         KeyBinding::new("tab", panel_search::NextField, Some(SEARCH)),
+    ]);
+    #[cfg(feature = "file-tree")]
+    cx.bind_keys([
+        // The kit's tree has the arrows, `Home`, `End` and `Ctrl+A`.
+        KeyBinding::new("enter", panel_tree::Open, Some(FILE_TREE)),
+        KeyBinding::new("f2", panel_tree::Rename, Some(FILE_TREE)),
+        KeyBinding::new("delete", panel_tree::Trash, Some(FILE_TREE)),
+        KeyBinding::new("escape", panel_tree::Dismiss, Some(FILE_TREE)),
     ]);
     #[cfg(feature = "outline")]
     cx.bind_keys([

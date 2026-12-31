@@ -1,5 +1,7 @@
 //! The file tree's commands: new files and folders, names, the trash.
 
+use gpui_kit::{Modifiers, VisualTestContext};
+
 use super::menus::{choose, right_click};
 use super::session::{draw, keys, window};
 use super::*;
@@ -118,4 +120,140 @@ fn to_the_trash(cx: &mut TestAppContext) {
         assert_eq!(file.0.exists(), kept, "{answer}");
         assert_eq!(listed(window, cx).len(), usize::from(kept));
     }
+}
+
+/// A folder with `sub/in.txt`, `a.txt` (open), `b.txt` and `c.txt`.
+fn some_files(cx: &mut TestAppContext) -> (TempFile, WindowHandle<Root>) {
+    let file = TempFile::named("a.txt", "abc\n");
+    let folder = file.0.parent().unwrap();
+    std::fs::create_dir(folder.join("sub")).unwrap();
+    for name in ["b.txt", "c.txt", "sub/in.txt"] {
+        std::fs::write(folder.join(name), name).unwrap();
+    }
+    let window = window(cx, &file, true);
+    (file, window)
+}
+
+fn selected(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Vec<String> {
+    let tree = workspace(window, cx).read_with(cx, |ws, _| ws.tree.clone());
+    let names = tree.read_with(cx, |tree, cx| tree.selected_names(cx));
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+fn click(window: WindowHandle<Root>, cx: &mut TestAppContext, what: &'static str, keys: Modifiers) {
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let at = visual.debug_bounds(what).expect(what).center();
+    visual.simulate_click(at, keys);
+    draw(window, cx);
+}
+
+/// `Ctrl+Shift+E` gives the tree the keyboard: arrows, `Enter`, `Escape`.
+#[gpui_kit::test]
+fn the_tree_with_the_keys(cx: &mut TestAppContext) {
+    let (_file, window) = some_files(cx);
+    keys(window, cx, "ctrl-shift-e end");
+    assert_eq!(selected(window, cx), ["c.txt"]);
+    click(window, cx, "tree-sub", Modifiers::none());
+    keys(window, cx, "left right");
+    assert_eq!(listed(window, cx)[..2], ["sub", "in.txt"]);
+    assert_eq!(selected(window, cx), ["sub"], "kept when it is read again");
+    keys(window, cx, "down left");
+    assert_eq!(selected(window, cx), ["sub"], "from a file to its folder");
+    keys(window, cx, "enter");
+    assert_eq!(listed(window, cx).len(), 4, "closed");
+    keys(window, cx, "enter down enter");
+    assert_eq!(active_text(window, cx).as_deref(), Some("sub/in.txt"));
+    // The file has the keyboard now, and after `Escape`.
+    typed(window, cx, "x");
+    keys(window, cx, "ctrl-shift-e escape");
+    typed(window, cx, "y");
+    assert_eq!(active_text(window, cx).as_deref(), Some("xysub/in.txt"));
+    // Shown and with the keyboard: hidden.
+    let shown = |cx: &mut TestAppContext| {
+        let left = workspace(window, cx).read_with(cx, |ws, _| ws.left.clone());
+        left.read_with(cx, |dock, _| dock.is_open())
+    };
+    keys(window, cx, "ctrl-shift-e");
+    assert!(shown(cx));
+    keys(window, cx, "ctrl-shift-e");
+    assert!(!shown(cx));
+}
+
+/// `F2`: the row stays selected under its new name, also a folder's.
+#[gpui_kit::test]
+fn another_name_with_the_keys(cx: &mut TestAppContext) {
+    let (file, window) = some_files(cx);
+    keys(window, cx, "ctrl-shift-e end f2");
+    // The keys are the field's: `Enter` opens nothing, `Delete` asks nothing.
+    keys(window, cx, "delete");
+    assert!(!cx.has_pending_prompt());
+    typed(window, cx, "z");
+    keys(window, cx, "enter");
+    assert!(file.0.with_file_name("z.txt").exists());
+    assert_eq!(selected(window, cx), ["z.txt"]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("abc\n"));
+    click(window, cx, "tree-sub", Modifiers::none());
+    keys(window, cx, "f2");
+    typed(window, cx, "dir");
+    keys(window, cx, "enter");
+    assert_eq!(
+        listed(window, cx),
+        ["dir", "in.txt", "a.txt", "b.txt", "z.txt"]
+    );
+    assert_eq!(selected(window, cx), ["dir"]);
+    // Nothing done: the same row, and the arrows go on from it.
+    keys(window, cx, "f2 escape down");
+    assert_eq!(selected(window, cx), ["in.txt"]);
+}
+
+/// With `Ctrl` and `Shift`, clicks select and open nothing.
+#[gpui_kit::test]
+fn several_files(cx: &mut TestAppContext) {
+    let (file, window) = some_files(cx);
+    let folder = file.0.parent().unwrap().to_path_buf();
+    let tree = workspace(window, cx).read_with(cx, |ws, _| ws.tree.clone());
+    tree.update(cx, |tree, _| {
+        tree.to_trash = |path| match path.is_dir() {
+            true => std::fs::remove_dir_all(path).map_err(|e| e.to_string()),
+            false => std::fs::remove_file(path).map_err(|e| e.to_string()),
+        }
+    });
+    click(window, cx, "tree-b.txt", Modifiers::control());
+    click(window, cx, "tree-c.txt", Modifiers::shift());
+    assert_eq!(selected(window, cx), ["b.txt", "c.txt"]);
+    assert_eq!(active_text(window, cx).as_deref(), Some("abc\n"));
+    // Kept when another program adds a file.
+    std::fs::write(folder.join("aa.txt"), "").unwrap();
+    click(window, cx, "tree-sub", Modifiers::control());
+    keys(window, cx, "right");
+    assert_eq!(
+        listed(window, cx),
+        ["sub", "in.txt", "a.txt", "aa.txt", "b.txt", "c.txt"]
+    );
+    assert_eq!(selected(window, cx), ["sub", "b.txt", "c.txt"]);
+
+    // Its menu, on one of them: "Copy Paths" is the second.
+    right_click(window, cx, "tree-b.txt");
+    choose(window, cx, 2);
+    let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+    let paths = ["sub", "b.txt", "c.txt"].map(|n| folder.join(n).display().to_string());
+    assert_eq!(copied, paths.join("\n"));
+    // On another: that one only.
+    right_click(window, cx, "tree-a.txt");
+    choose(window, cx, 4);
+    let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap();
+    assert_eq!(copied, "a.txt");
+
+    // A folder and what is in it: once.
+    click(window, cx, "tree-in.txt", Modifiers::control());
+    keys(window, cx, "delete");
+    let (message, _) = cx.pending_prompt().unwrap();
+    assert_eq!(message, "Move 3 items to the trash?");
+    cx.simulate_prompt_answer("Move to Trash");
+    draw(window, cx);
+    assert_eq!(listed(window, cx), ["a.txt", "aa.txt"]);
+    assert_eq!(selected(window, cx), ["a.txt"], "the one below the first");
+    // Both are opened.
+    keys(window, cx, "ctrl-a enter");
+    assert_eq!(active_text(window, cx).as_deref(), Some(""));
 }
