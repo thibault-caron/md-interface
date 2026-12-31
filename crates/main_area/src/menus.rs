@@ -58,6 +58,11 @@ impl MainArea {
         popup.item(menu::reveal_item(&path).disabled(deleted))
     }
 
+    /// The active tab's file.
+    pub fn active_path(&self) -> Option<&std::path::Path> {
+        Some(&self.tabs.get(self.active)?.document.path)
+    }
+
     /// The menu of the text, in Visual mode. The view has moved its cursor.
     pub(crate) fn visual_menu(
         &mut self,

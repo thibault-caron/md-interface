@@ -46,7 +46,8 @@ const TERMINAL: &str = panel_terminal::KEY_CONTEXT;
 /// Not here, so still the app's: the help, the panels' own keys, the tabs',
 /// the zoom, and those with `Ctrl+Shift`.
 #[cfg(feature = "terminal")]
-const TO_THE_SHELL: [&str; 15] = [
+const TO_THE_SHELL: [&str; 16] = [
+    "ctrl-n",
     "ctrl-f",
     "ctrl-h",
     "ctrl-q",
@@ -107,6 +108,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-j", ToggleBottomDock, Some(WORKSPACE)),
         #[cfg(feature = "file-tree")]
         KeyBinding::new("ctrl-shift-e", ToggleFileTree, Some(WORKSPACE)),
+        #[cfg(feature = "file-tree")]
+        KeyBinding::new("ctrl-n", NewFile, Some(WORKSPACE)),
         #[cfg(feature = "search")]
         KeyBinding::new("ctrl-shift-f", ToggleSearch, Some(WORKSPACE)),
         #[cfg(feature = "search")]

@@ -24,6 +24,8 @@ pub struct Workspace {
     pub(crate) speech: Entity<crate::speech::Speech>,
     #[cfg(feature = "speech")]
     pub(crate) dictation: Entity<crate::dictation::Dictation>,
+    #[cfg(feature = "file-tree")]
+    pub(crate) tree: Entity<panel_tree::FileTreePanel>,
     #[cfg(feature = "search")]
     search: Entity<panel_search::SearchPanel>,
     #[cfg(all(feature = "terminal", any(all(test, unix), feature = "speech")))]
@@ -82,10 +84,19 @@ impl Workspace {
 
         // Each panel is optional at compile time (see app/Cargo.toml features).
         #[cfg(feature = "file-tree")]
+        let tree = cx.new(|cx| panel_tree::FileTreePanel::new(root.clone(), cx));
+        #[cfg(feature = "file-tree")]
         {
-            let tree = cx.new(|cx| panel_tree::FileTreePanel::new(root.clone(), cx));
             subscriptions.push(cx.subscribe_in(&tree, window, Self::on_open));
-            left.update(cx, |dock, cx| dock.add_panel(Box::new(tree), cx));
+            subscriptions.push(cx.subscribe_in(
+                &tree,
+                window,
+                |this, _, event: &mdi_core::FileMoved, window, cx| {
+                    this.main
+                        .update(cx, |m, cx| m.file_moved(&event.from, &event.to, window, cx))
+                },
+            ));
+            left.update(cx, |dock, cx| dock.add_panel(Box::new(tree.clone()), cx));
         }
         #[cfg(feature = "search")]
         let search = {
@@ -274,6 +285,8 @@ impl Workspace {
             left,
             right,
             bottom,
+            #[cfg(feature = "file-tree")]
+            tree,
             #[cfg(feature = "search")]
             search,
             #[cfg(all(feature = "terminal", any(all(test, unix), feature = "speech")))]
@@ -571,6 +584,18 @@ impl Render for Workspace {
                 crate::theme::zoom_content(Some(-1.0), cx)
             })
             .on_action(|_: &ResetContentFontSize, _, cx| crate::theme::zoom_content(None, cx));
+
+        #[cfg(feature = "file-tree")]
+        let root = root.on_action(cx.listener(|this, _: &NewFile, window, cx| {
+            this.left.update(cx, |dock, cx| {
+                dock.show_panel(panel_tree::PANEL_ID, window, cx);
+            });
+            // Next to the file shown.
+            let folder = this.main.read(cx).active_folder();
+            let folder = folder.unwrap_or(this.keeper.folder.clone());
+            this.tree
+                .update(cx, |tree, cx| tree.new_file(&folder, window, cx));
+        }));
 
         #[cfg(feature = "search")]
         let root = root.on_action(cx.listener(|this, _: &ReplaceInFolder, window, cx| {

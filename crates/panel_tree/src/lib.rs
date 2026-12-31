@@ -1,6 +1,9 @@
 //! Folder tree. Lists the project lazily: a folder is read from disk only when
 //! it is expanded, and rows are virtualized so huge folders stay cheap.
 
+mod files;
+mod naming;
+
 use std::{
     collections::HashSet,
     ops::Range,
@@ -12,8 +15,8 @@ use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, menu::ContextMenuExt as _};
 use gpui_kit::*;
-use mdi_core::{FolderWatcher, OpenMatch, Panel};
-use shared::{FileKind, menu};
+use mdi_core::{FileMoved, FolderWatcher, OpenMatch, Panel};
+use shared::{FileKind, menu, trash::ToTrash};
 
 pub const PANEL_ID: &str = "file_tree";
 
@@ -37,9 +40,16 @@ pub struct FileTreePanel {
     rows: Vec<Row>,
     /// Tells of the folders shown.
     watcher: Option<(FolderWatcher, Task<()>)>,
+    /// The name being typed.
+    naming: Option<naming::Naming>,
+    scroll: UniformListScrollHandle,
+    /// Another in the tests.
+    #[doc(hidden)]
+    pub to_trash: ToTrash,
 }
 
 impl EventEmitter<OpenMatch> for FileTreePanel {}
+impl EventEmitter<FileMoved> for FileTreePanel {}
 
 impl FileTreePanel {
     pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
@@ -48,6 +58,9 @@ impl FileTreePanel {
             expanded: HashSet::new(),
             rows: Vec::new(),
             watcher: None,
+            naming: None,
+            scroll: UniformListScrollHandle::new(),
+            to_trash: shared::trash::to_trash,
         };
         this.rebuild_rows();
         this.follow_changes(cx);
@@ -145,8 +158,15 @@ impl FileTreePanel {
 
     fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let muted = cx.theme().muted_foreground;
+        let naming = self.naming_at();
+        let this = cx.weak_entity();
         range
             .filter_map(|ix| {
+                let ix = match naming {
+                    Some((at, _)) if at == ix => return self.render_naming(cx),
+                    Some((at, true)) if at < ix => ix - 1,
+                    _ => ix,
+                };
                 let row = self.rows.get(ix)?;
                 let marker = match (row.is_dir, self.expanded.contains(&row.path)) {
                     (true, true) => "▾ ",
@@ -159,6 +179,7 @@ impl FileTreePanel {
                     shared::ui::file_color(FileKind::from_path(&row.path), cx)
                 };
                 let (path, root, is_dir) = (row.path.clone(), self.root.clone(), row.is_dir);
+                let this = this.clone();
                 Some(
                     shared::ui::list_row(ix, cx)
                         .text_color(color)
@@ -168,15 +189,23 @@ impl FileTreePanel {
                         .on_click(cx.listener(move |this, _, _, cx| this.click_row(ix, cx)))
                         .debug_selector(|| format!("tree-{}", row.name))
                         .context_menu(move |popup, _, _| {
+                            let folder = match is_dir {
+                                true => &path,
+                                false => path.parent().unwrap_or(&root),
+                            };
+                            let popup = Self::new_items(&this, popup, folder).separator();
                             let popup = menu::copy_path(popup, &path, Some(&root)).separator();
                             let popup = popup.item(menu::reveal_item(&path));
-                            if is_dir {
-                                return popup;
-                            }
-                            let path = path.clone();
-                            popup.item(menu::item("Open in Default App", move |_, cx| {
-                                shared::process::open_with_system(&path, cx)
-                            }))
+                            let popup = match is_dir {
+                                true => popup,
+                                false => {
+                                    let path = path.clone();
+                                    popup.item(menu::item("Open in Default App", move |_, cx| {
+                                        shared::process::open_with_system(&path, cx)
+                                    }))
+                                }
+                            };
+                            Self::change_items(&this, popup.separator(), &path)
                         })
                         .into_any_element(),
                 )
@@ -235,18 +264,29 @@ impl Panel for FileTreePanel {
 
 impl Render for FileTreePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.rows.is_empty() {
-            return div()
-                .size_full()
-                .child(shared::ui::placeholder("Empty folder", cx));
-        }
-        div().size_full().py_1().child(
-            uniform_list(
+        let added = matches!(self.naming_at(), Some((_, true)));
+        let count = self.rows.len() + usize::from(added);
+        let content = match count {
+            0 => shared::ui::placeholder("Empty folder", cx).into_any_element(),
+            _ => uniform_list(
                 "file-tree-rows",
-                self.rows.len(),
+                count,
                 cx.processor(|this, range: Range<usize>, _window, cx| this.render_rows(range, cx)),
             )
-            .size_full(),
-        )
+            .track_scroll(&self.scroll)
+            .size_full()
+            .into_any_element(),
+        };
+        let (this, root) = (cx.weak_entity(), self.root.clone());
+        // Below the rows, which have menus of their own.
+        div()
+            .id("file-tree")
+            .size_full()
+            .py_1()
+            .child(content)
+            .context_menu(move |popup, _, _| {
+                let popup = Self::new_items(&this, popup, &root).separator();
+                popup.item(menu::reveal_item(&root))
+            })
     }
 }

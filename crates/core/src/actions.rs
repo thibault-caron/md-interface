@@ -55,6 +55,8 @@ gpui_kit::actions!(
         DecreaseContentFontSize,
         ResetContentFontSize,
         // Files
+        /// Asks for its name, in the file tree.
+        NewFile,
         Save,
         /// In the active file.
         Find,

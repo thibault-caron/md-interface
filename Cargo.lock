@@ -5470,7 +5470,6 @@ dependencies = [
  "libc",
  "mdi_core",
  "shared",
- "trash",
 ]
 
 [[package]]
@@ -7021,6 +7020,7 @@ dependencies = [
  "dunce",
  "gpui-kit",
  "serde_json",
+ "trash",
 ]
 
 [[package]]

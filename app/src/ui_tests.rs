@@ -8,6 +8,8 @@
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
 mod disk;
+#[cfg(feature = "file-tree")]
+mod files;
 mod find;
 mod folding;
 #[cfg(feature = "git")]

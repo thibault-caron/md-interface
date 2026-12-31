@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 gpui-kit.workspace = true
 dunce.workspace = true
+trash.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

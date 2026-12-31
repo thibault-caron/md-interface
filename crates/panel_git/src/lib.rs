@@ -41,7 +41,7 @@ use mdi_core::{Choice, Panel, UiState, Writing, actions::ToggleGitPanel};
 use shared::menu;
 
 use actions::Doing;
-use discard::{ToTrash, can_discard};
+use discard::can_discard;
 use git::{Change, Error, Kind, Status};
 use history::History;
 use remote::Action as Remote;
@@ -187,7 +187,7 @@ pub struct GitPanel {
     busy: bool,
     /// The UI tests don't fill the user's.
     #[doc(hidden)]
-    pub to_trash: ToTrash,
+    pub to_trash: shared::trash::ToTrash,
     /// The question about discarding is shown.
     asking: bool,
     /// Pushing, pulling or fetching.
@@ -248,7 +248,7 @@ impl GitPanel {
             message,
             history: History::new(cx),
             busy: false,
-            to_trash: discard::to_trash,
+            to_trash: shared::trash::to_trash,
             asking: false,
             doing: None,
             committing: None,

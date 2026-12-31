@@ -26,7 +26,7 @@ fn settle(window: WindowHandle<Root>, cx: &mut TestAppContext) {
     }
 }
 
-fn notice(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Option<String> {
+pub(super) fn notice(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Option<String> {
     main_area(window, cx).read_with(cx, |m, _| m.notice())
 }
 

@@ -38,7 +38,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   colored by type: folders blue, markdown green, JSON yellow, YAML purple,
   TOML cyan, other text in the text color, files that are not text (images,
   PDF, archives...) faint. By the extension alone (`FileKind`): the file is
-  not read, so an unknown binary looks like text.
+  not read, so an unknown binary looks like text. `Ctrl+N` asks in the tree for
+  the name of a new file, next to the one shown (`notes/a.md` makes the
+  folder too), and opens it; its menu does the same in any folder. A name
+  that is taken is refused: nothing is overwritten. Open files follow a rename
+  or a move, with their undo and unsaved changes.
 - **Right-click menus**, with the shortcuts where there are some:
   - a tab: Close, Close Others, Close to the Right, Close Saved, Close All
     (one question for all the files not saved; "Cancel" closes none), Reopen
@@ -48,9 +52,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
     Problems. The cursor goes under the mouse, unless it is on the
     selection. Visual locked: Copy, Select All and Find. With the `speech`
     feature, in markdown: [Read Aloud from Here](#reading-aloud);
-  - a file or folder of the tree: Copy Path, Copy Relative Path, Show in
-    File Manager, Open in Default App (files). No new file, rename or
-    delete yet;
+  - a file or folder of the tree: New File…, New Folder…, Copy Path, Copy
+    Relative Path, Show in File Manager, Open in Default App (files),
+    Rename…, Move to Trash… (asks first);
   - the git panel: Stage or Unstage, Discard Changes, the paths; a commit:
     Copy Commit Hash, Copy Subject;
   - the terminal: Copy, Paste, unless its program takes the mouse.

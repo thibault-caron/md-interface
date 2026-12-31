@@ -322,6 +322,13 @@ impl Document {
         self.stamp = file.stamp;
     }
 
+    /// The file has another path now, as its folder may.
+    pub fn moved(&mut self, path: PathBuf) {
+        // What is being read of the old one is of no use.
+        self.version += 1;
+        self.path = path;
+    }
+
     /// The file was only written again, the same as `known`.
     pub fn restamp(&mut self, known: &OnDisk, stamp: Stamp) {
         if self.stamp == known.stamp {

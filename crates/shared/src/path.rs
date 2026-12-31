@@ -10,9 +10,20 @@ pub fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// `path` once `from` is `to`; `None` if it is not `from`, nor in it.
+pub fn moved(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = path.strip_prefix(from).ok()?;
+    Some(match rest.as_os_str().is_empty() {
+        true => to.to_path_buf(),
+        false => to.join(rest),
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::canonical;
+    use std::path::Path;
+
+    use super::{canonical, moved};
 
     #[test]
     fn different_spellings_of_one_file_match() {
@@ -27,5 +38,13 @@ mod tests {
         assert_eq!(canonical(&file), canonical(&dir.join("A.MD")));
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_is_in_a_folder_moves() {
+        let at = |path| moved(Path::new(path), Path::new("/a/b"), Path::new("/a/c"));
+        assert_eq!(at("/a/b"), Some("/a/c".into()));
+        assert_eq!(at("/a/b/d.md"), Some("/a/c/d.md".into()));
+        assert_eq!(at("/a/bb"), None);
     }
 }

@@ -91,6 +91,44 @@ impl MainArea {
         }
     }
 
+    /// The folder of the active tab's file.
+    pub fn active_folder(&self) -> Option<PathBuf> {
+        self.active_path()?.parent().map(Path::to_path_buf)
+    }
+
+    /// The app renamed a file, or a folder: the tabs follow. The active one,
+    /// if it has another kind of text now and nothing to save, opens again.
+    pub fn file_moved(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let moved = |path: &Path| shared::path::moved(path, from, to);
+        self.closed_moved(moved);
+        for ix in 0..self.tabs.len() {
+            let tab = &mut self.tabs[ix];
+            if let Some(path) = moved(&tab.real_path) {
+                tab.real_path = path;
+            }
+            if let Some(path) = moved(&tab.document.path) {
+                tab.document.moved(path);
+                // It may have been told as gone.
+                self.check_disk(ix, window, cx);
+            }
+        }
+        self.watch_folders(cx);
+        if let Some(tab) = self.tabs.get(self.active)
+            && FileKind::from_path(&tab.document.path) != tab.document.kind
+            && !tab.document.dirty
+            && !tab.document.is_saving()
+        {
+            self.open_active_again(window, cx);
+        }
+        cx.notify();
+    }
+
     /// Looks at tab `ix`'s file in a moment.
     pub(crate) fn check_disk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, again)) = &mut self.tabs[ix].disk.going {

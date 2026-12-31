@@ -12,6 +12,7 @@ pub mod jsonc;
 pub mod menu;
 pub mod path;
 pub mod process;
+pub mod trash;
 pub mod ui;
 
 pub use file_kind::FileKind;

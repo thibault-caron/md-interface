@@ -15,6 +15,14 @@ pub struct OpenMatch {
     pub place: Option<(usize, Range<usize>)>,
 }
 
+/// Emitted by the file tree once it has renamed a file or a folder: the open
+/// files follow.
+#[derive(Debug, Clone)]
+pub struct FileMoved {
+    pub from: PathBuf,
+    pub to: PathBuf,
+}
+
 /// Emitted by the search panel to change open files, in their editors (so
 /// undo works): each file's canonical path and its edits.
 #[derive(Debug, Clone)]

@@ -149,10 +149,10 @@ fn menu_of_the_file_tree(cx: &mut TestAppContext) {
     let file = TempFile::named("a.md", "abc\n");
     let window = window(cx, &file, true);
     right_click(window, cx, "tree-a.md");
-    choose(window, cx, 1);
+    choose(window, cx, 3);
     assert_eq!(clipboard(cx), file.0.display().to_string());
     right_click(window, cx, "tree-a.md");
-    choose(window, cx, 2);
+    choose(window, cx, 4);
     assert_eq!(clipboard(cx), "a.md");
     // The keyboard is still in the text.
     keys(window, cx, "ctrl-2");

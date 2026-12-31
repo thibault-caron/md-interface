@@ -194,7 +194,7 @@ alone use, or a second version of one, adds build time and size.
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
 | `libc` | `app` (Linux, glibc), `panel_terminal`, `panel_git`, `mdi_speech` (Unix) | giving freed memory back (`memory.rs`); the programs running in the terminal; stopping a push, a pull or a voice | yes |
-| `trash` | `panel_git` | the system's trash, for changes discarded; no longer maintained, used in one place (`discard.rs`) | no |
+| `trash` | `shared` | the system's trash, for changes discarded and files deleted in the tree; no longer maintained, used in one place (`trash.rs`) | no |
 | `embed-resource` | `app` (build) | Windows icon | yes |
 
 Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
