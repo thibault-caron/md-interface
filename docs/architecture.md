@@ -146,7 +146,7 @@ app ──► mdi_speech
   it ([portability.md](portability.md)); a test enforces this.
 - **`mdi_lint`** (folder `crates/lint`): markdownlint-compatible rules
   and fixes, reading `mdi_markdown`'s `Parsed`. Depends only on
-  `mdi_markdown` and `mdi_text` (a test enforces this): portable too.
+  `mdi_markdown`, `mdi_text` and `memchr` (a test enforces this): portable too.
 - **`mdi_markdown_view`** (folder `crates/markdown_view`): the view,
   a GPUI entity (`MarkdownView`) fed text + edits, styled by a
   `ViewStyle` (no theme reads), emitting `ViewEvent`s; its actions
@@ -181,7 +181,7 @@ alone use, or a second version of one, adds build time and size.
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `image` | `mdi_markdown_view` | decodes the view's images at the size shown | yes |
-| `ignore`, `regex`, `memchr` | `mdi_search` | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
+| `ignore`, `regex`, `memchr` | `mdi_search` (`memchr`: `mdi_lint` too) | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
 | `serde_json` | `app`, `mdi_core`, `main_area`, `mdi_speech`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
 | `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_git`, `panel_search`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |

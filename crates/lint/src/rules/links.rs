@@ -111,9 +111,9 @@ pub(super) fn is_escaped(text: &str, at: usize) -> bool {
 /// `(text)[url]`. No fix right after a `]`: `[a](b)[c]` is a link already.
 pub(super) fn md011(doc: &Doc, sink: &mut Sink) {
     let mut code: Option<Vec<Range<usize>>> = None;
-    for line in doc.body..doc.line_count() {
+    for line in doc.lines_with(&[")["]) {
         let text = doc.line(line);
-        if doc.in_code[line] || !text.contains(")[") {
+        if doc.in_code[line] {
             continue;
         }
         let start = doc.line_start(line);
@@ -161,9 +161,10 @@ pub(super) fn md011(doc: &Doc, sink: &mut Sink) {
 pub(super) fn md052(doc: &Doc, sink: &mut Sink) {
     let shortcuts = doc.opts.shortcut_syntax;
     let mut covered: Option<Vec<Range<usize>>> = None;
+    let wanted = memchr::memmem::Finder::new(if shortcuts { "[" } else { "][" });
     for b in doc.parsed.blocks() {
         let source = &doc.text[b.range.clone()];
-        if !holds_text(&b.kind) || !(source.contains("][") || (shortcuts && source.contains('['))) {
+        if !holds_text(&b.kind) || wanted.find(source.as_bytes()).is_none() {
             continue;
         }
         let covered = covered.get_or_insert_with(|| not_undefined(doc));

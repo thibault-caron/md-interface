@@ -282,7 +282,30 @@ impl<'a> Doc<'a> {
     }
 
     pub fn is_blank(&self, line: usize) -> bool {
-        self.line(line).trim().is_empty()
+        // (Stops at the first character of most lines; `trim` reads both ends.)
+        self.line(line).chars().all(char::is_whitespace)
+    }
+
+    /// The lines from `body` on that hold one of `needles`, in order. For
+    /// what few lines have: one fast search of the text per needle, not a
+    /// look at every line (`docs/performance.md`, "In use").
+    pub fn lines_with(&self, needles: &[&str]) -> Vec<usize> {
+        let mut lines = Vec::new();
+        for needle in needles {
+            let finder = memchr::memmem::Finder::new(needle);
+            let mut line = self.body;
+            while let Some(&start) = self.line_starts.get(line) {
+                let Some(i) = finder.find(&self.text.as_bytes()[start..]) else {
+                    break;
+                };
+                line = self.line_of(start + i);
+                lines.push(line);
+                line += 1;
+            }
+        }
+        lines.sort_unstable();
+        lines.dedup();
+        lines
     }
 
     /// Blank, also but for `>`s and comments (or parts of one).
@@ -450,4 +473,32 @@ fn is_title_key(line: &str) -> bool {
     };
     let rest = line[5..].strip_prefix('"').unwrap_or(&line[5..]);
     key.eq_ignore_ascii_case("title") && rest.trim_start().starts_with([':', '='])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Same as looking at every line.
+    #[test]
+    fn lines_with_a_needle() {
+        let options = crate::Options::default();
+        let pieces = ["a", "\t", "@", "://", ")[", "\n", "\n\n", "\r\n", "é"];
+        let mut seed = 7usize;
+        for n in 0..2000 {
+            let mut text = String::from(if n % 4 == 0 { "---\na: @\n---\n" } else { "" });
+            for _ in 0..n % 23 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                text += pieces[(seed >> 33) % pieces.len()];
+            }
+            let parsed = mdi_markdown::parse(&text);
+            let doc = Doc::new(&text, &parsed, &options);
+            for needles in [&["\t"][..], &["://", "@"], &[")["]] {
+                let plain: Vec<_> = (doc.body..doc.line_count())
+                    .filter(|&l| needles.iter().any(|n| doc.line(l).contains(n)))
+                    .collect();
+                assert_eq!(doc.lines_with(needles), plain, "{text:?}");
+            }
+        }
+    }
 }

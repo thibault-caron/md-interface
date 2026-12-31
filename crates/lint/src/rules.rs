@@ -502,7 +502,7 @@ fn md010(doc: &Doc, sink: &mut Sink) {
     // At the end of a line, all the spaces there go: two would be a line
     // break (so would a `\` left at the end: no fix).
     let spaces = doc.opts.spaces_per_tab;
-    for line in doc.body..doc.line_count() {
+    for line in doc.lines_with(&["\t"]) {
         if doc.in_code[line] && !doc.opts.tabs_in_code {
             continue;
         }
@@ -512,11 +512,8 @@ fn md010(doc: &Doc, sink: &mut Sink) {
         let bytes = text.as_bytes();
         let content = text.trim_end_matches([' ', '\t']).len();
         let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] != b'\t' {
-                i += 1;
-                continue;
-            }
+        while let Some(skip) = memchr::memchr(b'\t', &bytes[i..]) {
+            i += skip;
             let run = bytes[i..].iter().take_while(|&&b| b == b'\t').count();
             let range = start + i..start + i + run;
             let detail = Detail::Column(i as u32 + 1);
@@ -675,17 +672,17 @@ fn is_reference_definition(line: &str) -> bool {
 
 fn md018(doc: &Doc, sink: &mut Sink) {
     for line in doc.body..doc.line_count() {
-        if doc.in_code[line] {
+        let text = doc.line(line);
+        if !text.starts_with('#') || doc.in_code[line] {
             continue;
         }
-        let text = doc.line(line);
         let hashes = text.len() - text.trim_start_matches('#').len();
         let next = text[hashes..].chars().next();
         // (`##B##`: MD020.)
         let closed = text.trim_end().ends_with('#');
         // (A `#` in a keycap emoji: these two characters follow it.)
         let other = |c| matches!(c, ' ' | '\t' | '\u{fe0f}' | '\u{20e3}');
-        if hashes == 0 || closed || next.is_none_or(other) {
+        if closed || next.is_none_or(other) {
             continue;
         }
         let at = doc.line_start(line) + hashes;
@@ -803,9 +800,8 @@ fn md034(doc: &Doc, sink: &mut Sink) {
     // cost ~10 us a line.
     let mut urls = Vec::new();
     let mut tables = doc.tables.iter().map(|t| &t.range).peekable();
-    for line in doc.body..doc.line_count() {
+    for line in doc.lines_with(&["://", "www.", "@"]) {
         let text = doc.line(line);
-        let maybe = text.contains("://") || text.contains("www.") || text.contains('@');
         // (A definition given twice has no mark.)
         let titled = |s: &str| s.trim_start().starts_with(['"', '\'', '(']);
         let definition = is_reference_definition(text)
@@ -814,7 +810,7 @@ fn md034(doc: &Doc, sink: &mut Sink) {
                 let after = url.trim().split_once(' ');
                 after.is_none_or(|(_, title)| titled(title))
             });
-        if doc.in_code[line] || !maybe || definition {
+        if doc.in_code[line] || definition {
             continue;
         }
         let start = doc.line_start(line);

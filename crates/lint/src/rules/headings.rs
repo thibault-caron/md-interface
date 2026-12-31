@@ -53,8 +53,12 @@ pub(super) fn md003(doc: &Doc, sink: &mut Sink) {
 /// its `#` would no longer show. Nor does `##Learn C#`, for the same reason.
 pub(super) fn md020(doc: &Doc, sink: &mut Sink) {
     for line in doc.body..doc.line_count() {
-        let text = doc.line(line).trim_end();
-        if doc.in_code[line] || !text.starts_with('#') || !text.ends_with('#') {
+        let text = doc.line(line);
+        if !text.starts_with('#') || doc.in_code[line] {
+            continue;
+        }
+        let text = text.trim_end();
+        if !text.ends_with('#') {
             continue;
         }
         let inner = text.trim_matches('#');
@@ -186,6 +190,9 @@ pub(super) fn md036(doc: &Doc, sink: &mut Sink) {
         };
         let whole = span.range.start == 0 && text[span.range.end..].trim().is_empty();
         let plain = span.style == Style::BOLD || span.style == Style::ITALIC;
+        if !whole || !plain {
+            continue;
+        }
         // (`<b>` is not markdown's.)
         let marks = ['*', '_'];
         let shown = without_comments(source);
@@ -193,7 +200,7 @@ pub(super) fn md036(doc: &Doc, sink: &mut Sink) {
         let sentence = text
             .trim_end()
             .ends_with(|c| doc.opts.emphasis_punctuation.contains(c));
-        if whole && plain && marked && !sentence && !source.contains('\n') {
+        if marked && !sentence && !source.contains('\n') {
             let range = b.range.start..b.range.start + source.len();
             sink.report(range, Detail::None, None);
         }

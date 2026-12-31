@@ -206,7 +206,7 @@ pub(super) fn md033(doc: &Doc, sink: &mut Sink) {
 pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
     let text = doc.text;
     let bytes = text.as_bytes();
-    let counts = |b: u8| (b == b'*') | (b == b'_') | (b == b'\\') | (b == b'|') | (b == b'\n');
+    let in_table = |b: &u8| matches!(b, b'*' | b'_' | b'\\' | b'|' | b'\n');
     let dollars: Vec<usize> = text.match_indices('$').map(|(i, _)| i).collect();
     let mut marks = doc.marks.iter().peekable();
     // The end of the syntax so far that is not emphasis (code, urls...), or
@@ -218,25 +218,26 @@ pub(super) fn md037(doc: &Doc, sink: &mut Sink) {
     let mut open: HashMap<(usize, usize, u8, usize), Range<usize>> = HashMap::new();
     for b in doc.parsed.blocks() {
         let table = matches!(b.kind, BlockKind::Table(_));
-        if !holds_text(&b.kind) {
+        // (Most blocks have no marker at all. Their marks are caught up with
+        // at the next one that has.)
+        if !holds_text(&b.kind) || memchr::memchr2(b'*', b'_', &bytes[b.range.clone()]).is_none() {
             continue;
         }
         open.clear();
         let mut cell = 0;
         let mut at = b.range.start;
         while at < b.range.end {
-            // Most of a text is none of these: skipped 16 bytes at a time (with
-            // no early exit, so the compiler can compare them at once).
-            let next = bytes.get(at..at + 16);
-            if next.is_some_and(|n| !n.iter().fold(false, |found, &b| found | counts(b))) {
-                at += 16;
-                continue;
-            }
+            // Jumps over plain text. (In a table a `|` is never far.)
+            let rest = &bytes[at..b.range.end];
+            let next = match table {
+                true => rest.iter().position(in_table),
+                false => memchr::memchr3(b'*', b'_', b'\\', rest),
+            };
+            let Some(skip) = next else {
+                break;
+            };
+            at += skip;
             let c = bytes[at];
-            if !counts(c) {
-                at += 1;
-                continue;
-            }
             if table && matches!(c, b'|' | b'\n') {
                 cell += 1;
             }

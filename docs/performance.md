@@ -54,10 +54,13 @@ headings, lists, quotes and tables (the old `big.md` kind).
 | Full parse (parallel, off the UI thread) | 22 / 13 ms | 327 / 165-200 ms |
 | Re-parse after one key (1%, 50%, 90%) | 0.1 / <0.05 ms | 0.1 / <0.05 ms |
 | Outline heading scan | 0.3 / <0.05 ms | 15 / 2 ms |
-| Lint, whole file (background) | 93 / 30 ms | 588 / 145 ms |
+| Lint, whole file (background), rules of then | 93 / 30 ms | 588 / 145 ms |
 
-2026-12-31, dev build, a 9.0 MB book: parse 27 ms, one key 0.1 ms, lint
-370 ms (more rules since; not looked into); 8.3 MB dense: 311 ms, 0.1-0.2 ms, 3.0 s.
+2026-12-31, a 9.0 MB book: parse 25 / 11 ms, one key 0.1 ms (dev), lint
+**126 / 24 ms** (was 340 / 42: 53 rules, several reading every line or byte
+for characters few lines have; now `memchr`, "In use" below). Our own docs
+repeated to 8.3 MB: lint 326 / 54 ms (was 623 / 77). What is left in dev is
+mostly MD013 on the book (47 ms, 35k long lines).
 
 123k lint problems (book with trailing spaces): lint 154 / 56 ms.
 MD034/MD051 (2026-12-25, release, 5 MB of dense markdown, a URL every
@@ -88,8 +91,8 @@ each size (medians):
 
 rumdl's times include starting the program, reading the file and writing
 JSON (no cache); markdownlint's are the library alone, in Node. With 37 rules
-our lint took 48 ms on 8 MB. The slowest rule is MD037 (~14 ms: it
-reads every byte for `*` and `_`), then MD034 (~5 ms).
+our lint took 48 ms on 8 MB. Measured before the `memchr` searches of
+2026-12-31 (a third to half less since).
 
 ## Known slow spots on big files
 
@@ -200,3 +203,11 @@ single-threaded parse.
 Plain: for each run, filter the marks over it. / O(points x depth)
 instead of O(points x marks): dense table 233 -> 3.8 ms per 60 lines. /
 A test compares it with the plain version on many ranges.
+
+**Lint rules jump to their characters** (`lint/src/doc.rs` `lines_with`,
+MD037 and MD052) - `memchr` finds the next tab, `@`, `*`... / Plain: every
+line or byte, `text.contains(..)`. / SIMD, and optimized in dev builds too,
+where our own loops are not (9 MB book, dev / release: MD037 127 / 10 ->
+9 / 4 ms, MD034 28 / 5 -> 3 / 2 ms). / `lines_with_a_needle` compares with
+the plain version; for MD037 and MD052, the rules' own tests (and 200k random
+documents against the old code, once, 2026-12-31).

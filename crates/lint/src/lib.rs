@@ -573,7 +573,7 @@ mod portability {
             }
             let name = line.split(['.', ' ', '=']).next().unwrap();
             assert!(
-                ["mdi_text", "mdi_markdown"].contains(&name),
+                ["mdi_text", "mdi_markdown", "memchr"].contains(&name),
                 "`{name}`: mdi_lint must stay free of UI crates (docs/portability.md)"
             );
         }
