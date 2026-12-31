@@ -584,7 +584,6 @@ impl MainArea {
             .gap_1()
             .px_2()
             .children(saved)
-            .children(lock)
             .children(ViewMode::ALL.into_iter().map(|mode| {
                 let available = tab.is_some_and(|t| mode.available_for(t.document.kind));
                 // The keys that do the same as a click.
@@ -603,6 +602,8 @@ impl MainArea {
                         cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)),
                     )
             }))
+            // Its place is kept in Source: the others do not move.
+            .child(div().size_5().children(lock))
     }
 }
 
