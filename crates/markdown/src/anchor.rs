@@ -25,6 +25,18 @@ fn slug_chars(heading: &str) -> impl Iterator<Item = char> + '_ {
         .flat_map(char::to_lowercase)
 }
 
+/// The path a `file://` URL names, its escapes still there; `None` for
+/// another address. On Windows without the `/` before a drive, and with the
+/// `//` before a server's name.
+pub fn file_url_path(url: &str) -> Option<Cow<'_, str>> {
+    let rest = url.strip_prefix("file://")?;
+    Some(match rest.as_bytes() {
+        [b'/', _, b':', ..] if cfg!(windows) => rest[1..].into(),
+        [first, ..] if cfg!(windows) && *first != b'/' => format!("//{rest}").into(),
+        _ => rest.into(),
+    })
+}
+
 /// A link's target with its `%XX` escapes decoded: `my%20notes.md` ->
 /// `my notes.md`. A `%` not followed by two hex digits stays; unchanged if
 /// the result is not UTF-8.

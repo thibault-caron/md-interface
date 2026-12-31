@@ -400,6 +400,7 @@ fn empty_lines(
             .inset_0()
         });
         let (this, start) = (this.clone(), line.start);
+        let (right, there) = (this.clone(), line.clone());
         div()
             .debug_selector(move || format!("empty-line-{start}"))
             .relative()
@@ -417,6 +418,14 @@ fn empty_lines(
                     this.go_to_line(gap, line.clone(), cx);
                 })
                 .ok();
+            })
+            // Goes on to the row, then to the app, which shows its menu.
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                right
+                    .update(cx, |this, cx| {
+                        this.right_mouse_down_on_line(gap, there.clone(), window, cx)
+                    })
+                    .ok();
             })
     });
     div().pb_3().children(lines)
@@ -1154,6 +1163,13 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
                 false => format!("{} ({why})", alt_or_src(image)),
             }),
     };
+    let el = el.on_mouse_down(MouseButton::Right, {
+        let (this, src) = (t.this.clone(), image.src.clone());
+        move |_, _, cx| {
+            let src = Some(src.to_string());
+            this.update(cx, |this, _| this.right_image = src).ok();
+        }
+    });
     let el = match &image.link {
         Some(url) => {
             let (this, url) = (t.this.clone(), url.clone());

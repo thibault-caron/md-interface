@@ -12,6 +12,10 @@
 - Images from the web, and `<img>` with its size and link. Web images are
   downloaded when shown: `"web_images": false` in the settings turns that off.
   An image changed on disk is shown again.
+- Drop images on the text: writes their path from the file, without copying
+  them. Right-click an image for Copy Image Address.
+- Right-click, Insert: a link or an image, from a file or to fill in, around
+  the text selected.
 - Source: move, copy and delete lines, select the next or all occurrences,
   toggle a comment, show spaces and tabs.
 - Visual shows the backslash of an escaped character at the cursor.
@@ -47,6 +51,8 @@
 - Visual: cutting or deleting whole blocks no longer joins or leaves pieces of
   those around.
 - Visual: Page Up from the end of a long file went many screens up, not one.
+- Links to `file://` addresses open.
+- Visual: selecting all of the text below an image showed nothing selected.
 - The undo history was lost when a file was reloaded during a search in locked
   Visual.
 - Saving works when the file was renamed meanwhile, or its folder deleted.

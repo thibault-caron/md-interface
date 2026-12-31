@@ -149,6 +149,16 @@ All fixed and released, details in `docs/history/gpui-kit-issues.md`:
 - #4881: `EditorState::replace_ranges` (several ranges, one undo step) is
   in 1.2.0 (#4964). We could use it for Fix all.
 
+In GPUI 0.3.0 itself (not reported; worked around here, not searched for
+upstream):
+
+- Files dragged from another window do not count as mouse input: after a
+  key, `on_drop`, `drag_over` and `on_file_drop_exit` do nothing until the
+  mouse moves (`crates/main_area/src/dropped.rs`).
+- The selection of a centered text (`text_center`) is not drawn up to the
+  end of the line: center the text's own box
+  (`images_only` in `crates/markdown_view/src/render.rs`).
+
 The full list of closed titles was saved during that check; search the
 tracker again rather than trusting this list.
 

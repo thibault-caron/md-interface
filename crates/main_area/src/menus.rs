@@ -96,9 +96,10 @@ impl MainArea {
             return;
         };
         let shown = shown.entity.clone();
-        let link;
-        (self.menu_block, link) = shown.update(cx, |view, _| {
-            (view.take_right_pressed(), view.take_right_link())
+        let (link, image);
+        (self.menu_block, link, image) = shown.update(cx, |view, _| {
+            let block = view.take_right_pressed();
+            (block, view.take_right_link(), view.take_right_image())
         });
         let tab = &self.tabs[self.active];
         let shown = shown.read(cx);
@@ -120,7 +121,7 @@ impl MainArea {
         window.focus(&focus, cx);
         let on_selection = selected && self.menu_block.is_none();
         let menu = read_item(menu, on_selection, window, cx);
-        let menu = link_item(menu, link);
+        let menu = image_item(link_item(menu, link), image);
         cx.stop_propagation();
         menu.show(event.position, window, cx);
     }
@@ -177,6 +178,16 @@ fn link_item(menu: NativeMenu, link: Option<String>) -> NativeMenu {
     }
 }
 
+/// For the image the menu is on, if any.
+fn image_item(menu: NativeMenu, image: Option<String>) -> NativeMenu {
+    match image {
+        Some(src) => menu
+            .separator()
+            .menu("Copy Image Address", Box::new(CopyText(src.into()))),
+        None => menu,
+    }
+}
+
 /// Only if the app is built with it: then something listens to its action.
 fn read_item(menu: NativeMenu, selection: bool, window: &mut Window, cx: &mut App) -> NativeMenu {
     if !window.is_action_available(&ReadFromHere, cx) {
@@ -207,6 +218,8 @@ fn markdown_items(menu: NativeMenu, table: bool) -> NativeMenu {
         .menu("Heading Up", Box::new(HeadingUp))
         .menu("Heading Down", Box::new(HeadingDown));
     let insert = NativeMenu::new()
+        .menu("Link…", Box::new(InsertLink))
+        .menu("Image…", Box::new(InsertImage))
         .menu("Footnote", Box::new(InsertFootnote))
         .menu("Table of Contents", Box::new(InsertToc))
         .menu("Template…", Box::new(InsertTemplate));

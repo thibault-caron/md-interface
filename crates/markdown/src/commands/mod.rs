@@ -6,6 +6,7 @@ mod emphasis;
 mod footnote;
 mod heading;
 mod indent;
+mod link;
 mod list;
 mod renumber;
 mod section;
@@ -23,6 +24,7 @@ pub use emphasis::{toggle_bold, toggle_code, toggle_italic, toggle_strikethrough
 pub use footnote::insert_footnote;
 pub use heading::{heading_down, heading_up};
 pub use indent::{indent_list, outdent_list};
+pub use link::{escape_name, insert_link};
 pub use list::continue_list;
 pub use section::SectionEdit;
 pub use table::{TableAt, TableCommand, TableEdit, format_table};
@@ -70,7 +72,7 @@ pub(crate) mod test_util {
 
     /// Runs `command` on `input`, where `|` marks the cursor or `«...»` the
     /// selection, and returns the new text in the same notation.
-    pub fn run(command: fn(&str, Range<usize>) -> Transaction, input: &str) -> String {
+    pub fn run(command: impl Fn(&str, Range<usize>) -> Transaction, input: &str) -> String {
         let (text, selection) = if let Some(pos) = input.find('|') {
             (input.replacen('|', "", 1), pos..pos)
         } else {

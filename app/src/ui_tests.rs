@@ -8,6 +8,7 @@
 //! The cursor is placed with real keys (`ctrl-home`, `down`, `right`).
 
 mod disk;
+mod dropped;
 #[cfg(feature = "file-tree")]
 mod files;
 mod find;

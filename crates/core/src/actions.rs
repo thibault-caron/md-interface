@@ -94,6 +94,8 @@ gpui_kit::actions!(
         DeleteTableColumn,
         InsertToc,
         InsertFootnote,
+        InsertLink,
+        InsertImage,
         InsertTemplate,
         // Lint (key context `MarkdownEditor`)
         FixAllLint,

@@ -1,6 +1,6 @@
 //! Path helpers that behave the same on every OS.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The file's canonical path, or `path` itself if it can't be resolved
 /// (e.g. it doesn't exist). Resolves symlinks and, on Windows, the on-disk
@@ -25,11 +25,25 @@ pub fn moved(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     })
 }
 
+/// `path` from the folder `base` (`../images/a.png`), both absolute; `None`
+/// if they are on different drives.
+pub fn relative(path: &Path, base: &Path) -> Option<PathBuf> {
+    let (mut to, mut from) = (path.components().peekable(), base.components().peekable());
+    if to.peek() != from.peek() {
+        return None;
+    }
+    while to.peek().is_some() && to.peek() == from.peek() {
+        to.next();
+        from.next();
+    }
+    Some(from.map(|_| Component::ParentDir).chain(to).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{canonical, moved};
+    use super::{canonical, moved, relative};
 
     #[test]
     fn different_spellings_of_one_file_match() {
@@ -44,6 +58,16 @@ mod tests {
         assert_eq!(canonical(&file), canonical(&dir.join("A.MD")));
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn relative_to_a_folder() {
+        let at = |path| relative(Path::new(path), Path::new("/a/b"));
+        assert_eq!(at("/a/b/c/d.png"), Some("c/d.png".into()));
+        assert_eq!(at("/a/c/d.png"), Some("../c/d.png".into()));
+        assert_eq!(at("/d.png"), Some("../../d.png".into()));
+        #[cfg(windows)]
+        assert_eq!(relative(Path::new("D:/a.png"), Path::new("C:/a")), None);
     }
 
     #[test]

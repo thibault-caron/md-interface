@@ -1003,6 +1003,24 @@ impl MarkdownView {
         cx.notify();
     }
 
+    /// The block whose row is at the height of `at`, else the one drawn
+    /// closest, and whether `at` is above its text.
+    pub(crate) fn block_near(&self, at: Point<Pixels>) -> Option<(usize, bool)> {
+        let rows = self.rows.borrow();
+        // An image's text is only below it: the row counts, not the text.
+        let over = |ix: &usize| {
+            let row = self.list.bounds_for_item(self.folds.row_of(*ix));
+            row.is_some_and(|row| row.top() <= at.y && at.y < row.bottom())
+        };
+        let shown = rows.keys().copied().filter(|ix| self.folds.is_shown(*ix));
+        let block = match shown.into_iter().find(over) {
+            Some(block) => block,
+            None => closest(texts(&rows), at)?.pos.block,
+        };
+        let text = rows.get(&block)?.first()?;
+        Some((block, at.y < text.bounds().top()))
+    }
+
     /// Whether [`Self::finish_move`] has something to do.
     pub(crate) fn is_moving(&self) -> bool {
         self.unfinished.is_some() || self.reveal > 0 || self.up_left > px(0.)

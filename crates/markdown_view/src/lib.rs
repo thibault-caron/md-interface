@@ -262,6 +262,11 @@ pub struct MarkdownView {
     right_pressed: Option<usize>,
     /// The address of the link there.
     right_link: Option<String>,
+    /// The right button was just pressed on an empty line: not on the text
+    /// closest to it.
+    right_on_line: bool,
+    /// See [`Self::take_right_image`].
+    right_image: Option<String>,
     rows: cursor::Rows,
     /// The left button went down in the text and is still down.
     dragging: bool,
@@ -324,6 +329,8 @@ impl MarkdownView {
             clicked: None,
             right_pressed: None,
             right_link: None,
+            right_image: None,
+            right_on_line: false,
             rows: Default::default(),
             dragging: false,
             pending_scroll: None,
@@ -754,6 +761,7 @@ impl MarkdownView {
     /// Where the block just pressed with the right button starts in the
     /// source, once. `None`: on the selection, or beside the text.
     pub fn take_right_pressed(&mut self) -> Option<usize> {
+        self.right_on_line = false;
         self.right_pressed.take()
     }
 
@@ -762,12 +770,62 @@ impl MarkdownView {
         self.right_link.take()
     }
 
+    /// The address, as written, of the image just pressed with the right
+    /// button, or whose caption was, once.
+    pub fn take_right_image(&mut self) -> Option<String> {
+        self.right_image.take()
+    }
+
+    /// Where a block dropped at `at` (in the window) goes in the source: after
+    /// the one there, and all of the list or quote that is in; before the
+    /// first one from above its text. `None`: nothing is drawn.
+    pub fn place_for_block(&self, at: Point<Pixels>) -> Option<usize> {
+        let parsed = self.doc.parsed();
+        let (mut ix, above) = self.block_near(at)?;
+        // Nothing goes before front matter; the text of an image is below it.
+        let below = matches!(
+            parsed.block(ix)?.kind,
+            BlockKind::FrontMatter { .. } | BlockKind::Image(_)
+        );
+        if above && ix == 0 && !below {
+            return Some(0);
+        }
+        let nested = |ix| {
+            let block = parsed.block(ix);
+            block.is_some_and(|b| b.depth > 0 || b.quote > 0)
+        };
+        while nested(ix) && nested(ix + 1) {
+            ix += 1;
+        }
+        Some(parsed.block(ix)?.range.end)
+    }
+
     /// The bytes of the source that the selection is from.
     pub fn selected_source(&self) -> Option<Range<usize>> {
         let (a, b) = self.ordered_selection()?;
         let parsed = self.parsed();
         let start = parsed.source_of(a, mdi_markdown::Side::After)?;
         Some(start..parsed.source_of(b, mdi_markdown::Side::Before)?.max(start))
+    }
+
+    /// [`Self::right_mouse_down`] on the empty line `line`, before its row
+    /// gets it.
+    fn right_mouse_down_on_line(
+        &mut self,
+        gap: usize,
+        line: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = self.selected_source();
+        if selected.is_some_and(|selected| selected.contains(&line.start)) {
+            return;
+        }
+        self.right_on_line = true;
+        self.right_pressed = Some(line.start);
+        window.focus(&self.focus, cx);
+        self.goal_x = None;
+        self.go_to_line(gap, line, cx);
     }
 
     /// Before a menu the app may show: the cursor goes there, unless it is on
@@ -779,6 +837,9 @@ impl MarkdownView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.right_on_line {
+            return;
+        }
         window.focus(&self.focus, cx);
         let mut selection = self.ordered_selection().into_iter();
         let selected = selection.any(|(a, b)| a <= caret.pos && caret.pos <= b);
@@ -790,6 +851,14 @@ impl MarkdownView {
             .parsed()
             .source_of(caret.pos, mdi_markdown::Side::After);
         self.right_link = at.and_then(|at| self.doc.read(|p| p.link_at(p.text_pos_at(at)?)));
+        // Its caption, or its markup; on the image, it told already.
+        if self.right_image.is_none()
+            && let Some(block) = self.parsed().block(block)
+            && let BlockKind::Image(images) = &block.kind
+            && let [image] = &images[..]
+        {
+            self.right_image = Some(image.src.to_string());
+        }
         if self.caret().is_none() || selected {
             return;
         }

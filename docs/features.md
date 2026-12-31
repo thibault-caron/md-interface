@@ -13,8 +13,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Up`/`Down` + `Enter`, or a click, closes the popup and runs the command
   on the view that had focus (for example bold on the Source selection).
   Commands that don't apply to that view are grayed out. `Escape`, the same
-  shortcut again, or a click outside closes it. The commands listed are those
-  that have a shortcut, and "Copy line up" / "Copy line down".
+  shortcut again, or a click outside closes it. Also lists the commands
+  without a shortcut (`without_key` in `app/src/keymap.rs`).
 - **Docks:** the left dock (Files and Search), the right dock (Outline and Git) and
   the bottom dock (Terminal) open and close on their own, so the file tree
   and the outline can be shown together, like Zed.
@@ -61,7 +61,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
     Problems. The cursor goes under the mouse, unless it is on the
     selection. Visual locked: Copy, Select All and Find. With the `speech`
     feature, in markdown: [Read Aloud from Here](#reading-aloud);
-  - a link: also Copy Link Address;
+  - a link: also Copy Link Address; an image in Visual, or its caption:
+    Copy Image Address, as written;
   - a file or folder of the tree: New File…, New Folder…, Copy Path, Copy
     Relative Path, Show in File Manager, Open in Default App (files),
     Rename…, Move to Trash… (asks first); several selected: see above;
@@ -506,6 +507,22 @@ network, or if the answer is not an image (a page to log in), the one kept is
 shown; one that failed is asked for again when the window is used again, 30 s
 later at the earliest. Their server sees the request, as in a
 browser: `"web_images": false` in the settings fetches none.
+
+**Insert › Link… / Image…** (right-click menu and help palette, `crates/main_area/src/insert_link.rs`)
+ask for a file and write its path from this one. Cancelling the dialog
+inserts a blank one, with the cursor between the parentheses for a path or a
+web address. The text selected becomes the link's text or the image's
+alternate text; with none, it is the file's name. A list's or heading's marker
+stays outside, bold or code cut by the selection is taken whole; over several
+blocks or on a link, the new one goes after.
+
+**Drop images** (PNG, JPEG, GIF, WebP, SVG) from a file manager on a markdown
+file that is not locked (`crates/main_area/src/dropped.rs`): writes
+`![name](images/name.png)`. The path is relative to the file (`../` too; on
+Windows a full `file://` one from another drive); the image is never copied
+or moved. In Source it goes where the mouse is; in Visual, in a paragraph
+after the block there, and after the whole list or quote. Other files are
+ignored; pasting an image does nothing yet.
 
 **`<img>`**, alone or with only other images, links, `<p>`, `<div>`,
 `<picture>`... around: `src`, `alt`, `title`, `width` (`200`, `50%` of

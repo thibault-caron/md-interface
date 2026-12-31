@@ -65,7 +65,7 @@ fn insert(at: usize, text: String, cursor: usize) -> Transaction {
 impl MainArea {
     /// The view of the active tab, if it is in Visual mode and takes text (no
     /// image is open over it).
-    fn visual_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
+    pub(crate) fn visual_view(&self, cx: &App) -> Option<Entity<MarkdownView>> {
         let tab = self.tabs.get(self.active)?;
         let view = &tab.view.as_ref()?.entity;
         let visual = tab.edits_visual() && view.read(cx).takes_text();
@@ -293,6 +293,37 @@ impl MainArea {
         let Some(tx) = tx else {
             return false;
         };
+        self.visual_apply(&visual, &tx, window, cx);
+        true
+    }
+
+    /// Writes `text` where it needs more around it than itself: on an empty
+    /// line, in a cell not written yet. The cursor goes `at` bytes in it.
+    /// False if it needs nothing more, or in place of a selection.
+    pub(crate) fn visual_write_apart(
+        &mut self,
+        text: &str,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(visual) = self.visual(cx).filter(|v| v.selection.is_none()) else {
+            return false;
+        };
+        let (parsed, source) = (&visual.parsed, &visual.source);
+        let place = (visual.pos, visual.cursor);
+        let written = match parsed.write_missing_cell(visual.pos, text, source) {
+            Some(written) => Some(written),
+            None if matches!(visual.undrawn, Undrawn::Line { .. }) => parsed
+                .write_drawn(place, visual.undrawn, text, source)
+                .map(|(text, end)| (visual.cursor, text, end)),
+            None => None,
+        };
+        let Some((start, new, end)) = written else {
+            return false;
+        };
+        let tx = insert(start, new, end - (text.len() - at));
+        self.drop_editor_selection(cx);
         self.visual_apply(&visual, &tx, window, cx);
         true
     }

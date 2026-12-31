@@ -1,6 +1,6 @@
 //! Links clicked in Visual: `#heading`, other files, web and mail.
 
-use mdi_markdown::anchor::percent_decode;
+use mdi_markdown::anchor::{file_url_path, percent_decode};
 
 use super::*;
 
@@ -26,6 +26,7 @@ impl MainArea {
         let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
         match scheme.as_deref() {
             Some("http" | "https" | "mailto") => return cx.open_url(url),
+            Some("file") if file_url_path(url).is_some() => {}
             // Not a Windows drive letter (`C:\...`): an unknown kind of link.
             Some(s)
                 if s.len() > 1
@@ -42,12 +43,13 @@ impl MainArea {
             Some((path, anchor)) => (path, Some(percent_decode(anchor).into_owned())),
             None => (url, None),
         };
+        let path = file_url_path(path).unwrap_or(path.into());
         let base = tab
             .document
             .path
             .parent()
             .unwrap_or(std::path::Path::new("."));
-        let target = base.join(&*percent_decode(path));
+        let target = base.join(&*percent_decode(&path));
         self.open_at(target, anchor.map(opening::Place::Anchor), window, cx);
     }
 }

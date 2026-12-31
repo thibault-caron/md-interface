@@ -7,10 +7,12 @@ mod closed;
 mod colors;
 mod dictated;
 mod disk;
+mod dropped;
 mod file_info;
 mod find;
 mod folding;
 mod guest;
+mod insert_link;
 mod links;
 mod lint;
 mod markdown_commands;
@@ -38,13 +40,14 @@ use std::{
 };
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
+use gpui_kit::component::input::{EditorState, InputHitArea, Rope, RopeExt as _};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     input::InputEditsEvent,
     tab::{Tab, TabBar},
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_core::actions::{ShowSource, SwitchViewMode, ToggleLock};
 use mdi_core::{
@@ -146,6 +149,10 @@ struct TabView {
 }
 
 pub struct MainArea {
+    /// Files dragged over the text, which it can take.
+    dragged: Option<ExternalPaths>,
+    /// A dialog asks for the file of a link.
+    picking: bool,
     /// Focused when the active view has no editor (no tab, or its file is
     /// still being read),
     /// so key bindings still reach the workspace.
@@ -232,6 +239,8 @@ impl MainArea {
             closed: Vec::new(),
             active: 0,
             guest: None,
+            dragged: None,
+            picking: false,
             hovered_tab: None,
             menu_block: None,
             marked: None,
@@ -624,7 +633,7 @@ impl Render for MainArea {
             None => self.render_notice(cx),
         };
         let theme = cx.theme();
-        let (bg, danger) = (theme.background, theme.danger);
+        let (bg, danger, drop_target) = (theme.background, theme.danger, theme.drop_target);
 
         let content: AnyElement = if let Some(guest) = &self.guest {
             guest.view.clone().into_any_element()
@@ -690,6 +699,16 @@ impl Render for MainArea {
             .child(tab_bar)
             .children(banner)
             .children(notice)
-            .child(div().flex_1().min_h_0().overflow_hidden().child(content))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(content)
+                    .relative()
+                    .when(self.drop_shown(cx), |d| d.bg(drop_target))
+                    .on_drag_move(cx.listener(Self::files_dragged))
+                    .child(dropped::catcher(cx.weak_entity())),
+            )
     }
 }

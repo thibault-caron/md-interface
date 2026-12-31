@@ -87,7 +87,7 @@ pub(crate) const LISTED: [&str; 6] = [
 ];
 
 /// The commands without a key, for the help palette, and where they work.
-pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 13] {
+pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 15] {
     [
         ("", Box::new(OpenSettings)),
         ("", Box::new(CloseOtherTabs)),
@@ -95,6 +95,8 @@ pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 13] {
         ("", Box::new(CloseAllTabs)),
         ("", Box::new(CopyFilePath)),
         ("", Box::new(ShowInFileManager)),
+        ("Markdown", Box::new(InsertLink)),
+        ("Markdown", Box::new(InsertImage)),
         ("Markdown", Box::new(MoveSectionUp)),
         ("Markdown", Box::new(MoveSectionDown)),
         ("Markdown", Box::new(PromoteSection)),

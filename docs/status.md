@@ -36,5 +36,5 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 
 ## Next review
 
-At ~65,200 lines of Rust ([code-review.md](code-review.md)). Last:
+At ~67,300 lines of Rust ([code-review.md](code-review.md)). Last:
 2026-12-31, all fixed.

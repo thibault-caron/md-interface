@@ -34,7 +34,7 @@ use image::{
 };
 
 use mdi_markdown::{
-    anchor::percent_decode,
+    anchor::{file_url_path, percent_decode},
     model::{HtmlImage, Image, Length},
 };
 
@@ -909,16 +909,12 @@ pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<Source, &'static
     {
         return Err("data: URLs are not shown yet");
     }
-    let path = match src.strip_prefix("file://") {
-        // `file:///C:/x` on Windows: drop the `/` before the drive.
-        Some(rest) => match rest.as_bytes() {
-            [b'/', _, b':', ..] if cfg!(windows) => &rest[1..],
-            _ => rest,
-        },
+    let path = match file_url_path(src) {
+        Some(path) => path,
         None if src.contains("://") => return Err("unsupported URL"),
-        None => src,
+        None => src.into(),
     };
-    let path = PathBuf::from(&*percent_decode(path));
+    let path = PathBuf::from(&*percent_decode(&path));
     if path.is_absolute() {
         return Ok(Source::File(path));
     }
