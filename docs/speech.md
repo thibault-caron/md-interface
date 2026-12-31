@@ -41,7 +41,8 @@ No plugin system, and one engine at first besides the user's command.
 
 ### Built
 
-`cargo run -F speech` (not a default feature: ALSA's headers).
+`cargo run -F speech` (not a default feature: ALSA's headers); in the Linux
+package, not the Windows one.
 `Ctrl+Alt+R` reads, pauses, goes on; `Ctrl+Alt+Shift+R` stops;
 `Ctrl+Alt+N` / `P`: next, previous paragraph (`Queue::go_to`).
 

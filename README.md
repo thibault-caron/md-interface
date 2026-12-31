@@ -73,7 +73,7 @@ are allowed; every key is optional. Read again when saved.
   // Sizes in px: the interface, and the documents
   "ui_font_size": 16,
   "content_font_size": 16,
-  // A build with `-F speech`. Reading aloud: the language when the file has
+  // In the Linux package, or a build with `-F speech`. Reading aloud: the language when the file has
   // no `lang:`. Dictation: the program that writes what you say, to install
   // (docs/speech.md), and words it gets wrong.
   "speech": {

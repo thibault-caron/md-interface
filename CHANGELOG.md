@@ -24,6 +24,11 @@
   `"source"`).
 - A pencil, no longer an open padlock, for a tab that can be edited.
 
+**Speech (Linux package)**
+
+- Read a file aloud (`Ctrl+Alt+R`) and dictate (`Ctrl+Alt+D`), with speech
+  programs on your computer: nothing is sent anywhere.
+
 **Outline and files**
 
 - Outline: a filter, the keyboard, and whole sections moved, promoted or
@@ -62,8 +67,9 @@
 
 - On Windows nobody has reviewed the app by hand yet, and the right-click menu
   of the text is not covered by the automated tests.
-- Reading aloud and dictation are not in these packages: build with
-  `-F speech`.
+- Reading aloud and dictation are in the Linux package only (not tried on
+  Windows: build with `-F speech`). They use programs you install yourself:
+  see `docs/speech.md` in the repository.
 - In very big files, the scrollbar in Source is approximate for a while after
   opening.
 

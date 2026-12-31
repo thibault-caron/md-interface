@@ -28,7 +28,7 @@ jobs:
           curl -sSfLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$ABOUT.tar.gz"
           echo "$SHA256  $ABOUT.tar.gz" | sha256sum -c
           tar -xzf "$ABOUT.tar.gz"
-          "$ABOUT/cargo-about" generate --locked --fail -m app/Cargo.toml about.hbs -o LICENSES-libraries.txt
+          "$ABOUT/cargo-about" generate --locked --fail --features speech -m app/Cargo.toml about.hbs -o LICENSES-libraries.txt
       - uses: actions/upload-artifact@v4
         with:
           name: licences
@@ -44,8 +44,11 @@ jobs:
           # The oldest Ubuntu there is: the binary needs its glibc or newer.
           - os: ubuntu-22.04
             target: x86_64-linux
+            features: speech
+          # Without `speech`: nobody has tried it on Windows.
           - os: windows-latest
             target: x86_64-windows
+            features: ""
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -68,7 +71,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy libfontconfig-dev libwayland-dev \
-            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libasound2-dev
 
       # No C runtime to install beside `mdi.exe`.
       - name: Static C runtime
@@ -81,7 +85,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --release --locked -p md-interface
+        run: cargo build --release --locked -p md-interface --features "${{ matrix.features }}"
 
       - uses: actions/download-artifact@v5
         with:
