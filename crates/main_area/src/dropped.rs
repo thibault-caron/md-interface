@@ -246,6 +246,16 @@ mod tests {
         assert_eq!(md("/none/notes/[a]:b.png"), r"![\[a\]:b]([a]%3Ab.png)");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn addresses_on_windows() {
+        let md = |path| markdown(Path::new(path), Path::new(r"C:\none\notes")).unwrap();
+        assert_eq!(md(r"C:\none\notes\images\a.png"), "![a](images/a.png)");
+        assert_eq!(md(r"C:\none\my images\a.png"), "![a](../my%20images/a.png)");
+        assert_eq!(md(r"D:\pics\a.png"), "![a](file:///D:/pics/a.png)");
+        assert_eq!(md(r"\\nas\pics\a.png"), "![a](file://nas/pics/a.png)");
+    }
+
     #[test]
     fn a_paragraph_has_empty_lines_around() {
         let put = |text: &str, at| {
