@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The message about a file or link that can't be opened goes away after 8
+  seconds, or with its close button; that of a failed save can be closed.
+
 ## 0.2.0
 
 **Reading and editing**

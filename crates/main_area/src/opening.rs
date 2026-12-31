@@ -215,7 +215,7 @@ impl MainArea {
                 loading.from
             }
             Err(err) => {
-                self.error = Some(format!("{}: {err}", loading.path.display()).into());
+                shared::ui::warn(format!("{}: {err}", loading.path.display()), window, cx);
                 loading.from
             }
         };

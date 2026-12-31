@@ -31,9 +31,13 @@ pub fn file_color(kind: FileKind, cx: &App) -> Hsla {
     }
 }
 
+/// How long a warning shows, not counting while the mouse is on it: time to
+/// read a long path.
+const WARNING: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Tells of something that could not be done.
 pub fn warn(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::warning(message), cx);
+    window.push_notification(Notification::warning(message).timeout(Some(WARNING)), cx);
 }
 
 /// The color of a folder's name.

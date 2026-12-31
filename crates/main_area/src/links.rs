@@ -2,6 +2,8 @@
 
 use mdi_markdown::anchor::{file_url_path, percent_decode};
 
+use shared::ui::warn;
+
 use super::*;
 
 impl MainArea {
@@ -18,7 +20,7 @@ impl MainArea {
                     .update(cx, |view, _| view.scroll_to_anchor(&percent_decode(anchor)))
             });
             if !found {
-                self.error = Some(format!("Nothing to go to for the link {url}").into());
+                warn(format!("Nothing to go to for the link {url}"), window, cx);
             }
             cx.notify();
             return;
@@ -33,8 +35,7 @@ impl MainArea {
                     && s.chars()
                         .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) =>
             {
-                self.error = Some(format!("Can't open this kind of link: {url}").into());
-                cx.notify();
+                warn(format!("Can't open this kind of link: {url}"), window, cx);
                 return;
             }
             _ => {}

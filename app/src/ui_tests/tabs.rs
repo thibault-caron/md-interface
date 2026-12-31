@@ -235,9 +235,66 @@ fn reopening_a_tab_open_or_gone(cx: &mut TestAppContext) {
     keys(window, cx, "down down down down enter");
     draw(window, cx);
     assert_eq!(names(window, cx), "C");
-    let error = main_area(window, cx).read_with(cx, |m, _| m.error().map(str::to_owned));
-    assert!(error.unwrap().contains("b.txt"));
+    assert_eq!(warnings(window, cx), 1, "b.txt is gone");
     keys(window, cx, "ctrl-shift-t");
     assert_eq!(names(window, cx), "Ac");
     assert_eq!(active_text(window, cx).as_deref(), Some("a"));
+}
+
+fn warnings(window: WindowHandle<Root>, cx: &mut TestAppContext) -> usize {
+    use gpui_kit::component::WindowExt as _;
+    cx.update_window(window.into(), |_, window, cx| {
+        window.notifications(cx).len()
+    })
+    .unwrap()
+}
+
+/// A file that is not text: told for a few seconds.
+#[gpui_kit::test]
+fn a_file_that_is_not_text(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.txt", "a");
+    let odd = file.0.with_file_name("b.odd");
+    std::fs::write(&odd, [0xff, 0xfe, 0x00]).unwrap();
+    let window = window(cx, &file, true);
+    open_file(window, cx, &odd);
+    draw(window, cx);
+    assert_eq!(names(window, cx), "A");
+    let wait = |cx: &mut TestAppContext, seconds: u64| {
+        for _ in 0..seconds {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            draw(window, cx);
+        }
+    };
+    wait(cx, 5);
+    assert_eq!(warnings(window, cx), 1);
+    wait(cx, 6);
+    assert_eq!(warnings(window, cx), 0);
+}
+
+/// A save that failed is told until it is closed.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_failed_save_can_be_closed(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.txt", "a");
+    let window = window(cx, &file, true);
+    cx.simulate_input(window.into(), "x");
+    // A folder in its place.
+    std::fs::remove_file(&file.0).unwrap();
+    std::fs::create_dir(&file.0).unwrap();
+    keys(window, cx, "ctrl-s");
+    draw(window, cx);
+    if cx.has_pending_prompt() {
+        cx.simulate_prompt_answer("Overwrite");
+        draw(window, cx);
+    }
+    let error = |cx: &mut TestAppContext| {
+        main_area(window, cx).read_with(cx, |m, _| m.error().map(str::to_owned))
+    };
+    assert!(error(cx).unwrap().contains("a.txt"));
+    let mut visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+    let button = visual.debug_bounds("close-error").unwrap().center();
+    visual.simulate_click(button, gpui_kit::Modifiers::none());
+    draw(window, cx);
+    assert_eq!(error(cx), None);
 }

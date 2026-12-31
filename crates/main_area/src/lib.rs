@@ -650,7 +650,27 @@ impl Render for MainArea {
         let banner = (self.tab_count() > 0)
             .then(|| self.error.clone())
             .flatten()
-            .map(|err| div().px_3().py_1().text_sm().text_color(danger).child(err));
+            .map(|err| {
+                let close = cx.listener(|this, _, _, cx| {
+                    this.error = None;
+                    cx.notify();
+                });
+                let close = Button::new("close-error").ghost().xsmall().on_click(close);
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .px_3()
+                    .py_1()
+                    .text_sm()
+                    .text_color(danger)
+                    .child(div().flex_1().min_w_0().child(err))
+                    .child(
+                        close
+                            .icon(IconName::Close)
+                            .debug_selector(|| "close-error".into()),
+                    )
+            });
 
         let tab_bar = TabBar::new("main-tabs")
             .small()

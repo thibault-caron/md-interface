@@ -258,7 +258,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the file had them (the editor works on `\n` text internally).
   The tab shows `•` while the text differs from the file on disk (undoing
   back to the saved text removes it). After `Ctrl+S`, "Saved" shows next to
-  the mode switcher for 1.5 s. Save errors show in red above the editor.
+  the mode switcher for 1.5 s. Save errors show in red above the editor until
+  closed (`×`) or the next save. A file or link that can't be opened is told in a
+  corner for 8 s, longer with the mouse on it.
   Saves run in the background: a slow disk doesn't freeze the window, and
   what you type during a save stays unsaved until the next one.
   If another program changed the file since, saving asks before
