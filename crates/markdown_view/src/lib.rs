@@ -243,6 +243,8 @@ pub struct MarkdownView {
     /// The x that moves up and down keep to.
     goal_x: Option<Pixels>,
     unfinished: Option<cursor::Unfinished>,
+    /// Pixels left to scroll up: see [`Self::scroll_page`].
+    up_left: Pixels,
     /// Frames left to scroll the cursor into view; 0: no need.
     reveal: u8,
     /// See [`Self::set_composed`].
@@ -301,7 +303,7 @@ impl MarkdownView {
             style: Rc::new(style),
             doc,
             shown: 0,
-            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             folds: Rc::default(),
             selection: None,
             cursor: None,
@@ -312,6 +314,7 @@ impl MarkdownView {
             painted_cursor: Rc::default(),
             goal_x: None,
             unfinished: None,
+            up_left: px(0.),
             reveal: 0,
             found: None,
             reveal_at: None,
@@ -934,22 +937,44 @@ impl MarkdownView {
         cx.notify();
     }
 
+    fn scroll_page(&mut self, down: bool) {
+        let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
+        if down {
+            self.list.scroll_by(page);
+        } else {
+            self.up_left = page;
+            self.scroll_up_left();
+        }
+    }
+
+    /// Scrolls up by what is left, [`OVERDRAW`] at most in one frame: a row
+    /// never drawn counts for nothing in the list's heights, so going
+    /// further would skip all those there.
+    fn scroll_up_left(&mut self) {
+        let step = self.up_left.min(px(OVERDRAW));
+        self.up_left -= step;
+        self.list.scroll_by(-step);
+    }
+
     fn scroll(&mut self, action: Scroll, cx: &mut Context<Self>) {
         if self.viewer.is_some() {
             return; // The document is behind it.
         }
         // Even if it cannot scroll: all of it is shown.
         self.went_to = None;
-        let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
+        self.up_left = px(0.);
         match action {
             Scroll::Line(n) => self.list.scroll_by(px(LINE_SCROLL) * n),
-            Scroll::Page(n) => self.list.scroll_by(page * n),
+            Scroll::Page(down) => self.scroll_page(down),
             Scroll::Top => self.list.scroll_to(ListOffset::default()),
             Scroll::Bottom => self.list.scroll_to_end(),
         }
         cx.notify();
     }
 }
+
+/// How far above and below the screen the list knows the height of its rows.
+const OVERDRAW: f32 = 600.;
 
 enum PendingScroll {
     Anchor(String),
@@ -961,7 +986,8 @@ enum PendingScroll {
 #[derive(Clone, Copy)]
 enum Scroll {
     Line(f32),
-    Page(f32),
+    /// Down, or up.
+    Page(bool),
     Top,
     Bottom,
 }

@@ -44,6 +44,7 @@
 
 - Visual: cutting or deleting whole blocks no longer joins or leaves pieces of
   those around.
+- Visual: Page Up from the end of a long file went many screens up, not one.
 - The undo history was lost when a file was reloaded during a search in locked
   Visual.
 - Saving works when the file was renamed meanwhile, or its folder deleted.

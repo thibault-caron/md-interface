@@ -1051,6 +1051,35 @@ fn visual_saves_after_the_undo(cx: &mut TestAppContext) {
     }
 }
 
+/// From the end, where nothing above was drawn yet: one screen up and no
+/// more, and back.
+#[gpui_kit::test]
+fn a_page_up_from_the_end(cx: &mut TestAppContext) {
+    use super::session::{keys, window};
+    let file = TempFile::named("a.md", &"para\n\n".repeat(400));
+    let window = window(cx, &file, true);
+    let top = |cx: &mut TestAppContext| {
+        main_area(window, cx).read_with(cx, |m, cx| m.session(cx).0[0].top)
+    };
+    for mode in ["ctrl-1", "ctrl-3"] {
+        keys(window, cx, mode);
+        keys(window, cx, "ctrl-end");
+        let end = top(cx);
+        let screen = 800 - end;
+        keys(window, cx, "pageup");
+        let up = end - top(cx);
+        assert!(
+            (screen / 2..=screen).contains(&up),
+            "{mode}: {up} of {screen}"
+        );
+        keys(window, cx, "pageup");
+        let up = end - top(cx);
+        assert!((screen..=2 * screen).contains(&up), "{mode}: {up}, twice");
+        keys(window, cx, "pagedown pagedown");
+        assert!(top(cx).abs_diff(end) <= 4, "{mode}: {} {end}", top(cx));
+    }
+}
+
 /// A file opens locked; switching modes keeps the lock, `Ctrl+3` opens it.
 #[gpui_kit::test]
 fn a_file_opens_locked(cx: &mut TestAppContext) {

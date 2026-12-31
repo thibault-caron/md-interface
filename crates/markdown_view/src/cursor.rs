@@ -10,7 +10,7 @@ use gpui_kit::*;
 use mdi_markdown::{Parsed, Reveal, Side, Undrawn, commands::TableEdit, selection::TextPos};
 
 use crate::doc::Source;
-use crate::{LINE_SCROLL, MarkdownView, ViewEvent, actions::*};
+use crate::{MarkdownView, ViewEvent, actions::*};
 
 /// A drawn text. GPUI's [`TextLayout`] finds places as if the text were
 /// aligned left; this moves them to where a centered one, or one aligned
@@ -847,6 +847,7 @@ impl MarkdownView {
             _ => from,
         };
         self.selection = Some((anchor, caret.pos));
+        self.up_left = px(0.);
         self.went_to = None;
         self.reveal_at = None;
         self.reveal = TRIES;
@@ -991,8 +992,7 @@ impl MarkdownView {
             return self.moved(caret, extend, cx);
         };
         let x = *self.goal_x.get_or_insert(origin.x);
-        let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
-        self.list.scroll_by(if down { page } else { -page });
+        self.scroll_page(down);
         self.unfinished = Some(Unfinished::Page {
             at: point(x, origin.y + layout.line_height() / 2.),
             down,
@@ -1003,12 +1003,16 @@ impl MarkdownView {
 
     /// Whether [`Self::finish_move`] has something to do.
     pub(crate) fn is_moving(&self) -> bool {
-        self.unfinished.is_some() || self.reveal > 0
+        self.unfinished.is_some() || self.reveal > 0 || self.up_left > px(0.)
     }
 
     /// After a frame: finishes the move that waited for it, and scrolls the
     /// cursor into view.
     pub(crate) fn finish_move(&mut self, cx: &mut Context<Self>) {
+        if self.up_left > px(0.) {
+            self.scroll_up_left();
+            return cx.notify();
+        }
         match self.unfinished.take() {
             Some(Unfinished::Row { down, extend }) => {
                 return self.go_to_next_row(down, extend, true, cx);
