@@ -159,6 +159,22 @@ impl MainArea {
         }
     }
 
+    /// Files have another path now: those being read are read there.
+    pub(crate) fn loading_moved(
+        &mut self,
+        moved: impl Fn(&std::path::Path) -> Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for l in 0..self.loading.len() {
+            let loading = &mut self.loading[l];
+            if let Some(path) = moved(&loading.path) {
+                let (id, place, from) = (loading.id, loading.place.take(), loading.from);
+                self.loading[l] = self.load(id, path, place, from, window, cx);
+            }
+        }
+    }
+
     /// The file of the loading tab `id` is read, or can't be.
     fn loaded(
         &mut self,

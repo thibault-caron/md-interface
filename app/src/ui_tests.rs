@@ -664,6 +664,10 @@ fn saving_a_file_touched_or_deleted(cx: &mut TestAppContext) {
     for (typed, expected) in [("b", "ba"), ("c", "bca")] {
         at_once(window, cx, &[Type(typed), Key("ctrl-s")]);
         cx.run_until_parked();
+        // Deleted: a moment, in case it was renamed.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
         assert!(!cx.has_pending_prompt());
         assert_eq!(std::fs::read_to_string(&file.0).unwrap(), expected);
         std::fs::remove_file(&file.0).unwrap();

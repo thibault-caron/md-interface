@@ -17,6 +17,8 @@ const UNSAVED_DETAIL: &str = "Your changes will be lost if you don't save them."
 /// Button of the prompt about a file changed by another program.
 const PROMPT_OVERWRITE: usize = 0;
 const CHANGED_DETAIL: &str = "What it holds now will be lost if you overwrite it.";
+/// A file gone while it is saved may have been renamed: its tab knows by then.
+const MOVED: Duration = Duration::from_millis(100);
 /// How long "Saved" stays visible after `Ctrl+S`.
 const SAVED_FLASH: Duration = Duration::from_millis(1500);
 
@@ -380,35 +382,47 @@ impl MainArea {
     async fn write(
         this: &WeakEntity<Self>,
         editor: &Entity<EditorState>,
-        job: SaveJob,
+        mut job: SaveJob,
         cx: &mut AsyncWindowContext,
     ) -> std::io::Result<Option<Stamp>> {
-        // Now, not when the save was asked: the saves before it changed it.
-        let known = this.read_with(cx, |this, _| {
-            let tab = &this.tabs[this.tab_of(editor)?];
-            Some((
-                tab.document.on_disk(),
-                tab.disk.notice == Some(Notice::Gone),
-            ))
-        });
-        let Ok(Some((known, gone))) = known else {
-            return Ok(None);
-        };
-        let write = cx.background_spawn(async move {
-            // Its folder may be too. Only once the notice said so: a drive
-            // taken out is no folder to make.
-            if gone {
-                job.make_folder()?;
+        let mut waited = false;
+        loop {
+            // Now, not when the save was asked: the saves before it changed
+            // it, and it may have another name.
+            let known = this.read_with(cx, |this, _| {
+                let tab = &this.tabs[this.tab_of(editor)?];
+                job.follow(&tab.document);
+                let gone = tab.disk.notice == Some(Notice::Gone);
+                Some((tab.document.on_disk(), gone))
+            });
+            let Ok(Some((known, gone))) = known else {
+                return Ok(None);
+            };
+            let write = cx.background_spawn(async move {
+                // Its folder may be too. Only once the notice said so: a
+                // drive taken out is no folder to make.
+                if gone {
+                    job.make_folder()?;
+                }
+                let written = match known.is_changed()? {
+                    true => None,
+                    false if gone || waited => Some(job.write()),
+                    false => Some(job.write_over()),
+                };
+                Ok::<_, std::io::Error>((job, written))
+            });
+            let (back, written) = write.await?;
+            job = back;
+            match written {
+                None => break,
+                // Renamed in the tree a moment ago? Then the tab is told.
+                Some(Err(err)) if err.kind() == std::io::ErrorKind::NotFound && !waited => {
+                    waited = true;
+                    cx.background_executor().timer(MOVED).await;
+                }
+                Some(written) => return written.map(Some),
             }
-            Ok::<_, std::io::Error>(match known.is_changed()? {
-                true => Err(job),
-                false => Ok(job.write()?),
-            })
-        });
-        let job = match write.await? {
-            Ok(stamp) => return Ok(Some(stamp)),
-            Err(job) => job,
-        };
+        }
         let answer = this.update_in(cx, |this, window, cx| {
             let ix = this.tab_of(editor)?;
             let name = this.tabs[ix].document.file_name();

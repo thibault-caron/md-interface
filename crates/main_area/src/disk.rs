@@ -128,6 +128,7 @@ impl MainArea {
                 self.check_disk(ix, window, cx);
             }
         }
+        self.loading_moved(moved, window, cx);
         self.watch_folders(cx);
         if let Some(tab) = self.tabs.get(self.active)
             && FileKind::from_path(&tab.document.path) != tab.document.kind

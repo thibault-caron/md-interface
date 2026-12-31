@@ -233,6 +233,19 @@ impl SaveJob {
         write_atomic(&self.path, self.format.encode(&text).as_bytes())
     }
 
+    /// The same over a file that is there. If it is not any more, even at
+    /// the last moment, nothing is written and the error is `NotFound`: it
+    /// may have been renamed.
+    pub fn write_over(&self) -> io::Result<Stamp> {
+        let text = self.text.to_string();
+        write_file(&self.path, self.format.encode(&text).as_bytes(), true)
+    }
+
+    /// To where the document's file is now.
+    pub fn follow(&mut self, document: &Document) {
+        self.path.clone_from(&document.path);
+    }
+
     /// Makes the folder to write in, deleted with the file.
     pub fn make_folder(&self) -> io::Result<()> {
         match link_target(&self.path).parent() {
@@ -377,9 +390,19 @@ impl Document {
 /// gets the original's permissions, and flushed to disk before the rename.
 /// Returns the stamp of the file written.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
+    write_file(path, bytes, false)
+}
+
+/// [`write_atomic`]; if `over`, only over a file that is there.
+fn write_file(path: &Path, bytes: &[u8], over: bool) -> io::Result<Stamp> {
     use std::io::Write as _;
 
     let target = link_target(path);
+    let there = || match over {
+        true => std::fs::symlink_metadata(&target).map(drop),
+        false => Ok(()),
+    };
+    there()?;
     let meta = std::fs::metadata(&target).ok();
     if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
         return Err(io::Error::new(
@@ -399,6 +422,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
         // The rename doesn't change it.
         let stamp = Stamp::of(&file.metadata()?);
         drop(file);
+        // Flushing takes a while.
+        there()?;
         rename_over(&tmp, &target)?;
         // Makes the rename itself durable (best effort).
         #[cfg(unix)]

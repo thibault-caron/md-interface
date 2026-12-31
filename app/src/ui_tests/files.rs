@@ -95,6 +95,55 @@ fn another_name(cx: &mut TestAppContext) {
     assert_eq!(active_text(window, cx).as_deref(), Some("xyabc\n"));
 }
 
+/// Saved between the renaming of its file and the tab being told: under the
+/// new name only. A file being read then is opened under it.
+#[gpui_kit::test]
+fn renamed_while_saved_or_read(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-home");
+    typed(window, cx, "x");
+    let to = file.0.with_file_name("b.txt");
+    std::fs::rename(&file.0, &to).unwrap();
+    in_main(window, cx, |main, window, cx| main.save_active(window, cx));
+    assert!(!file.0.exists(), "it waits");
+    let moved = |from: &std::path::Path, to: &std::path::Path, cx: &mut TestAppContext| {
+        in_main(window, cx, |main, window, cx| {
+            main.file_moved(from, to, window, cx)
+        });
+    };
+    moved(&file.0, &to, cx);
+    let wait = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(300));
+            draw(window, cx);
+        }
+    };
+    wait(cx);
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "xabc\n");
+    assert!(!file.0.exists());
+    assert_eq!(active_text(window, cx).as_deref(), Some("xabc\n"));
+    assert!(!main_area(window, cx).read_with(cx, |m, _| m.has_unsaved()));
+
+    let (old, new) = (
+        file.0.with_file_name("c.txt"),
+        file.0.with_file_name("d.txt"),
+    );
+    std::fs::write(&old, "read").unwrap();
+    in_main(window, cx, |main, window, cx| {
+        main.open(old.clone(), window, cx);
+        std::fs::rename(&old, &new).unwrap();
+        main.file_moved(&old, &new, window, cx);
+    });
+    wait(cx);
+    assert_eq!(active_text(window, cx).as_deref(), Some("read"));
+    assert_eq!(
+        main_area(window, cx).read_with(cx, |m, _| m.active_path().map(|p| p.to_path_buf())),
+        Some(new)
+    );
+}
+
 /// After a question; the tab says so. If it can't, the file is kept.
 #[gpui_kit::test]
 fn to_the_trash(cx: &mut TestAppContext) {
