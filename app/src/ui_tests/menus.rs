@@ -91,6 +91,7 @@ fn closing_modified_tabs_with_the_menu(cx: &mut TestAppContext) {
 }
 
 /// On the first line, which is lower in Visual.
+/// (On Windows this menu is the system's, `NativeMenu`: its tests are ignored.)
 fn right_click_text(window: WindowHandle<Root>, cx: &mut TestAppContext, below: f32) {
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     let bar = visual.debug_bounds("close-a.md").unwrap();
@@ -104,6 +105,7 @@ fn right_click_text(window: WindowHandle<Root>, cx: &mut TestAppContext, below: 
 }
 
 #[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
 fn menu_of_the_text(cx: &mut TestAppContext) {
     for (mode, below) in [("ctrl-2", 12.), ("ctrl-3", 40.)] {
         let file = TempFile::named("a.md", "abc\n");
@@ -132,6 +134,7 @@ fn menu_of_the_text(cx: &mut TestAppContext) {
 
 /// Locked: only to copy.
 #[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
 fn menu_of_the_text_locked(cx: &mut TestAppContext) {
     let file = TempFile::named("a.md", "abc\n");
     let window = window(cx, &file, true);
@@ -145,6 +148,7 @@ fn menu_of_the_text_locked(cx: &mut TestAppContext) {
 
 /// Its address, the last item, only on a link.
 #[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
 fn menu_of_a_link(cx: &mut TestAppContext) {
     for (mode, below) in [("ctrl-1", 40.), ("ctrl-2", 12.), ("ctrl-3", 40.)] {
         let long = "word ".repeat(12);
