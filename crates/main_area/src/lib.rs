@@ -567,7 +567,7 @@ impl MainArea {
         let lock = visual.map(|tab| {
             let (icon, tooltip) = match tab.locked {
                 true => (IconName::Lock, "Locked: click to edit"),
-                false => (IconName::LockOpen, "Lock against edits"),
+                false => (IconName::Pencil, "Editable: click to lock"),
             };
             Button::new("lock")
                 .ghost()

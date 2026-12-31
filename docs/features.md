@@ -229,7 +229,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   a label, and one that starts a list item or a note;
   a selection cannot end on an empty line; `Enter` over a selection only
   deletes it when that starts a whole parse (over 256 KB).
-  **Lock** (`Ctrl+Shift+L`, or the padlock next to the mode switcher): this
+  **Lock** (`Ctrl+Shift+L`, or the padlock or pencil next to the mode switcher): this
   tab's Visual mode has no cursor and takes no edit, until unlocked;
   `Ctrl+S` saves it without the fixes of `"fix_on_save"`.
   Source stays editable; a tab opens locked. Unlocking drops the selection.
