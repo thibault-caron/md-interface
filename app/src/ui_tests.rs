@@ -15,6 +15,8 @@ mod folding;
 #[cfg(feature = "git")]
 mod git;
 mod menus;
+#[cfg(feature = "outline")]
+mod outline;
 mod session;
 mod settings;
 mod speech;
@@ -862,6 +864,8 @@ fn panel_keys_toggle_their_panels(cx: &mut TestAppContext) {
         .unwrap()
     };
     assert_eq!(shown(None, cx), (true, false));
+    // Shown already: the key goes to its field first.
+    assert_eq!(shown(Some("ctrl-shift-o"), cx), (true, false));
     assert_eq!(shown(Some("ctrl-shift-o"), cx), (false, false));
     assert_eq!(shown(Some("ctrl-`"), cx), (false, true));
     assert_eq!(shown(Some("ctrl-shift-o"), cx), (true, true));

@@ -56,6 +56,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   - a file or folder of the tree: New File…, New Folder…, Copy Path, Copy
     Relative Path, Show in File Manager, Open in Default App (files),
     Rename…, Move to Trash… (asks first);
+  - a heading of the outline: Move Section Up / Down, Promote, Demote;
   - the git panel: Stage or Unstage, Discard Changes, the paths; a commit:
     Copy Commit Hash, Copy Subject;
   - the terminal: Copy, Paste, unless its program takes the mouse.
@@ -75,6 +76,20 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the cursor (Source) or the top of the view (Visual) is in is highlighted
   and kept in view; inside a folded heading, that one is. Two buttons at
   the top fold and unfold all (a lone top heading, the title, stays open).
+  `Ctrl+Shift+O` puts the keyboard in its field (again: hides the panel).
+  Typing there **filters** the headings, shown with those they are under
+  (faint). `Up` / `Down` select one, `Enter` goes to it, `Left` / `Right`
+  fold and unfold (without a filter), `Escape` empties the field, then hides
+  the panel.
+- **Moving a section** (a heading and all under it; Source, and Visual
+  unlocked; one undo step): drag its heading in the outline onto another, to
+  go before it, or under the last one, to the end. `Alt+Up` / `Alt+Down`
+  there swap it with the section of the same level above or below,
+  `Alt+Left` / `Alt+Right` promote or demote it: a `#` less or more on each of its
+  headings (`===` titles too). The heading's menu does the same, and the help palette
+  for the section the cursor is in. Refused, with a message: headings in a
+  list or a quote, levels past 1 or 6, half a `<details>`, or an unclosed
+  code block that would take in what comes after.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
   `Ctrl+W` closes one, as do its `×` (a `•` while modified, `×` with the
@@ -239,16 +254,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   front matter. `Ctrl+K Ctrl+L` folds or opens the one the cursor is in,
   `Ctrl+K Ctrl+0` all of them (the document's title stays open), `Ctrl+K Ctrl+J` opens
   all. Going to a hidden place opens it: the outline, `F8`, a link, the search,
-  coming from Visual there. To move a section: fold it, `Home`,
-  `Shift+Down`, cut, paste: what is hidden goes with it. Limits: editing a folded heading's line opens it; a
+  coming from Visual there. What is hidden goes with a cut of its line. Limits: editing a folded heading's line opens it; a
   file that does not end with a line break shows its last line; not kept when
   the tab closes; Visual folds apart from Source.
 - **Folding in Visual** (locked or not): the arrow left of a heading, shown
   while the mouse is on its line or once folded, folds its section. The same
   keys, `<details>` included; without a cursor, `Ctrl+K Ctrl+L` takes the
   section at the top of the view. What hides the cursor, a link's or the
-  outline's target, or a match opens. To move a section: fold it, `Home`,
-  `Shift+Down`, cut, paste. Copy takes what is folded, also when locked;
+  outline's target, or a match opens. Copy takes what is folded, also when locked;
   reading a selection aloud leaves it out. Limits: not code blocks, nor
   headings in a list or quote; not kept when the tab closes.
 - **Source mode colors for markdown:** headings, bold, italic,
@@ -757,7 +770,7 @@ field):
   other languages are one color. Headings keep the editor's font size in
   Source
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
-- **Outline limits:** no filter or keyboard navigation. Source puts the cursor
+- **Outline limits:** Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
 - **Docks:** resizing needs the mouse.
 - **The project folder** is the folder given on the command line, the parent

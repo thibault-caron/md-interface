@@ -16,8 +16,8 @@ _Last updated: 2026-12-31_
 
 The roadmap's ten steps are done. Use the app for a while (release build,
 [development.md](development.md#a-release-copy-for-daily-use)), then
-[what is left](roadmap.md#left-for-later): everyday use, status bar, writing
-and outline are wanted fairly soon. Suggested first:
+[what is left](roadmap.md#left-for-later): everyday use, status bar, images
+and outline are done; writing is wanted fairly soon. Suggested first:
 
 1. Lint marks beside the scrollbar
    ([kit-features.md](kit-features.md#kit-features-to-switch-on)).

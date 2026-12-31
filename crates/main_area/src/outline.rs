@@ -6,9 +6,12 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::RopeExt as _;
+use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
+use mdi_core::TransactionExt as _;
 use mdi_core::{Heading, OutlineChanged, SectionChanged, ViewMode};
 use mdi_markdown::Parsed;
+use mdi_markdown::commands::SectionEdit;
 use mdi_markdown::model::BlockKind;
 
 use crate::{MainArea, TabItem};
@@ -167,6 +170,57 @@ impl MainArea {
             offset = start;
         }
         self.reveal(offset, window, cx);
+    }
+
+    /// `edit` on the section of heading `ix` of the outline, or of the one
+    /// the cursor is in. Says why if it can't be.
+    pub fn edit_section(
+        &mut self,
+        ix: Option<usize>,
+        edit: SectionEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_guest(window, cx);
+        self.end_deletes(cx);
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let locked = tab.mode == ViewMode::Visual && !tab.edits_visual();
+        // The place may be another heading's by now.
+        let behind = ix.is_some() && tab.parse.headings_version() > tab.outline.version;
+        let editor = tab.document.editor.clone();
+        // `None` while a whole parse runs.
+        let parsed = tab.parse.current().filter(|_| !behind);
+        let edited = match parsed {
+            _ if locked => Err("unlock the text to edit it"),
+            None => return,
+            Some(parsed) => {
+                let state = editor.read(cx);
+                let cursor = state.cursor();
+                let ix = ix.or_else(|| {
+                    let above = parsed.headings().take_while(|b| b.range.start <= cursor);
+                    let own = above
+                        .enumerate()
+                        .filter(|(_, b)| b.depth == 0 && b.quote == 0);
+                    own.last().map(|(ix, _)| ix)
+                });
+                match ix {
+                    Some(ix) => parsed.edit_section(ix, edit, &state.text().to_string(), cursor),
+                    None => Err("no heading above the cursor"),
+                }
+            }
+        };
+        match edited {
+            Ok(tx) => {
+                tx.apply(&editor, window, cx);
+                self.visual_edited(cx);
+            }
+            Err(why) => {
+                let note = Notification::warning(format!("Not done: {why}"));
+                window.push_notification(note, cx);
+            }
+        }
     }
 
     /// Shows byte `offset` of the active document: Source puts the cursor

@@ -286,7 +286,7 @@ impl Parsed {
     }
 
     /// The same, for a comment with no `-->` (yet).
-    fn is_open_comment(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
+    pub(crate) fn is_open_comment(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
         let Some(block) = self.block(ix).filter(|b| b.kind == BlockKind::Html) else {
             return false;
         };

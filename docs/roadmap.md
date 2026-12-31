@@ -70,10 +70,9 @@
    2. Collapse/expand a heading's children (chevron) *(done)*,
       collapse/expand all, and highlight the section the cursor (Source) or the scroll position
       (Visual) is in, keeping it in view *(done)*.
-   3. A filter field (search icon), keyboard navigation (`Up`/`Down`,
-      `Enter`, `Left`/`Right` to fold).
-   4. Later: drag a heading to move its section, promote/demote a section
-      (`HeadingUp`/`HeadingDown` on the whole section), Visual mode.
+   3. A filter field, keyboard navigation *(done)*.
+   4. Moving, promoting and demoting a whole section, in Source and Visual
+      (`markdown/src/commands/section.rs`) *(done)*.
    **Same place when switching modes**: done (`main_area/src/place.rs`),
    by block, only at the switch. No split view: switching (and Visual
    mode, which keeps the place too) serves that need with the whole
@@ -172,7 +171,6 @@ redraw the whole workspace)
   server ([portability.md](portability.md#the-lint-elsewhere-a-language-server)).
 
 **Panels and features**
-- Outline: filter, keyboard, moving or promoting a whole section (step 5).
 - Git: stage some lines (step 7).
 - Images: URLs, reload on file change, `<img>` *(done)*; `data:` URLs, images
   in a sentence: not yet.

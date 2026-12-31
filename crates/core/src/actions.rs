@@ -80,6 +80,11 @@ gpui_kit::actions!(
         ToggleCode,
         HeadingUp,
         HeadingDown,
+        // The section the cursor is in
+        MoveSectionUp,
+        MoveSectionDown,
+        PromoteSection,
+        DemoteSection,
         FormatTable,
         InsertTableRowAbove,
         InsertTableRowBelow,

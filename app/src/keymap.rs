@@ -28,6 +28,8 @@ const PALETTE: &str = palette::INPUT_CONTEXT;
 /// The folder search's field.
 #[cfg(feature = "search")]
 const SEARCH: &str = panel_search::INPUT_CONTEXT;
+#[cfg(feature = "outline")]
+const OUTLINE: &str = panel_outline::INPUT_CONTEXT;
 
 /// The git panel's message field.
 #[cfg(feature = "git")]
@@ -83,7 +85,7 @@ pub(crate) const LISTED: [&str; 6] = [
 ];
 
 /// The commands without a key, for the help palette, and where they work.
-pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 9] {
+pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 13] {
     [
         ("", Box::new(OpenSettings)),
         ("", Box::new(CloseOtherTabs)),
@@ -91,6 +93,10 @@ pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 9] {
         ("", Box::new(CloseAllTabs)),
         ("", Box::new(CopyFilePath)),
         ("", Box::new(ShowInFileManager)),
+        ("Markdown", Box::new(MoveSectionUp)),
+        ("Markdown", Box::new(MoveSectionDown)),
+        ("Markdown", Box::new(PromoteSection)),
+        ("Markdown", Box::new(DemoteSection)),
         ("Source", Box::new(input::CopyLineUp)),
         ("Source", Box::new(input::CopyLineDown)),
         ("Source", Box::new(ToggleWhitespace)),
@@ -210,6 +216,20 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", panel_search::Confirm, Some(SEARCH)),
         KeyBinding::new("escape", panel_search::Dismiss, Some(SEARCH)),
         KeyBinding::new("tab", panel_search::NextField, Some(SEARCH)),
+    ]);
+    #[cfg(feature = "outline")]
+    cx.bind_keys([
+        // Outline: the same.
+        KeyBinding::new("up", panel_outline::SelectPrev, Some(OUTLINE)),
+        KeyBinding::new("down", panel_outline::SelectNext, Some(OUTLINE)),
+        KeyBinding::new("enter", panel_outline::Confirm, Some(OUTLINE)),
+        KeyBinding::new("escape", panel_outline::Dismiss, Some(OUTLINE)),
+        KeyBinding::new("left", panel_outline::Fold, Some(OUTLINE)),
+        KeyBinding::new("right", panel_outline::Unfold, Some(OUTLINE)),
+        KeyBinding::new("alt-up", panel_outline::MoveUp, Some(OUTLINE)),
+        KeyBinding::new("alt-down", panel_outline::MoveDown, Some(OUTLINE)),
+        KeyBinding::new("alt-left", panel_outline::Promote, Some(OUTLINE)),
+        KeyBinding::new("alt-right", panel_outline::Demote, Some(OUTLINE)),
     ]);
     #[cfg(feature = "git")]
     cx.bind_keys([

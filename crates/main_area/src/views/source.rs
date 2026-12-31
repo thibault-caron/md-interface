@@ -4,10 +4,11 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    DeleteTableColumn, DeleteTableRow, FixAllLint, FixLintProblem, FoldAll, FormatTable,
-    HeadingDown, HeadingUp, InsertFootnote, InsertTableColumnLeft, InsertTableColumnRight,
-    InsertTableRowAbove, InsertTableRowBelow, InsertTemplate, InsertToc, ToggleBold, ToggleCode,
-    ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask, ToggleWhitespace, UnfoldAll,
+    DeleteTableColumn, DeleteTableRow, DemoteSection, FixAllLint, FixLintProblem, FoldAll,
+    FormatTable, HeadingDown, HeadingUp, InsertFootnote, InsertTableColumnLeft,
+    InsertTableColumnRight, InsertTableRowAbove, InsertTableRowBelow, InsertTemplate, InsertToc,
+    MoveSectionDown, MoveSectionUp, PromoteSection, ToggleBold, ToggleCode, ToggleFold,
+    ToggleItalic, ToggleStrikethrough, ToggleTask, ToggleWhitespace, UnfoldAll,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -102,6 +103,18 @@ pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
     }))
     .on_action(cx.listener(|this, _: &HeadingDown, window, cx| {
         this.run_command(commands::heading_down, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &MoveSectionUp, window, cx| {
+        this.edit_section(None, commands::SectionEdit::MoveUp, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &MoveSectionDown, window, cx| {
+        this.edit_section(None, commands::SectionEdit::MoveDown, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &PromoteSection, window, cx| {
+        this.edit_section(None, commands::SectionEdit::Promote, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &DemoteSection, window, cx| {
+        this.edit_section(None, commands::SectionEdit::Demote, window, cx)
     }))
     .on_action(cx.listener(|this, _: &FormatTable, window, cx| this.format_table(window, cx)))
     .on_action(cx.listener(|this, _: &InsertTableRowAbove, window, cx| {

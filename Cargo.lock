@@ -5480,6 +5480,7 @@ version = "0.1.1"
 dependencies = [
  "gpui-kit",
  "mdi_core",
+ "mdi_markdown",
  "shared",
 ]
 
