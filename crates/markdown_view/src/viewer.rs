@@ -118,8 +118,8 @@ impl ImageViewer {
     /// Decodes the image shown, after the one being decoded if any.
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         let ix = self.ix;
-        let path = match images::resolve(&self.items[ix].src, self.base.as_deref()) {
-            Ok(path) => path,
+        let source = match images::resolve(&self.items[ix].src, self.base.as_deref()) {
+            Ok(source) => source,
             Err(why) => {
                 self.size = Some(Err(why.into()));
                 return;
@@ -133,11 +133,16 @@ impl ImageViewer {
         let window_size = window
             .viewport_size()
             .map(|v| v.as_f32() * window.scale_factor());
+        let file = source.file(cx);
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
-            let decoded = cx
-                .background_executor()
-                .spawn(async move { images::decode_original(&path, window_size, &svg) })
-                .await;
+            let decoded = match file.await {
+                Ok(file) => {
+                    cx.background_executor()
+                        .spawn(async move { images::decode_original(&file, window_size, &svg) })
+                        .await
+                }
+                Err(why) => Err(why),
+            };
             this.update_in(cx, |this, window, cx| {
                 this.loading = None;
                 if this.ix != ix {

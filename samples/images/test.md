@@ -22,6 +22,12 @@ A row of images (no caption):
 
 ![small](pics/small.png) ![small again](pics/small.png) ![web badge](https://img.shields.io/badge/x-y-blue)
 
+An `<img>` in HTML, centered, half as large:
+
+<p align="center">
+  <img src="pics/wide photo.png" alt="The same gradient" width="50%">
+</p>
+
 A missing file:
 
 ![Missing](pics/missing.png)

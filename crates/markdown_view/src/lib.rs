@@ -31,6 +31,7 @@ mod cursor;
 mod doc;
 mod folds;
 mod images;
+pub use images::WebImages;
 mod line_numbers;
 mod render;
 mod viewer;
@@ -214,6 +215,8 @@ pub enum ViewEvent {
     /// A `+` next to a table was clicked: the host makes this change to the
     /// table at the cursor, just placed.
     TableEdited(TableEdit),
+    /// [`MarkdownView::image_folders`] changed: images were found.
+    ImagesFound,
 }
 
 /// The view of one document: parsed blocks, scroll and selection.
@@ -290,6 +293,8 @@ impl MarkdownView {
     pub fn new(doc: SharedParse, style: ViewStyle, cx: &mut Context<Self>) -> Self {
         // Frees the images on the GPU too.
         cx.on_release(|this, cx| this.images.borrow_mut().clear(cx))
+            .detach();
+        cx.observe_global::<WebImages>(|this, cx| this.web_images_changed(cx))
             .detach();
         Self {
             focus: cx.focus_handle(),

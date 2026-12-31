@@ -237,6 +237,8 @@ impl Open {
 
 /// An image of the open block: its alt text is `alt` in the block's inlines.
 struct ImageAt {
+    /// An `<img>`: alone, its alt text is no caption.
+    tag: bool,
     alt: Range<usize>,
     image: Image,
 }
@@ -400,7 +402,14 @@ impl<'a> Builder<'a> {
                 false => source(piece.end - 1) + 1,
             };
             let start = source(piece.start);
-            let inlines = inlines.through(html_at).finish(start, &mut self.spare);
+            let images = (kind == BlockKind::Html).then(|| crate::html::images(&inlines.text));
+            let (kind, inlines) = match images.flatten() {
+                Some(images) => (BlockKind::Image(images), Inlines::default()),
+                None => {
+                    let inlines = inlines.through(html_at);
+                    (kind, inlines.finish(start, &mut self.spare))
+                }
+            };
             self.push_block(kind, start..end, inlines);
         }
     }
@@ -418,13 +427,17 @@ impl<'a> Builder<'a> {
                 self.targets
                     .extend(ids.map(|(at, id)| (source_of(&open.inlines.pieces, at), id)));
             }
-            if open.kind == BlockKind::Html
-                && let Some(pieces) = crate::html::split(&open.inlines.text)
-            {
-                return self.push_html_pieces(pieces, &open.inlines.pieces, open.range);
+            if open.kind == BlockKind::Html {
+                if let Some(pieces) = crate::html::split(&open.inlines.text) {
+                    return self.push_html_pieces(pieces, &open.inlines.pieces, open.range);
+                }
+                if let Some(images) = crate::html::images(&open.inlines.text) {
+                    let kind = BlockKind::Image(images);
+                    return self.push_block(kind, open.range, Inlines::default());
+                }
             }
             if open.kind == BlockKind::Paragraph && only_images(&open.inlines.text, &images) {
-                let one = images.len() == 1;
+                let one = matches!(&*images, [image] if !image.tag);
                 let images = images.into_iter().map(|i| i.image).collect();
                 let inlines = if one {
                     open.inlines.finish(open.range.start, &mut self.spare)
@@ -459,6 +472,12 @@ impl<'a> Builder<'a> {
     /// An inline tag or comment.
     fn inline_html(&mut self, s: &str, range: Range<usize>) {
         use crate::html::Inline;
+        if let Some(image) = crate::html::inline_image(s)
+            && self.image_depth == 0
+            && !self.in_cell()
+        {
+            return self.image_tag(image, range);
+        }
         let html = crate::html::inline(s);
         if let Some(id) = html.id {
             self.targets.push((range.start, id));
@@ -512,6 +531,19 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// An `<img>` in a text: as `![alt](src)`.
+    fn image_tag(&mut self, image: Image, range: Range<usize>) {
+        self.start_image(&image.src, &image.title, range.clone());
+        let style = self.style();
+        let alt = image.alt.clone();
+        self.text_from(&alt, style, range.clone(), Origin::Replaced(range));
+        self.end_image();
+        if let Some(last) = self.images.last_mut() {
+            last.tag = true;
+            last.image.html = image.html;
+        }
+    }
+
     fn start_image(&mut self, src: &str, title: &str, range: Range<usize>) {
         self.image_depth += 1;
         if self.image_depth > 1 || self.in_cell() {
@@ -525,11 +557,13 @@ impl<'a> Builder<'a> {
         let at = open.inlines.text.len();
         self.images.push(ImageAt {
             alt: at..at,
+            tag: false,
             image: Image {
                 src: src.into(),
                 alt: Box::default(),
                 title: title.into(),
                 link: self.link.as_ref().map(|(_, url)| url.as_str().into()),
+                html: Default::default(),
             },
         });
     }
@@ -1367,6 +1401,67 @@ mod tests {
             images("![](a.png)\n", 0),
             vec![(s("a.png"), s(""), s(""), None)]
         );
+    }
+
+    #[cfg(feature = "html")]
+    #[test]
+    fn image_tags() {
+        use crate::model::{HtmlImage, Length};
+        let one = |text: &str| {
+            let doc = parse(text);
+            let block = doc.block(0).unwrap().block.clone();
+            assert!(block.is_textless(), "no caption: {text}");
+            match block.kind {
+                BlockKind::Image(images) => images.to_vec(),
+                kind => panic!("{kind:?}: {text}"),
+            }
+        };
+        let logo = one(
+            "<p align=\"center\">\n  <a href=\"u?a&amp;b\">\n  <img src='a b.png' alt=\"A &lt;b\" width=\"200\"></a>\n</p>\n",
+        );
+        assert_eq!((&*logo[0].src, &*logo[0].alt), ("a b.png", "A <b"));
+        assert_eq!(logo[0].link.as_deref(), Some("u?a&b"));
+        let html = HtmlImage {
+            width: Some(Length::Px(200)),
+            height: None,
+            centered: true,
+            block: true,
+        };
+        assert_eq!(logo[0].html, html);
+        let row = one(
+            "<img src=\"a.png\" width=\"50%\" height=\"8px\"/>&nbsp;<!-- c -->\n<IMG SRC=b.png width=0>\n",
+        );
+        assert_eq!(row.len(), 2);
+        assert_eq!(row[0].html.width, Some(Length::Percent(50)));
+        assert_eq!((row[0].html.height, row[1].html.width), (Some(8), None));
+        assert!(!row[0].html.centered);
+        // A paragraph: another tag after it on its line.
+        let row = one("<img src=\"a.png\" alt=\"x\"> ![y](b.png)\n");
+        assert_eq!((&*row[0].alt, &*row[1].alt), ("x", "y"));
+        assert!(!row[0].html.block);
+        assert_eq!(
+            one("[<img src=\"a.png\">](u)\n")[0].link.as_deref(),
+            Some("u")
+        );
+
+        // In a sentence: as the others, its alt text.
+        let text = |text: &str| parse(text).block(0).unwrap().inlines.text.to_string();
+        assert_eq!(text("a <img src=\"i.png\" alt=\"icon\"> b\n"), "a icon b");
+        // With text, without `src`, or as text: as written.
+        for html in [
+            "<p><img src=\"a.png\"> hello</p>\n",
+            "<p><img alt=\"a.png\"></p>\n",
+            "<pre>\n<img src=\"a.png\">\n</pre>\n",
+            "<p align=\"center\"></p>\n",
+        ] {
+            assert_eq!(parse(html).block(0).unwrap().kind, BlockKind::Html);
+        }
+        // In a section to fold.
+        let doc = parse("<details>\n<summary>S</summary>\n<img src=\"a.png\">\n</details>\n");
+        let kinds: Vec<_> = doc.blocks().map(|b| b.kind.clone()).collect();
+        assert!(matches!(&kinds[1], BlockKind::Image(i) if &*i[0].src == "a.png"));
+        let range = doc.block(1).unwrap().range;
+        assert_eq!(range, 31..48, "its own part of the source");
     }
 
     #[test]

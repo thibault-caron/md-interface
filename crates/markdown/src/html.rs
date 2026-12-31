@@ -15,7 +15,7 @@ use std::{
 use crate::{
     BlockRef, Parsed,
     inline_tags::Tag as Inlined,
-    model::{Block, BlockKind, InlinesBuf, Style},
+    model::{Block, BlockKind, HtmlImage, Image, InlinesBuf, Length, Style},
     source_map::Origin,
 };
 
@@ -150,6 +150,58 @@ pub(crate) fn targets(text: &str) -> Vec<(usize, Box<str>)> {
         at = start + tag.len;
     }
     out
+}
+
+/// Tags that may be around images and show nothing themselves.
+const AROUND_IMAGES: &[&str] = &[
+    "p", "div", "center", "span", "picture", "source", "figure", "br", "h1", "h2", "h3", "h4",
+    "h5", "h6",
+];
+
+/// The images of an HTML block's `text`, if it shows nothing else.
+pub(crate) fn images(text: &str) -> Option<Box<[Image]>> {
+    if tags_from(text) != Some(0) {
+        return None;
+    }
+    let mut images = Vec::new();
+    let mut link: Option<Box<str>> = None;
+    let mut centered = false;
+    let mut rest = text.trim_start();
+    while !rest.is_empty() {
+        let len = match (comment_len(rest), rest.strip_prefix("&nbsp;")) {
+            (Some(len), _) => len,
+            (_, Some(after)) => rest.len() - after.len(),
+            _ => {
+                let tag = tag_at(rest)?;
+                if tag.is("img") {
+                    let mut image = tag.image()?;
+                    image.link = link.clone();
+                    image.html.block = true;
+                    images.push(image);
+                } else if tag.is("a") {
+                    let url = tag.unescaped("href").filter(|_| !tag.closing);
+                    link = url.filter(|url| !url.is_empty());
+                } else if is_any(tag.name, AROUND_IMAGES) {
+                    let align = tag.attribute("align").unwrap_or_default();
+                    centered |= tag.is("center") || align.eq_ignore_ascii_case("center");
+                } else {
+                    return None;
+                }
+                tag.len
+            }
+        };
+        rest = rest[len..].trim_start();
+    }
+    for image in &mut images {
+        image.html.centered = centered;
+    }
+    (!images.is_empty()).then(|| images.into())
+}
+
+/// The image an inline tag is.
+pub(crate) fn inline_image(s: &str) -> Option<Image> {
+    let tag = tag_at(s).filter(|tag| cfg!(feature = "html") && tag.is("img"))?;
+    tag.image()
 }
 
 /// What an inline tag is to us.
@@ -430,6 +482,38 @@ impl Tag<'_> {
         self.attributes()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(_, value)| value)
+    }
+
+    /// The same, its character references (`&amp;`) replaced.
+    fn unescaped(&self, name: &str) -> Option<Box<str>> {
+        let value = self.attribute(name)?;
+        let mut out = String::with_capacity(value.len());
+        unescape(value, |s, _| out.push_str(s));
+        Some(out.into())
+    }
+
+    /// Of an `<img>` that says where its image is.
+    fn image(&self) -> Option<Image> {
+        let src = self.unescaped("src").filter(|src| !src.trim().is_empty());
+        let text = |name| self.unescaped(name).unwrap_or_default();
+        // `200`, `200px`, `50%`; anything else is ignored, as in browsers.
+        let number = |value: &str| value.parse::<u32>().ok().filter(|n| *n > 0);
+        let px = |value: &str| number(value.strip_suffix("px").unwrap_or(value));
+        let width = self.attribute("width").map(str::trim);
+        Some(Image {
+            src: src.filter(|_| !self.closing)?.trim().into(),
+            alt: text("alt"),
+            title: text("title"),
+            link: None,
+            html: HtmlImage {
+                width: width.and_then(|width| match width.strip_suffix('%') {
+                    Some(part) => number(part).map(|n| Length::Percent(n.min(100))),
+                    None => px(width).map(Length::Px),
+                }),
+                height: self.attribute("height").and_then(|h| px(h.trim())),
+                ..Default::default()
+            },
+        })
     }
 
     pub fn has_attribute(&self, name: &str) -> bool {

@@ -8,18 +8,23 @@
 //! pixels. A 4000x3000 photo then holds ~1640x1230 pixels on a 2x screen
 //! (8 MB) instead of 48 MB. A narrower window does not decode it again.
 //!
+//! Web images are fetched by the host ([`WebImages`]), which gives a file.
+//! The host also tells which files changed ([`MarkdownView::image_files_changed`]):
+//! those are read again.
+//!
 //! The size comes first (the file header, before any decoding), so a row
 //! gets its final height early and does not jump when the pixels arrive.
 
 use std::{
     cell::RefCell,
     cmp::Reverse,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     io::BufReader,
     path::{Path, PathBuf},
     rc::{Rc, Weak},
     sync::Arc,
+    time::{Duration, SystemTime},
 };
 
 use gpui_kit::*;
@@ -28,9 +33,12 @@ use image::{
     codecs::{gif::GifDecoder, webp::WebPDecoder},
 };
 
-use mdi_markdown::anchor::percent_decode;
+use mdi_markdown::{
+    anchor::percent_decode,
+    model::{HtmlImage, Image, Length},
+};
 
-use crate::MarkdownView;
+use crate::{MarkdownView, ViewEvent, render::COLUMN_WIDTH};
 
 /// Bigger files are not read: more likely a mistake than a picture.
 const MAX_FILE_BYTES: u64 = 256 << 20;
@@ -49,21 +57,46 @@ const MAX_DECODING: usize = 3;
 /// Decoded images are at most this long or wide: what any GPU draws.
 const MAX_SIDE: u32 = 8192;
 
+/// A program may write a file in several times.
+const SETTLE: Duration = Duration::from_millis(100);
+
+type Fetch = dyn Fn(String, &mut App) -> Task<Result<PathBuf, String>>;
+
+/// How to get web images: set by the host as a global. The view itself
+/// never uses the network.
+#[derive(Clone)]
+pub enum WebImages {
+    /// Not shown, and why.
+    Off(SharedString),
+    /// Gives the file an `http(s)` image was put in. The host limits how many
+    /// it fetches at once.
+    Fetched(Rc<Fetch>),
+}
+
+impl Default for WebImages {
+    fn default() -> Self {
+        Self::Off("web images are not shown".into())
+    }
+}
+
+impl Global for WebImages {}
+
 /// What a row shows for one image.
 pub(crate) enum Shown {
     /// The size is not known yet.
     Loading,
-    /// Width and height in image pixels (shown 1:1 in logical pixels, like
-    /// a browser), and the pixels once decoded (again, after an eviction).
+    /// Width and height in logical pixels: the image's own (1:1, like a
+    /// browser) or those its `<img>` asks for, and the pixels once decoded
+    /// (again, after an eviction).
     Sized {
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         pixels: Option<Arc<RenderImage>>,
     },
     Failed(SharedString),
 }
 
-/// The images of one view, by resolved path.
+/// The images of one view, by resolved path, or by URL.
 pub(crate) struct Images {
     base: Option<PathBuf>,
     entries: HashMap<PathBuf, Entry>,
@@ -74,21 +107,34 @@ pub(crate) struct Images {
 
 #[derive(Default)]
 struct Entry {
+    /// The file it is read from, links followed; known with the size.
+    file: Option<PathBuf>,
+    /// Of `file` when its size was read. `None`: it was not there.
+    stamp: Option<Stamp>,
+    /// `file` changed since the pixels were decoded.
+    changed: bool,
+    /// `file` will be looked at in a moment.
+    checking: bool,
     size: Option<Result<(u32, u32), SharedString>>,
     pixels: Option<Pixels>,
     job: Job,
-    /// The screen scale factor and the width wanted, in logical pixels.
+    /// The screen scale factor and the largest width wanted, in logical
+    /// pixels.
     scale: f32,
-    max_width: f32,
+    width: f32,
     /// [`Images::rendered`] when last drawn, and in which blocks.
     drawn: u64,
     blocks: Vec<usize>,
 }
 
+/// Tells a changed file from the same one.
+type Stamp = (u64, Option<SystemTime>);
+
 struct Pixels {
     image: Arc<RenderImage>,
-    /// Decoded for this screen scale factor.
+    /// Decoded for this screen scale factor and this width.
     scale: f32,
+    width: f32,
     bytes: usize,
 }
 
@@ -180,13 +226,14 @@ fn start_decoding(images: &Rc<RefCell<Images>>, path: PathBuf, cx: &mut App) {
     let mut images_mut = images.borrow_mut();
     let view = images_mut.view.clone();
     let entry = images_mut.entries.get_mut(&path).expect("a waiting image");
-    let Some(Ok((width, _))) = entry.size else {
+    let (Some(Ok(_)), Some(file)) = (&entry.size, entry.file.clone()) else {
         entry.job = Job::None;
         return;
     };
     entry.job = Job::Decoding;
-    let scale = entry.scale;
-    let target = ((width as f32).min(entry.max_width) * scale).ceil().max(1.) as u32;
+    entry.changed = false;
+    let (scale, width) = (entry.scale, entry.width);
+    let target = (width * scale).ceil().max(1.) as u32;
     drop(images_mut);
 
     cx.default_global::<Pool>().decoding += 1;
@@ -194,7 +241,6 @@ fn start_decoding(images: &Rc<RefCell<Images>>, path: PathBuf, cx: &mut App) {
     let images = Rc::downgrade(images);
     // Detached: it must give its place back, even if the view is gone.
     cx.spawn(async move |cx| {
-        let file = path.clone();
         let decoded = cx
             .background_executor()
             .spawn(async move { decode(&file, target, &svg) })
@@ -205,6 +251,7 @@ fn start_decoding(images: &Rc<RefCell<Images>>, path: PathBuf, cx: &mut App) {
                 bytes: byte_size(&image),
                 image,
                 scale,
+                width,
             });
             if let Some(images) = images.upgrade() {
                 let blocks = images.borrow_mut().decoded(&path, decoded, cx);
@@ -301,40 +348,47 @@ impl Images {
         }
     }
 
-    /// What to show for `src` in block `block`, on screen. Starts loading it
-    /// (again, if evicted or if the scale factor changed) at no more than
-    /// `max_width` logical pixels.
-    pub(crate) fn get(
-        &mut self,
-        src: &str,
-        block: usize,
-        max_width: f32,
-        scale: f32,
-        cx: &mut App,
-    ) -> Shown {
-        let path = match resolve(src, self.base.as_deref()) {
-            Ok(path) => path,
+    /// Forgets the web images: how to get them changed.
+    fn clear_web(&mut self, cx: &mut App) {
+        let web = |path: &PathBuf, _: &mut Entry| path.to_str().is_some_and(is_web);
+        for (_, entry) in self.entries.extract_if(web) {
+            if let Some(pixels) = entry.pixels {
+                cx.drop_image(pixels.image, None);
+            }
+        }
+    }
+
+    /// What to show for `image` in block `block`, on screen. Starts loading it
+    /// (again, if evicted, changed, or if it is now to be drawn larger) at no
+    /// more than the width it is shown at.
+    pub(crate) fn get(&mut self, image: &Image, block: usize, scale: f32, cx: &mut App) -> Shown {
+        let source = match resolve(&image.src, self.base.as_deref()) {
+            Ok(source) => source,
             Err(why) => return Shown::Failed(why.into()),
         };
-        let entry = self.entries.entry(path.clone()).or_default();
+        let entry = self.entries.entry(source.key()).or_default();
         if entry.drawn != self.rendered {
             entry.drawn = self.rendered;
             entry.blocks.clear();
+            entry.width = 0.;
         }
         entry.blocks.push(block);
-        (entry.scale, entry.max_width) = (scale, max_width);
-        let (width, height) = match &entry.size {
+        entry.scale = scale;
+        let size = match &entry.size {
             None => {
                 if entry.job == Job::None {
                     entry.job = Job::Probing;
-                    read_size(path, self.view.clone(), cx);
+                    load(source, self.view.clone(), cx);
                 }
                 return Shown::Loading;
             }
             Some(Err(why)) => return Shown::Failed(why.clone()),
             Some(Ok(size)) => *size,
         };
-        let ready = entry.pixels.as_ref().is_some_and(|p| p.scale == scale);
+        let (width, height) = size_shown(size, &image.html);
+        entry.width = entry.width.max(width.min(COLUMN_WIDTH));
+        let ready = !entry.changed
+            && (entry.pixels.as_ref()).is_some_and(|p| p.scale == scale && p.width >= entry.width);
         if !ready && entry.job == Job::None {
             entry.job = Job::Waiting;
             // After this frame: every image it draws is then in the queue.
@@ -343,7 +397,7 @@ impl Images {
         Shown::Sized {
             width,
             height,
-            // Of another scale: still shown meanwhile.
+            // Of another scale, or of before a change: still shown meanwhile.
             pixels: entry.pixels.as_ref().map(|p| p.image.clone()),
         }
     }
@@ -351,11 +405,23 @@ impl Images {
     pub(crate) fn known(&self, src: &str) -> Known {
         let entry = resolve(src, self.base.as_deref())
             .ok()
-            .and_then(|path| self.entries.get(&path));
+            .and_then(|source| self.entries.get(&source.key()));
         entry.map_or(Known::default(), |e| Known {
             size: e.size.clone().and_then(Result::ok),
             pixels: e.pixels.as_ref().map(|p| p.image.clone()),
         })
+    }
+
+    /// Stores what was found out; returns the blocks whose height may have
+    /// changed, and whether the image is in another file than thought.
+    fn loaded(&mut self, key: &Path, found: Found) -> (Vec<usize>, bool) {
+        let Some(entry) = self.entries.get_mut(key) else {
+            return (Vec::new(), false);
+        };
+        entry.stamp = found.stamp;
+        let moved = entry.file != found.file;
+        entry.file = found.file;
+        (self.sized(key, found.size), moved)
     }
 
     /// Stores a size; returns the blocks whose height may have changed.
@@ -398,6 +464,73 @@ pub(crate) struct Known {
 }
 
 impl MarkdownView {
+    /// The folders of the images' files, for the host to watch. Not those of
+    /// web images. They may change on [`ViewEvent::ImagesFound`].
+    pub fn image_folders(&self) -> HashSet<PathBuf> {
+        let images = self.images.borrow();
+        let local = |(key, _): &(&PathBuf, &Entry)| !key.to_str().is_some_and(is_web);
+        let files = images.entries.iter().filter(local);
+        let folders = files.filter_map(|(_, entry)| entry.file.as_ref()?.parent());
+        folders.map(Path::to_path_buf).collect()
+    }
+
+    /// `path`, a file or a folder of [`Self::image_folders`], may have
+    /// changed (`None`: any): the images there that did are read again.
+    pub fn image_files_changed(&mut self, path: Option<&Path>, cx: &mut Context<Self>) {
+        let mut keys = Vec::new();
+        for (key, entry) in &mut self.images.borrow_mut().entries {
+            let Some(file) = &entry.file else { continue };
+            let here = path.is_none_or(|p| file == p || file.parent() == Some(p));
+            if here && !entry.checking && !key.to_str().is_some_and(is_web) {
+                entry.checking = true;
+                keys.push((key.clone(), file.clone()));
+            }
+        }
+        for (key, file) in keys {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SETTLE).await;
+                // One more change from here on is another check.
+                let checked = this.update(cx, |this, cx| {
+                    let mut images = this.images.borrow_mut();
+                    let entry = images.entries.get_mut(&key)?;
+                    entry.checking = false;
+                    Some((entry.stamp, cx.svg_renderer()))
+                });
+                let Ok(Some((before, svg))) = checked else {
+                    return;
+                };
+                let found = cx
+                    .background_executor()
+                    .spawn(async move { (stamp(&file) != before).then(|| find(&file, &svg)) })
+                    .await;
+                let Some(found) = found else { return };
+                this.update(cx, |this, cx| {
+                    if let Some(entry) = this.images.borrow_mut().entries.get_mut(&key) {
+                        entry.changed = true;
+                    }
+                    this.image_found(&key, found, cx);
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    /// How to get web images changed.
+    pub(crate) fn web_images_changed(&mut self, cx: &mut Context<Self>) {
+        self.images.borrow_mut().clear_web(cx);
+        self.list.remeasure();
+        cx.notify();
+    }
+
+    fn image_found(&mut self, key: &Path, found: Found, cx: &mut Context<Self>) {
+        let (blocks, moved) = self.images.borrow_mut().loaded(key, found);
+        self.images_changed(blocks, cx);
+        if moved {
+            cx.emit(ViewEvent::ImagesFound);
+        }
+    }
+
     /// Images got their size or pixels: redraws, measuring the rows of
     /// `blocks` again.
     fn images_changed(&mut self, blocks: Vec<usize>, cx: &mut Context<Self>) {
@@ -412,22 +545,70 @@ impl MarkdownView {
     }
 }
 
-/// Reads the size of `path` in the background.
-fn read_size(path: PathBuf, view: WeakEntity<MarkdownView>, cx: &mut App) {
+/// What reading an image's header tells.
+struct Found {
+    file: Option<PathBuf>,
+    stamp: Option<Stamp>,
+    size: Result<(u32, u32), String>,
+}
+
+fn find(path: &Path, svg: &SvgRenderer) -> Found {
+    // Its name in its folder, if it is not there (yet).
+    let file = path.canonicalize().ok().or_else(|| {
+        let folder = path.parent()?.canonicalize().ok()?;
+        Some(folder.join(path.file_name()?))
+    });
+    Found {
+        file,
+        // Before it is read: a change meanwhile is seen.
+        stamp: stamp(path),
+        size: probe(path, svg),
+    }
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
+/// Gets the image, if it is on the web, and reads its size in the background.
+fn load(source: Source, view: WeakEntity<MarkdownView>, cx: &mut App) {
     let svg = cx.svg_renderer();
+    let key = source.key();
+    let file = source.file(cx);
     cx.spawn(async move |cx| {
-        let file = path.clone();
-        let size = cx
-            .background_executor()
-            .spawn(async move { probe(&file, &svg) })
-            .await;
-        view.update(cx, |view, cx| {
-            let blocks = view.images.borrow_mut().sized(&path, size);
-            view.images_changed(blocks, cx);
-        })
-        .ok();
+        let found = match file.await {
+            Ok(file) => {
+                cx.background_executor()
+                    .spawn(async move { find(&file, &svg) })
+                    .await
+            }
+            Err(why) => Found {
+                file: None,
+                stamp: None,
+                size: Err(why),
+            },
+        };
+        view.update(cx, |view, cx| view.image_found(&key, found, cx))
+            .ok();
     })
     .detach();
+}
+
+/// The size an image of `width` x `height` pixels is shown at, in logical
+/// pixels, in a column wide enough.
+fn size_shown((width, height): (u32, u32), html: &HtmlImage) -> (f32, f32) {
+    let ratio = width as f32 / height as f32;
+    let wanted = html.width.map(|width| match width {
+        Length::Px(width) => width as f32,
+        Length::Percent(part) => COLUMN_WIDTH * part as f32 / 100.,
+    });
+    match (wanted, html.height.map(|h| h as f32)) {
+        (Some(width), Some(height)) => (width, height),
+        (Some(width), None) => (width, width / ratio),
+        (None, Some(height)) => (height * ratio, height),
+        (None, None) => (width as f32, height as f32),
+    }
 }
 
 /// A readable image file, not too big.
@@ -606,15 +787,54 @@ fn bgra(mut buffer: image::RgbaImage) -> image::RgbaImage {
     buffer
 }
 
-/// The file `src` names: relative to `base` (the document's folder), an
-/// absolute path, or a `file://` URL; `%20` and other escapes decoded.
-/// Web and `data:` URLs are not shown yet.
-pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<PathBuf, &'static str> {
-    let lower = src.get(..8).unwrap_or(src).to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https:/") {
-        return Err("web images are not shown yet");
+/// Where an image is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Source {
+    File(PathBuf),
+    Web(String),
+}
+
+impl Source {
+    /// Its key in [`Images::entries`].
+    fn key(&self) -> PathBuf {
+        match self {
+            Self::File(path) => path.clone(),
+            Self::Web(url) => url.into(),
+        }
     }
-    if lower.starts_with("data:") {
+
+    /// The file to read it from.
+    pub(crate) fn file(self, cx: &mut App) -> Task<Result<PathBuf, String>> {
+        let url = match self {
+            Self::File(path) => return Task::ready(Ok(path)),
+            Self::Web(url) => url,
+        };
+        match cx.try_global::<WebImages>().cloned().unwrap_or_default() {
+            WebImages::Off(why) => Task::ready(Err(why.into())),
+            WebImages::Fetched(fetch) => fetch(url, cx),
+        }
+    }
+}
+
+fn is_web(src: &str) -> bool {
+    let starts = |with: &str| {
+        let start = src.get(..with.len());
+        start.is_some_and(|s| s.eq_ignore_ascii_case(with))
+    };
+    starts("http://") || starts("https://")
+}
+
+/// What `src` names: a web URL, a file relative to `base` (the document's
+/// folder), an absolute path, or a `file://` URL; `%20` and other escapes
+/// decoded. `data:` URLs are not shown yet.
+pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<Source, &'static str> {
+    if is_web(src) {
+        return Ok(Source::Web(src.into()));
+    }
+    if src
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+    {
         return Err("data: URLs are not shown yet");
     }
     let path = match src.strip_prefix("file://") {
@@ -628,10 +848,10 @@ pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<PathBuf, &'stati
     };
     let path = PathBuf::from(&*percent_decode(path));
     if path.is_absolute() {
-        return Ok(path);
+        return Ok(Source::File(path));
     }
     match base {
-        Some(base) => Ok(base.join(path)),
+        Some(base) => Ok(Source::File(base.join(path))),
         None => Err("save the file first: relative to its folder"),
     }
 }
@@ -640,30 +860,34 @@ pub(crate) fn resolve(src: &str, base: Option<&Path>) -> Result<PathBuf, &'stati
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::resolve;
+    use super::{Source, resolve};
 
     #[test]
     fn sources_resolve_against_the_folder() {
         let base = Path::new("/notes/sub");
         assert_eq!(
             resolve("img/my%20cat.png", Some(base)),
-            Ok(PathBuf::from("/notes/sub/img/my cat.png"))
+            Ok(Source::File(PathBuf::from("/notes/sub/img/my cat.png")))
         );
         assert_eq!(
             resolve("../a b.png", Some(base)),
-            Ok(PathBuf::from("/notes/sub/../a b.png"))
+            Ok(Source::File(PathBuf::from("/notes/sub/../a b.png")))
         );
         #[cfg(unix)]
         {
-            assert_eq!(resolve("/x/y.png", None), Ok(PathBuf::from("/x/y.png")));
+            assert_eq!(
+                resolve("/x/y.png", None),
+                Ok(Source::File(PathBuf::from("/x/y.png")))
+            );
             assert_eq!(
                 resolve("file:///x/%C3%A9t%C3%A9.png", None),
-                Ok(PathBuf::from("/x/été.png"))
+                Ok(Source::File(PathBuf::from("/x/été.png")))
             );
         }
         assert!(resolve("a.png", None).is_err());
-        assert!(resolve("https://x.io/a.png", Some(base)).is_err());
-        assert!(resolve("HTTP://x.io/a.png", Some(base)).is_err());
+        for url in ["https://x.io/a%20b.png?c", "HTTP://x.io/a.png"] {
+            assert_eq!(resolve(url, None), Ok(Source::Web(url.into())));
+        }
         assert!(resolve("data:image/png;base64,xx", Some(base)).is_err());
         assert!(resolve("ftp://x.io/a.png", Some(base)).is_err());
     }
@@ -721,6 +945,101 @@ mod tests {
                 Some(Err(_))
             ));
         });
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An `<img>`'s size; web images through the host; a file changed, gone
+    /// and back.
+    #[gpui_kit::test]
+    fn sizes_web_and_changes(cx: &mut gpui_kit::TestAppContext) {
+        use std::{cell::Cell, rc::Rc};
+
+        use gpui_kit::{Task, px, size};
+
+        use super::{SETTLE, WebImages};
+        use crate::{MarkdownView, SharedParse, test_style};
+
+        let dir = std::env::temp_dir().join(format!("mdi-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let save = |name: &str, w, h| image::RgbaImage::new(w, h).save(dir.join(name)).unwrap();
+        save("a.png", 400, 200);
+        save("web.png", 60, 30);
+        let text = "<p align=\"center\"><img src=\"a.png\" width=\"200\"></p>\n\n\
+                    <img src=\"a.png\" height=\"50\"> <img src=\"a.png\" width=\"50%\">\n\n\
+                    ![w](https://x.io/w.png)\n\n![no](https://x.io/no.png)\n";
+        let asked = Rc::new(Cell::new(0));
+        let (count, file) = (asked.clone(), dir.join("web.png"));
+        let fetch = move |url: String, _: &mut gpui_kit::App| {
+            count.set(count.get() + 1);
+            Task::ready(match url.ends_with("/w.png") {
+                true => Ok(file.clone()),
+                false => Err("no such page".into()),
+            })
+        };
+        let parse = SharedParse::default();
+        cx.update(|cx| assert!(parse.sync(text.to_string(), cx, |_| {})));
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut view = MarkdownView::new(parse.clone(), test_style(), cx);
+            view.set_base_dir(Some(dir.clone()), cx);
+            view
+        });
+        cx.simulate_resize(size(px(1200.), px(2000.)));
+        let settle = |cx: &mut gpui_kit::VisualTestContext| {
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+        let drawn = |cx: &mut gpui_kit::VisualTestContext, name| {
+            let bounds = cx.debug_bounds(name)?;
+            Some((bounds.size.width.as_f32(), bounds.size.height.as_f32()))
+        };
+        settle(cx);
+        assert_eq!(drawn(cx, "image-0-0"), Some((200., 100.)));
+        assert_eq!(drawn(cx, "image-1-0"), Some((100., 50.)));
+        assert_eq!(drawn(cx, "image-1-1"), Some((410., 205.)));
+        let middle = |cx: &mut gpui_kit::VisualTestContext, name| {
+            cx.debug_bounds(name).unwrap().center().x.as_f32()
+        };
+        let row = cx.debug_bounds("image-1-0").unwrap().left().as_f32();
+        assert_eq!(middle(cx, "image-0-0"), row + 410., "centered");
+        // No way to get it, then one: asked once per image.
+        assert_eq!(drawn(cx, "image-2-0"), None);
+        cx.update(|_, cx| cx.set_global(WebImages::Fetched(Rc::new(fetch))));
+        settle(cx);
+        assert_eq!(drawn(cx, "image-2-0"), Some((60., 30.)));
+        assert_eq!(drawn(cx, "image-3-0"), None);
+        assert_eq!(asked.get(), 2);
+        let folders = view.read_with(cx, |view, _| view.image_folders());
+        assert_eq!(folders, [dir.clone()].into());
+
+        let changed = |cx: &mut gpui_kit::VisualTestContext| {
+            let path = dir.join("a.png");
+            view.update(cx, |view, cx| view.image_files_changed(Some(&path), cx));
+            cx.executor().advance_clock(SETTLE * 2);
+            settle(cx);
+        };
+        let pixels = |cx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(cx, |view, _| {
+                let images = view.images.borrow();
+                let pixels = &images.entries[&dir.join("a.png")].pixels;
+                pixels.as_ref().map(|p| p.image.id)
+            })
+        };
+        let before = pixels(cx);
+        changed(cx);
+        assert_eq!(pixels(cx), before, "the same file: not read again");
+        save("a.png", 300, 300);
+        changed(cx);
+        assert_eq!(drawn(cx, "image-0-0"), Some((200., 200.)));
+        assert_ne!(pixels(cx), before);
+        std::fs::remove_file(dir.join("a.png")).unwrap();
+        changed(cx);
+        assert_eq!(drawn(cx, "image-0-0"), None);
+        save("a.png", 400, 100);
+        changed(cx);
+        assert_eq!(drawn(cx, "image-0-0"), Some((200., 50.)));
         std::fs::remove_dir_all(&dir).ok();
     }
 

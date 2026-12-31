@@ -194,6 +194,7 @@ alone use, or a second version of one, adds build time and size.
 | `dunce` | `shared` | Windows path cleanup | yes |
 | `windows-sys` 0.61 | `mdi_core` (Windows) | `ReplaceFileW` save | yes (0.101 exists: would add a copy) |
 | `libc` | `app` (Linux, glibc), `panel_terminal`, `panel_git`, `mdi_speech` (Unix) | giving freed memory back (`memory.rs`); the programs running in the terminal; stopping a push, a pull or a voice | yes |
+| `ureq`, `rustls` | `app` | the images on the web, only there; `ring` rather than `aws-lc-rs`, a long C build | no |
 | `trash` | `shared` | the system's trash, for changes discarded and files deleted in the tree; no longer maintained, used in one place (`trash.rs`) | no |
 | `embed-resource` | `app` (build) | Windows icon | yes |
 

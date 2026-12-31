@@ -76,9 +76,9 @@ pub enum BlockKind {
     Definition,
     /// Boxed: few blocks are tables, and it would make every block bigger.
     Table(Box<Table>),
-    /// A paragraph of images only (and spaces, line breaks): one image, or
+    /// A paragraph or an HTML block of images only (and spaces, line breaks): one image, or
     /// a row of them (badges). One image's alt text stays in the block's
-    /// `inlines`, as its caption (like pandoc's implicit figures); a row's
+    /// `inlines`, as its caption (like pandoc's implicit figures; not an `<img>`'s); a row's
     /// `inlines` are empty. Images inside text stay alt text in a
     /// `Paragraph`.
     Image(Box<[Image]>),
@@ -100,6 +100,29 @@ pub struct Image {
     pub title: Box<str>,
     /// The link around the image (`[![alt](a.png)](url)`).
     pub link: Option<Box<str>>,
+    /// What only an `<img>` tells.
+    pub html: HtmlImage,
+}
+
+/// How an `<img>` is to be shown; nothing for a `![](a.png)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HtmlImage {
+    /// `width="200"`, `width="50%"`.
+    pub width: Option<Length>,
+    /// `height="80"`, in pixels.
+    pub height: Option<u32>,
+    /// In a `<p align="center">` or the like.
+    pub centered: bool,
+    /// The block is HTML, not a paragraph.
+    pub block: bool,
+}
+
+/// A width asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Length {
+    Px(u32),
+    /// Of the text's column.
+    Percent(u32),
 }
 
 /// The kinds of GitHub's alerts (`> [!NOTE]`).
@@ -341,6 +364,15 @@ impl Block {
             BlockKind::Definition => text.is_empty(),
             BlockKind::Paragraph | BlockKind::Summary => text.trim_matches(' ').is_empty(),
             BlockKind::DetailsEnd | BlockKind::SummaryEnd => true,
+            _ => false,
+        }
+    }
+
+    /// An HTML block: shown as it is, or as its images.
+    pub fn is_html(&self) -> bool {
+        match &self.kind {
+            BlockKind::Html => true,
+            BlockKind::Image(images) => images.iter().any(|i| i.html.block),
             _ => false,
         }
     }

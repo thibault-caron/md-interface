@@ -53,7 +53,7 @@ impl MainArea {
         self.watch_folders(cx);
     }
 
-    /// The tabs changed: watches the folders of their files.
+    /// The tabs or their images changed: watches the folders of their files.
     pub(crate) fn watch_folders(&self, cx: &App) {
         if let Some((watcher, _)) = &self.watcher {
             // A link's own folder, and the file's.
@@ -61,8 +61,12 @@ impl MainArea {
                 .tabs
                 .iter()
                 .flat_map(|t| [&t.document.path, &t.real_path]);
-            let folders: HashSet<_> = files.filter_map(|f| f.parent()).collect();
-            watcher.watch(folders.into_iter().map(Path::to_path_buf).collect(), cx);
+            let folders = files.filter_map(|f| f.parent()).map(Path::to_path_buf);
+            let mut folders: HashSet<_> = folders.collect();
+            for view in self.tabs.iter().filter_map(|t| t.view.as_ref()) {
+                folders.extend(view.entity.read(cx).image_folders());
+            }
+            watcher.watch(folders, cx);
         }
     }
 
@@ -84,6 +88,12 @@ impl MainArea {
             if in_folder || path.is_some_and(is) {
                 self.check_disk(ix, window, cx);
             }
+        }
+        for view in self.tabs.iter().filter_map(|t| t.view.as_ref()) {
+            view.entity.update(cx, |view, cx| {
+                folder |= path.is_some_and(|p| view.image_folders().contains(p));
+                view.image_files_changed(path, cx);
+            });
         }
         if folder {
             // It may be back: watched again.

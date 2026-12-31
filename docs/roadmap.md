@@ -174,7 +174,10 @@ redraw the whole workspace)
 **Panels and features**
 - Outline: filter, keyboard, moving or promoting a whole section (step 5).
 - Git: stage some lines (step 7).
-- Images: URLs, reload on file change, `<img>`, JPEG XL, AVIF (step 3).
+- Images: URLs, reload on file change, `<img>` *(done)*; `data:` URLs, images
+  in a sentence: not yet.
+  - JPEG XL, AVIF (Leaving it for now: best to rely on the same thing implementing webp, etc:
+    support for new formats expected to improve)
 - Templates: complete TOML front matter (step 9).
 - Speech: choose the microphone, our own reading speed, mark the sentence
   read ([speech.md](speech.md)).

@@ -15,10 +15,12 @@ gpui-kit.workspace = true
 anyhow.workspace = true
 futures.workspace = true
 jiff.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
 shared.workspace = true
 mdi_core.workspace = true
 main_area.workspace = true
+ureq.workspace = true
 mdi_speech = { workspace = true, optional = true }
 panel_tree = { workspace = true, optional = true }
 panel_search = { workspace = true, optional = true }

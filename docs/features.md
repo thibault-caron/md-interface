@@ -119,7 +119,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   comes back (another git branch) is seen within 2 seconds. The file tree follows files added,
   deleted and renamed in the folders shown. Drives that tell nothing (some
   network ones): open files are checked when the window is used again, the
-  tree is not. `settings.json` is followed too; search results are not yet.
+  tree is not. `settings.json` and the images shown are followed too; search
+  results are not yet.
 - **Terminal** (`` Ctrl+` ``; at the bottom, or on the right: `Ctrl+Shift+J`
   or the button in its header moves it, and what runs goes on): your shell (`$SHELL`) in the
   window's folder, started the first time it is shown; hidden, it keeps
@@ -365,7 +366,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has twelve keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has thirteen keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and
@@ -380,6 +381,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.
   `"gpu_drivers": "display" | "all"` (Linux, read at startup): see below.
+  `"web_images": false` never fetches the images on the web (see
+  [Images](#images-visual)).
   `"template_folder"`: a full path or one from `~/` (see [Templates](#templates)).
   `"speech"`: see [Reading aloud](#reading-aloud) and
   [Dictation](#dictation).
@@ -455,7 +458,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
 
 A paragraph of only images shows them (`crates/markdown_view/src/images.rs`):
 PNG, JPEG, GIF and WebP (animated too), SVG. Paths relative to the file's
-folder, absolute, or `file://`; `<my pic.png>` and `my%20pic.png` both
+folder, absolute, or `file://`, or on the web; `<my pic.png>` and `my%20pic.png` both
 work. Never wider than the text column (like CSS `max-width: 100%`),
 never enlarged; decoded off the UI thread at no more than the column
 width in device pixels (a 4000 px photo is not kept at full size); phone
@@ -467,6 +470,21 @@ screen first. An animation over 128 MB shows its first frame. An image over 512 
 decoded (~130 megapixels) is not shown. A lone image has its alt text as a caption
 below and its title as a tooltip; a row of images (badges) wraps, no
 caption. A linked image opens its link.
+
+**On the web** (`http://`, `https://`): fetched when first on screen, six at
+a time, up to 32 MB each (`app/src/web_images.rs`), and kept in the cache
+folder (`~/.cache/md-interface/images`; portable mode: `cache` next to the
+program) for 30 days, at most 200 MB. Asked for again after a day; without
+network, the one kept is shown. Their server sees the request, as in a
+browser: `"web_images": false` in the settings fetches none.
+
+**`<img>`**, alone or with only other images, links, `<p>`, `<div>`,
+`<picture>`... around: `src`, `alt`, `title`, `width` (`200`, `50%` of
+the column), `height`; centered in `<p align="center">` or `<center>`. It has no caption, as
+in a browser. Of a `<picture>`, only its `<img>` is shown.
+
+**A file saved again** is shown again within a moment, wherever it is; one
+that was missing appears once it is there.
 
 **Click an image** to open it over the whole window at its own resolution
 (`crates/markdown_view/src/viewer.rs`), or use the `⤢` button in its corner
@@ -715,8 +733,8 @@ field):
 
 ## Limits
 
-- **Visual limits:** images inside a sentence, web (`https://`) and
-  `data:` images show their alt text; no syntax colors in code
+- **Visual limits:** images inside a sentence or a table, and `data:` images,
+  show their alt text; no JPEG XL nor AVIF; no syntax colors in code
   blocks, a huge code block is one block (laid out whole). Selecting does
   not auto-scroll when dragging past the edge (scroll with the wheel while
   dragging), and an edit in Source clears Visual's selection.

@@ -133,9 +133,14 @@ crate: disk) recognizes these tags inside pulldown-cmark's `Html` /
 | `<br>` | line break |
 | `<kbd>`, `<sub>`, `<sup>` | inline styles (`Style::KBD`, `SCRIPT`, `SMALL`) |
 | `<a id="...">` / `<a name="...">` | a target for `#anchor` links |
+| `<img>` | an image, as `![alt](src)`, with its `width` and `height` |
 | anything else | unchanged: dimmed text, like today |
 
-Later, only when needed: `<img>` (with images), `<p align="center">`.
+A block of only images and the tags that may be around them (`<p>`, `<a>`,
+`<picture>`...; `AROUND_IMAGES` in `html.rs`) is a `BlockKind::Image`, with
+its size and `align="center"` in `Image::html`; so is a paragraph of `<img>`.
+
+Later, only when needed: `<p align="center">` around text.
 Nothing is ever executed: `<script>`, `<iframe>`, `<style>` stay text.
 
 **`<details>` in the flat model** (done, `html.rs`). CommonMark ends an HTML

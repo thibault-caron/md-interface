@@ -325,3 +325,38 @@ fn read_again_while_searching(cx: &mut TestAppContext) {
         assert_eq!(active_text(window, cx).unwrap(), "xone\n", "{unsaved}");
     }
 }
+
+/// An image of the text is saved again, in a folder of its own.
+#[gpui_kit::test]
+fn an_image_changes(cx: &mut TestAppContext) {
+    let file = TempFile::new("![](pics/a.svg)\n");
+    let folder = file.0.with_file_name("pics");
+    std::fs::create_dir_all(&folder).unwrap();
+    let image = folder.canonicalize().unwrap().join("a.svg");
+    let save = |width: u32| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="10"><rect width="9" height="9"/></svg>"#
+        );
+        std::fs::write(&image, svg).unwrap();
+    };
+    save(20);
+    let window = open(cx, &file);
+    super::session::keys(window, cx, "ctrl-1");
+    let width = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            super::session::draw(window, cx);
+        }
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        cx.debug_bounds("image-0-0")
+            .map(|b| f32::from(b.size.width))
+    };
+    assert_eq!(width(cx), Some(20.));
+    save(300);
+    assert_eq!(width(cx), Some(20.), "not told yet");
+    in_main(window, cx, |m, window, cx| {
+        m.file_changed(Some(&image), window, cx)
+    });
+    assert_eq!(width(cx), Some(300.));
+}

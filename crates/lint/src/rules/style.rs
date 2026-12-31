@@ -75,7 +75,8 @@ pub(super) fn md027(doc: &Doc, sink: &mut Sink) {
                 }
                 false
             }
-            (BlockKind::CodeBlock { .. } | BlockKind::Html, _) => continue,
+            (BlockKind::CodeBlock { .. }, _) => continue,
+            _ if b.is_html() => continue,
             // Far enough to the right, `- a` or `# a` is only text.
             _ => {
                 doc.line_of(b.range.start) == doc.line_of(text_at)

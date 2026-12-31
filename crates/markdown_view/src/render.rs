@@ -23,7 +23,7 @@ use crate::line_numbers::LineNumbers;
 use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page.
-const COLUMN_WIDTH: f32 = 820.;
+pub(crate) const COLUMN_WIDTH: f32 = 820.;
 /// Left and right of the text in a narrow window; a wide one has larger
 /// margins, around the column.
 pub(crate) const PADDING: f32 = 16.;
@@ -104,9 +104,7 @@ impl Render for MarkdownView {
                 BlockKind::Image(list) => {
                     let mut images = images.borrow_mut();
                     let scale = window.scale_factor();
-                    list.iter()
-                        .map(|i| images.get(&i.src, ix, COLUMN_WIDTH, scale, cx))
-                        .collect()
+                    list.iter().map(|i| images.get(i, ix, scale, cx)).collect()
                 }
                 _ => Vec::new(),
             };
@@ -1056,19 +1054,25 @@ fn images_only(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
                 .child(t.styled(&block.inlines))
         });
         let width = match shown {
-            Shown::Sized { width, .. } => px(*width as f32),
+            Shown::Sized { width, .. } => px(*width),
             _ => px(COLUMN_WIDTH),
         };
-        return div()
+        let shown = div()
             .pb_3()
             .w_full()
             .max_w(width)
             .child(image_element(image, shown, 0, true, t))
-            .children(caption)
-            .into_any_element();
+            .children(caption);
+        return match image.html.centered {
+            true => div().w_full().flex().justify_center().child(shown),
+            false => shown,
+        }
+        .into_any_element();
     }
+    let centered = images.first().is_some_and(|image| image.html.centered);
     let row = div()
         .pb_3()
+        .when(centered, |d| d.justify_center())
         .flex()
         .flex_wrap()
         .items_center()
@@ -1094,6 +1098,7 @@ fn images_only(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
 /// alt text while loading or on error; clickable when linked.
 fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) -> AnyElement {
     let p = t.p;
+    let captioned = lone && image.html == Default::default();
     let id = ElementId::NamedInteger("image".into(), (t.block * 64 + k.min(63)) as u64);
     let el = match shown {
         Shown::Sized {
@@ -1101,28 +1106,32 @@ fn image_element(image: &Image, shown: &Shown, k: usize, lone: bool, t: &Texts) 
             height,
             pixels,
         } => {
-            let ratio = *width as f32 / *height as f32;
+            let ratio = *width / *height;
             div()
                 .id(id)
                 .debug_selector(move || format!("image-{}-{k}", t.block))
                 .w_full()
-                .max_w(px(*width as f32))
+                .max_w(px(*width))
                 .aspect_ratio(ratio)
-                .when(!lone, |d| d.w(px(*width as f32)).max_w_full())
+                .when(!lone, |d| d.w(px(*width)).max_w_full())
                 // Not decoded (yet, or any more): an empty frame.
                 .when(pixels.is_none(), |d| d.bg(p.code_background))
                 // (GPUI animates only images with an id.)
                 .children(
                     pixels
                         .clone()
-                        .map(|pixels| img(pixels).id("pixels").size_full()),
+                        // An `<img>` can ask for other proportions.
+                        .map(|pixels| {
+                            let pixels = img(pixels).id("pixels").size_full();
+                            pixels.object_fit(ObjectFit::Fill)
+                        }),
                 )
         }
-        // A lone image's alt text is already its caption.
+        // A lone image's alt text is already its caption, but not an `<img>`'s.
         Shown::Loading => div()
             .id(id)
             .text_color(p.muted_text)
-            .when(!lone, |d| d.child(alt_or_src(image))),
+            .when(!captioned, |d| d.child(alt_or_src(image))),
         Shown::Failed(why) => div()
             .id(id)
             .text_color(p.muted_text)
@@ -1173,7 +1182,7 @@ const IMAGE_GROUP: &str = "markdown-image";
 /// Large enough to be worth opening (not a badge or an icon), and to hold
 /// the button.
 fn viewable(shown: &Shown) -> bool {
-    matches!(shown, Shown::Sized { width, height, .. } if *width >= 120 && *height >= 80)
+    matches!(shown, Shown::Sized { width, height, .. } if *width >= 120. && *height >= 80.)
 }
 
 /// Shown in the image's corner while the mouse is over it: opens it, also

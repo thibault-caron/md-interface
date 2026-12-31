@@ -52,6 +52,7 @@ impl MainArea {
         let view = cx.new(|cx| MarkdownView::new(parse, style, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
             ViewEvent::LinkClicked(url) => this.open_link(url, window, cx),
+            ViewEvent::ImagesFound => this.watch_folders(cx),
             ViewEvent::Moved => this.update_section(cx),
             ViewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
             ViewEvent::CursorPlaced(hidden) => {

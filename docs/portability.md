@@ -88,7 +88,11 @@ API: a `SharedParse` per text (`note_edit(start, new_end, len)` per edit,
 then `sync(text, cx, done)` with any `mdi_markdown::TextSource` (`String`,
 or a wrapper over the host's rope): re-parses around the edits reading
 only that window, or the whole text in the background and calls `done`); other views of the text
-can read it too. `set_base_dir(folder)` finds relative image paths.
+can read it too. `set_base_dir(folder)` finds relative image paths. The view
+never uses the network nor watches files: the host sets the global
+`WebImages` (a function from a URL to a file), and calls
+`image_files_changed(path)` for the folders of `image_folders()`, which
+`ViewEvent::ImagesFound` tells to read again.
 `MarkdownView::new(parse, style)` shows it and catches up
 on render; `scroll_to_anchor`, `selected_text`;
 it emits `ViewEvent::LinkClicked(url)` and the host opens the link, and

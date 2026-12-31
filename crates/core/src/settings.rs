@@ -48,12 +48,14 @@ pub enum VisualColors {
     None,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub theme: ThemeSetting,
     pub visual_colors: VisualColors,
     /// Visual shows the line numbers of the file in its margin.
     pub visual_line_numbers: bool,
+    /// Images on the web are fetched: their servers then know it.
+    pub web_images: bool,
     /// Font families; `None`: those in the app ([`Settings::ui_font`]...).
     /// The app drops at startup those not installed.
     pub ui_font: Option<String>,
@@ -74,6 +76,27 @@ pub struct Settings {
     pub template_folder: Option<PathBuf>,
     pub lint: LintSettings,
     pub speech: SpeechSettings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeSetting::default(),
+            visual_colors: VisualColors::default(),
+            visual_line_numbers: false,
+            web_images: true,
+            ui_font: None,
+            text_font: None,
+            code_font: None,
+            ui_font_size: None,
+            content_font_size: None,
+            content_zoom: 0.,
+            gpu_drivers: GpuDrivers::default(),
+            template_folder: None,
+            lint: LintSettings::default(),
+            speech: SpeechSettings::default(),
+        }
+    }
 }
 
 /// The `"speech"` key: `{ "tts", "language", "stt", "corrections" }`.
@@ -193,6 +216,15 @@ impl Settings {
         self.content_zoom = size - base;
     }
 
+    /// Where files that can be made again are kept: the user's cache folder,
+    /// or in portable mode next to the program.
+    pub fn cache_dir() -> Option<PathBuf> {
+        match Self::portable() {
+            Some(settings) => Some(settings.with_file_name("cache")),
+            None => Some(dirs::cache_dir()?.join("md-interface")),
+        }
+    }
+
     /// The settings file: the portable one if there is one, else the
     /// user's config folder.
     pub fn path() -> Option<PathBuf> {
@@ -277,6 +309,10 @@ impl Settings {
                 },
                 "visual_line_numbers" => match value {
                     Value::Bool(on) => settings.visual_line_numbers = *on,
+                    _ => warnings.push(bad("true or false")),
+                },
+                "web_images" => match value {
+                    Value::Bool(on) => settings.web_images = *on,
                     _ => warnings.push(bad("true or false")),
                 },
                 "gpu_drivers" => match value.as_str() {

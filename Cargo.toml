@@ -56,6 +56,10 @@ rayon = "1.12"
 # Decodes the images of Visual ourselves, to keep them at the size shown
 # (GPUI's `img(path)` keeps full size); same crate and formats GPUI builds.
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+# Web images. Small and blocking (no async runtime); `ring`, as the default
+# `aws-lc-rs` needs a long C build. Only `app` uses the network.
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Folder search: ripgrep's file walker (`.gitignore`) and regex engine.
 ignore = "0.4"
 # Files changed by other programs; both already built by gpui-kit.

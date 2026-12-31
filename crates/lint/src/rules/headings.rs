@@ -215,7 +215,7 @@ pub(super) fn md041(doc: &Doc, sink: &mut Sink) {
             BlockKind::FrontMatter { .. } | BlockKind::Definition => continue,
             BlockKind::Html if source.trim_start().starts_with("<!--") => continue,
             BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => Some(level),
-            BlockKind::Html => mdi_markdown::tags(source).next().and_then(|(_, tag)| {
+            _ if b.is_html() => mdi_markdown::tags(source).next().and_then(|(_, tag)| {
                 let level = tag.name().strip_prefix(['h', 'H'])?.parse::<u8>().ok()?;
                 (1..=6).contains(&level).then_some(level)
             }),

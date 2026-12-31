@@ -24,6 +24,7 @@ mod settings_file;
 mod speech;
 mod templates;
 mod theme;
+mod web_images;
 mod windows;
 mod workspace;
 
@@ -89,6 +90,7 @@ fn main() -> anyhow::Result<()> {
 
             keymap::bind(cx);
             settings_file::follow(cx);
+            web_images::follow_settings(cx);
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             memory::trim_after_peaks(cx);
 

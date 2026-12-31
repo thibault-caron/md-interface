@@ -186,8 +186,11 @@ impl<'a> Doc<'a> {
                         in_list: b.depth > 0,
                     });
                 }
-                BlockKind::Html
-                | BlockKind::Details { .. }
+                _ if b.is_html() => {
+                    let range = self.trim_end(b.range.clone());
+                    self.mark_code(&range);
+                }
+                BlockKind::Details { .. }
                 | BlockKind::DetailsEnd
                 | BlockKind::Summary
                 | BlockKind::SummaryEnd => {
