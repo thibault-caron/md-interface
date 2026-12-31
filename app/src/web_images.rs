@@ -2,8 +2,6 @@
 //! an image fetched less than a day ago is not asked for again.
 
 use std::{
-    cell::RefCell,
-    collections::VecDeque,
     fs,
     hash::{DefaultHasher, Hash as _, Hasher as _},
     io,
@@ -16,9 +14,12 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use futures::channel::oneshot;
-use gpui_kit::{App, Task};
-use main_area::markdown_view::WebImages;
+use futures::{
+    StreamExt as _,
+    channel::{mpsc, oneshot},
+};
+use gpui_kit::{App, AppContext as _, Task};
+use main_area::markdown_view::{WebImages, is_image};
 use mdi_core::Settings;
 
 /// Images fetched at the same time.
@@ -39,76 +40,60 @@ const OFF: &str = "web images are off (\"web_images\" in the settings)";
 /// Shows web images as long as the settings say so.
 pub(crate) fn follow_settings(cx: &mut App) {
     let mut on = None;
-    let queue = Rc::new(Queue::default());
+    let mut fetching: Option<Task<()>> = None;
     let mut follow = move |cx: &mut App| {
         let wanted = cx.global::<Settings>().web_images;
         if on.replace(wanted) == Some(wanted) {
             return;
         }
-        let queue = queue.clone();
-        cx.set_global(match wanted {
-            true => WebImages::Fetched(Rc::new(move |url, cx| fetch(url, queue.clone(), cx))),
-            false => WebImages::Off(OFF.into()),
+        // Those that wait are not fetched any more.
+        drop(fetching.take());
+        cx.set_global(match (wanted, Settings::cache_dir()) {
+            (false, _) => WebImages::Off(OFF.into()),
+            (true, None) => WebImages::Off("no cache folder found".into()),
+            (true, Some(folder)) => {
+                let (ask, asked) = mpsc::unbounded();
+                let folder = folder.join("images");
+                let get = move |url: String| cached(&url, &folder, SystemTime::now());
+                fetching = Some(cx.background_spawn(fetch_all(asked, get)));
+                WebImages::Fetched(Rc::new(move |url, cx| {
+                    let (answer, got) = oneshot::channel();
+                    ask.unbounded_send((url, answer)).ok();
+                    cx.background_spawn(async move { got.await.unwrap_or(Err(OFF.into())) })
+                }))
+            }
         });
     };
     follow(cx);
     cx.observe_global::<Settings>(follow).detach();
 }
 
-/// Those who wait for their turn.
-#[derive(Default)]
-struct Queue(RefCell<(usize, VecDeque<oneshot::Sender<()>>)>);
+/// An image wanted, and whom to tell.
+type Asked = (String, oneshot::Sender<Result<PathBuf, String>>);
 
-/// A turn: the next one's when dropped.
-struct Turn(Rc<Queue>);
-
-impl Queue {
-    async fn turn(self: Rc<Self>) -> Turn {
-        let wait = {
-            let (going, waiting) = &mut *self.0.borrow_mut();
-            if *going < MAX_FETCHING {
-                *going += 1;
-                None
-            } else {
-                let (sender, receiver) = oneshot::channel();
-                waiting.push_back(sender);
-                Some(receiver)
-            }
-        };
-        if let Some(wait) = wait {
-            wait.await.ok();
-        }
-        Turn(self)
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        let (going, waiting) = &mut *self.0.0.borrow_mut();
-        while let Some(next) = waiting.pop_front() {
-            if next.send(()).is_ok() {
+/// `get`s what is asked, [`MAX_FETCHING`] at a time, but what nobody waits
+/// for any more.
+async fn fetch_all(
+    asked: mpsc::UnboundedReceiver<Asked>,
+    get: impl Fn(String) -> Result<PathBuf, String> + Clone + Send + 'static,
+) {
+    let one = |(url, answer): Asked| {
+        let get = get.clone();
+        async move {
+            if answer.is_canceled() {
                 return;
             }
+            let (sender, receiver) = oneshot::channel();
+            // Not the app's own threads: this one mostly waits.
+            let thread = std::thread::Builder::new().name("web image".into());
+            let got = match thread.spawn(move || sender.send(get(url))) {
+                Ok(_) => receiver.await.unwrap_or_else(|_| Err("failed".into())),
+                Err(err) => Err(err.to_string()),
+            };
+            answer.send(got).ok();
         }
-        *going -= 1;
-    }
-}
-
-fn fetch(url: String, queue: Rc<Queue>, cx: &mut App) -> Task<Result<PathBuf, String>> {
-    let Some(folder) = Settings::cache_dir() else {
-        return Task::ready(Err("no cache folder found".into()));
     };
-    let folder = folder.join("images");
-    cx.spawn(async move |_| {
-        let _turn = queue.turn().await;
-        let (sender, receiver) = oneshot::channel();
-        // Not the app's own threads: this one mostly waits.
-        let thread = std::thread::Builder::new().name("web image".into());
-        thread
-            .spawn(move || sender.send(cached(&url, &folder, SystemTime::now())))
-            .map_err(|e| e.to_string())?;
-        receiver.await.unwrap_or_else(|_| Err("failed".into()))
-    })
+    asked.for_each_concurrent(MAX_FETCHING, one).await;
 }
 
 /// The file `url`'s image is in, fetched if it is not there or old. One that
@@ -130,6 +115,10 @@ fn cached(url: &str, folder: &Path, now: SystemTime) -> Result<PathBuf, String> 
         return Ok(path);
     }
     let fetched = get(url).and_then(|bytes| {
+        // Not in place of one that is.
+        if !is_image(&bytes) {
+            return Err("the answer is not an image".into());
+        }
         // Whole or not at all, and two windows may do it at once.
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -250,8 +239,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("mdi-web-{}", std::process::id()));
         let url = server(&[
             ("404 Not Found", ""),
-            ("200 OK", "one"),
-            ("200 OK", "two"),
+            ("200 OK", "<svg>one"),
+            ("200 OK", "<!DOCTYPE html><html>log in <svg>"),
+            ("200 OK", "<svg>two"),
             ("500 Oops", ""),
         ]);
         let now = SystemTime::now();
@@ -260,10 +250,20 @@ mod tests {
             read(now).unwrap_err().split(':').next(),
             Some("not found on 127.0.0.1")
         );
-        assert_eq!(read(now).as_deref(), Ok("one"));
-        assert_eq!(read(now + DAY / 2).as_deref(), Ok("one"), "not asked again");
-        assert_eq!(read(now + DAY * 2).as_deref(), Ok("two"));
-        assert_eq!(read(now + DAY * 2).as_deref(), Ok("two"), "an error: kept");
+        assert_eq!(read(now).as_deref(), Ok("<svg>one"));
+        assert_eq!(
+            read(now + DAY / 2).as_deref(),
+            Ok("<svg>one"),
+            "not asked again"
+        );
+        let kept = read(now + DAY * 2);
+        assert_eq!(kept.as_deref(), Ok("<svg>one"), "a page: kept");
+        assert_eq!(read(now + DAY * 2).as_deref(), Ok("<svg>two"));
+        assert_eq!(
+            read(now + DAY * 2).as_deref(),
+            Ok("<svg>two"),
+            "an error: kept"
+        );
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "nothing left");
 
         let other = folder.join("notes.txt");
@@ -289,18 +289,36 @@ mod tests {
 
     #[test]
     fn a_few_at_a_time() {
-        use futures::FutureExt as _;
-        let queue = Rc::new(Queue::default());
-        let mut turns: Vec<_> = (0..MAX_FETCHING)
-            .map(|_| queue.clone().turn().now_or_never().expect("free"))
-            .collect();
-        let gone = queue.clone().turn().boxed_local();
-        let mut next = queue.clone().turn().boxed_local();
-        let mut gone = Some(gone);
-        assert!(gone.as_mut().unwrap().now_or_never().is_none());
-        assert!((&mut next).now_or_never().is_none());
-        gone.take();
-        turns.pop();
-        assert!((&mut next).now_or_never().is_some());
+        use std::sync::{Mutex, atomic::AtomicUsize};
+
+        let (ask, asked) = mpsc::unbounded();
+        let (going, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let done = Arc::new(Mutex::new(Vec::new()));
+        let (at_once, seen) = (most.clone(), done.clone());
+        let get = move |url: String| {
+            at_once.fetch_max(going.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(5));
+            going.fetch_sub(1, Ordering::SeqCst);
+            seen.lock().unwrap().push(url.clone());
+            Ok(url.into())
+        };
+        let mut wait = Vec::new();
+        for n in 0..20 {
+            let (answer, got) = oneshot::channel();
+            ask.unbounded_send((n.to_string(), answer)).unwrap();
+            // One left before its turn.
+            if n != 10 {
+                wait.push(got);
+            }
+        }
+        drop(ask);
+        futures::executor::block_on(fetch_all(asked, get));
+        assert_eq!(most.load(Ordering::SeqCst), MAX_FETCHING);
+        let done = done.lock().unwrap();
+        assert_eq!(done.len(), 19);
+        assert!(!done.contains(&"10".to_string()));
+        for got in wait {
+            assert!(futures::executor::block_on(got).unwrap().is_ok());
+        }
     }
 }

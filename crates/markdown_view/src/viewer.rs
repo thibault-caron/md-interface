@@ -57,8 +57,10 @@ pub(crate) struct ImageViewer {
     /// The first press of the clicks going on was here, not the one that
     /// opened the viewer.
     pressed: bool,
-    /// An original is being decoded: one at a time, each may take ~100 MB.
+    /// An original is being fetched, or decoded.
     loading: Option<Task<()>>,
+    /// It is being decoded: one at a time, each may take ~100 MB.
+    decoding: bool,
 }
 
 impl EventEmitter<Closed> for ImageViewer {}
@@ -93,6 +95,7 @@ impl ImageViewer {
             drag: None,
             pressed: false,
             loading: None,
+            decoding: false,
         };
         this.show(ix, known, window, cx);
         this
@@ -125,7 +128,7 @@ impl ImageViewer {
                 return;
             }
         };
-        if self.loading.is_some() {
+        if self.decoding {
             return;
         }
         let svg = cx.svg_renderer();
@@ -137,6 +140,9 @@ impl ImageViewer {
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let decoded = match file.await {
                 Ok(file) => {
+                    if this.update(cx, |this, _| this.decoding = true).is_err() {
+                        return;
+                    }
                     cx.background_executor()
                         .spawn(async move { images::decode_original(&file, window_size, &svg) })
                         .await
@@ -145,6 +151,7 @@ impl ImageViewer {
             };
             this.update_in(cx, |this, window, cx| {
                 this.loading = None;
+                this.decoding = false;
                 if this.ix != ix {
                     // Left meanwhile: now the one shown.
                     this.load(window, cx);
@@ -608,6 +615,39 @@ mod tests {
         // A click of its own beside the image closes.
         press(point(px(5.), px(5.)), 1, cx);
         assert!(view.read_with(cx, |view, _| view.viewer.is_none()));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A web image that does not come keeps no other one from being shown.
+    #[gpui_kit::test]
+    fn past_a_slow_one(cx: &mut gpui_kit::TestAppContext) {
+        use std::rc::Rc;
+
+        use super::{ImageViewer, Item, Known};
+        use crate::WebImages;
+
+        let dir = std::env::temp_dir().join(format!("mdi-viewer-slow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbaImage::new(30, 10)
+            .save(dir.join("a.png"))
+            .unwrap();
+        cx.update(|cx| {
+            cx.set_global(WebImages::Fetched(Rc::new(|_, cx| {
+                cx.background_executor().spawn(std::future::pending())
+            })))
+        });
+        let items = ["https://x.io/a.png", "a.png"].map(|src| Item {
+            src: src.into(),
+            alt: String::new(),
+        });
+        let base = Some(dir.clone());
+        let (viewer, cx) = cx.add_window_view(|window, cx| {
+            ImageViewer::new(items.into(), 0, base, Known::default(), window, cx)
+        });
+        cx.run_until_parked();
+        viewer.update_in(cx, |viewer, window, cx| viewer.step(1, window, cx));
+        cx.run_until_parked();
+        viewer.read_with(cx, |viewer, _| assert!(viewer.original.is_some()));
         std::fs::remove_dir_all(&dir).ok();
     }
 

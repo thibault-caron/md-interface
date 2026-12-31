@@ -31,7 +31,7 @@ mod cursor;
 mod doc;
 mod folds;
 mod images;
-pub use images::WebImages;
+pub use images::{WebImages, is_image};
 mod line_numbers;
 mod render;
 mod viewer;
