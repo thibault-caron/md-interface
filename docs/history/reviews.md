@@ -18,3 +18,4 @@ How to run one: [code-review.md](../code-review.md).
 | 2026-12-29 | ~49,200 | Git history, push/pull, discard: `checkpoint-report-2026-12-29-git.md`. |
 | 2026-12-29 | ~52,700 | Visual mode, templates, speech: `checkpoint-report-2026-12-29-speech.md`. |
 | 2026-12-30 | ~57,600 | Folding, find, the kit's diff, dictation: `checkpoint-report-2026-12-30.md`. |
+| 2026-12-31 | ~62,200 | File tree, sections, web images, code colors: `checkpoint-report-2026-12-31.md`. |
