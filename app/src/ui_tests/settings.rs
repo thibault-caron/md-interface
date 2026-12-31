@@ -39,6 +39,25 @@ fn settings_read_again(cx: &mut TestAppContext) {
     assert_eq!(save(cx, "{}"), (true, 16., 1));
 }
 
+/// The rows of the panels grow with the text in them.
+#[cfg(feature = "file-tree")]
+#[gpui_kit::test]
+fn rows_follow_the_text_size(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.md", "a\n");
+    let window = window(cx, &file, true);
+    for (size, height) in [(16., 22.), (32., 44.)] {
+        let settings = Settings {
+            ui_font_size: Some(size),
+            ..Settings::default()
+        };
+        cx.update(|cx| crate::settings_file::apply(Ok((settings, Vec::new())), cx));
+        draw(window, cx);
+        let mut visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let row = visual.debug_bounds("tree-a.md").unwrap();
+        assert_eq!(f32::from(row.size.height), height, "{size}");
+    }
+}
+
 /// What is told at the start goes once the file is fixed, and is not told
 /// twice before.
 #[gpui_kit::test]

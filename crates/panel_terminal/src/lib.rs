@@ -281,7 +281,7 @@ impl Panel for TerminalPanel {
                 .xsmall()
                 .selected(ix == self.active)
                 .tooltip(title.clone())
-                .child(div().max_w(px(160.)).truncate().child(title))
+                .child(div().max_w_40().truncate().child(title))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let ix = this.tabs.iter().position(|t| t.terminal.entity_id() == id);
                     if let Some(ix) = ix {

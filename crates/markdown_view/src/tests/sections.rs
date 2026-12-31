@@ -104,7 +104,7 @@ fn links_in_a_title(cx: &mut TestAppContext) {
         .find_map(|ix| cx.debug_bounds(["details-0", "details-1", "details-2", "details-3"][ix]));
     let title = title.expect("title");
     let link = gpui_kit::point(
-        title.left() + px(crate::render::INDENT + 20.),
+        title.left() + test_style().font_size * crate::render::INDENT + px(20.),
         title.top() + px(12.),
     );
     cx.simulate_click(link, Modifiers::default());

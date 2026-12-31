@@ -53,7 +53,7 @@ pub fn list_title(id: impl Into<ElementId>) -> Stateful<Div> {
         .id(id)
         .flex()
         .w_full()
-        .h(px(22.))
+        .h(rems(1.375))
         .items_center()
         .text_sm()
 }

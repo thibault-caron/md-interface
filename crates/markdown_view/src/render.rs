@@ -22,14 +22,16 @@ use crate::images::{self, Shown};
 use crate::line_numbers::LineNumbers;
 use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
 
-/// Max width of the text column, like a book page.
-pub(crate) const COLUMN_WIDTH: f32 = 820.;
+/// Max width of the text column, like a book page, in sizes of the text
+/// ([`ViewStyle::font_size`]): as many words a line at any size. 820 px at
+/// 17 px.
+pub(crate) const COLUMN_WIDTH: f32 = 820. / 17.;
 /// Left and right of the text in a narrow window; a wide one has larger
 /// margins, around the column.
 pub(crate) const PADDING: f32 = 16.;
 const CURSOR_WIDTH: f32 = 2.;
-/// Indent per list or quote level.
-pub(crate) const INDENT: f32 = 24.;
+/// Indent per list or quote level, in sizes of the text.
+pub(crate) const INDENT: f32 = 24. / 17.;
 
 /// Of a heading's arrow: fits in `PADDING`, and beside the line numbers.
 const ARROW_WIDTH: f32 = 14.;
@@ -104,7 +106,10 @@ impl Render for MarkdownView {
                 BlockKind::Image(list) => {
                     let mut images = images.borrow_mut();
                     let scale = window.scale_factor();
-                    list.iter().map(|i| images.get(i, ix, scale, cx)).collect()
+                    let column = (style.font_size * COLUMN_WIDTH).as_f32();
+                    list.iter()
+                        .map(|i| images.get(i, ix, column, scale, cx))
+                        .collect()
                 }
                 _ => Vec::new(),
             };
@@ -211,7 +216,7 @@ impl Render for MarkdownView {
                     div()
                         .w_full()
                         .min_w_0()
-                        .max_w(px(COLUMN_WIDTH))
+                        .max_w(style.font_size * COLUMN_WIDTH)
                         .when_some(
                             style.colors.spoken.filter(|_| spoken == Some(ix)),
                             |d, color| d.bg(color).rounded(px(4.)),
@@ -270,7 +275,10 @@ impl Render for MarkdownView {
             .child(items)
             // No row to draw it in.
             .when_some(no_block, |d, lines| {
-                let column = div().w_full().max_w(px(COLUMN_WIDTH)).child(lines);
+                let column = div()
+                    .w_full()
+                    .max_w(self.style.font_size * COLUMN_WIDTH)
+                    .child(lines);
                 let row = div()
                     .flex()
                     .justify_center()
@@ -676,8 +684,8 @@ fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView
     let card = div()
         .debug_selector(|| "footnote-popup".into())
         .py_1()
-        .max_w(px(420.))
-        .max_h(px(320.))
+        .max_w(style.font_size * 25.)
+        .max_h(style.font_size * 19.)
         .overflow_hidden();
     if blocks.is_empty() {
         return card
@@ -839,7 +847,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(INDENT))
+                        .w(p.font_size * INDENT)
                         .text_color(p.colors.list_marker.unwrap_or(p.muted_text))
                         .child(marker),
                 )
@@ -858,7 +866,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
                         .id(("footnote", t.block))
                         .debug_selector(|| format!("footnote-{}", back))
                         .flex_none()
-                        .w(px(INDENT))
+                        .w(p.font_size * INDENT)
                         .text_color(p.colors.link.unwrap_or(p.link))
                         .cursor_pointer()
                         .child(mdi_markdown::footnotes::display(label))
@@ -926,7 +934,7 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
         BlockKind::ListItem(_) | BlockKind::Footnote(_) => block.depth.saturating_sub(1),
         _ => block.depth,
     };
-    let mut el = div().pl(px(INDENT * levels as f32)).child(body);
+    let mut el = div().pl(p.font_size * (INDENT * levels as f32)).child(body);
     // From the inside out.
     for quote in (1..=block.quote).rev() {
         let alert = block.alert.filter(|&(_, of)| of == quote);
@@ -1018,7 +1026,7 @@ fn section_title(body: AnyElement, open: bool, block: &Block, t: &Texts) -> AnyE
         .child(
             div()
                 .flex_none()
-                .w(px(INDENT))
+                .w(t.p.font_size * INDENT)
                 // As above the text of a heading.
                 .when(matches!(block.kind, BlockKind::Heading(_)), |d| d.pt_4())
                 .text_color(t.p.muted_text)
@@ -1055,7 +1063,7 @@ fn images_only(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
         });
         let width = match shown {
             Shown::Sized { width, .. } => px(*width),
-            _ => px(COLUMN_WIDTH),
+            _ => p.font_size * COLUMN_WIDTH,
         };
         let shown = div()
             .pb_3()

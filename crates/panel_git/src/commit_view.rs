@@ -255,7 +255,7 @@ pub(crate) fn ref_tag(name: &str, cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .flex_shrink_0()
-        .max_w(px(140.))
+        .max_w(rems(8.75))
         .truncate()
         .px_1()
         .rounded_sm()
@@ -281,7 +281,7 @@ impl Render for CommitView {
                     let view = this.upgrade();
                     let kind = view.and_then(|v| Some(v.read(cx).file(file.path())?.kind));
                     let (letter, color) = kind_letter(kind.unwrap_or(Kind::Modified), cx.theme());
-                    div().w(px(12.)).text_color(color).child(letter)
+                    div().w_3().text_color(color).child(letter)
                 }
             })
             .render_header_suffix({

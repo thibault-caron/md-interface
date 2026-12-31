@@ -82,8 +82,8 @@ impl Render for DraggedText {
     }
 }
 
-/// Indent per heading level below the document's top level.
-const INDENT: f32 = 12.;
+/// Indent per heading level below the document's top level, in rems.
+const INDENT: f32 = 0.75;
 
 pub struct OutlinePanel {
     filter: Entity<InputState>,
@@ -375,8 +375,8 @@ impl OutlinePanel {
                 Some(
                     shared::ui::list_row(("outline-heading", ix), cx)
                         .debug_selector(move || format!("outline-heading-{ix}"))
-                        .h(px(24.))
-                        .pl(px(4. + depth as f32 * INDENT))
+                        .h_6()
+                        .pl(rems(0.25 + depth as f32 * INDENT))
                         .pr_2()
                         .when(current == Some(row), |d| d.bg(hover))
                         .border_1()
@@ -390,7 +390,7 @@ impl OutlinePanel {
                             div()
                                 .id(("outline-fold", ix))
                                 .flex_shrink_0()
-                                .w(px(14.))
+                                .w_3p5()
                                 .text_color(muted)
                                 .child(marker)
                                 .when(!marker.is_empty(), |d| {

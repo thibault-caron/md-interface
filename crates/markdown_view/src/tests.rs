@@ -25,7 +25,7 @@ pub fn test_style() -> ViewStyle {
         found_current: gray,
         font_family: "Arial".into(),
         mono_font_family: "Courier".into(),
-        font_size: px(16.),
+        font_size: px(17.),
         line_numbers: false,
     }
 }

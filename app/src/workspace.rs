@@ -488,7 +488,7 @@ impl Workspace {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(24.))
+            .h_6()
             .px_1()
             .border_t_1()
             .border_color(theme.border)

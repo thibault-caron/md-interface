@@ -233,7 +233,7 @@ impl GitPanel {
                 .child(div().flex_shrink_0().child(log::ago(commit, now)));
             let row = shared::ui::list_row(ix, cx)
                 .debug_selector(|| format!("commit-{ix}"))
-                .h(px(44.))
+                .h_11()
                 .flex_col()
                 .items_start()
                 .justify_center()

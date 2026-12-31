@@ -36,6 +36,8 @@
 
 - Right-click menus in the text, tabs, folder tree, git panel and terminal.
 - Status bar: cursor position, words (selected ones too), line endings.
+- Larger text (`Ctrl+=`, `"ui_font_size"`...) also widens the text column in
+  Visual and the rows of the panels.
 - Settings are read again when saved.
 - Linting a big file takes about half the time, and the program is about a
   quarter smaller.

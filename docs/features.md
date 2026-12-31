@@ -402,7 +402,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   default.
   `"content_font_size"` (px): the document's text in Source and
   Visual; unset, 15 px in Source, and the UI size + 1 (17) in
-  Visual. Headings and code blocks in Visual scale from it. Font sizes
+  Visual. Headings, code blocks, indents and the width of the text column (820 px
+  at 17 px) in Visual scale from it: a line holds as many words at any size. Font sizes
   outside 6-72 are refused with a warning. `Ctrl+=` (or `Ctrl++`) /
   `Ctrl+-` zoom the content by 1 px, `Ctrl+0` goes back to the file's
   size; the zoom lasts for the session and is not saved.

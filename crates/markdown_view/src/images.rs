@@ -38,7 +38,7 @@ use mdi_markdown::{
     model::{HtmlImage, Image, Length},
 };
 
-use crate::{MarkdownView, ViewEvent, render::COLUMN_WIDTH};
+use crate::{MarkdownView, ViewEvent};
 
 /// Bigger files are not read: more likely a mistake than a picture.
 const MAX_FILE_BYTES: u64 = 256 << 20;
@@ -384,8 +384,15 @@ impl Images {
 
     /// What to show for `image` in block `block`, on screen. Starts loading it
     /// (again, if evicted, changed, or if it is now to be drawn larger) at no
-    /// more than the width it is shown at.
-    pub(crate) fn get(&mut self, image: &Image, block: usize, scale: f32, cx: &mut App) -> Shown {
+    /// more than the width it is shown at. `column`: that of the text.
+    pub(crate) fn get(
+        &mut self,
+        image: &Image,
+        block: usize,
+        column: f32,
+        scale: f32,
+        cx: &mut App,
+    ) -> Shown {
         let source = match resolve(&image.src, self.base.as_deref()) {
             Ok(source) => source,
             Err(why) => return Shown::Failed(why.into()),
@@ -409,8 +416,8 @@ impl Images {
             Some(Err(why)) => return Shown::Failed(why.clone()),
             Some(Ok(size)) => *size,
         };
-        let (width, height) = size_shown(size, &image.html);
-        entry.width = entry.width.max(width.min(COLUMN_WIDTH));
+        let (width, height) = size_shown(size, &image.html, column);
+        entry.width = entry.width.max(width.min(column));
         let ready = !entry.changed
             && (entry.pixels.as_ref()).is_some_and(|p| p.scale == scale && p.width >= entry.width);
         if !ready && entry.job == Job::None {
@@ -669,12 +676,12 @@ fn load(source: Source, view: WeakEntity<MarkdownView>, cx: &mut App) -> Task<()
 }
 
 /// The size an image of `width` x `height` pixels is shown at, in logical
-/// pixels, in a column wide enough.
-fn size_shown((width, height): (u32, u32), html: &HtmlImage) -> (f32, f32) {
+/// pixels, if the text is `column` wide.
+fn size_shown((width, height): (u32, u32), html: &HtmlImage, column: f32) -> (f32, f32) {
     let ratio = width as f32 / height as f32;
     let wanted = html.width.map(|width| match width {
         Length::Px(width) => width as f32,
-        Length::Percent(part) => COLUMN_WIDTH * part as f32 / 100.,
+        Length::Percent(part) => column * part as f32 / 100.,
     });
     match (wanted, html.height.map(|h| h as f32)) {
         (Some(width), Some(height)) => (width, height),
@@ -963,7 +970,7 @@ mod tests {
     fn images_fit_the_column_and_decode_at_the_size_shown(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::{px, size};
 
-        use crate::{MarkdownView, SharedParse, test_style};
+        use crate::{MarkdownView, SharedParse, ViewStyle, test_style};
 
         let dir = std::env::temp_dir().join(format!("mdi-images-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1010,6 +1017,15 @@ mod tests {
                 Some(Err(_))
             ));
         });
+        // The column follows the size of the text.
+        let small = ViewStyle {
+            font_size: px(8.5),
+            ..test_style()
+        };
+        view.update(cx, |view, cx| view.set_style(small, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let big = cx.debug_bounds("image-0-0").unwrap();
+        assert_eq!((big.size.width, big.size.height), (px(410.), px(205.)));
         std::fs::remove_dir_all(&dir).ok();
     }
 

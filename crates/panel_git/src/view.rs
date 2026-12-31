@@ -160,7 +160,7 @@ impl GitPanel {
                         let menu = self.row_menu(staged, Ticked::Folder(path.clone()), cx);
                         row.pl(indent(*depth))
                             .child(self.tick(staged, Ticked::Folder(path.clone()), cx))
-                            .child(div().w(px(12.)).text_color(muted).child(if *open {
+                            .child(div().w_3().text_color(muted).child(if *open {
                                 "▾"
                             } else {
                                 "▸"
@@ -191,7 +191,7 @@ impl GitPanel {
                             .debug_selector(|| selector)
                             .when(selected, |d| d.bg(hover))
                             .child(self.tick(staged, Ticked::File(path.clone()), cx))
-                            .child(div().w(px(12.)).text_color(color).child(letter))
+                            .child(div().w_3().text_color(color).child(letter))
                             .child(
                                 div()
                                     .min_w_0()
@@ -303,7 +303,7 @@ impl GitPanel {
         let said = div()
             .id("git-said")
             .flex_shrink_0()
-            .max_h(px(160.))
+            .max_h_40()
             .overflow_y_scroll()
             .px_3()
             .pb_2()

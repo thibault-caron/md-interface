@@ -298,7 +298,7 @@ impl FileTreePanel {
     /// The content of a row. The kit's tree selects it, and opens a folder.
     fn render_row(this: &WeakEntity<Self>, ix: usize, entry: &TreeEntry, cx: &mut App) -> ListItem {
         let id = &entry.item().id;
-        let row = ListItem::new(ix).h(px(22.)).p_0().text_sm();
+        let row = ListItem::new(ix).h(rems(1.375)).p_0().text_sm();
         let field = this.update(cx, |this, cx| this.render_naming(id, cx));
         if let Ok(Some(field)) = field {
             return row.child(field);
