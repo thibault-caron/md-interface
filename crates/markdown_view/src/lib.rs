@@ -751,6 +751,14 @@ impl MarkdownView {
         self.right_link.take()
     }
 
+    /// The bytes of the source that the selection is from.
+    pub fn selected_source(&self) -> Option<Range<usize>> {
+        let (a, b) = self.ordered_selection()?;
+        let parsed = self.parsed();
+        let start = parsed.source_of(a, mdi_markdown::Side::After)?;
+        Some(start..parsed.source_of(b, mdi_markdown::Side::Before)?.max(start))
+    }
+
     /// Before a menu the app may show: the cursor goes there, unless it is on
     /// the text selected.
     fn right_mouse_down(

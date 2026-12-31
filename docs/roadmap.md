@@ -159,9 +159,8 @@ steps above.
 **Status bar** (estimates; keep it its own entity, so cursor moves don't
 redraw the whole workspace)
 - Cursor `Ln:Col` in Source *(done)*.
-- Word and character count *(done)*. Of the selection: not yet.
-- Line ending (`LF`/`CRLF`) and `BOM` of the file (~20 lines; already
-  known, kept when saving).
+- Word and character count, of the selection too *(done)*.
+- Line ending (`LF`/`CRLF`) and `BOM` of the file *(done)*.
 
 **Writing**
 - Folding headings (Source and Visual) and code blocks (Source), multiple cursors *(done)*.

@@ -4,13 +4,14 @@
 //! Its own small view, as the problem count: a cursor move redraws neither
 //! the main area nor the status bar.
 
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
-use gpui_kit::component::input::{EditorState, Rope};
+use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
 use gpui_kit::component::{ActiveTheme as _, tooltip::Tooltip};
 use gpui_kit::*;
-use mdi_core::ViewMode;
+use mdi_core::{FileFormat, ViewMode};
 use shared::FileKind;
+use sum_tree::Bias;
 
 use crate::MainArea;
 
@@ -43,23 +44,49 @@ impl Counts {
     }
 }
 
+/// The text selected in a tab.
+#[derive(Default)]
+struct Selected {
+    /// Its bytes, one range per cursor.
+    ranges: Vec<Range<usize>>,
+    /// `None`: nothing, or not counted yet.
+    counts: Option<Counts>,
+    task: Option<Task<()>>,
+}
+
+/// Bytes counted at once; more are off the UI thread.
+const AT_ONCE: usize = 1 << 16;
+
 /// A tab's counts.
 #[derive(Default)]
 pub(crate) struct WordCount {
+    selected: Selected,
     /// `None`: not counted yet, or not prose.
     counts: Option<Counts>,
     /// The pending count; replacing it cancels it.
     task: Option<Task<()>>,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct FileInfo {
     /// Line and column of the cursor, from 1. Only in Source.
     position: Option<(usize, usize)>,
     counts: Option<Counts>,
+    selected: Option<Counts>,
+    format: Option<FileFormat>,
 }
 
 impl FileInfo {
+    /// The counts of what is selected.
+    pub fn selected(&self) -> Option<Counts> {
+        self.selected
+    }
+
+    /// Line endings and BOM of the file.
+    pub fn format(&self) -> Option<FileFormat> {
+        self.format
+    }
+
     pub fn position(&self) -> Option<(usize, usize)> {
         self.position
     }
@@ -76,10 +103,39 @@ impl Render for FileInfo {
             .map(|(line, column)| div().child(format!("Ln {line}, Col {column}")));
         let counts = self.counts.map(|Counts { words, chars }| {
             let s = |n| if n == 1 { "" } else { "s" };
-            let tooltip = format!("{} character{}", grouped(chars), s(chars));
+            let of = |n: fn(Counts) -> usize| match self.selected {
+                Some(selected) => format!("{} of ", grouped(n(selected))),
+                None => String::new(),
+            };
+            let tooltip = format!(
+                "{}{} character{}",
+                of(|c| c.chars),
+                grouped(chars),
+                s(chars)
+            );
             div()
                 .id("word-count")
-                .child(format!("{} word{}", grouped(words), s(words)))
+                .child(format!(
+                    "{}{} word{}",
+                    of(|c| c.words),
+                    grouped(words),
+                    s(words)
+                ))
+                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        });
+        let format = self.format.map(|FileFormat { crlf, bom }| {
+            let (name, ends) = match crlf {
+                true => ("CRLF", "\\r\\n (Windows)"),
+                false => ("LF", "\\n (Linux, macOS)"),
+            };
+            let (bom, starts) = match bom {
+                true => (" BOM", ", the file starts with a byte order mark"),
+                false => ("", ""),
+            };
+            let tooltip = format!("Lines end with {ends}{starts}");
+            div()
+                .id("file-format")
+                .child(format!("{name}{bom}"))
                 .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         });
         div()
@@ -90,7 +146,13 @@ impl Render for FileInfo {
             .text_color(cx.theme().muted_foreground)
             .children(position)
             .children(counts)
+            .children(format)
     }
+}
+
+/// Whether its words are worth counting.
+fn is_prose(kind: FileKind) -> bool {
+    matches!(kind, FileKind::Markdown | FileKind::PlainText)
 }
 
 /// `1234567` as `1,234,567`.
@@ -120,19 +182,83 @@ impl MainArea {
     }
 
     /// Brings it up to the active tab; nothing under a guest.
-    pub(crate) fn sync_file_info(&self, cx: &mut App) {
+    pub(crate) fn sync_file_info(&mut self, cx: &mut Context<Self>) {
+        self.count_selected(cx);
         let tab = self.tabs.get(self.active);
         let tab = tab.filter(|_| self.guest.is_none());
         let position = tab
             .filter(|t| t.mode == ViewMode::Source)
             .map(|t| position(t.document.editor.read(cx)));
         let counts = tab.and_then(|t| t.word_count.counts);
+        let selected = tab.and_then(|t| t.word_count.selected.counts);
+        let format = tab.map(|t| t.document.format);
         self.file_info.update(cx, |info, cx| {
-            if (info.position, info.counts) != (position, counts) {
-                (info.position, info.counts) = (position, counts);
+            let new = FileInfo {
+                position,
+                counts,
+                selected,
+                format,
+            };
+            if *info != new {
+                *info = new;
                 cx.notify();
             }
         });
+    }
+
+    /// Counts what is selected in the active tab, if that changed.
+    fn count_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if !is_prose(tab.document.kind) {
+            return;
+        }
+        let state = tab.document.editor.read(cx);
+        let mut ranges = match (tab.mode, &tab.view) {
+            (ViewMode::Source, _) => state.selections().into_iter().map(|(r, _)| r).collect(),
+            (_, Some(view)) => Vec::from_iter(view.entity.read(cx).selected_source()),
+            _ => Vec::new(),
+        };
+        ranges.retain(|r| !r.is_empty());
+        let selected = &mut tab.word_count.selected;
+        if selected.ranges == ranges {
+            return;
+        }
+        selected.ranges = ranges.clone();
+        (selected.counts, selected.task) = (None, None);
+        if ranges.is_empty() {
+            return;
+        }
+        let text: Rope = state.text().clone();
+        let bytes: usize = ranges.iter().map(Range::len).sum();
+        let count = move || {
+            ranges.iter().fold(Counts::default(), |all, r| {
+                // The view may be behind the text.
+                let start = text.clip_offset(r.start, Bias::Left);
+                let end = text.clip_offset(r.end, Bias::Right).max(start);
+                let one = Counts::of(text.slice(start..end).chars());
+                Counts {
+                    words: all.words + one.words,
+                    chars: all.chars + one.chars,
+                }
+            })
+        };
+        if bytes <= AT_ONCE {
+            selected.counts = Some(count());
+            return;
+        }
+        let editor = tab.document.editor.clone();
+        selected.task = Some(cx.spawn(async move |this, cx| {
+            let counts = cx.background_spawn(async move { count() }).await;
+            this.update(cx, |this, cx| {
+                if let Some(ix) = this.tab_of(&editor) {
+                    this.tabs[ix].word_count.selected.counts = Some(counts);
+                    this.sync_file_info(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Counts the words of tab `ix` off the UI thread, after `DEBOUNCE` if
@@ -145,7 +271,7 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) {
         let tab = &mut self.tabs[ix];
-        if !matches!(tab.document.kind, FileKind::Markdown | FileKind::PlainText) {
+        if !is_prose(tab.document.kind) {
             return;
         }
         let editor = tab.document.editor.clone();

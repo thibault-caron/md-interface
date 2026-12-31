@@ -63,9 +63,11 @@ impl MainArea {
                 }
             }
         });
+        let changes = cx.observe(&view, |this, _, cx| this.sync_file_info(cx));
         self.tabs[ix].view = Some(TabView {
             entity: view.clone(),
             _events: events,
+            _changes: changes,
         });
         view
     }

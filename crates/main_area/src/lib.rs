@@ -141,6 +141,8 @@ impl TabItem {
 struct TabView {
     entity: Entity<MarkdownView>,
     _events: Subscription,
+    /// When its selection may have changed: the status bar follows.
+    _changes: Subscription,
 }
 
 pub struct MainArea {

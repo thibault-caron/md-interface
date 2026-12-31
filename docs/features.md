@@ -325,7 +325,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   both modes, counted off the UI thread once typing stops, the characters
   (without line breaks) in the tooltip. Counted in the file's text, so front
   matter, code and link addresses count too, but not lone marks (`#`, `-`,
-  `|`). Not yet: the count of the selection.
+  `|`). With a selection, in either mode: `3 of 120 words`. Then the file's line
+  endings, `LF` or `CRLF`, and `BOM` if it starts with one, kept when saving.
 - **Problem count** (status bar, left; `main_area/src/problem_count.rs`):
   the active markdown file's lint problems (a check mark when none;
   hidden for other files or with lint off), updated as edits drop the

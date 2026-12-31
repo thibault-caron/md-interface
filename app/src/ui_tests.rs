@@ -1118,6 +1118,29 @@ fn status_bar_shows_position_and_words(cx: &mut TestAppContext) {
     assert_eq!(shown(&file, cx, &[Key("ctrl-end")]), (Some((1, 3)), None));
 }
 
+/// Of what is selected, in both modes; the line endings of the file.
+#[gpui_kit::test]
+fn what_is_selected_is_counted(cx: &mut TestAppContext) {
+    let file = TempFile::new("\u{feff}one **two**\r\n\r\nthree\r\n");
+    let window = open(cx, &file);
+    let mut shown = |steps: &str| {
+        session::keys(window, cx, steps);
+        main_area(window, cx).read_with(cx, |m, cx| {
+            let info = m.file_info().read(cx);
+            let format = info.format().unwrap();
+            assert!(format.crlf && format.bom);
+            info.selected().map(|c| (c.words, c.chars))
+        })
+    };
+    assert_eq!(shown("ctrl-2 ctrl-home"), None);
+    assert_eq!(shown("shift-end"), Some((2, 11)));
+    assert_eq!(shown("ctrl-3 ctrl-home"), None);
+    assert_eq!(shown("ctrl-shift-right"), Some((1, 3)));
+    assert_eq!(shown("ctrl-a").unwrap().0, 3);
+    assert_eq!(shown("ctrl-1 ctrl-a").unwrap().0, 3, "locked");
+    assert_eq!(shown("ctrl-2 ctrl-home"), None);
+}
+
 /// After F8 the editor's pop-up shows the message of the problem jumped
 /// to, not one a hover left; moving the cursor closes it.
 #[gpui_kit::test]
