@@ -232,6 +232,14 @@ impl SaveJob {
         let text = self.text.to_string();
         write_atomic(&self.path, self.format.encode(&text).as_bytes())
     }
+
+    /// Makes the folder to write in, deleted with the file.
+    pub fn make_folder(&self) -> io::Result<()> {
+        match link_target(&self.path).parent() {
+            Some(folder) => std::fs::create_dir_all(folder),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Document {

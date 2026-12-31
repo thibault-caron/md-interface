@@ -119,6 +119,14 @@ fn a_file_gone_or_unreadable(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "abc\n");
     assert_eq!(notice(window, cx), None);
 
+    // With its folder.
+    std::fs::remove_dir_all(file.0.parent().unwrap()).unwrap();
+    changed(window, cx, &file.0);
+    assert_eq!(notice(window, cx).as_deref(), Some("Gone"));
+    keys(window, cx, "ctrl-s");
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "abc\n");
+    assert_eq!(notice(window, cx), None);
+
     std::fs::write(&file.0, b"\xff\xfe\x00").unwrap();
     changed(window, cx, &file.0);
     assert_eq!(notice(window, cx).as_deref(), Some("Unreadable"));

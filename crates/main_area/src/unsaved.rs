@@ -4,7 +4,7 @@ use futures::{FutureExt as _, future::Shared};
 
 use mdi_core::{SaveJob, Stamp};
 
-use super::{opening::Shown, *};
+use super::{disk::Notice, opening::Shown, *};
 
 /// A save going on: resolves to whether it worked. Shared, so that the next
 /// save, a close and a quit can all wait for it.
@@ -385,13 +385,21 @@ impl MainArea {
     ) -> std::io::Result<Option<Stamp>> {
         // Now, not when the save was asked: the saves before it changed it.
         let known = this.read_with(cx, |this, _| {
-            let ix = this.tab_of(editor)?;
-            Some(this.tabs[ix].document.on_disk())
+            let tab = &this.tabs[this.tab_of(editor)?];
+            Some((
+                tab.document.on_disk(),
+                tab.disk.notice == Some(Notice::Gone),
+            ))
         });
-        let Ok(Some(known)) = known else {
+        let Ok(Some((known, gone))) = known else {
             return Ok(None);
         };
         let write = cx.background_spawn(async move {
+            // Its folder may be too. Only once the notice said so: a drive
+            // taken out is no folder to make.
+            if gone {
+                job.make_folder()?;
+            }
             Ok::<_, std::io::Error>(match known.is_changed()? {
                 true => Err(job),
                 false => Ok(job.write()?),
