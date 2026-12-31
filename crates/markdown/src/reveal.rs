@@ -37,6 +37,21 @@ impl Inlines {
         out
     }
 
+    /// The backslashes of the escaped characters (`\*`, or a line break)
+    /// that byte `at` touches: such a character stands for both.
+    fn escapes(
+        &self,
+        at: usize,
+        backslash: impl Fn(usize) -> bool,
+    ) -> impl Iterator<Item = Range<usize>> {
+        self.stretches()
+            .filter(move |(text, s)| {
+                text.len() == 1 && s.len() > 1 && (s.start..=s.end).contains(&at)
+            })
+            .filter(move |(_, s)| backslash(s.start))
+            .map(|(_, s)| s.start..s.start + 1)
+    }
+
     /// The text with the source `shown` (left out so far) in it.
     fn showing(&self, shown: &[Range<usize>], read: impl Fn(&Range<usize>) -> String) -> Inlines {
         let mut buf = InlinesBuf::default();
@@ -47,6 +62,12 @@ impl Inlines {
         for (text, source) in self.stretches() {
             while let Some(r) = shown.next_if(|r| r.start < source.start) {
                 buf.push(&read(r), Style::MARKUP, Origin::Copied(r.start));
+            }
+            let mut source = source;
+            // An escaped character: its backslash, then itself.
+            if let Some(r) = shown.next_if(|r| r.start == source.start && r.end < source.end) {
+                buf.push(&read(r), Style::MARKUP, Origin::Copied(r.start));
+                source.start = r.end;
             }
             let copied = text.len() == source.len();
             if text.is_empty() {
@@ -155,7 +176,9 @@ impl Parsed {
         };
         let none = Inlines::default();
         let text = if bare { &none } else { block.text(cell)? };
-        let mut ranges = Vec::new();
+        let inside = cursor - range.start;
+        let backslash = |at: usize| source.byte(range.start + at) == Some(b'\\');
+        let mut ranges: Vec<_> = text.escapes(inside, backslash).collect();
         for h in text.hidden(range.len()) {
             for w in &wanted {
                 let start = h.start.max(w.start.saturating_sub(range.start));
@@ -374,6 +397,30 @@ mod tests {
         assert_eq!(shown("- a **b|**\n"), "a ‹**›b‹**›");
         assert_eq!(shown("- a\n- **b**|\n- c\n"), "‹**›b‹**›");
         assert_eq!(shown("- [b](u|)\n  - c\n"), "‹[›b‹](u)›");
+    }
+
+    #[test]
+    fn a_backslash() {
+        assert_eq!(shown("a |\\*b\n"), "a ‹\\›*b");
+        assert_eq!(shown("a \\|*b\n"), "a ‹\\›*b");
+        assert_eq!(shown("a \\*|b\n"), "a ‹\\›*b");
+        assert_eq!(shown("a \\*b|\n"), "nothing");
+        assert_eq!(shown("a| \\*b\n"), "nothing");
+        assert_eq!(shown("|\\# a\n"), "‹\\›# a");
+        assert_eq!(shown("a \\\\|b\n"), "a ‹\\›\\b");
+        assert_eq!(shown("a \\\\*b|*\n"), "a \\‹*›b‹*›");
+        assert_eq!(shown("a \\b|\n"), "nothing");
+        assert_eq!(shown("`a\\*|b`\n"), "‹`›a\\*b‹`›");
+        assert_eq!(shown("**\\*|a**\n"), "‹**\\›*a‹**›");
+        assert_eq!(shown("[b](u\\_|v)\n"), "‹[›b‹](u\\_v)›");
+        assert_eq!(shown("a\\|\nb\n"), "a‹\\›\nb");
+    }
+
+    #[test]
+    #[cfg(feature = "gfm")]
+    fn a_backslash_in_a_cell() {
+        assert_eq!(shown("| x | ^\\*a |\n|---|---|\n"), "‹\\›*a");
+        assert_eq!(shown("| x | a\\|^b |\n|---|---|\n"), "a‹\\›|b");
     }
 
     #[test]

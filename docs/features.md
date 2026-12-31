@@ -164,13 +164,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   markdown (a list cut and put back does not get its first bullet twice).
   The markup at the cursor shows, dimmed, and is edited like the rest: `**`,
   `*`, `~~`, backticks, a link with its url and inline HTML tags when the cursor is in
-  or against them, a heading's `#`s, the fences of a code block or front matter. It
+  or against them, the backslash of an escaped character (`\*`) or line break next to it, a heading's `#`s, the fences of a code block or front matter. It
   hides again when the cursor leaves, and stays as it is during a selection.
   Markdown typed becomes what it means (`# `, `- `, `**b**`), and the keys of
   the markdown commands (`Ctrl+B`, `Alt+C`...) work.
   `Backspace`/`Delete` (one undo step for a run of them; with `Ctrl`: a word) and typing over a selection act on
   what is drawn: hidden bold around stays, or goes with its last letter;
-  an escaped `\*` goes whole; what closes a heading (`===`, a last `##`) stays
+  an escaped `\*` whose backslash is hidden goes whole; what closes a heading (`===`, a last `##`) stays
   with it or goes, and an underlined heading joined with the text below gets a
   `#`; link definitions and comments in a selection are kept;
   shown `**` are characters like others.
