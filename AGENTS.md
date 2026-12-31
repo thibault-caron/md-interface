@@ -20,6 +20,7 @@ depth. Don't re-read docs unless needed:
 | Touching `crates/markdown`/`text`/`lint`/`markdown_view` deps, API or licence | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
 | Speed work: how to measure, current figures, open fixes | `docs/performance.md` |
+| Size of the binary, release build settings, memory at rest | `docs/binary-size.md` |
 | Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
 | Writing a speed trick in the core crates | `docs/fast-code.md` |
 | Whether gpui-kit already has a feature, kit features to switch on | `docs/kit-features.md` |

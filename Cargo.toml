@@ -94,10 +94,47 @@ panel_git = { path = "crates/panel_git" }
 panel_outline = { path = "crates/panel_outline" }
 panel_terminal = { path = "crates/panel_terminal" }
 
+# Small and as fast: figures and what was tried in docs/binary-size.md.
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true
+# No unwinding: a panic in any thread closes the app.
+panic = "abort"
+
+# Libraries are built small, our own crates and those below fast: they draw,
+# lay out, shape text, parse, search and decode images.
+[profile.release.package]
+"*" = { opt-level = "s" }
+gpui = { opt-level = 3 }
+gpui-base = { opt-level = 3 }
+gpui_renderer_wgpu = { opt-level = 3 }
+gpui_sum_tree = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ropey = { opt-level = 3 }
+cosmic-text = { opt-level = 3 }
+swash = { opt-level = 3 }
+harfrust = { opt-level = 3 }
+skrifa = { opt-level = 3 }
+read-fonts = { opt-level = 3 }
+zeno = { opt-level = 3 }
+pulldown-cmark = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }
+memchr = { opt-level = 3 }
+aho-corasick = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+rayon = { opt-level = 3 }
+rayon-core = { opt-level = 3 }
+hashbrown = { opt-level = 3 }
+smallvec = { opt-level = 3 }
+image = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+alacritty_terminal = { opt-level = 3 }
+vte = { opt-level = 3 }
 
 # Debug builds: keep only file:line info (enough for readable backtraces).
 # Full debug info made target/ grow by ~600 MB per test/feature build.

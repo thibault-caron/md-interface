@@ -65,8 +65,8 @@ MD034/MD051 (2026-12-25, release, 5 MB of dense markdown, a URL every
 fourth line, 59k headings): 41 ms each (MD009: 18 ms). Both walk the
 parse's marks once (912k marks: 3 ms); asking for each line's marks
 instead cost ~10 us a line.
-`lto = "fat"` vs `"thin"`: no difference beyond run-to-run noise; kept
-thin. Release build of the app: 3.5 min, binary 41 MB.
+`lto = "fat"` vs `"thin"`: no difference beyond run-to-run noise; fat since
+2026-12-31, for the size ([binary-size.md](binary-size.md)).
 
 App, release, the book opened (Visual): 0.3 s CPU in total, two frames
 (15 ms at most), peak RSS 142 MB.
