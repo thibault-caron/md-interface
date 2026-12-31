@@ -224,6 +224,18 @@ impl MainArea {
         }));
     }
 
+    /// The settings changed: lints every tab again if it was those of the lint.
+    pub(crate) fn lint_settings_changed(&mut self, cx: &mut Context<Self>) {
+        if lint_settings(cx) == self.linted_with.as_ref() {
+            return;
+        }
+        self.linted_with = settings(cx);
+        for ix in 0..self.tabs.len() {
+            self.schedule_lint(ix, false, cx);
+        }
+        self.sync_problem_count(cx);
+    }
+
     fn show_lint(&mut self, editor: Entity<EditorState>, outcome: Outcome, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) else {
             return;
@@ -489,6 +501,11 @@ impl Lint {
         });
         self.rows = rows;
     }
+}
+
+/// As they are now.
+pub(crate) fn settings(cx: &App) -> Option<mdi_core::LintSettings> {
+    lint_settings(cx).cloned()
 }
 
 fn lint_settings(cx: &App) -> Option<&mdi_core::LintSettings> {

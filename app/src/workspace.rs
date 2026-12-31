@@ -248,12 +248,12 @@ impl Workspace {
 
         let theme = cx.global::<Settings>().theme;
         crate::theme::apply(theme, window, cx);
-        if theme == ThemeSetting::System {
-            // Follow the desktop when it switches between light and dark.
-            subscriptions.push(cx.observe_window_appearance(window, |_, window, cx| {
+        // Follow the desktop when it switches between light and dark.
+        subscriptions.push(cx.observe_window_appearance(window, |_, window, cx| {
+            if cx.global::<Settings>().theme == ThemeSetting::System {
                 crate::theme::apply(ThemeSetting::System, window, cx)
-            }));
-        }
+            }
+        }));
 
         // Closing the window asks about its unsaved files first.
         let this = cx.entity().downgrade();
@@ -500,6 +500,9 @@ impl Render for Workspace {
             )
             .on_action(
                 cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
             .on_action(
                 cx.listener(|this, _: &RecentFolders, window, cx| this.recent_folders(window, cx)),

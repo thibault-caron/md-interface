@@ -48,7 +48,7 @@ pub enum VisualColors {
     None,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
     pub theme: ThemeSetting,
     pub visual_colors: VisualColors,
@@ -101,7 +101,7 @@ impl Default for SpeechSettings {
 }
 
 /// The `"lint"` key: `false`, or `{ "enabled", "rules", "fix_on_save" }`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LintSettings {
     /// Off: no underlines, no fixes.
     pub enabled: bool,
@@ -223,41 +223,36 @@ impl Settings {
                 vec!["no config folder found; using default settings".into()],
             );
         };
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let (settings, warnings) = Self::parse(&text);
-                let warnings = warnings
-                    .into_iter()
-                    .map(|w| format!("{}: {w}", path.display()))
-                    .collect();
-                (settings, warnings)
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Self::default(), Vec::new()),
-            Err(err) => (Self::default(), vec![format!("{}: {err}", path.display())]),
-        }
+        Self::read(&path).unwrap_or_else(|err| {
+            let warning = format!("{err}; using defaults");
+            (Self::default(), vec![warning])
+        })
+    }
+
+    /// The settings in the file `path` (none: the defaults) and the warnings.
+    /// An error if nothing can be read from it: not JSON, half written...
+    pub fn read(path: &Path) -> Result<(Self, Vec<String>), String> {
+        let named = |what: String| format!("{}: {what}", path.display());
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+            Err(err) => return Err(named(err.to_string())),
+        };
+        let (settings, warnings) = Self::from_object(&object(&text).map_err(named)?);
+        Ok((settings, warnings.into_iter().map(named).collect()))
     }
 
     /// Parses settings text, keeping every valid key even if others are wrong.
     pub fn parse(text: &str) -> (Self, Vec<String>) {
+        match object(text) {
+            Ok(object) => Self::from_object(&object),
+            Err(err) => (Self::default(), vec![format!("{err}; using defaults")]),
+        }
+    }
+
+    fn from_object(object: &serde_json::Map<String, Value>) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
         let mut settings = Self::default();
-
-        let value: Value = match serde_json::from_str(&shared::jsonc::strip(text)) {
-            Ok(value) => value,
-            Err(err) => {
-                return (
-                    settings,
-                    vec![format!("invalid JSON ({err}); using defaults")],
-                );
-            }
-        };
-        let Some(object) = value.as_object() else {
-            return (
-                settings,
-                vec!["expected a JSON object { ... }; using defaults".into()],
-            );
-        };
-
         for (key, value) in object {
             // One key at a time, so a bad value only resets that key.
             let bad = |expected: &str| {
@@ -350,6 +345,15 @@ impl Settings {
             }
         }
         (settings, warnings)
+    }
+}
+
+/// The keys of a settings file.
+fn object(text: &str) -> Result<serde_json::Map<String, Value>, String> {
+    match serde_json::from_str(&shared::jsonc::strip(text)) {
+        Ok(Value::Object(object)) => Ok(object),
+        Ok(_) => Err("expected a JSON object { ... }".into()),
+        Err(err) => Err(format!("invalid JSON ({err})")),
     }
 }
 

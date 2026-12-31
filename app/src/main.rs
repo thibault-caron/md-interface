@@ -19,6 +19,7 @@ mod leaving;
 mod memory;
 mod palette;
 mod session;
+mod settings_file;
 #[cfg(feature = "speech")]
 mod speech;
 mod templates;
@@ -87,6 +88,7 @@ fn main() -> anyhow::Result<()> {
             }
 
             keymap::bind(cx);
+            settings_file::follow(cx);
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             memory::trim_after_peaks(cx);
 

@@ -264,9 +264,9 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<Row> {
             }),
         }
     }
-    rows.extend(keymap::without_key().map(|action| Row {
+    rows.extend(keymap::without_key().map(|(scope, action)| Row {
         label: humanize(action.name()).into(),
-        scope: "Source".into(),
+        scope: scope.into(),
         keys: "".into(),
         enabled: window.is_action_available(&*action, cx),
         run: Run::Action(action),

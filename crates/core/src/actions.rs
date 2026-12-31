@@ -12,6 +12,8 @@ gpui_kit::actions!(
         NewWindow,
         /// The folders opened before, to open one of them.
         RecentFolders,
+        /// `settings.json`, in a tab.
+        OpenSettings,
         // Docks & panels
         ToggleLeftDock,
         ToggleRightDock,

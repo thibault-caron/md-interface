@@ -1,0 +1,40 @@
+//! `settings.json` read again.
+
+use gpui_kit::component::ActiveTheme as _;
+
+use super::session::{draw, keys, window};
+use super::*;
+
+/// The windows, the lint and the sizes follow; a file that can't be read
+/// changes nothing.
+#[gpui_kit::test]
+fn settings_read_again(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n\ntwo   \n");
+    let settings = file.0.with_file_name("settings.json");
+    let window = window(cx, &file, true);
+    let save = |cx: &mut TestAppContext, text: &str| {
+        std::fs::write(&settings, text).unwrap();
+        cx.update(|cx| crate::settings_file::apply(Settings::read(&settings), cx));
+        // The lint waits for typing to stop.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        draw(window, cx);
+        let problems = main_area(window, cx)
+            .read_with(cx, |m, cx| m.problem_count().read(cx).count())
+            .unwrap_or(0);
+        cx.update(|cx| {
+            let theme = cx.theme();
+            (theme.is_dark(), f32::from(theme.font_size), problems)
+        })
+    };
+    assert_eq!(save(cx, "{}"), (true, 16., 1));
+    keys(window, cx, "ctrl-=");
+    let all = r#"{ "theme": "light", "ui_font_size": 20, "lint": false }"#;
+    assert_eq!(save(cx, all), (false, 20., 0));
+    assert_eq!(save(cx, r#"{ "theme": "dark" "#), (false, 20., 0));
+    let zoom = cx.update(|cx| cx.global::<Settings>().content_zoom);
+    assert_eq!(zoom, 1., "kept");
+    let rules = r#"{ "lint": { "rules": { "MD009": false } } }"#;
+    assert_eq!(save(cx, rules), (true, 16., 0));
+    assert_eq!(save(cx, "{}"), (true, 16., 1));
+}

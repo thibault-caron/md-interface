@@ -206,6 +206,8 @@ pub struct MainArea {
     whitespace: bool,
     /// Those of code, the same way.
     code_colors: Rc<RefCell<CodeColors>>,
+    /// The lint's settings, to lint again when they change.
+    linted_with: Option<mdi_core::LintSettings>,
     /// Redraws when the settings change (content zoom): the view reads
     /// its text size from them while rendering.
     _settings: Subscription,
@@ -249,7 +251,11 @@ impl MainArea {
             code_colors: Rc::new(RefCell::new(CodeColors::new(
                 cx.theme().highlight_theme.clone(),
             ))),
-            _settings: cx.observe_global::<mdi_core::Settings>(|_, cx| cx.notify()),
+            linted_with: lint::settings(cx),
+            _settings: cx.observe_global::<mdi_core::Settings>(|this, cx| {
+                this.lint_settings_changed(cx);
+                cx.notify();
+            }),
         }
     }
 

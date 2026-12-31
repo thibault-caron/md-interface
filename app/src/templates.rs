@@ -15,7 +15,7 @@ impl Workspace {
     /// Lists the templates, to choose one.
     pub(crate) fn choose_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = cx.global::<Settings>().template_folder.clone() else {
-            let how = "No template folder: add \"template_folder\": \"/a/folder\" to settings.json, then restart";
+            let how = "No template folder: add \"template_folder\": \"/a/folder\" to settings.json";
             return warn(how, window, cx);
         };
         cx.spawn_in(window, async move |this, cx| {

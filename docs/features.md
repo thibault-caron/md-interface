@@ -114,7 +114,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   comes back (another git branch) is seen within 2 seconds. The file tree follows files added,
   deleted and renamed in the folders shown. Drives that tell nothing (some
   network ones): open files are checked when the window is used again, the
-  tree is not. Not followed yet: `settings.json`, search results.
+  tree is not. `settings.json` is followed too; search results are not yet.
 - **Terminal** (`` Ctrl+` ``; at the bottom, or on the right: `Ctrl+Shift+J`
   or the button in its header moves it, and what runs goes on): your shell (`$SHELL`) in the
   window's folder, started the first time it is shown; hidden, it keeps
@@ -363,7 +363,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and
-  code in the others): names of installed fonts, read at startup. Unset:
+  code in the others): names of installed fonts. Unset:
   Inter, Inter and JetBrains Mono NL (no ligatures: `->` stays two
   characters), which are in the app. A font not installed: a warning, and the
   default.
@@ -388,7 +388,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   results are stale; typing meanwhile saves without the fixes). Saves from
   the close prompt and on quit don't fix. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
-  because of the file.
+  because of the file. **Saved, it is read again at once** ("Open settings" in the
+  help palette opens it): fonts, colors, sizes, lint, all but `"gpu_drivers"`,
+  which waits for the next start. A file that can't be read (a comma missing)
+  changes nothing.
 - **Only the screen's GPU driver (Linux):** at startup the app tells the
   Vulkan loader to load only the driver of the GPU that drives the screen
   (`boot_vga`), and turns OpenGL off when that driver is installed
@@ -721,7 +724,7 @@ field):
   count and `F8` cover one file), no "fix" menu (`Ctrl+.` applies the fix
   directly). Only the rule options listed in
   [commands-and-lint.md](commands-and-lint.md) are read. No rumdl engine
-  yet. Settings are read at startup only (no reload on save yet). Lint config is
+  yet. Lint config is
   re-read on each run (a few file checks up the folder tree).
 - **Colors of code:** JSON, TOML, YAML, HTML, CSS, JavaScript, Python, C,
   Rust and shell, in their own files and, in Markdown, in the code blocks
@@ -732,7 +735,6 @@ field):
   ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)).
 - **Outline limits:** no filter or keyboard navigation. Source puts the cursor
   on the heading but only scrolls it into view (not to the top).
-- **Settings are read at startup only**: restart after editing the file.
 - **Docks:** resizing needs the mouse.
 - **The project folder** is the folder given on the command line, the parent
   folder of a file given on the command line, or else the current folder.

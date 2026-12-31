@@ -81,12 +81,13 @@ pub(crate) const LISTED: [&str; 6] = [
     "input::Outdent",
 ];
 
-/// The commands of Source without a key, for the help palette.
-pub(crate) fn without_key() -> [Box<dyn Action>; 3] {
+/// The commands without a key, for the help palette, and where they work.
+pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 4] {
     [
-        Box::new(input::CopyLineUp),
-        Box::new(input::CopyLineDown),
-        Box::new(ToggleWhitespace),
+        ("", Box::new(OpenSettings)),
+        ("Source", Box::new(input::CopyLineUp)),
+        ("Source", Box::new(input::CopyLineDown)),
+        ("Source", Box::new(ToggleWhitespace)),
     ]
 }
 

@@ -152,7 +152,7 @@ steps above.
 - Reopen the last closed tab *(done)*.
 - Right-click menus: panels, tab bar, editor *(done)*. Not yet: new file,
   rename, delete in the file tree; copy a link's address.
-- Settings reload on save.
+- Settings reload on save *(done)*.
 - Help palette: list more commands without a shortcut (`without_key` in
   `keymap.rs`, so far "Copy line").
 

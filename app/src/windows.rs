@@ -209,6 +209,11 @@ fn finish(cx: &mut App) {
     cx.quit();
 }
 
+/// The windows open, the one used last at the end.
+pub(crate) fn all(cx: &mut App) -> Vec<AnyWindowHandle> {
+    workspaces(cx).into_iter().map(|(w, _)| w).collect()
+}
+
 fn workspaces(cx: &mut App) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
     let open = &mut cx.default_global::<Windows>().0;
     open.retain(|o| o.workspace.upgrade().is_some());

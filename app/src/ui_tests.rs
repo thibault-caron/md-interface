@@ -14,6 +14,7 @@ mod folding;
 mod git;
 mod menus;
 mod session;
+mod settings;
 mod speech;
 mod tabs;
 mod templates;

@@ -45,6 +45,9 @@ fn soften_dark_text(cx: &mut App) {
     theme.tab_foreground = theme.muted_foreground;
 }
 
+/// gpui-component's own.
+const UI_SIZE: f32 = 16.0;
+
 /// `ui_font_size` is the theme's `font_size`, which also sets the window's
 /// `rem` (so all UI spacing follows); the content size (with the zoom) is
 /// its `mono_font_size`, the Source editor's text. Visual reads the
@@ -58,9 +61,7 @@ fn apply_fonts(cx: &mut App) {
     let theme = Theme::global_mut(cx);
     theme.font_family = ui_font;
     theme.mono_font_family = code_font;
-    if let Some(size) = ui {
-        theme.font_size = px(size);
-    }
+    theme.font_size = px(ui.unwrap_or(UI_SIZE));
     theme.mono_font_size = px(mono);
     Theme::sync_base(cx);
     cx.refresh_windows();
@@ -81,6 +82,14 @@ pub fn load_fonts(cx: &mut App) -> Vec<String> {
         warnings.push(format!("the app's fonts can't be used: {err}"));
     }
     let mut settings = cx.global::<Settings>().clone();
+    warnings.extend(check_fonts(&mut settings, cx));
+    cx.set_global(settings);
+    warnings
+}
+
+/// Drops the fonts of `settings` that are not there; returns the warnings.
+pub(crate) fn check_fonts(settings: &mut Settings, cx: &App) -> Vec<String> {
+    let mut warnings = Vec::new();
     // Only if one is set: there may be thousands.
     let mut installed = None;
     for (key, setting) in settings.fonts_mut() {
@@ -104,7 +113,6 @@ pub fn load_fonts(cx: &mut App) -> Vec<String> {
             }
         }
     }
-    cx.set_global(settings);
     warnings
 }
 
