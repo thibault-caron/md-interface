@@ -472,15 +472,15 @@ impl<'a> Builder<'a> {
     /// An inline tag or comment.
     fn inline_html(&mut self, s: &str, range: Range<usize>) {
         use crate::html::Inline;
+        let html = crate::html::inline(s);
+        if let Some(id) = html.id {
+            self.targets.push((range.start, id));
+        }
         if let Some(image) = crate::html::inline_image(s)
             && self.image_depth == 0
             && !self.in_cell()
         {
             return self.image_tag(image, range);
-        }
-        let html = crate::html::inline(s);
-        if let Some(id) = html.id {
-            self.targets.push((range.start, id));
         }
         let raw = self.style_with(Style::CODE | Style::HTML);
         match html.kind {

@@ -170,6 +170,32 @@ fn is_empty_text(block: &Block) -> bool {
     block.text(0).is_some_and(|t| t.text.is_empty())
 }
 
+/// What ends the HTML block that starts as `text` does, if a blank line does
+/// not (the first five kinds of the CommonMark spec).
+fn html_ends(text: &str) -> Option<&'static [&'static str]> {
+    let raw = |name: &&str| {
+        let tag = text.get(1..1 + name.len());
+        let rest = text.get(1 + name.len()..).unwrap_or("");
+        tag.is_some_and(|tag| tag.eq_ignore_ascii_case(name))
+            && (rest.is_empty() || rest.starts_with(|c: char| c == '>' || c.is_whitespace()))
+    };
+    if !text.starts_with('<') {
+        None
+    } else if text.starts_with("<!--") {
+        Some(&["-->"])
+    } else if text.starts_with("<?") {
+        Some(&["?>"])
+    } else if text.starts_with("<![CDATA[") {
+        Some(&["]]>"])
+    } else if text.starts_with("<!") {
+        Some(&[">"])
+    } else if ["pre", "script", "style", "textarea"].iter().any(raw) {
+        Some(&["</pre>", "</script>", "</style>", "</textarea>"])
+    } else {
+        None
+    }
+}
+
 impl Parsed {
     /// Where the source of block `ix` ends, without line breaks and spaces.
     pub(crate) fn written_end(
@@ -279,24 +305,32 @@ impl Parsed {
         let Some((start, line)) = last.and_then(|end| line_before(source, end)) else {
             return true;
         };
-        let line = line.trim_start_matches([' ', '\t', '>']);
-        let fence = ["```", "~~~"].iter().any(|f| line.starts_with(f))
-            && line.bytes().all(|b| b == line.as_bytes()[0]);
+        let own = |line: &str| line.trim_start_matches([' ', '\t', '>']).to_string();
+        let opening = own(&source.slice(block.range.start..line_end(source, block.range.start)));
+        let Some(mark) = opening.chars().next() else {
+            return true;
+        };
+        // As long as the opening one, at least.
+        let long = opening.chars().take_while(|c| *c == mark).count();
+        let line = own(&line);
+        let fence = line.len() >= long && line.chars().all(|c| c == mark);
         !fence || start <= block.range.start
     }
 
-    /// The same, for a comment with no `-->` (yet).
-    pub(crate) fn is_open_comment(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
+    /// The same, for HTML that goes on to its end mark, past blank lines: a
+    /// comment with no `-->` (yet), a `<pre>`...
+    pub(crate) fn is_open_html(&self, ix: usize, source: &(impl TextSource + ?Sized)) -> bool {
         let Some(block) = self.block(ix).filter(|b| b.kind == BlockKind::Html) else {
             return false;
         };
-        if !block.inlines.text.trim_start().starts_with("<!--") {
+        let Some(ends) = html_ends(block.inlines.text.trim_start()) else {
             return false;
-        }
+        };
         // It ends with the line that closes it.
         let end = self.written_end(ix, source).unwrap_or(block.range.end);
         let start = line_start(source, end).max(block.range.start);
-        !source.slice(start..end).contains("-->")
+        let line = source.slice(start..end).to_ascii_lowercase();
+        !ends.iter().any(|end| line.contains(end))
     }
 
     /// The blank lines after block `below` (`None`: at the top), up to the
@@ -311,7 +345,7 @@ impl Parsed {
                 return out;
             };
             let end = line_end(source, end);
-            let open = self.is_open_code(ix, source) || self.is_open_comment(ix, source);
+            let open = self.is_open_code(ix, source) || self.is_open_html(ix, source);
             if end >= source.len() || end >= stop || open {
                 return out;
             }
@@ -1354,7 +1388,7 @@ impl Parsed {
         }
         let in_comment = || {
             let above = ix.checked_sub(1).and_then(|ix| self.block(ix));
-            above.is_some_and(|b| cursor <= b.range.end && self.is_open_comment(b.ix, source))
+            above.is_some_and(|b| cursor <= b.range.end && self.is_open_html(b.ix, source))
         };
         if here.is_none() && line_blank && rest_blank && !in_comment() {
             return Undrawn::Line {

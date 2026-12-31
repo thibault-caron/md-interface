@@ -56,6 +56,8 @@ pub struct OutlineChanged {
     pub headings: Rc<[Heading]>,
     /// As in [`SectionChanged`].
     pub section: Option<usize>,
+    /// The heading whose section was just moved, or has another level.
+    pub moved: Option<usize>,
 }
 
 /// Emitted by the main area when the cursor (Source) or the scroll position

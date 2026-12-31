@@ -26,6 +26,9 @@ pub(crate) struct Outline {
     version: u64,
     /// The pending update; replacing it cancels it.
     task: Option<Task<()>>,
+    /// Where the heading of the section just edited is now. The next list
+    /// tells the panel, and does not wait: more keys may come.
+    moved: Option<usize>,
 }
 
 fn headings(parsed: &Parsed) -> Vec<Heading> {
@@ -59,7 +62,7 @@ impl MainArea {
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
         };
-        if !debounce {
+        if !debounce || tab.outline.moved.is_some() {
             tab.outline.task = None;
             self.show_outline(ix, cx);
             return;
@@ -99,10 +102,13 @@ impl MainArea {
                 let outline = &mut this.tabs[ix].outline;
                 outline.task = None;
                 outline.version = version;
-                if *outline.headings != *headings {
+                let moved = outline.moved.take();
+                let moved = moved.and_then(|at| headings.iter().position(|h| h.offset == at));
+                // Two sections alike may have traded places.
+                if *outline.headings != *headings || moved.is_some() {
                     outline.headings = headings.into();
                     if ix == this.active {
-                        return this.emit_outline(cx);
+                        return this.emit_outline(moved, cx);
                     }
                 }
                 // Held back while the list was behind.
@@ -112,12 +118,14 @@ impl MainArea {
         }));
     }
 
-    /// Sends the active tab's headings (none without a tab).
-    pub(crate) fn emit_outline(&mut self, cx: &mut Context<Self>) {
+    /// Sends the active tab's headings (none without a tab), and the one of
+    /// the section just edited.
+    pub(crate) fn emit_outline(&mut self, moved: Option<usize>, cx: &mut Context<Self>) {
         self.section = self.current_section(cx);
         let tab = self.tabs.get(self.active);
         cx.emit(OutlineChanged {
             section: self.section,
+            moved,
             path: tab.map(|t| t.document.path.clone()),
             headings: tab.map(|t| t.outline.headings.clone()).unwrap_or_default(),
         });
@@ -198,21 +206,12 @@ impl MainArea {
             Some(parsed) => {
                 let state = editor.read(cx);
                 let cursor = state.cursor();
-                let ix = ix.or_else(|| {
-                    let above = parsed.headings().take_while(|b| b.range.start <= cursor);
-                    let own = above
-                        .enumerate()
-                        .filter(|(_, b)| b.depth == 0 && b.quote == 0);
-                    own.last().map(|(ix, _)| ix)
-                });
-                match ix {
-                    Some(ix) => parsed.edit_section(ix, edit, &state.text().to_string(), cursor),
-                    None => Err("no heading above the cursor"),
-                }
+                parsed.edit_section(ix, edit, &state.text().to_string(), cursor)
             }
         };
         match edited {
-            Ok(tx) => {
+            Ok((tx, heading)) => {
+                self.tabs[self.active].outline.moved = Some(heading);
                 tx.apply(&editor, window, cx);
                 self.visual_edited(cx);
             }

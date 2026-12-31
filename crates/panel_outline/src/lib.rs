@@ -245,15 +245,20 @@ impl OutlinePanel {
         path: Option<PathBuf>,
         headings: Rc<[Heading]>,
         section: Option<usize>,
+        moved: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        // Where the heading selected is now.
+        // Where the heading selected is now. The id of one that moved may be
+        // another's of the same name.
         let same = self.path == path;
         let id = self
             .selected
             .filter(|_| same)
             .map(|ix| &self.headings[ix].id);
-        self.selected = id.and_then(|id| headings.iter().position(|h| h.id == *id));
+        self.selected = id.and_then(|id| {
+            let by_id = || headings.iter().position(|h| h.id == *id);
+            moved.or_else(by_id)
+        });
         self.top_level = headings.iter().map(|h| h.level).min().unwrap_or(1);
         self.path = path;
         self.headings = headings;
@@ -360,7 +365,7 @@ impl OutlinePanel {
                     ix,
                     headings: self.headings.clone(),
                 };
-                let menu_of = this.clone();
+                let (menu_of, listed) = (this.clone(), self.headings.clone());
                 let marker = match (self.has_children(ix), self.is_folded(ix)) {
                     _ if !wanted.is_empty() => "",
                     (true, true) => "▸",
@@ -369,6 +374,7 @@ impl OutlinePanel {
                 };
                 Some(
                     shared::ui::list_row(("outline-heading", ix), cx)
+                        .debug_selector(move || format!("outline-heading-{ix}"))
                         .h(px(24.))
                         .pl(px(4. + depth as f32 * INDENT))
                         .pr_2()
@@ -412,11 +418,14 @@ impl OutlinePanel {
                         }))
                         .context_menu(move |menu, _, _| {
                             let item = |label, edit| {
-                                let this = menu_of.clone();
+                                let (this, listed) = (menu_of.clone(), listed.clone());
                                 shared::menu::item(label, move |_, cx| {
                                     this.update(cx, |this, cx| {
-                                        this.selected = Some(ix);
-                                        this.edit_selected(edit, cx)
+                                        // As for one dropped.
+                                        if Rc::ptr_eq(&listed, &this.headings) {
+                                            this.selected = Some(ix);
+                                            this.edit_selected(edit, cx)
+                                        }
                                     })
                                     .ok();
                                 })
@@ -670,7 +679,7 @@ mod panel_tests {
         let headings: Vec<_> = levels.iter().enumerate().map(heading).collect();
         let last = headings.len() - 1;
         panel.update(cx, |p, cx| {
-            p.set_headings(Some("a.md".into()), headings.into(), Some(last), cx)
+            p.set_headings(Some("a.md".into()), headings.into(), Some(last), None, cx)
         });
         cx.run_until_parked();
     }

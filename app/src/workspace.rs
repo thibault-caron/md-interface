@@ -140,6 +140,7 @@ impl Workspace {
                             event.path.clone(),
                             event.headings.clone(),
                             event.section,
+                            event.moved,
                             cx,
                         );
                     })

@@ -366,7 +366,7 @@ impl MainArea {
         if focus {
             self.focus_active(window, cx);
         }
-        self.emit_outline(cx);
+        self.emit_outline(None, cx);
         cx.notify();
     }
 

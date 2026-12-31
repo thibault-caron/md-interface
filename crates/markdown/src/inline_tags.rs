@@ -313,6 +313,10 @@ mod tests {
         assert_eq!(find("title"), Some(0));
         assert_eq!(find("h2o"), Some(6));
         assert_eq!(find("none"), None);
+        assert_eq!(
+            parse("a\n\nb <img id=\"x\" src=\"a.png\"> c\n").find_anchor("x"),
+            Some(1)
+        );
         // Not in code or comments.
         assert_eq!(
             parse("`<a id=\"x\">`\n\n<!-- <a id=\"x\"> -->\n").find_anchor("x"),

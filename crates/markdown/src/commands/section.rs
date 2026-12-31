@@ -25,18 +25,22 @@ pub enum SectionEdit {
 }
 
 impl Parsed {
-    /// `edit` on the section of heading `ix` (among all the headings), in
-    /// `text`, what was parsed. The cursor, at byte `cursor`, goes with its
-    /// text. The error says why not.
+    /// `edit` on the section of heading `ix` (among all the headings), or of
+    /// the one the cursor is in, in `text`, what was parsed. The cursor, at
+    /// byte `cursor`, goes with its text. Also where the heading is once
+    /// done. The error says why not.
     pub fn edit_section(
         &self,
-        ix: usize,
+        ix: Option<usize>,
         edit: SectionEdit,
         text: &str,
         cursor: usize,
-    ) -> Result<Transaction, &'static str> {
+    ) -> Result<(Transaction, usize), &'static str> {
         let nested = "a heading in a list or a quote has no section";
         let all: Vec<BlockRef> = self.headings().collect();
+        let above = |b: &BlockRef| is_own(b) && b.range.start <= cursor;
+        let ix = ix.or_else(|| all.iter().rposition(above));
+        let ix = ix.ok_or("no heading above the cursor")?;
         let place = |ix: usize| {
             let heading = all.get(ix)?;
             is_own(heading).then(|| all[..ix].iter().filter(|b| is_own(b)).count())
@@ -64,7 +68,8 @@ impl Parsed {
                 let edits = headings.iter().flat_map(|b| relevel(text, b, down));
                 let tx = Transaction::new(edits.collect());
                 let cursor = tx.map_offset_after(cursor);
-                return Ok(tx.with_selection(cursor..cursor));
+                let heading = tx.map_offset(own[at].range.start);
+                return Ok((tx.with_selection(cursor..cursor), heading));
             }
             SectionEdit::MoveUp => {
                 let above = (0..at).rfind(|&i| level(i) <= level(at));
@@ -85,11 +90,20 @@ impl Parsed {
         if self.cuts_details(&section) {
             return Err("a <details> starts in this section and ends in another, or the reverse");
         }
+        // Of two sections that trade places, the other one too.
+        let crossed = match edit {
+            SectionEdit::MoveUp => start(target)..section.start,
+            SectionEdit::MoveDown => section.end..start(target),
+            _ => 0..0,
+        };
+        if self.cuts_details(&crossed) {
+            return Err("this section would leave its <details>, or enter another");
+        }
         // It would take in what is then put after it.
         if section.end == text.len() || target == own.len() {
             let last = self.block_count().saturating_sub(1);
-            if self.is_open_code(last, text) || self.is_open_comment(last, text) {
-                return Err("the last code block or comment of the file is not closed");
+            if self.is_open_code(last, text) || self.is_open_html(last, text) {
+                return Err("the last code block or HTML of the file is not closed");
             }
         }
         Ok(moved(text, section, start(target), cursor))
@@ -134,7 +148,9 @@ fn relevel(text: &str, b: &BlockRef, down: bool) -> Vec<Edit> {
     let written = text[b.range.clone()].trim_end();
     let at = b.range.start + written.len() - written.trim_start().len();
     let written = written.trim_start();
-    if written.starts_with('#') {
+    // Not `#tag`, underlined.
+    let text_at = written.trim_start_matches('#');
+    if text_at.len() < written.len() && (text_at.is_empty() || text_at.starts_with([' ', '\t'])) {
         return vec![match down {
             true => Edit::new(at..at, "#"),
             false => Edit::new(at..at + 1, ""),
@@ -168,11 +184,15 @@ fn is_apart(text: &str, at: usize) -> bool {
 }
 
 /// `section` put at `to`, outside of it, with blank lines around where
-/// there were none. The end of the file stays as it was.
-fn moved(text: &str, section: Range<usize>, to: usize, cursor: usize) -> Transaction {
-    let body = text[section.clone()].trim_end();
+/// there were none, and where it is then. The end of the file stays as it
+/// was. The headings that get another text above lose the spaces before them:
+/// after a list, they would go in it.
+fn moved(text: &str, section: Range<usize>, to: usize, cursor: usize) -> (Transaction, usize) {
+    let indent = |at: usize| text[at..].len() - text[at..].trim_start_matches(' ').len();
+    let head = section.start + indent(section.start);
+    let body = text[head..section.end].trim_end();
     let mut out = String::new();
-    let mut cut = section.clone();
+    let mut cut = section.start..section.end + indent(section.end);
     let at = if to == text.len() {
         let end = text.trim_end().len();
         out.push_str("\n\n");
@@ -186,7 +206,7 @@ fn moved(text: &str, section: Range<usize>, to: usize, cursor: usize) -> Transac
     let before = out.len();
     out.push_str(body);
     if to != text.len() {
-        let tail = &text[section.start + body.len()..section.end];
+        let tail = &text[head + body.len()..section.end];
         match section.end == text.len() || tail.matches('\n').count() < 2 {
             true => out.push_str("\n\n"),
             false => out.push_str(tail),
@@ -195,7 +215,7 @@ fn moved(text: &str, section: Range<usize>, to: usize, cursor: usize) -> Transac
     let mut join = "";
     if section.end == text.len() {
         // What is then last ends as the section did.
-        cut = text[..section.start].trim_end().len()..section.start + body.len();
+        cut = text[..section.start].trim_end().len()..head + body.len();
     } else if !is_apart(text, section.start) {
         join = "\n";
     }
@@ -206,12 +226,13 @@ fn moved(text: &str, section: Range<usize>, to: usize, cursor: usize) -> Transac
     };
     let start = at + before - gone;
     let cursor = match section.contains(&cursor) || cursor == section.end {
-        true => start + (cursor - section.start).min(body.len()),
+        true => start + cursor.saturating_sub(head).min(body.len()),
         false => start,
     };
-    let mut edits = vec![Edit::new(at..at, out), Edit::new(cut, join)];
+    let mut edits = vec![Edit::new(at..at + indent(at), out), Edit::new(cut, join)];
     edits.sort_by_key(|e| e.range.start);
-    Transaction::new(edits).with_selection(cursor..cursor)
+    let tx = Transaction::new(edits).with_selection(cursor..cursor);
+    (tx, start)
 }
 
 #[cfg(test)]
@@ -224,11 +245,18 @@ mod tests {
         let text = input.replacen('|', "", 1);
         let parsed = crate::parse(&text);
         let ix = parsed.heading_ix_at(cursor).unwrap();
-        let tx = parsed.edit_section(ix, edit, &text, cursor)?;
+        let (tx, heading) = parsed.edit_section(Some(ix), edit, &text, cursor)?;
+        assert_eq!(
+            parsed.edit_section(None, edit, &text, cursor).unwrap().0,
+            tx
+        );
         let mut out = match tx.compose(&text) {
             Some((range, new)) => format!("{}{new}{}", &text[..range.start], &text[range.end..]),
             None => text,
         };
+        // Where the heading is said to be, there is one.
+        let now = crate::parse(&out);
+        assert!(now.headings().any(|b| b.range.start == heading), "{out:?}");
         out.insert(tx.selection.clone().unwrap().start, '|');
         Ok(out)
     }
@@ -263,6 +291,10 @@ mod tests {
             "# |A\n\n```\n# x\n```\n\n> # q\n",
             "## |A\n\n```\n# x\n```\n\n> # q\n",
         );
+        // A title that starts with `#`.
+        check(Promote, "|#tag\n---\n", "|#tag\n===\n");
+        check(Demote, "|#tag\n===\n", "|#tag\n---\n");
+        check(Demote, "|#tag\n---\n", "### |#tag\n");
         assert!(run(Promote, "# |A\n").is_err());
         assert!(run(Demote, "# |A\n\n###### B\n").is_err());
         assert!(run(Demote, "# A\n\n> ## |B\n").is_err());
@@ -316,9 +348,56 @@ mod tests {
             "in itself"
         );
         // Would take in what is put after it.
-        assert!(run(MoveUp, "# A\n\n# |B\n\n```\ncode\n").is_err());
-        #[cfg(feature = "html")]
+        for open in [
+            "```\ncode",
+            "````\ncode\n```",
+            "<pre>\nx",
+            "<SCRIPT a>\nx",
+            "<!-- x",
+            "<?x",
+            "<![CDATA[x",
+        ] {
+            let text = format!("# A\n\n# |B\n\n{open}\n");
+            assert!(run(MoveUp, &text).is_err(), "{open}");
+        }
+        for closed in [
+            "```\ncode\n````",
+            "~~~~\ncode\n~~~~",
+            "<pre>\nx</pre>",
+            "<?x?>",
+            "<div>\nx",
+        ] {
+            let text = format!("# A\n\n# |B\n\n{closed}\n");
+            assert!(run(MoveUp, &text).is_ok(), "{closed}");
+        }
+    }
+
+    /// Of two sections that trade places, either way.
+    #[cfg(feature = "html")]
+    #[test]
+    fn details_are_kept_whole() {
         assert!(run(MoveUp, "<details>\n\n# A\n\n# |B\n\n</details>\n").is_err());
+        let text = "<details>\n\n# |A\n\na\n\n# B\n\n</details>\n\n# C\n";
+        assert!(run(MoveDown, text).is_err());
+        let whole = "# |A\n\n# B\n\n<details>\n\nx\n\n</details>\n";
+        assert!(run(MoveDown, whole).is_ok());
+    }
+
+    /// A heading with spaces before it would go in the list above it.
+    #[test]
+    fn not_into_a_list() {
+        check(
+            MoveDown,
+            "  ## |A\n\na\n\n## B\n\n- i\n",
+            "## B\n\n- i\n\n## |A\n\na\n",
+        );
+        // The heading after it, where it was; the one it is put before.
+        check(
+            MoveUp,
+            "## A\n\n- i\n\n## B|\n\n  ## C\n",
+            "## B|\n\n## A\n\n- i\n\n## C\n",
+        );
+        check(MoveUp, "  ## A\n\n## |B\n\n- i\n", "## |B\n\n- i\n\n## A\n");
     }
 
     /// Whatever the spaces around, the same headings are there, moved.
@@ -340,7 +419,7 @@ mod tests {
             for from in 0..5 {
                 for to in (0..5).map(Some).chain([None]) {
                     let edit = MoveBefore(to);
-                    let Ok(tx) = parsed.edit_section(from, edit, &text, 0) else {
+                    let Ok((tx, _)) = parsed.edit_section(Some(from), edit, &text, 0) else {
                         assert!([Some(from), Some(from + 1).filter(|n| *n < 5)].contains(&to));
                         continue;
                     };
