@@ -61,6 +61,24 @@ fn a_new_file(cx: &mut TestAppContext) {
     );
 }
 
+/// From a file in a folder the tree does not list: in the root.
+#[gpui_kit::test]
+fn a_new_file_from_a_hidden_folder(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.txt", "abc\n");
+    let folder = file.0.parent().unwrap().to_path_buf();
+    let hidden = folder.join("target/in.txt");
+    std::fs::create_dir_all(hidden.parent().unwrap()).unwrap();
+    std::fs::write(&hidden, "").unwrap();
+    let window = window(cx, &file, true);
+    in_main(window, cx, |main, window, cx| main.open(hidden, window, cx));
+    draw(window, cx);
+    keys(window, cx, "ctrl-n");
+    typed(window, cx, "b");
+    keys(window, cx, "enter");
+    assert_eq!(listed(window, cx), ["a.txt", "b.md"]);
+    assert!(folder.join("b.md").exists());
+}
+
 /// The tab follows, with what is not saved and its undo.
 #[gpui_kit::test]
 fn another_name(cx: &mut TestAppContext) {

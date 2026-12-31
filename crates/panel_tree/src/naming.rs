@@ -95,6 +95,14 @@ impl FileTreePanel {
             _events: events,
         });
         self.rebuild_rows(cx);
+        // A folder not listed (`target`), or gone: no row to be under.
+        let is_new = |n: &&mut Naming| !matches!(n.what, What::Of(_));
+        if self.new_name_at().is_none()
+            && let Some(naming) = self.naming.as_mut().filter(is_new)
+        {
+            naming.folder = self.root.clone();
+            self.rebuild_rows(cx);
+        }
         let id = self.naming_id();
         self.state.update(cx, |state, _| {
             if let Some(at) = id.and_then(|id| state.index_of(&id)) {

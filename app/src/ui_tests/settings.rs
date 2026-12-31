@@ -38,3 +38,35 @@ fn settings_read_again(cx: &mut TestAppContext) {
     assert_eq!(save(cx, rules), (true, 16., 0));
     assert_eq!(save(cx, "{}"), (true, 16., 1));
 }
+
+/// What is told at the start goes once the file is fixed, and is not told
+/// twice before.
+#[gpui_kit::test]
+fn warnings_go_once_fixed(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    let file = TempFile::new("a\n");
+    let settings = file.0.with_file_name("settings.json");
+    let window = window(cx, &file, true);
+    let notes = |cx: &mut TestAppContext, read: Option<&str>| {
+        cx.update(|cx| match read {
+            None => crate::settings_file::tell(vec!["at the start".into()], cx),
+            Some(text) => {
+                std::fs::write(&settings, text).unwrap();
+                crate::settings_file::apply(Settings::read(&settings), cx)
+            }
+        });
+        for _ in 0..3 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            draw(window, cx);
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.notifications(cx).len()
+        })
+        .unwrap()
+    };
+    assert_eq!(notes(cx, None), 1);
+    assert_eq!(notes(cx, Some("{ oops")), 1);
+    assert_eq!(notes(cx, Some("{}")), 0);
+}

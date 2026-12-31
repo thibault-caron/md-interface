@@ -34,7 +34,6 @@ mod ui_tests;
 use std::path::{Path, PathBuf};
 
 use futures::StreamExt as _;
-use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::Settings;
 
@@ -110,18 +109,10 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                 }
-                let Some(handle) = last else { return Ok(()) };
-                if !warnings.is_empty() {
-                    let shown = handle.update(cx, |_, window, cx| {
-                        for warning in warnings {
-                            let note = Notification::warning(format!("Settings: {warning}"))
-                                .autohide(false);
-                            window.push_notification(note, cx);
-                        }
-                    });
-                    // Closed already.
-                    shown.ok();
+                if last.is_none() {
+                    return Ok(());
                 }
+                cx.update(|cx| settings_file::tell(warnings, cx));
                 // From now on, what other `mdi`s are asked to open.
                 if let Some(mut requests) = requests {
                     while let Some(request) = requests.next().await {

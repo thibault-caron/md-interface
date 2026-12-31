@@ -15,8 +15,9 @@ use mdi_markdown::{
 /// A longer block has no colors: it is colored whole at each change, on the
 /// UI thread.
 const MAX_BYTES: usize = 32 * 1024;
-/// Blocks kept; over it, those seen again are colored again.
-const MAX_KEPT: usize = 500;
+/// Kept, in bytes, all blocks together; over it, those seen again are colored
+/// again. Each key typed in a block makes another one.
+const MAX_KEPT: usize = 8 << 20;
 
 type Runs = Rc<[(Range<usize>, HighlightStyle)]>;
 
@@ -34,6 +35,8 @@ struct Done {
     /// Making one costs milliseconds.
     highlighters: HashMap<&'static str, SyntaxHighlighter>,
     blocks: HashMap<(&'static str, Arc<str>), Runs>,
+    /// About what `blocks` takes.
+    bytes: usize,
 }
 
 /// By the names used after a fence: the kit's, and some it does not know.
@@ -109,9 +112,12 @@ impl CodeColors {
             !range.is_empty() && *style != HighlightStyle::default()
         };
         let runs: Runs = runs.into_iter().filter(colored).collect();
-        if done.blocks.len() >= MAX_KEPT {
+        let bytes = key.1.len() + size_of_val(&*runs) + size_of_val(&key);
+        if done.bytes + bytes > MAX_KEPT {
             done.blocks.clear();
+            done.bytes = 0;
         }
+        done.bytes += bytes;
         done.blocks.insert(key, runs.clone());
         runs
     }
@@ -252,5 +258,24 @@ mod tests {
         assert!(!found("    a: 1\n") && !found("a: 1\n"));
         let long = format!("```yaml\n{}```\n", "a: 1\n".repeat(MAX_BYTES / 5 + 1));
         assert!(!found(&long));
+    }
+
+    /// Typing in a long block: what is kept stays small.
+    #[gpui_kit::test]
+    fn little_is_kept(cx: &mut gpui_kit::TestAppContext) {
+        let colors = colors(cx);
+        let long = "[1, true],\n".repeat(1000);
+        for n in 0..40 {
+            colors.runs("json", format!("{n}{long}").into());
+        }
+        let done = colors.0.done.borrow();
+        let kept = |(key, runs): (&(_, Arc<str>), &Runs)| key.1.len() + size_of_val(&**runs);
+        let kept: usize = done.blocks.iter().map(kept).sum();
+        assert!(kept <= done.bytes && done.bytes <= MAX_KEPT);
+        assert!(
+            (1..40).contains(&done.blocks.len()),
+            "{}",
+            done.blocks.len()
+        );
     }
 }

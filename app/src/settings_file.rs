@@ -85,7 +85,7 @@ pub(crate) fn apply(read: Result<(Settings, Vec<String>), String>, cx: &mut App)
 }
 
 /// In the window used last, in place of what was told before.
-fn tell(warnings: Vec<String>, cx: &mut App) {
+pub(crate) fn tell(warnings: Vec<String>, cx: &mut App) {
     let Some(window) = windows::all(cx).pop() else {
         return;
     };
