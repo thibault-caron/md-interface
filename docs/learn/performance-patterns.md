@@ -96,3 +96,17 @@ Expect less than "n cores = n times faster": work that allocates a lot
 shares the allocator and memory bandwidth, and hyperthreads are not full
 cores. Here 12 threads gave ~3x. Each thread's allocator pool also keeps
 some freed memory (+12 MB on a 160 MB parse).
+
+## Jump to what matters instead of looking at everything
+
+Many checks only concern lines with a certain character (a tab, `@`, `*`).
+Do not run the check on each line: search the whole text for the character
+with `memchr`, which compares 16 or 32 bytes at once, and run it only
+there. Linting a 9 MB book went from 42 to 24 ms in release.
+
+It gained more in debug builds (340 to 126 ms): our own loops are not
+optimised there, while dependencies can be (`[profile.dev.package."*"]
+opt-level`), so work moved into a crate is fast in both.
+
+The risk is missing a line. Keep the plain version in a test and compare the
+two on many random texts.

@@ -71,6 +71,38 @@ measured heights (rows are measured again as they come into view). Keep
 `splice` for small edits; after `reset`, restore the scroll position by
 item index (`logical_scroll_top` / `scroll_to`).
 
+A row never drawn has height 0 in the list, not an estimate. "Up one
+screen" by a pixel distance then jumps over every row not measured yet:
+scroll up in steps of what is known, and let a frame measure the rest.
+
+## "Hovered" depends on the last input
+
+`hitbox.is_hovered(window)` is always false while the last input was a key,
+so that a mouse at rest does not highlight things while you type. Handlers
+built on it follow the same rule, among them `on_drop` and `drag_over`.
+Files dragged in from another window do not count as mouse input (0.3), so
+after typing a drop is lost without an error. `on_drag_move` does not test
+the hover: keep what it reports, and take the drop from a raw
+`window.on_mouse_event` listener for `MouseUpEvent`, checking the bounds
+yourself. Example: `crates/main_area/src/dropped.rs`.
+
+## Center the box, not the text in it
+
+`text_center()` moves the glyphs inside an element that stays as wide as its
+parent. What works from the element's bounds can then be wrong: clicks, links,
+the background of a selection. GPUI 0.3 even mixes the two origins when it
+paints a background up to the end of a line: its width comes out negative, and
+nothing is drawn. Centering a box as wide as its text
+(`.flex().justify_center()` on the parent) avoids all of it.
+
+## Sizes that follow the text
+
+`px` never changes. `rems` follows the window's rem size: right for the
+interface (rows, small widths), so one setting scales it. For a document with
+its own text size, write the widths as multiples of that size
+(`font_size * 48.`), as CSS does with `em`. Start from the pixels you had
+divided by the default size, and nothing moves at the default.
+
 ## Tests: `TestAppContext`
 
 `#[gpui_kit::test] fn t(cx: &mut TestAppContext)` gives a headless app
@@ -78,3 +110,9 @@ item index (`logical_scroll_top` / `scroll_to`).
 `window.press("ctrl-b")`, `window.input("text")` simulate the keyboard;
 `cx.run_until_parked()` runs all pending tasks, including background ones
 and timers, so debounced work completes deterministically.
+
+`simulate_event` sends what has no shortcut (`FileDropEvent`), and
+`simulate_path_prompt_response` answers a file dialog.
+`window.painted_quads()` gives the rectangles of the last frame, with their
+colors: the way to test a highlight
+([finding-bugs.md](finding-bugs.md#test-what-the-user-sees)).

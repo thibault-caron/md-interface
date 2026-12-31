@@ -15,3 +15,5 @@ our code as the worked example. One topic per file.
 | [rust-lessons.md](rust-lessons.md) | Rust language points met along the way |
 | [gpui-lessons.md](gpui-lessons.md) | How GPUI behaves where its docs are thin |
 | [gpui-kit.md](gpui-kit.md) | Lessons from fixing gpui-kit #4911 (work spread over frames, scroll anchors, testing incremental work) and its practices worth borrowing |
+| [finding-bugs.md](finding-bugs.md) | Reproducing a bug, testing what is really shown, comparing a rewrite with the old code |
+| [desktop-apps.md](desktop-apps.md) | What a desktop app meets outside its code: child processes, kept memory, files that move, missing services |
