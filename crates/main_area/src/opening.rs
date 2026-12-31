@@ -2,7 +2,7 @@
 //! window. The tab shows at once, empty; it takes a `TabItem` (which needs
 //! the text) only once the file is read.
 
-use mdi_core::{LoadedFile, TabState};
+use mdi_core::{DefaultMode, LoadedFile, Settings, TabState};
 
 use super::*;
 
@@ -32,8 +32,6 @@ impl Loading {
         let state = self.place.as_ref().and_then(Place::state);
         state.cloned().unwrap_or_else(|| TabState {
             path: self.path.clone(),
-            mode: None,
-            locked: true,
             selection: 0..0,
             top: 0,
         })
@@ -53,7 +51,7 @@ pub(crate) enum Place {
     Match(usize, Range<usize>),
     /// The `#anchor` of a link, for Visual.
     Anchor(String),
-    /// As it was in a session, the view mode too.
+    /// Where it was in a session.
     Restored(TabState),
     /// The same for a tab closed: says so if the file is gone.
     Reopened(TabState),
@@ -197,14 +195,13 @@ impl MainArea {
                 let ix = open.unwrap_or_else(|| {
                     let ix = self.add_tab(id, loading.path, real_path, file, window, cx);
                     if let Some(state) = loading.place.as_ref().and_then(Place::state) {
-                        let tab = &mut self.tabs[ix];
-                        if let Some(mode) =
-                            state.mode.filter(|m| m.available_for(tab.document.kind))
-                        {
-                            tab.mode = mode;
-                        }
-                        tab.locked = state.locked;
-                        tab.restored = Some(state.clone());
+                        self.tabs[ix].restored = Some(state.clone());
+                    }
+                    // Only Visual goes to an anchor.
+                    if let Some(Place::Anchor(_)) = loading.place
+                        && ViewMode::Visual.available_for(self.tabs[ix].document.kind)
+                    {
+                        self.tabs[ix].mode = ViewMode::Visual;
                     }
                     ix
                 });
@@ -272,12 +269,18 @@ impl MainArea {
                 this.update_section(cx);
             }
         });
+        let default = cx.try_global::<Settings>().map(|s| s.default_mode);
+        let default = default.unwrap_or_default();
+        let source = default == DefaultMode::Source || !document.kind.supports_rendered_modes();
         let shown = self.shown();
         let ix = self.tabs.partition_point(|t| t.id < id);
         let tab = TabItem {
             id,
-            mode: ViewMode::default_for(document.kind),
-            locked: true,
+            mode: match source {
+                true => ViewMode::Source,
+                false => ViewMode::Visual,
+            },
+            locked: default != DefaultMode::Visual,
             seen: document.editor.read(cx).text().clone(),
             document,
             real_path,

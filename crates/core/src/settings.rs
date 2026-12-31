@@ -38,6 +38,17 @@ pub enum GpuDrivers {
     All,
 }
 
+/// How a Markdown file opens, whatever it was when last closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DefaultMode {
+    /// Visual, to read.
+    #[default]
+    Locked,
+    /// Visual, to edit.
+    Visual,
+    Source,
+}
+
 /// Which markup Visual colors, as Source does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VisualColors {
@@ -51,6 +62,7 @@ pub enum VisualColors {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub theme: ThemeSetting,
+    pub default_mode: DefaultMode,
     pub visual_colors: VisualColors,
     /// Visual shows the line numbers of the file in its margin.
     pub visual_line_numbers: bool,
@@ -82,6 +94,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeSetting::default(),
+            default_mode: DefaultMode::default(),
             visual_colors: VisualColors::default(),
             visual_line_numbers: false,
             web_images: true,
@@ -296,6 +309,12 @@ impl Settings {
                     Some("light") => settings.theme = ThemeSetting::Light,
                     Some("system") => settings.theme = ThemeSetting::System,
                     _ => warnings.push(bad("\"dark\", \"light\" or \"system\"")),
+                },
+                "default_mode" => match value.as_str() {
+                    Some("locked") => settings.default_mode = DefaultMode::Locked,
+                    Some("visual") => settings.default_mode = DefaultMode::Visual,
+                    Some("source") => settings.default_mode = DefaultMode::Source,
+                    _ => warnings.push(bad("\"locked\", \"visual\" or \"source\"")),
                 },
                 "visual_colors" => match value {
                     Value::Bool(true) => settings.visual_colors = VisualColors::All,
@@ -515,6 +534,21 @@ mod tests {
         let (settings, warnings) = Settings::parse(r#"{ "gpu_drivers": "all" }"#);
         assert_eq!(settings.gpu_drivers, GpuDrivers::All);
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn reads_default_mode() {
+        for (value, expected, warned) in [
+            ("locked", DefaultMode::Locked, 0),
+            ("visual", DefaultMode::Visual, 0),
+            ("source", DefaultMode::Source, 0),
+            ("Preview", DefaultMode::Locked, 1),
+        ] {
+            let text = format!("{{ \"default_mode\": \"{value}\" }}");
+            let (settings, warnings) = Settings::parse(&text);
+            assert_eq!(settings.default_mode, expected, "{value}");
+            assert_eq!(warnings.len(), warned, "{value}");
+        }
     }
 
     #[test]

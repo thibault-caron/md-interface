@@ -43,11 +43,7 @@ impl MainArea {
     pub(crate) fn open_active_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let closed = self.closed.len();
         self.close_active(window, cx);
-        if self.closed.len() > closed
-            && let Some(tab) = self.closed.last_mut()
-        {
-            // The one for this kind.
-            tab.state.mode = None;
+        if self.closed.len() > closed {
             self.reopen_closed(window, cx);
         }
     }

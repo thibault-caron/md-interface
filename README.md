@@ -53,12 +53,15 @@ Features: `file-tree`, `search`, `outline`, `git`, `terminal`.
 
 Optional file: `~/.config/md-interface/settings.json` (or
 `$XDG_CONFIG_HOME/md-interface/settings.json`). Comments and trailing commas
-are allowed; every key is optional. Read at startup.
+are allowed; every key is optional. Read again when saved.
 
 ```jsonc
 {
   // "dark" (default), "light", or "system" (follows the desktop)
   "theme": "dark",
+  // How Markdown files open: "locked" (default; Visual, to read), "visual"
+  // (to edit) or "source"
+  "default_mode": "locked",
   // Colors for bold, links, lists... in Visual, as in Source:
   // "all" (default), "headings" (only them) or "none"
   "visual_colors": "all",

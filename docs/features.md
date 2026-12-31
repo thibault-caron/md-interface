@@ -108,12 +108,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   one shown, and the order is kept with the session. Not the tab of a file
   still loading, nor a diff's. `Ctrl+Shift+T` (not in the terminal, where it
   opens a shell) opens the last tab closed again, then the one before...: at
-  its place, with its mode, lock, cursor and scroll, but not its undo nor what
+  its place, with its cursor and scroll, but not its mode, undo nor what
   was not saved. Forgotten when the window closes or changes folder. Files load in the background: the tab shows at
   once, says "Loading" after 0.2 s, and can be closed or left meanwhile.
 - **Sessions:** a folder opens as it was left: its tabs in order, the one
-  shown, each one's view mode, lock, cursor and scroll (by block in
-  Visual), and which panels are open. `mdi` alone opens those
+  shown, each one's cursor and scroll (by block in
+  Visual; the view mode is always `"default_mode"`), and which panels are open. `mdi` alone opens those
   open at the last quit, `mdi .` the current one; `mdi <file>` adds the file to its
   folder's tabs. Files gone since are left out. Saved a second after a tab
   or panel changes; places in the files only when quitting. Not kept: unsaved
@@ -232,7 +232,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   **Lock** (`Ctrl+Shift+L`, or the padlock or pencil next to the mode switcher): this
   tab's Visual mode has no cursor and takes no edit, until unlocked;
   `Ctrl+S` saves it without the fixes of `"fix_on_save"`.
-  Source stays editable; a tab opens locked. Unlocking drops the selection.
+  Source stays editable. Unlocking drops the selection.
+  **`"default_mode"`**: how every Markdown file opens, `"locked"` (Visual
+  locked, the default), `"visual"` (unlocked) or `"source"`; also one of a
+  session or closed before. A link to a `#part` of a file opens it in Visual.
 - **Source mode: editing and saving.** Uses `gpui-component`'s code editor
   (`EditorState`): typing, selection, multi-cursor, copy/paste, undo/redo,
   soft wrap, line numbers; only the visible lines are laid out.

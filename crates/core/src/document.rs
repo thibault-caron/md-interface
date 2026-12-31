@@ -33,15 +33,6 @@ impl ViewMode {
         }
     }
 
-    /// Default mode when opening a file of this kind.
-    pub fn default_for(kind: FileKind) -> Self {
-        if kind.supports_rendered_modes() {
-            Self::Visual
-        } else {
-            Self::Source
-        }
-    }
-
     /// Whether this mode makes sense for this kind of file.
     pub fn available_for(self, kind: FileKind) -> bool {
         self == Self::Source || kind.supports_rendered_modes()

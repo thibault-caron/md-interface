@@ -84,8 +84,6 @@ pub(crate) fn tab_state(tab: &TabItem, cx: &App) -> TabState {
     };
     TabState {
         path: tab.document.path.clone(),
-        mode: Some(tab.mode),
-        locked: tab.locked,
         selection,
         top,
     }

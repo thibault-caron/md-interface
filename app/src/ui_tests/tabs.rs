@@ -174,7 +174,7 @@ fn the_cross_of_a_modified_tab(cx: &mut TestAppContext) {
     }
 }
 
-/// Each one at its place, though tabs moved, with its mode, lock and cursor.
+/// Each one at its place, though tabs moved, with its cursor.
 #[gpui_kit::test]
 fn reopening_closed_tabs(cx: &mut TestAppContext) {
     let files = ["a", "b", "c", "d"].map(|t| TempFile::named(&format!("{t}.md"), "one\ntwo\n"));
@@ -204,7 +204,10 @@ fn reopening_closed_tabs(cx: &mut TestAppContext) {
     keys(window, cx, "ctrl-shift-t");
     assert_eq!(names(window, cx), "dBca");
     assert_eq!(state(cx), before);
-    // The keyboard is in it.
+    // The keyboard is in it, locked as any file opened.
+    cx.simulate_input(window.into(), "x");
+    assert_eq!(active_text(window, cx).as_deref(), Some("one\ntwo\n"));
+    keys(window, cx, "ctrl-3");
     cx.simulate_input(window.into(), "x");
     assert_ne!(active_text(window, cx).as_deref(), Some("one\ntwo\n"));
     keys(window, cx, "ctrl-z ctrl-shift-t");

@@ -15,6 +15,9 @@
 - Source: move, copy and delete lines, select the next or all occurrences,
   toggle a comment, show spaces and tabs.
 - Visual shows the backslash of an escaped character at the cursor.
+- Every Markdown file opens the same way, also in a folder opened again:
+  Visual, locked, or what `"default_mode"` says (`"locked"`, `"visual"`,
+  `"source"`).
 - A pencil, no longer an open padlock, for a tab that can be edited.
 
 **Outline and files**

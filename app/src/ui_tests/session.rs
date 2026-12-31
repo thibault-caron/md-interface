@@ -1,6 +1,7 @@
 //! A folder opened again is as it was left.
 
-use mdi_core::{TabState, UiState, ViewMode};
+use gpui_kit::VisualTestContext;
+use mdi_core::{DefaultMode, TabState, UiState};
 
 use super::*;
 
@@ -62,7 +63,7 @@ fn names(tabs: &[TabState]) -> Vec<&str> {
 
 const LINES: usize = 400;
 
-/// Tabs in their order, the active one, each one's mode, cursor and scroll,
+/// Tabs in their order, the active one, each one's cursor and scroll,
 /// also in tabs not looked at in between.
 #[gpui_kit::test]
 fn tabs_come_back(cx: &mut TestAppContext) {
@@ -71,7 +72,8 @@ fn tabs_come_back(cx: &mut TestAppContext) {
     std::fs::write(&b, "line\n".repeat(LINES)).unwrap();
     std::fs::write(&c, "para\n\n".repeat(LINES)).unwrap();
     let first = window(cx, &file, true);
-    keys(first, cx, "ctrl-3 ctrl-end");
+    // Not at the end: unlocked, it has a line more there, for the cursor.
+    keys(first, cx, &format!("ctrl-3 ctrl-end{}", " up".repeat(80)));
     open_file(first, cx, &b);
     // Mid-screen: scrolling only to the cursor would not show the same.
     keys(first, cx, &format!("ctrl-end{} right", " up".repeat(12)));
@@ -81,9 +83,6 @@ fn tabs_come_back(cx: &mut TestAppContext) {
     let before = session(first, cx);
     assert_eq!(names(&before.0), ["a.md", "b.txt", "c.md"]);
     assert_eq!(before.1, 1);
-    let modes = [ViewMode::Visual, ViewMode::Source, ViewMode::Visual];
-    assert!(before.0.iter().map(|t| t.mode.unwrap()).eq(modes));
-    assert_eq!((before.0[0].locked, before.0[2].locked), (false, true));
     assert!(before.0.iter().all(|t| t.top > 200), "{before:?}");
     save(first, cx);
 
@@ -106,6 +105,52 @@ fn tabs_come_back(cx: &mut TestAppContext) {
     let at = before.0[1].selection.start;
     let text = active_text(again, cx).unwrap();
     assert_eq!(&text[at..at + 1], "x");
+}
+
+/// Whatever a tab was, it comes back as `"default_mode"` says.
+#[gpui_kit::test]
+fn tabs_come_back_in_the_default_mode(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.md", "one\ntwo\n");
+    let first = window(cx, &file, true);
+    for (default, left_in, visual, typed) in [
+        (DefaultMode::Locked, "ctrl-2", true, false),
+        (DefaultMode::Visual, "ctrl-2", true, true),
+        (DefaultMode::Source, "ctrl-3", false, true),
+    ] {
+        keys(first, cx, left_in);
+        save(first, cx);
+        cx.update(|cx| cx.global_mut::<Settings>().default_mode = default);
+        let again = window(cx, &file, false);
+        let lock = VisualTestContext::from_window(again.into(), cx).debug_bounds("lock");
+        assert_eq!(lock.is_some(), visual, "{default:?}");
+        keys(again, cx, "x");
+        let text = active_text(again, cx).unwrap();
+        assert_eq!(text.contains('x'), typed, "{default:?}");
+    }
+}
+
+/// Only Visual goes to a link's `#part`: the file opens in it.
+#[gpui_kit::test]
+fn a_link_to_a_part_opens_in_visual(cx: &mut TestAppContext) {
+    let link = format!("[{}](u.md#part)\n", "word ".repeat(12));
+    let file = TempFile::named("a.md", &link);
+    let target = format!("# One\n\n{}# Part\n\n{0}", "para\n\n".repeat(LINES));
+    std::fs::write(file.0.with_file_name("u.md"), target).unwrap();
+    let window = window(cx, &file, false);
+    cx.update(|cx| cx.global_mut::<Settings>().default_mode = DefaultMode::Source);
+    open_file(window, cx, &file.0);
+    keys(window, cx, "ctrl-1");
+    // In the text, which is centred.
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let top = visual.debug_bounds("close-a.md").unwrap().bottom();
+    let at = gpui_kit::point(gpui_kit::px(700.), top + gpui_kit::px(40.));
+    visual.simulate_click(at, gpui_kit::Modifiers::none());
+    draw(window, cx);
+    let (tabs, active) = session(window, cx);
+    assert_eq!((names(&tabs), active), (vec!["a.md", "u.md"], 1));
+    assert!(tabs[1].top >= LINES, "{}", tabs[1].top);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    assert!(visual.debug_bounds("lock").is_some());
 }
 
 /// A file gone is left out without a word, a shorter one opens at its end,

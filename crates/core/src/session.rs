@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::App;
 use serde_json::{Value, json};
 
-use crate::{UiState, ViewMode, stored_path::StoredPaths};
+use crate::{UiState, stored_path::StoredPaths};
 
 /// Sessions kept: those of the folders used last.
 const MAX_SESSIONS: usize = 100;
@@ -28,10 +28,6 @@ pub struct Session {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabState {
     pub path: PathBuf,
-    /// `None`: the default for the file.
-    pub mode: Option<ViewMode>,
-    /// Visual mode takes no edit.
-    pub locked: bool,
     /// In bytes. The file may have changed since: not always in it.
     pub selection: Range<usize>,
     /// The line at the top of the view, from 0.
@@ -46,12 +42,11 @@ pub struct DockState {
 }
 
 impl Session {
-    /// The same tabs, modes and docks: only places in the files differ.
+    /// The same tabs and docks: only places in the files differ.
     pub fn same_layout(&self, other: &Self) -> bool {
-        let tab = |t: &TabState| (t.path.clone(), t.mode, t.locked);
         self.active == other.active
             && self.docks == other.docks
-            && self.tabs.iter().map(tab).eq(other.tabs.iter().map(tab))
+            && (self.tabs.iter().map(|t| &t.path)).eq(other.tabs.iter().map(|t| &t.path))
     }
 
     /// The session of this folder, as last saved.
@@ -152,8 +147,6 @@ fn to_json(folder: &str, session: &Session, paths: &StoredPaths) -> Value {
         };
         tabs.push(json!({
             "path": path,
-            "mode": tab.mode.map(ViewMode::label),
-            "locked": tab.locked,
             "selection": [tab.selection.start, tab.selection.end],
             "top": tab.top,
         }));
@@ -178,12 +171,9 @@ fn from_json(value: &Value, folder: &str, paths: &StoredPaths) -> Option<Session
     }
     let number = |value: &Value| value.as_u64().unwrap_or(0) as usize;
     let tab = |tab: &Value| {
-        let mode = tab["mode"].as_str();
         let (start, end) = (number(&tab["selection"][0]), number(&tab["selection"][1]));
         Some(TabState {
             path: paths.read(tab["path"].as_str()?),
-            mode: ViewMode::ALL.into_iter().find(|m| Some(m.label()) == mode),
-            locked: tab["locked"].as_bool().unwrap_or(true),
             selection: start..end.max(start),
             top: number(&tab["top"]),
         })
@@ -211,15 +201,11 @@ mod tests {
             tabs: vec![
                 TabState {
                     path: "/notes/é \"a\".md".into(),
-                    mode: Some(ViewMode::Visual),
-                    locked: true,
                     selection: 3..7,
                     top: 12,
                 },
                 TabState {
                     path: "/notes/b.txt".into(),
-                    mode: None,
-                    locked: false,
                     selection: 0..0,
                     top: 0,
                 },
@@ -280,13 +266,13 @@ mod tests {
         let value = json!({
             "folder": "/notes",
             "tabs": [
-                { "mode": "Visual" },
-                { "path": "/notes/a.md", "mode": "?", "selection": [9, -1], "top": "x" },
+                { "top": 3 },
+                { "path": "/notes/a.md", "selection": [9, -1], "top": "x" },
             ],
         });
         let read = from_json(&value, "/notes", &StoredPaths::default()).unwrap();
         assert_eq!(read.tabs.len(), 1);
-        assert_eq!((read.tabs[0].mode, read.tabs[0].top), (None, 0));
+        assert_eq!(read.tabs[0].top, 0);
         assert_eq!(read.tabs[0].selection, 9..9);
     }
 

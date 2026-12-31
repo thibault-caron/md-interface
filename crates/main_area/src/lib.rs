@@ -570,6 +570,7 @@ impl MainArea {
                 false => (IconName::Pencil, "Editable: click to lock"),
             };
             Button::new("lock")
+                .debug_selector(|| "lock".into())
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(icon))
