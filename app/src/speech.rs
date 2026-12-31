@@ -12,8 +12,8 @@ use mdi_core::Settings;
 use mdi_core::actions::{ReadAloud, ReadNext, ReadPrevious, StopReading};
 use mdi_speech::{Event, Reader};
 
-use crate::folder::warn;
 use crate::keymap::WORKSPACE;
+use shared::ui::warn;
 
 struct Reading {
     reader: Reader,

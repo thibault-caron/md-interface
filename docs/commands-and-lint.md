@@ -234,6 +234,10 @@ Tables go through `MainArea::run_table`: the tab's parse tells which lines
 are the table's and, in Visual, which cell the cursor is in (`Parsed::table_at`,
 `table_with_cell`), then `TableAt::run` works on those lines only. Don't
 guess a table from its text: a row needs no `|`, and a heading can have one.
+Sections (`SectionEdit`: move, promote, demote) are `Parsed::edit_section`, on
+a heading of the outline or the one above the cursor; it gives the
+transaction and where the heading is then, or why it can't be done.
+`MainArea::edit_section` applies it, also for the outline's `EditSection`.
 
 ### Keys: `Ctrl+B` and key contexts
 
@@ -248,3 +252,5 @@ so it would beat every context-specific one. Elsewhere `Ctrl+B` toggles the dock
 `Ctrl+Shift+E`). Check new shortcuts against `Input`'s own bindings
 (`gpui-base` `input/base/state.rs`). Visual is in that context too
 (`main_area/src/views/visual.rs`), with its own keys in `MarkdownViewEdit`.
+The panels with keys of their own have a context each: `FileTree > Tree`,
+`OutlinePanel > Input`.

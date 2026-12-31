@@ -711,9 +711,7 @@ impl Parsed {
         let mut details = details.peekable();
         let mut title = None;
         let headings = self.headings().filter_map(|b| match b.kind {
-            BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => {
-                Some((b.ix, level, name(b.block)))
-            }
+            BlockKind::Heading(level) if b.is_top_level() => Some((b.ix, level, name(b.block))),
             _ => None,
         });
         for (ix, level, name) in headings {

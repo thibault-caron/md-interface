@@ -6,7 +6,6 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::RopeExt as _;
-use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::TransactionExt as _;
 use mdi_core::{Heading, OutlineChanged, SectionChanged, ViewMode};
@@ -216,8 +215,7 @@ impl MainArea {
                 self.visual_edited(cx);
             }
             Err(why) => {
-                let note = Notification::warning(format!("Not done: {why}"));
-                window.push_notification(note, cx);
+                shared::ui::warn(format!("Not done: {why}"), window, cx);
             }
         }
     }

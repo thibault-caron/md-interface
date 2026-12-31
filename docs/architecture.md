@@ -126,6 +126,7 @@ app ──► main_area, panel_* ──► mdi_core ──► shared ──► g
 main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
 main_area ──► mdi_markdown   └──► gpui-kit
 main_area ──► mdi_lint ──► mdi_markdown, mdi_text
+panel_outline ──► mdi_markdown
 mdi_core ──► mdi_text
 panel_search ──► mdi_search
 app ──► mdi_speech
@@ -202,7 +203,8 @@ Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
 duplicates); don't reach into gpui-kit's hidden re-exports
 (`gpui::private`); `mdi_markdown` and `mdi_text` keep their own short
 list ([portability.md](portability.md)). Licences: all MIT and/or
-Apache-2.0, compatible with our GPL-3.0-or-later and with the
+Apache-2.0, but some under `ureq` (`ring`, `rustls-webpki`, `untrusted`: ISC;
+`webpki-roots`: CDLA-Permissive-2.0), which only `app` uses; all compatible with our GPL-3.0-or-later and with the
 markdown crates' dual licence ([portability.md](portability.md)).
 
 ### Settings

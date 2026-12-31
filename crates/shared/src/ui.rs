@@ -1,6 +1,8 @@
 //! Small, app-agnostic UI helpers shared by panels and the main area.
 
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, checkbox::Checkbox};
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, WindowExt as _, checkbox::Checkbox, notification::Notification,
+};
 use gpui_kit::*;
 
 use crate::FileKind;
@@ -27,6 +29,11 @@ pub fn file_color(kind: FileKind, cx: &App) -> Hsla {
         // Faint: a click can't open it.
         FileKind::Binary => theme.muted_foreground.opacity(0.7),
     }
+}
+
+/// Tells of something that could not be done.
+pub fn warn(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    window.push_notification(Notification::warning(message), cx);
 }
 
 /// The color of a folder's name.

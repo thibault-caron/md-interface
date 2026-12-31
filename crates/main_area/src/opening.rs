@@ -24,8 +24,7 @@ pub(crate) struct Loading {
 
 impl Loading {
     pub(crate) fn file_name(&self) -> String {
-        let name = self.path.file_name().unwrap_or(self.path.as_os_str());
-        name.to_string_lossy().into_owned()
+        shared::path::name(&self.path)
     }
 
     /// For a session saved before it is read.

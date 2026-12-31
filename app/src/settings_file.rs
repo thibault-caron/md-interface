@@ -12,7 +12,9 @@ use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::{FolderWatcher, Settings};
 
-use crate::{folder::warn, theme, windows, workspace::Workspace};
+use shared::ui::warn;
+
+use crate::{theme, windows, workspace::Workspace};
 
 /// A program may write a file in several times.
 const SETTLE: Duration = Duration::from_millis(100);

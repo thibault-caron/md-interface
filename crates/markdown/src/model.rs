@@ -368,6 +368,11 @@ impl Block {
         }
     }
 
+    /// Not in a list, a quote or a footnote.
+    pub fn is_top_level(&self) -> bool {
+        self.depth == 0 && self.quote == 0
+    }
+
     /// An HTML block: shown as it is, or as its images.
     pub fn is_html(&self) -> bool {
         match &self.kind {

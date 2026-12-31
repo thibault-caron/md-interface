@@ -174,7 +174,7 @@ fn ends_with_name(s: &str) -> bool {
 /// not if it ends with one of `punctuation` (a sentence). No fix.
 pub(super) fn md036(doc: &Doc, sink: &mut Sink) {
     for b in doc.parsed.blocks() {
-        if b.kind != BlockKind::Paragraph || b.depth > 0 || b.quote > 0 {
+        if b.kind != BlockKind::Paragraph || !b.is_top_level() {
             continue;
         }
         let source = doc.text[b.range.clone()].trim_end();
@@ -214,7 +214,7 @@ pub(super) fn md041(doc: &Doc, sink: &mut Sink) {
         let level = match b.kind {
             BlockKind::FrontMatter { .. } | BlockKind::Definition => continue,
             BlockKind::Html if source.trim_start().starts_with("<!--") => continue,
-            BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => Some(level),
+            BlockKind::Heading(level) if b.is_top_level() => Some(level),
             _ if b.is_html() => mdi_markdown::tags(source).next().and_then(|(_, tag)| {
                 let level = tag.name().strip_prefix(['h', 'H'])?.parse::<u8>().ok()?;
                 (1..=6).contains(&level).then_some(level)

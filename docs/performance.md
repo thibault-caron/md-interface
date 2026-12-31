@@ -56,6 +56,9 @@ headings, lists, quotes and tables (the old `big.md` kind).
 | Outline heading scan | 0.3 / <0.05 ms | 15 / 2 ms |
 | Lint, whole file (background) | 93 / 30 ms | 588 / 145 ms |
 
+2026-12-31, dev build, a 9.0 MB book: parse 27 ms, one key 0.1 ms, lint
+370 ms (more rules since; not looked into); 8.3 MB dense: 311 ms, 0.1-0.2 ms, 3.0 s.
+
 123k lint problems (book with trailing spaces): lint 154 / 56 ms.
 MD034/MD051 (2026-12-25, release, 5 MB of dense markdown, a URL every
 fourth line, 59k headings): 41 ms each (MD009: 18 ms). Both walk the

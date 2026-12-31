@@ -57,7 +57,7 @@ pub struct Settings {
     /// Images on the web are fetched: their servers then know it.
     pub web_images: bool,
     /// Font families; `None`: those in the app ([`Settings::ui_font`]...).
-    /// The app drops at startup those not installed.
+    /// The app drops those not installed, each time it reads them.
     pub ui_font: Option<String>,
     pub text_font: Option<String>,
     pub code_font: Option<String>,

@@ -229,7 +229,7 @@ impl MainArea {
         if lint_settings(cx) == self.linted_with.as_ref() {
             return;
         }
-        self.linted_with = settings(cx);
+        self.linted_with = lint_settings(cx).cloned();
         for ix in 0..self.tabs.len() {
             self.schedule_lint(ix, false, cx);
         }
@@ -504,11 +504,7 @@ impl Lint {
 }
 
 /// As they are now.
-pub(crate) fn settings(cx: &App) -> Option<mdi_core::LintSettings> {
-    lint_settings(cx).cloned()
-}
-
-fn lint_settings(cx: &App) -> Option<&mdi_core::LintSettings> {
+pub(crate) fn lint_settings(cx: &App) -> Option<&mdi_core::LintSettings> {
     cx.try_global::<mdi_core::Settings>().map(|s| &s.lint)
 }
 

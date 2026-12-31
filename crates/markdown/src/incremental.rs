@@ -181,7 +181,7 @@ impl Parsed {
                 .is_some_and(|p| {
                     p.depth > 0 || matches!(p.kind, BlockKind::CodeBlock { fenced: false, .. })
                 });
-            if own_line && top_level(&b) && !after_open {
+            if own_line && b.is_top_level() && !after_open {
                 break;
             }
             at = ix.checked_sub(1);
@@ -205,7 +205,7 @@ impl Parsed {
                         // The blank line's first `\n` must be old text:
                         // a blank line the edit made does not make the
                         // block after it safe in the old parse.
-                        (top_level(b) || top_level_note(b))
+                        (b.is_top_level() || top_level_note(b))
                             && blank_line_before(text, shift(b.range.start))
                                 .is_some_and(|p| p > new_end)
                     })
@@ -296,11 +296,6 @@ impl Parsed {
             });
         }
     }
-}
-
-/// Not inside a list or a quote.
-fn top_level(b: &Block) -> bool {
-    b.depth == 0 && b.quote == 0
 }
 
 /// A footnote definition not inside anything. At column 0 after a blank

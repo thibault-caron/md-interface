@@ -97,8 +97,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Alt+Left` / `Alt+Right` promote or demote it: a `#` less or more on each of its
   headings (`===` titles too). The heading's menu does the same, and the help palette
   for the section the cursor is in. Refused, with a message: headings in a
-  list or a quote, levels past 1 or 6, half a `<details>`, or an unclosed
-  code block that would take in what comes after.
+  list or a quote, levels past 1 or 6, half a `<details>` or a move out of
+  one, or an unclosed code block, comment, `<pre>`... that would take in
+  what comes after.
 - **Tabs:** one per open file. `Ctrl+Tab` / `Ctrl+Shift+Tab` (or
   `Ctrl+PageDown` / `Ctrl+PageUp`) switch tabs,
   `Ctrl+W` closes one, as do its `×` (a `•` while modified, `×` with the
@@ -139,7 +140,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   and a notice offers to reload (undo brings them back); it stays if they
   are undone, so they can be redone. While a dead key or an input method
   composes text, the reload waits. A file deleted keeps its tab, `Ctrl+S`
-  writes it again, and closing or quitting asks first; a folder that
+  writes it again, with its folder if need be, and closing or quitting asks first; a folder that
   comes back (another git branch) is seen within 2 seconds. The file tree follows files added,
   deleted and renamed in the folders shown. Drives that tell nothing (some
   network ones): open files are checked when the window is used again, the
@@ -153,7 +154,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `PageDown` / `Home` / `End`). Select with the mouse (double click: a word;
   triple: a line), `Ctrl+Shift+C` / `Ctrl+Shift+V`; on Linux the middle button
   pastes what was selected last. Text in Source's font and size, zoom too.
-  With the keyboard in it, keys go to the shell, `Ctrl+W`, `Ctrl+R`, `Ctrl+B`,
+  With the keyboard in it, keys go to the shell, `Ctrl+N`, `Ctrl+W`, `Ctrl+R`, `Ctrl+B`,
   `Ctrl+S` and `Ctrl+Q` too (click a file first to use them on it); the
   app keeps `F1`, `` Ctrl+` ``, `Ctrl+Tab`, `Ctrl+1/2/3`, the zoom and
   the `Ctrl+Shift` ones. Programs that ask for it get the mouse (hold `Shift`
@@ -497,7 +498,9 @@ caption. A linked image opens its link.
 a time, up to 32 MB each (`app/src/web_images.rs`), and kept in the cache
 folder (`~/.cache/md-interface/images`; portable mode: `cache` next to the
 program) for 30 days, at most 200 MB. Asked for again after a day; without
-network, the one kept is shown. Their server sees the request, as in a
+network, or if the answer is not an image (a page to log in), the one kept is
+shown; one that failed is asked for again when the window is used again, 30 s
+later at the earliest. Their server sees the request, as in a
 browser: `"web_images": false` in the settings fetches none.
 
 **`<img>`**, alone or with only other images, links, `<p>`, `<div>`,
@@ -506,7 +509,7 @@ the column), `height`; centered in `<p align="center">` or `<center>`. It has no
 in a browser. Of a `<picture>`, only its `<img>` is shown.
 
 **A file saved again** is shown again within a moment, wherever it is; one
-that was missing appears once it is there.
+that was missing appears once it is there, its folder too.
 
 **Click an image** to open it over the whole window at its own resolution
 (`crates/markdown_view/src/viewer.rs`), or use the `⤢` button in its corner

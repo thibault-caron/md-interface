@@ -169,7 +169,7 @@ impl<'a> Doc<'a> {
                     level: *level,
                     atx: self.text[b.range.start..].trim_start().starts_with('#'),
                     range: self.trim_end(b.range.clone()),
-                    nested: b.depth > 0 || b.quote > 0,
+                    nested: !b.is_top_level(),
                     text: {
                         let text = b.inlines.written();
                         text.split_whitespace().collect::<Vec<_>>().join(" ").into()

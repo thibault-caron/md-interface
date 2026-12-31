@@ -20,8 +20,6 @@ impl MainArea {
         let read = this.read_with(cx, |this, _| {
             let all = this.all_tabs();
             let which = *all.get(at)?;
-            let saved = this.tabs.iter().filter(|tab| !tab.is_unsaved());
-            let saved = saved.map(|tab| Shown::Tab(tab.document.editor.entity_id()));
             let path = match which {
                 Shown::Tab(editor) => {
                     let tab = &this.tabs[this.tab_with(editor)?];
@@ -29,7 +27,7 @@ impl MainArea {
                 }
                 Shown::Loading(_) => None,
             };
-            Some((saved.collect::<Vec<_>>(), all, path, this.has_closed()))
+            Some((this.saved_tabs(), all, path, this.has_closed()))
         });
         let Ok(Some((saved, all, path, has_closed))) = read else {
             return popup;
@@ -66,9 +64,13 @@ impl MainArea {
     }
 
     pub fn close_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_all(&self.saved_tabs(), window, cx);
+    }
+
+    fn saved_tabs(&self) -> Vec<Shown> {
         let saved = self.tabs.iter().filter(|tab| !tab.is_unsaved());
         let saved = saved.map(|tab| Shown::Tab(tab.document.editor.entity_id()));
-        self.close_all(&saved.collect::<Vec<_>>(), window, cx);
+        saved.collect()
     }
 
     pub fn close_every_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {

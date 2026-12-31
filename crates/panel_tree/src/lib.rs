@@ -262,12 +262,16 @@ impl FileTreePanel {
         }
     }
 
+    /// Whether `path` is a folder listed.
+    fn is_dir(&self, path: &Path) -> bool {
+        self.rows.iter().any(|r| r.is_dir && r.path == path)
+    }
+
     /// Opens the files of `paths`: of several, those that can be.
     fn open_files(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let one = paths.len() == 1;
-        let is_dir = |path: &PathBuf| self.rows.iter().any(|r| r.is_dir && r.path == *path);
         let files: Vec<_> = (paths.into_iter())
-            .filter(|path| !is_dir(path))
+            .filter(|path| !self.is_dir(path))
             .filter(|path| one || FileKind::from_path(path) != FileKind::Binary)
             .collect();
         let open = |files: Vec<PathBuf>, cx: &mut Context<Self>| {
@@ -345,7 +349,7 @@ impl FileTreePanel {
         let [path] = &paths[..] else {
             return Self::many_items(this, popup, paths);
         };
-        let is_dir = tree.rows.iter().any(|r| r.is_dir && r.path == *path);
+        let is_dir = tree.is_dir(path);
         let folder = match is_dir {
             true => path,
             false => path.parent().unwrap_or(&tree.root),

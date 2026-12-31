@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use gpui_kit::*;
 use mdi_core::{FileFormat, Settings};
 
-use crate::{folder::warn, palette::Palette, workspace::Workspace};
+use shared::ui::warn;
+
+use crate::{palette::Palette, workspace::Workspace};
 
 /// Files and folders looked at, at most: the folder may be a wrong one.
 const MOST: usize = 10_000;

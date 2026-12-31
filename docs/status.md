@@ -37,4 +37,5 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 ## Next review
 
 At ~65,200 lines of Rust ([code-review.md](code-review.md)). Last:
-2026-12-31, its fixes to do first: `docs/history/checkpoint-report-2026-12-31.md`.
+2026-12-31, all fixed. Left from it: why the lint of a big file takes 4 times
+longer than on 2026-12-19 ([performance.md](performance.md#stage-0-release-figures-2026-12-19)).

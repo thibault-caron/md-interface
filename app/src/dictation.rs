@@ -12,8 +12,8 @@ use mdi_core::Settings;
 use mdi_core::actions::Dictate;
 use mdi_speech::{Dictated, Engine, Listener};
 
-use crate::folder::warn;
 use crate::keymap::WORKSPACE;
+use shared::ui::warn;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {

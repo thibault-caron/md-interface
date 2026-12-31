@@ -207,10 +207,9 @@ fn lossy(name: Option<&OsStr>) -> SharedString {
 }
 
 fn folder(path: PathBuf) -> Row {
-    let name = path.file_name().unwrap_or(path.as_os_str());
     let parent = path.parent().unwrap_or(&path);
     Row {
-        label: name.to_string_lossy().into_owned().into(),
+        label: shared::path::name(&path).into(),
         scope: parent.to_string_lossy().into_owned().into(),
         keys: "".into(),
         run: Run::Folder(path),

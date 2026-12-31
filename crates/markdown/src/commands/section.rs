@@ -38,15 +38,17 @@ impl Parsed {
     ) -> Result<(Transaction, usize), &'static str> {
         let nested = "a heading in a list or a quote has no section";
         let all: Vec<BlockRef> = self.headings().collect();
-        let above = |b: &BlockRef| is_own(b) && b.range.start <= cursor;
+        let above = |b: &BlockRef| b.is_top_level() && b.range.start <= cursor;
         let ix = ix.or_else(|| all.iter().rposition(above));
         let ix = ix.ok_or("no heading above the cursor")?;
         let place = |ix: usize| {
             let heading = all.get(ix)?;
-            is_own(heading).then(|| all[..ix].iter().filter(|b| is_own(b)).count())
+            heading
+                .is_top_level()
+                .then(|| all[..ix].iter().filter(|b| b.is_top_level()).count())
         };
         let at = place(ix).ok_or(nested)?;
-        let own: Vec<&BlockRef> = all.iter().filter(|b| is_own(b)).collect();
+        let own: Vec<&BlockRef> = all.iter().filter(|b| b.is_top_level()).collect();
         let level = |i: usize| level(own[i]);
         // The heading after the section of heading `i`.
         let after = |i: usize| {
@@ -125,10 +127,6 @@ impl Parsed {
         }
         open > 0
     }
-}
-
-fn is_own(b: &BlockRef) -> bool {
-    b.depth == 0 && b.quote == 0
 }
 
 fn level(b: &BlockRef) -> u8 {

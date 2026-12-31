@@ -2,11 +2,12 @@
 //! another for one there. And what its menu does: rename, move to the trash.
 
 use gpui_kit::component::{
-    Sizable as _, WindowExt as _,
+    Sizable as _,
     input::{Escape, Input, InputEvent, InputState},
-    notification::Notification,
+    menu::PopupMenuItem,
 };
 use mdi_core::FileMoved;
+use shared::{path::name, ui::warn};
 
 use super::*;
 
@@ -33,10 +34,6 @@ pub(crate) struct Naming {
     _events: Subscription,
 }
 
-fn warn(message: String, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::warning(message), cx);
-}
-
 impl FileTreePanel {
     /// Asks for the name of a new file in `folder`, or in the root if it is
     /// elsewhere.
@@ -57,11 +54,11 @@ impl FileTreePanel {
         let name = match &what {
             What::File => NEW_FILE.into(),
             What::Folder => String::new(),
-            What::Of(path) => file_name(path),
+            What::Of(path) => name(path),
         };
         // Not the extension, nor of `.gitignore`.
         let stem = match name.rfind('.') {
-            Some(dot) if dot > 0 && !self.is_folder(&what) => dot,
+            Some(dot) if dot > 0 && !matches!(&what, What::Of(path) if self.is_dir(path)) => dot,
             _ => name.len(),
         };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
@@ -109,11 +106,6 @@ impl FileTreePanel {
                 state.scroll_to_item(at, ScrollStrategy::Nearest);
             }
         });
-    }
-
-    fn is_folder(&self, what: &What) -> bool {
-        let is = |path: &PathBuf| self.rows.iter().any(|r| r.is_dir && r.path == *path);
-        matches!(what, What::Of(path) if is(path))
     }
 
     /// The id of the row that is the field.
@@ -167,7 +159,7 @@ impl FileTreePanel {
         };
         let typed = naming.input.read(cx).value();
         let what = naming.what.clone();
-        if matches!(&what, What::Of(path) if file_name(path) == typed.trim()) {
+        if matches!(&what, What::Of(path) if name(path) == typed.trim()) {
             return self.stop_naming(true, window, cx);
         }
         let to = match files::place(&naming.folder, &typed) {
@@ -236,7 +228,7 @@ impl FileTreePanel {
         paths.retain(|path| !path.ancestors().skip(1).any(|f| all.iter().any(|p| p == f)));
         let message = match &paths[..] {
             [] => return,
-            [path] => format!("Move \"{}\" to the trash?", file_name(path)),
+            [path] => format!("Move \"{}\" to the trash?", name(path)),
             _ => format!("Move {} items to the trash?", paths.len()),
         };
         let buttons = &["Move to Trash", "Cancel"];
@@ -250,7 +242,7 @@ impl FileTreePanel {
             let done = cx.background_spawn(async move {
                 let kept = going.into_iter().filter_map(|path| {
                     let why = to_trash(&path).err()?;
-                    let name = file_name(&path);
+                    let name = name(&path);
                     Some(format!(
                         "{name} can't go to the trash, so it is kept: {why}"
                     ))
@@ -311,6 +303,18 @@ impl FileTreePanel {
         Some(row.into_any_element())
     }
 
+    /// A menu's item that does something in the tree.
+    fn item(
+        this: &WeakEntity<Self>,
+        label: impl Into<SharedString>,
+        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Clone + 'static,
+    ) -> PopupMenuItem {
+        let this = this.clone();
+        menu::item(label, move |window, cx| {
+            this.update(cx, |this, cx| run(this, window, cx)).ok();
+        })
+    }
+
     /// For several rows.
     pub(crate) fn many_items(
         this: &WeakEntity<Self>,
@@ -319,15 +323,12 @@ impl FileTreePanel {
     ) -> PopupMenu {
         let text: Vec<_> = paths.iter().map(|p| p.display().to_string()).collect();
         let trash = format!("Move {} Items to Trash…", paths.len());
-        let (tree, files) = (this.clone(), paths.clone());
-        let open = menu::item("Open Files", move |window, cx| {
-            tree.update(cx, |this, cx| this.open_files(files.clone(), window, cx))
-                .ok();
+        let files = paths.clone();
+        let open = Self::item(this, "Open Files", move |this, window, cx| {
+            this.open_files(files.clone(), window, cx)
         });
-        let tree = this.clone();
-        let trash = menu::item(trash, move |window, cx| {
-            tree.update(cx, |this, cx| this.trash(paths.clone(), window, cx))
-                .ok();
+        let trash = Self::item(this, trash, move |this, window, cx| {
+            this.trash(paths.clone(), window, cx)
         });
         menu.item(open)
             .item(menu::copy_item("Copy Paths", text.join("\n")))
@@ -338,12 +339,9 @@ impl FileTreePanel {
     /// To make something in `folder`.
     pub(crate) fn new_items(this: &WeakEntity<Self>, menu: PopupMenu, folder: &Path) -> PopupMenu {
         let item = |label: &'static str, what: What| {
-            let (this, folder) = (this.clone(), folder.to_path_buf());
-            menu::item(label, move |window, cx| {
-                let ask = |this: &mut Self, cx: &mut Context<Self>| {
-                    this.ask_name(what.clone(), &folder, window, cx)
-                };
-                this.update(cx, ask).ok();
+            let folder = folder.to_path_buf();
+            Self::item(this, label, move |this, window, cx| {
+                this.ask_name(what.clone(), &folder, window, cx)
             })
         };
         menu.item(item("New File…", What::File))
@@ -352,23 +350,14 @@ impl FileTreePanel {
 
     /// To change what `path` is.
     pub(crate) fn change_items(this: &WeakEntity<Self>, menu: PopupMenu, path: &Path) -> PopupMenu {
-        let (tree, from) = (this.clone(), path.to_path_buf());
-        let rename = menu::item("Rename…", move |window, cx| {
+        let (from, path) = (path.to_path_buf(), path.to_path_buf());
+        let rename = Self::item(this, "Rename…", move |this, window, cx| {
             let folder = from.parent().unwrap_or(&from);
-            let what = What::Of(from.clone());
-            tree.update(cx, |this, cx| this.ask_name(what, folder, window, cx))
-                .ok();
+            this.ask_name(What::Of(from.clone()), folder, window, cx)
         });
-        let (tree, path) = (this.clone(), path.to_path_buf());
-        let trash = menu::item("Move to Trash…", move |window, cx| {
-            tree.update(cx, |this, cx| this.trash(vec![path.clone()], window, cx))
-                .ok();
+        let trash = Self::item(this, "Move to Trash…", move |this, window, cx| {
+            this.trash(vec![path.clone()], window, cx)
         });
         menu.item(rename).item(trash)
     }
-}
-
-fn file_name(path: &Path) -> String {
-    let name = path.file_name().unwrap_or_default();
-    name.to_string_lossy().into_owned()
 }

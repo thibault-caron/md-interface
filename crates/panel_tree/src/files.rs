@@ -54,8 +54,7 @@ fn is_one_name(from: &Path, to: &Path) -> bool {
 }
 
 fn said(path: &Path, err: std::io::Error) -> String {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    let name = name.to_string_lossy();
+    let name = shared::path::name(path);
     match err.kind() {
         std::io::ErrorKind::AlreadyExists => format!("{name} exists already"),
         _ => format!("{name}: {err}"),

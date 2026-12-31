@@ -9,7 +9,8 @@ main session; (r): only read by a reviewer. Not run: Windows, macOS, the
 One case destroys a file (T1). The dependency and licence rules hold; tests,
 clippy, fmt, `--no-default-features` and the docs check pass.
 
-**Nothing fixed yet.**
+**All done** the same day, on the branch `review-2026-12-31`, but the time
+the lint takes (see Speed), not looked into.
 
 ## Plan
 

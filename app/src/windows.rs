@@ -21,8 +21,7 @@ struct Open {
 }
 
 pub(crate) fn title(folder: &Path) -> String {
-    let name = folder.file_name().unwrap_or(folder.as_os_str());
-    format!("{} — md-interface", name.to_string_lossy())
+    format!("{} — md-interface", shared::path::name(folder))
 }
 
 /// Opens a window on `folder`, with `file` if any.

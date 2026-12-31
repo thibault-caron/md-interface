@@ -134,7 +134,7 @@ fn is_details(b: &Block) -> bool {
 /// or front matter.
 fn is_fold(b: &Block) -> bool {
     match b.kind {
-        BlockKind::Heading(_) => b.depth == 0 && b.quote == 0,
+        BlockKind::Heading(_) => b.is_top_level(),
         BlockKind::CodeBlock { fenced, .. } => fenced,
         BlockKind::FrontMatter { .. } => true,
         _ => false,
@@ -525,7 +525,7 @@ impl Parsed {
     /// a quote.
     pub fn title(&self) -> Option<BlockRef<'_>> {
         let level = |b: &BlockRef| match b.kind {
-            BlockKind::Heading(level) if b.depth == 0 && b.quote == 0 => Some(level),
+            BlockKind::Heading(level) if b.is_top_level() => Some(level),
             _ => None,
         };
         let mut title: Option<(u8, BlockRef)> = None;

@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use gpui_kit::base::Root;
-use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 use mdi_core::UiState;
+use shared::ui::warn;
 
 use crate::{palette::Palette, windows, workspace::Workspace};
 
@@ -112,8 +112,4 @@ fn replace(left: WeakEntity<Workspace>, folder: PathBuf, window: &mut Window, cx
         let new = cx.new(|cx| Workspace::new(folder, None, window, cx));
         Root::new(new, window, cx)
     });
-}
-
-pub(crate) fn warn(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::warning(message), cx);
 }

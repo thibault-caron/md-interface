@@ -374,10 +374,7 @@ impl Document {
     }
 
     pub fn file_name(&self) -> String {
-        self.path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.path.display().to_string())
+        shared::path::name(&self.path)
     }
 }
 

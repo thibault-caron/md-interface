@@ -253,7 +253,7 @@ impl MainArea {
             code_colors: Rc::new(RefCell::new(CodeColors::new(
                 cx.theme().highlight_theme.clone(),
             ))),
-            linted_with: lint::settings(cx),
+            linted_with: lint::lint_settings(cx).cloned(),
             _settings: cx.observe_global::<mdi_core::Settings>(|this, cx| {
                 this.lint_settings_changed(cx);
                 cx.notify();
