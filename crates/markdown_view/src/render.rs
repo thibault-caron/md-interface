@@ -1053,13 +1053,18 @@ fn images_only(images: &[Image], block: &Block, t: &mut Texts) -> AnyElement {
     if let ([image], [shown]) = (images, shown.as_slice()) {
         t.align = TextAlign::Center;
         let caption = (!block.inlines.text.is_empty()).then(|| {
+            // The text's own box is centered, as in a table's cells: GPUI
+            // draws no selection up to the end of a text centered in a wider
+            // one.
             div()
+                .flex()
+                .justify_center()
                 .w_full()
                 .pt_1()
                 .text_center()
                 .text_size(p.font_size * 0.875)
                 .text_color(p.muted_text)
-                .child(t.styled(&block.inlines))
+                .child(div().min_w_0().child(t.styled(&block.inlines)))
         });
         let width = match shown {
             Shown::Sized { width, .. } => px(*width),

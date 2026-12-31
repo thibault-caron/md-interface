@@ -1080,6 +1080,44 @@ fn a_page_up_from_the_end(cx: &mut TestAppContext) {
     }
 }
 
+/// On a tall window a page up takes several frames: a page down before the
+/// last one starts from there, and two in a row go up two pages.
+#[gpui_kit::test]
+fn pages_faster_than_frames(cx: &mut TestAppContext) {
+    use super::session::{draw, keys, window};
+    let file = TempFile::named("a.md", &"para\n\n".repeat(400));
+    let window = window(cx, &file, true);
+    let visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1800.)));
+    let top = |cx: &mut TestAppContext| {
+        main_area(window, cx).read_with(cx, |m, cx| m.session(cx).0[0].top)
+    };
+    let at_once = |cx: &mut TestAppContext, up_twice: bool| {
+        keys(window, cx, "ctrl-1 ctrl-end");
+        let end = top(cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            // The app does not know the view's crate.
+            for name in ["PageUp", if up_twice { "PageUp" } else { "PageDown" }] {
+                let action = cx.build_action(&format!("markdown_view::{name}"), None);
+                window.dispatch_action(action.unwrap(), cx);
+            }
+        })
+        .unwrap();
+        for _ in 0..5 {
+            draw(window, cx);
+        }
+        end - top(cx)
+    };
+    keys(window, cx, "ctrl-1 ctrl-end");
+    let end = top(cx);
+    keys(window, cx, "pageup");
+    let page = end - top(cx);
+    let twice = at_once(cx, true);
+    assert!(twice > page * 3 / 2, "{twice}, a page is {page}");
+    let back = at_once(cx, false);
+    assert!(back <= page / 4, "{back}, a page is {page}");
+}
+
 /// A file opens locked; switching modes keeps the lock, `Ctrl+3` opens it.
 #[gpui_kit::test]
 fn a_file_opens_locked(cx: &mut TestAppContext) {

@@ -151,6 +151,15 @@ fn a_link_to_a_part_opens_in_visual(cx: &mut TestAppContext) {
     assert!(tabs[1].top >= LINES, "{}", tabs[1].top);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     assert!(visual.debug_bounds("lock").is_some());
+    // Already open, in Source and elsewhere: there too.
+    keys(window, cx, "ctrl-2 ctrl-home ctrl-tab");
+    assert_eq!(session(window, cx).1, 0);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_click(at, gpui_kit::Modifiers::none());
+    draw(window, cx);
+    let (tabs, active) = session(window, cx);
+    assert_eq!((tabs.len(), active), (2, 1));
+    assert!(tabs[1].top >= LINES, "{}", tabs[1].top);
 }
 
 /// A file gone is left out without a word, a shorter one opens at its end,

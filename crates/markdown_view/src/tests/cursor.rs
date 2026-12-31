@@ -499,3 +499,43 @@ fn a_click_on_a_rule_or_an_image(cx: &mut TestAppContext) {
     assert_eq!(drawn_text(&view, 1, cx), "");
     assert_eq!(drawn_text(&view, 3, cx), "![](x.png)");
 }
+
+/// The selection shows on the text below an image, which is centered: up to
+/// its end too, from either side.
+#[gpui_kit::test]
+fn selection_of_a_caption_shows(cx: &mut TestAppContext) {
+    let markup = "![Login](assets/login.png)";
+    let (view, _, cx) = with_cursor(&format!("{markup}\n\nafter\n"), cx);
+    let color = gpui_kit::hsla(0.3, 1., 0.5, 1.);
+    let style = crate::ViewStyle {
+        selection: color,
+        ..test_style()
+    };
+    view.update(cx, |view, cx| {
+        view.set_style(style, cx);
+        view.set_cursor(Some(0), cx)
+    });
+    painted(cx);
+    let text = view.read_with(cx, |view, _| view.rows.borrow()[&0][0].bounds());
+    for (from, to) in [(0, markup.len()), (markup.len(), 0), (2, markup.len())] {
+        view.update(cx, |view, cx| {
+            let at = |offset| mdi_markdown::selection::TextPos::new(0, 0, offset);
+            view.selection = Some((at(from), at(to)));
+            cx.notify();
+        });
+        painted(cx);
+        let quads = cx.update(|window, _| window.painted_quads());
+        let scale = cx.update(|window, _| window.scale_factor());
+        let mut shown = quads
+            .iter()
+            .filter(|q| q.background.as_solid() == Some(color));
+        let shown = shown.next().expect("the selection is drawn").bounds;
+        let right = (shown.origin.x + shown.size.width).as_f32() / scale;
+        assert!(shown.size.width.as_f32() > 0., "{from}..{to}: {shown:?}");
+        assert!(
+            (right - text.right().as_f32()).abs() < 1.5,
+            "{from}..{to}: {right} {text:?}"
+        );
+        assert!(text.left().as_f32() > 100., "centered: {text:?}");
+    }
+}

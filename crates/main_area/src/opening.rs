@@ -325,7 +325,11 @@ impl MainArea {
                     editor.update(cx, |state, cx| state.set_selected_range(range, cx));
                 }
             }
-            Some(Place::Anchor(anchor)) if tab.mode == ViewMode::Visual => {
+            // Only Visual goes there.
+            Some(Place::Anchor(anchor)) if ViewMode::Visual.available_for(tab.document.kind) => {
+                if tab.mode != ViewMode::Visual {
+                    self.set_mode(ViewMode::Visual, window, cx);
+                }
                 let view = self.tab_view(self.active, window, cx);
                 view.update(cx, |view, _| view.scroll_to_anchor(&anchor));
             }

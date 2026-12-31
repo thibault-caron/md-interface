@@ -24,7 +24,7 @@ pub(crate) struct Drawn {
 }
 
 impl Drawn {
-    fn bounds(&self) -> Bounds<Pixels> {
+    pub(crate) fn bounds(&self) -> Bounds<Pixels> {
         self.layout.bounds()
     }
 
@@ -439,6 +439,7 @@ impl MarkdownView {
         self.show_markup();
         self.went_to = None;
         self.reveal_at = None;
+        self.up_left = px(0.);
         self.reveal = TRIES;
         cx.emit(ViewEvent::CursorPlaced(at..at));
         cx.notify();
@@ -525,6 +526,7 @@ impl MarkdownView {
         self.went_to = None;
         self.goal_x = None;
         self.reveal_at = None;
+        self.up_left = px(0.);
         self.reveal = TRIES;
         cx.notify();
     }

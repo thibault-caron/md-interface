@@ -504,6 +504,7 @@ impl MarkdownView {
     /// is done, remembers it and returns `true`.
     pub fn scroll_to_anchor(&mut self, anchor: &str) -> bool {
         self.catch_up();
+        self.up_left = px(0.);
         if self.shown == 0 {
             self.pending_scroll = Some(PendingScroll::Anchor(anchor.to_string()));
             return true;
@@ -519,6 +520,7 @@ impl MarkdownView {
     /// one). Before the first parse is done, remembers it.
     pub fn scroll_to_offset(&mut self, offset: usize) {
         self.catch_up();
+        self.up_left = px(0.);
         if self.shown == 0 {
             self.pending_scroll = Some(PendingScroll::Offset(offset));
             return;
@@ -649,6 +651,7 @@ impl MarkdownView {
     /// sections stay closed.
     pub fn follow(&mut self, offset: usize, at_end: bool) {
         self.catch_up();
+        self.up_left = px(0.);
         if self.shown == 0 {
             self.pending_scroll = Some(PendingScroll::Follow(offset, at_end));
             return;
@@ -940,9 +943,11 @@ impl MarkdownView {
     fn scroll_page(&mut self, down: bool) {
         let page = (self.list.viewport_bounds().size.height - px(LINE_SCROLL)).max(px(LINE_SCROLL));
         if down {
+            self.up_left = px(0.);
             self.list.scroll_by(page);
         } else {
-            self.up_left = page;
+            // Two in a row: what is left of the first one too.
+            self.up_left += page;
             self.scroll_up_left();
         }
     }
@@ -962,7 +967,9 @@ impl MarkdownView {
         }
         // Even if it cannot scroll: all of it is shown.
         self.went_to = None;
-        self.up_left = px(0.);
+        if !matches!(action, Scroll::Page(false)) {
+            self.up_left = px(0.);
+        }
         match action {
             Scroll::Line(n) => self.list.scroll_by(px(LINE_SCROLL) * n),
             Scroll::Page(down) => self.scroll_page(down),
