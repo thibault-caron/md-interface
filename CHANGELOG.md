@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.2.0
+
+**Reading and editing**
+
+- Find and replace in Visual too. Locked, it only finds.
+- Fold headings, in Visual and Source, and code in Source.
+- Colors in code blocks, front matter and code files: JSON, TOML, YAML, HTML,
+  CSS, JavaScript, Python, C, Rust and shell.
+- GitHub alerts (`> [!NOTE]`...).
+- Images from the web, and `<img>` with its size and link. Web images are
+  downloaded when shown: `"web_images": false` in the settings turns that off.
+  An image changed on disk is shown again.
+- Source: move, copy and delete lines, select the next or all occurrences,
+  toggle a comment, show spaces and tabs.
+- Visual shows the backslash of an escaped character at the cursor.
+- A pencil, no longer an open padlock, for a tab that can be edited.
+
+**Outline and files**
+
+- Outline: a filter, the keyboard, and whole sections moved, promoted or
+  demoted.
+- Folder tree: create, rename and delete files (to the trash), with the
+  keyboard and on several files at once.
+- Tabs: drag to reorder, reopen the last one closed (`Ctrl+Shift+T`).
+
+**Git**
+
+- Diffs side by side, with colors for Markdown; a commit's files fold.
+
+**Everywhere**
+
+- Right-click menus in the text, tabs, folder tree, git panel and terminal.
+- Status bar: cursor position, words (selected ones too), line endings.
+- Settings are read again when saved.
+- Linting a big file takes about half the time, and the program is about a
+  quarter smaller.
+
+**Fixed**
+
+- Visual: cutting or deleting whole blocks no longer joins or leaves pieces of
+  those around.
+- The undo history was lost when a file was reloaded during a search in locked
+  Visual.
+- Saving works when the file was renamed meanwhile, or its folder deleted.
+- Linux: some programs opened from the folder tree showed no window.
+
+**Known limits**
+
+- On Windows nobody has reviewed the app by hand yet, and the right-click menu
+  of the text is not covered by the automated tests.
+- Reading aloud and dictation are not in these packages: build with
+  `-F speech`.
+- In very big files, the scrollbar in Source is approximate for a while after
+  opening.
+
+To install it: see
+[0.1.0](https://github.com/thibault-caron/md-interface/releases/tag/v0.1.0).
+
 ## 0.1.1
 
 - The packages have the licences of the libraries built into `mdi`
