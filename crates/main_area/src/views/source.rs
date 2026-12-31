@@ -38,8 +38,9 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
                     .h_full()
                     .context_menu({
                         let (editor, kind) = (tab.document.editor.clone(), tab.document.kind);
+                        let parse = tab.parse.clone();
                         move |menu, window, cx| {
-                            crate::menus::source_menu(menu, &editor, kind, window, cx)
+                            crate::menus::source_menu(menu, &editor, &parse, kind, window, cx)
                         }
                     }),
             )

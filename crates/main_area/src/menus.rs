@@ -58,6 +58,23 @@ impl MainArea {
         popup.item(menu::reveal_item(&path).disabled(deleted))
     }
 
+    /// Closes the tabs but the active one, asking about those not saved.
+    pub fn close_others(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut others = self.all_tabs();
+        others.retain(|one| Some(*one) != self.shown());
+        self.close_all(&others, window, cx);
+    }
+
+    pub fn close_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = self.tabs.iter().filter(|tab| !tab.is_unsaved());
+        let saved = saved.map(|tab| Shown::Tab(tab.document.editor.entity_id()));
+        self.close_all(&saved.collect::<Vec<_>>(), window, cx);
+    }
+
+    pub fn close_every_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_all(&self.all_tabs(), window, cx);
+    }
+
     /// The active tab's file.
     pub fn active_path(&self) -> Option<&std::path::Path> {
         Some(&self.tabs.get(self.active)?.document.path)
@@ -77,7 +94,10 @@ impl MainArea {
             return;
         };
         let shown = shown.entity.clone();
-        self.menu_block = shown.update(cx, |view, _| view.take_right_pressed());
+        let link;
+        (self.menu_block, link) = shown.update(cx, |view, _| {
+            (view.take_right_pressed(), view.take_right_link())
+        });
         let tab = &self.tabs[self.active];
         let shown = shown.read(cx);
         let selected = shown.text_to_copy().is_some();
@@ -98,6 +118,7 @@ impl MainArea {
         window.focus(&focus, cx);
         let on_selection = selected && self.menu_block.is_none();
         let menu = read_item(menu, on_selection, window, cx);
+        let menu = link_item(menu, link);
         cx.stop_propagation();
         menu.show(event.position, window, cx);
     }
@@ -107,17 +128,22 @@ impl MainArea {
 pub(crate) fn source_menu(
     menu: NativeMenu,
     editor: &Entity<EditorState>,
+    parse: &SharedParse,
     kind: FileKind,
     window: &mut Window,
     cx: &mut App,
 ) -> NativeMenu {
     let state = editor.read(cx);
     let selected = !state.selected_range().is_empty();
+    let cursor = state.selected_range().end;
     let menu = edit_items(menu, selected, input::Copy, input::SelectAll);
     match kind {
         FileKind::Markdown => {
             let menu = markdown_items(menu, in_table(state));
-            read_item(menu, selected, window, cx)
+            let menu = read_item(menu, selected, window, cx);
+            let parsed = parse.current();
+            let link = parsed.and_then(|p| p.link_at(p.text_pos_at(cursor)?));
+            link_item(menu, link)
         }
         _ => menu,
     }
@@ -137,6 +163,16 @@ fn edit_items(
         .separator()
         .menu("Find…", Box::new(Find))
         .menu("Replace…", Box::new(Replace))
+}
+
+/// For the link the menu is on, if any.
+fn link_item(menu: NativeMenu, link: Option<String>) -> NativeMenu {
+    match link {
+        Some(link) => menu
+            .separator()
+            .menu("Copy Link Address", Box::new(CopyText(link.into()))),
+        None => menu,
+    }
 }
 
 /// Only if the app is built with it: then something listens to its action.

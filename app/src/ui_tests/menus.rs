@@ -143,6 +143,22 @@ fn menu_of_the_text_locked(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx).trim(), "abc");
 }
 
+/// Its address, the last item, only on a link.
+#[gpui_kit::test]
+fn menu_of_a_link(cx: &mut TestAppContext) {
+    for (mode, below) in [("ctrl-1", 40.), ("ctrl-2", 12.), ("ctrl-3", 40.)] {
+        let long = "word ".repeat(12);
+        let file = TempFile::named("a.md", &format!("[{long}](u.md)\n\n{long}\n"));
+        let window = window(cx, &file, true);
+        cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("none".into())));
+        keys(window, cx, mode);
+        right_click_text(window, cx, below);
+        // Around, from the first to the last.
+        keys(window, cx, "up enter");
+        assert_eq!(clipboard(cx), "u.md", "{mode}");
+    }
+}
+
 #[cfg(feature = "file-tree")]
 #[gpui_kit::test]
 fn menu_of_the_file_tree(cx: &mut TestAppContext) {

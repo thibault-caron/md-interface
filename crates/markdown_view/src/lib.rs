@@ -255,6 +255,8 @@ pub struct MarkdownView {
     clicked: Option<usize>,
     /// See [`Self::take_right_pressed`].
     right_pressed: Option<usize>,
+    /// The address of the link there.
+    right_link: Option<String>,
     rows: cursor::Rows,
     /// The left button went down in the text and is still down.
     dragging: bool,
@@ -313,6 +315,7 @@ impl MarkdownView {
             over: None,
             clicked: None,
             right_pressed: None,
+            right_link: None,
             rows: Default::default(),
             dragging: false,
             pending_scroll: None,
@@ -743,6 +746,11 @@ impl MarkdownView {
         self.right_pressed.take()
     }
 
+    /// The address of the link just pressed with the right button, once.
+    pub fn take_right_link(&mut self) -> Option<String> {
+        self.right_link.take()
+    }
+
     /// Before a menu the app may show: the cursor goes there, unless it is on
     /// the text selected.
     fn right_mouse_down(
@@ -758,6 +766,11 @@ impl MarkdownView {
         let block = caret.pos.block;
         let at = self.parsed().block(block).map(|b| b.range.start);
         self.right_pressed = at.filter(|_| !selected);
+        // On its markup shown at the cursor too, which has no link.
+        let at = self
+            .parsed()
+            .source_of(caret.pos, mdi_markdown::Side::After);
+        self.right_link = at.and_then(|at| self.doc.read(|p| p.link_at(p.text_pos_at(at)?)));
         if self.caret().is_none() || selected {
             return;
         }

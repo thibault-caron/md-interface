@@ -52,6 +52,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
     Problems. The cursor goes under the mouse, unless it is on the
     selection. Visual locked: Copy, Select All and Find. With the `speech`
     feature, in markdown: [Read Aloud from Here](#reading-aloud);
+  - a link: also Copy Link Address;
   - a file or folder of the tree: New File…, New Folder…, Copy Path, Copy
     Relative Path, Show in File Manager, Open in Default App (files),
     Rename…, Move to Trash… (asks first);

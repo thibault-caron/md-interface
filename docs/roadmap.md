@@ -151,10 +151,10 @@ steps above.
 - Tabs: a menu, dragging to reorder *(done)*.
 - Reopen the last closed tab *(done)*.
 - Right-click menus: panels, tab bar, editor; new file, rename, delete in
-  the file tree *(done)*. Not yet: copy a link's address.
+  the file tree; copy a link's address *(done)*.
 - Settings reload on save *(done)*.
-- Help palette: list more commands without a shortcut (`without_key` in
-  `keymap.rs`, so far "Copy line").
+- Help palette: commands without a shortcut (`without_key` in `keymap.rs`)
+  *(done)*.
 
 **Status bar** (estimates; keep it its own entity, so cursor moves don't
 redraw the whole workspace)

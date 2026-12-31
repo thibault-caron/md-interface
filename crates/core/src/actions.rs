@@ -1,5 +1,10 @@
 //! Every user-facing command. Keybindings are declared in the `app` crate.
 
+/// Puts this on the clipboard: for a menu.
+#[derive(Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = mdi, no_json)]
+pub struct CopyText(pub gpui_kit::SharedString);
+
 gpui_kit::actions!(
     mdi,
     [
@@ -48,6 +53,12 @@ gpui_kit::actions!(
         PreviousTab,
         CloseTab,
         ReopenClosedTab,
+        CloseOtherTabs,
+        CloseSavedTabs,
+        CloseAllTabs,
+        /// Of the active file.
+        CopyFilePath,
+        ShowInFileManager,
         /// Source shows spaces and tabs, or not.
         ToggleWhitespace,
         // Content text size (Source, Visual), this session only

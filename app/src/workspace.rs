@@ -568,6 +568,29 @@ impl Render for Workspace {
             .on_action(on(&self.main, |m, _: &ReopenClosedTab, window, cx| {
                 m.reopen_closed(window, cx)
             }))
+            .on_action(on(&self.main, |m, _: &CloseOtherTabs, window, cx| {
+                m.close_others(window, cx)
+            }))
+            .on_action(on(&self.main, |m, _: &CloseSavedTabs, window, cx| {
+                m.close_saved(window, cx)
+            }))
+            .on_action(on(&self.main, |m, _: &CloseAllTabs, window, cx| {
+                m.close_every_tab(window, cx)
+            }))
+            .on_action(on(&self.main, |m, _: &CopyFilePath, _, cx| {
+                if let Some(path) = m.active_path() {
+                    let path = path.display().to_string();
+                    cx.write_to_clipboard(ClipboardItem::new_string(path));
+                }
+            }))
+            .on_action(on(&self.main, |m, _: &ShowInFileManager, _, cx| {
+                if let Some(path) = m.active_path() {
+                    cx.reveal_path(path);
+                }
+            }))
+            .on_action(|CopyText(text): &CopyText, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+            })
             .on_action(on(&self.main, |m, _: &Find, window, cx| {
                 m.find(false, window, cx)
             }))

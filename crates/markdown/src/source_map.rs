@@ -303,6 +303,15 @@ impl Parsed {
         Some(block.range.start + text.source_at(pos.offset, side))
     }
 
+    /// The address of the link at `pos`, or that ends there; not a footnote's.
+    pub fn link_at(&self, pos: TextPos) -> Option<String> {
+        let block = self.block(pos.block)?;
+        let mut links = block.text(pos.cell)?.links.iter();
+        let touches = |r: &Range<usize>| r.start <= pos.offset && pos.offset <= r.end;
+        let link = links.find(|l| !l.footnote && touches(&l.range))?;
+        Some(link.url.to_string())
+    }
+
     /// The place in the drawn text for byte `offset` of the source: in
     /// hidden markup, where it would be. `None`: nothing is drawn.
     pub fn text_pos_at(&self, offset: usize) -> Option<TextPos> {
@@ -387,6 +396,20 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn links_by_place() {
+        let source = "a [b](u) c <http://x>\n";
+        let parsed = parse(source);
+        let at = |what: &str| {
+            let at = source.find(what).unwrap();
+            parsed.link_at(parsed.text_pos_at(at).unwrap())
+        };
+        assert_eq!(at("b]").as_deref(), Some("u"));
+        assert_eq!(at("u)").as_deref(), Some("u"), "in its address");
+        assert_eq!(at("ttp").as_deref(), Some("http://x"));
+        assert_eq!(at("c <"), None);
     }
 
     #[test]

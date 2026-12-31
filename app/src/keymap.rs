@@ -83,9 +83,14 @@ pub(crate) const LISTED: [&str; 6] = [
 ];
 
 /// The commands without a key, for the help palette, and where they work.
-pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 4] {
+pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 9] {
     [
         ("", Box::new(OpenSettings)),
+        ("", Box::new(CloseOtherTabs)),
+        ("", Box::new(CloseSavedTabs)),
+        ("", Box::new(CloseAllTabs)),
+        ("", Box::new(CopyFilePath)),
+        ("", Box::new(ShowInFileManager)),
         ("Source", Box::new(input::CopyLineUp)),
         ("Source", Box::new(input::CopyLineDown)),
         ("Source", Box::new(ToggleWhitespace)),
