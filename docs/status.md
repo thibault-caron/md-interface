@@ -16,18 +16,15 @@ _Last updated: 2026-12-31_
 
 The roadmap's ten steps are done. Use the app for a while (release build,
 [development.md](development.md#a-release-copy-for-daily-use)), then
-[what is left](roadmap.md#left-for-later): everyday use, status bar, images
-and outline are done; writing is wanted fairly soon. Suggested first:
+[what is left](roadmap.md#left): writing is wanted fairly soon. Suggested first:
 
 1. Lint marks beside the scrollbar
-   ([kit-features.md](kit-features.md#kit-features-to-switch-on)).
+   ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).
 
-Put off: rumdl's own rules, a language server for the lint. On hold: the
-core redesign's per-block cache and stages 4-5
-([core-redesign.md](core-redesign.md)).
+Put off: rumdl's own rules, a language server for the lint.
 
 On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
-(#5230) big files ([gpui-kit-upstream.md](gpui-kit-upstream.md)).
+(#5230) big files ([gpui-kit.md](gpui-kit.md)).
 
 ## Known problems
 
@@ -35,9 +32,9 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
   scrollbar is approximate until the background wrap ends (~19 s on
   a 9 MB `.md` with 1.2, was ~100 s) ([performance.md](performance.md#known-slow-spots-on-big-files)).
 - Linux: a browser started by a link in mdi gets no OpenGL
-  ([gpui-kit-upstream.md](gpui-kit-upstream.md#what-to-remove-in-mdi-once-it-is-fixed)).
+  ([gpui-kit.md](gpui-kit.md#what-to-remove-in-mdi-once-it-is-fixed)).
 
 ## Next review
 
-At ~60,600 lines of Rust ([code-review.md](code-review.md)).
+Due now: ~62,200 lines of Rust ([code-review.md](code-review.md)).
 Last: 2026-12-30.

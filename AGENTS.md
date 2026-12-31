@@ -15,20 +15,18 @@ depth. Don't re-read docs unless needed:
 | Add a panel/setting/action, styling, gotchas | `docs/howto.md` |
 | Toolchain, build/test commands, disk space, samples | `docs/development.md` |
 | Read aloud, dictation | `docs/speech.md` |
-| What comes after the next step | `docs/roadmap.md` |
+| What comes after the next step, what is on hold or decided against | `docs/roadmap.md` |
 | App logo, `.desktop` launcher, desktop icon, dual-GPU drivers | `docs/desktop-integration.md` |
 | Touching `crates/markdown`/`text`/`lint`/`markdown_view` deps, API or licence | `docs/portability.md` |
 | A review/refactor checkpoint is due (see status.md) | `docs/code-review.md` |
-| Speed work: how to measure, current figures, open fixes | `docs/performance.md` |
+| Speed work: how to measure, figures, open fixes, writing a speed trick in the core crates | `docs/performance.md` |
 | Size of the binary, release build settings, memory at rest | `docs/binary-size.md` |
-| Core redesign plan (parse, render, lint, fixes) | `docs/core-redesign.md` |
-| Writing a speed trick in the core crates | `docs/fast-code.md` |
-| Whether gpui-kit already has a feature, kit features to switch on | `docs/kit-features.md` |
-| gpui-kit bugs, upstream issues/PRs, contributing there | `docs/gpui-kit-upstream.md` |
+| gpui-kit: whether it already has a feature, features to switch on, its bugs, contributing there | `docs/gpui-kit.md` |
 
 Not for routine context: `docs/history/` (past reviews, finished fixes,
-old figures; read only when a doc names a file there) and `docs/learn/`
-(the user's learning notes; read only when asked).
+old figures; read only when a doc names a file there), `docs/learn/`
+(the user's learning notes) and `docs/conception/` (design documents, in
+French): read those two only when asked.
 
 ## Layout & rules
 

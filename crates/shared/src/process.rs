@@ -39,7 +39,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 /// On Linux, not with GPUI's `cx.open_with_system`: its `xdg-open` inherits
 /// the app's own variables, and an app started without OpenGL may show no
 /// window at all (calibre's viewer). To remove with `app/src/gpu.rs`
-/// (`docs/gpui-kit-upstream.md`).
+/// (`docs/gpui-kit.md`).
 #[cfg(target_os = "linux")]
 pub fn open_with_system(path: &Path, cx: &App) {
     let mut open = command("xdg-open");

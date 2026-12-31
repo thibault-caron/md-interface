@@ -1,13 +1,16 @@
 # Core redesign: parsing, rendering, lint, fixes
 
+History, moved here on 2026-12-31: stages 0 to 3 are done, the rest is on hold
+([roadmap.md](../roadmap.md#on-hold)).
+
 The plan for the core, in priority order: markdown parsing, rendering,
 linting, fixing. Decided 2026-12-19. Rules for the code it produces:
-[architecture.md](architecture.md#principles) and
-[fast-code.md](fast-code.md).
+[architecture.md](../architecture.md#principles) and
+[fast-code.md](../performance.md#fast-code-and-its-readable-alternative).
 
 It is done in stages **behind the current `Parsed` API**, so the app
 (`main_area`, panels) does not change while the core does. Each stage has
-a benchmark before and after ([performance.md](performance.md#how-to-measure)),
+a benchmark before and after ([performance.md](../performance.md#how-to-measure)),
 and replaces code rather than adding next to it.
 
 ## Kept
@@ -16,7 +19,7 @@ One parse per document (`SharedParse`), re-parsed in a window around each
 edit; a sum tree with offsets relative to each item, so an edit does not
 shift what follows; the virtualized view (lays out only what is
 shown); one rope shared by every view; the portable crates
-([portability.md](portability.md)).
+([portability.md](../portability.md)).
 
 ## Stage 0: measure in release
 
@@ -27,7 +30,7 @@ a lint run. Also compare `lto = "fat"` with the current `"thin"`
 results decide how far stages 3-4 go: if a full parse is
 already well under 100 ms, lazy inlines may not pay for their code.
 
-Done 2026-12-19 for the core ([performance.md](performance.md#stage-0-release-figures-2026-12-19)):
+Done 2026-12-19 for the core ([performance.md](../performance.md#stage-0-release-figures-2026-12-19)):
 in release a full parse takes 13 ms on a real 8.5 MB book and
 165-200 ms on a worst-case file of 329k short blocks, off the UI thread;
 a re-parse per key is under 0.1 ms; lint 30-145 ms in the background.
@@ -39,7 +42,7 @@ Source editor's first layout, fixed upstream in gpui-kit 1.1 (#4920).
 ## Stage 1: our own diagnostics store
 
 The editor's `DiagnosticSet` is the bottleneck (330 ms to show 39k
-problems, ~9 us each; [performance.md](performance.md) fix 4). Keep
+problems, ~9 us each; [performance.md](../performance.md) fix 4). Keep
 diagnostics in our own sum tree (byte ranges, moved by edits for free),
 and give the editor only those near the viewport, again on scroll.
 Removes `FOLLOW_MAX` and the freeze when results arrive.
@@ -77,14 +80,14 @@ inline text in one buffer per chunk, `u32` span ranges. Tests run with
 ## Stage 3: lint on the shared parse, in its own crate
 
 **Done 2026-12-25** (steps 1-2; step 3, a per-block cache, on hold).
-More rules continue in [commands-and-lint.md](commands-and-lint.md).
+More rules continue in [commands-and-lint.md](../commands-and-lint.md).
 
 Lint moves to `crates/lint` (`mdi_lint`, depends on `mdi_markdown` and
 `mdi_text` only, portable). Rules read the shared parse (blocks + a line
 index) instead of their own pulldown-cmark pass. Results cached per
 block; an edit re-checks its blocks and their neighbours. Fixes are
 built only when asked for (`Ctrl+.`, Fix all). Goal: every case rumdl
-handles ([commands-and-lint.md](commands-and-lint.md#lint-own-rules-rumdl-when-installed)).
+handles ([commands-and-lint.md](../commands-and-lint.md#lint-our-own-rules)).
 
 Step 1 done 2026-12-25: `crates/lint`, rules on the shared parse (the
 parse gained `Parsed::lists` and `CodeBlock::fenced`; a one-off test
@@ -140,4 +143,4 @@ them or the user edits them. A **lock** (shortcut + small button) makes
 it read-only, to avoid accidental edits; locked, it is the Preview.
 Brings editing in Preview and scroll sync for free. Costs a text editor
 of our own (selection, IME, undo). Source mode keeps gpui-component's
-editor. Decided with Live mode ([roadmap](roadmap.md) step 8).
+editor. Decided with Live mode ([roadmap](roadmap-done.md) step 8).

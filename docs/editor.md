@@ -128,31 +128,14 @@ works with two lines of code, but
   by ~290 MB (part of it stale artifacts); later builds are unaffected.
   The markdown grammar alone is 4.3 MB of generated C.
 
-What tree-sitter would give that we don't have: colors *inside* fenced
-code blocks, by language (one grammar feature per language, ~seconds to
-tens of seconds of one-time build each, by `parser.c` size), and folding
-from the syntax tree. If wanted later, enable tree-sitter only for code
-block contents (their ranges are in the marks) and keep our marks for the
+Tree-sitter does color the *inside* of code blocks and the other languages'
+files (one `gpui-kit` grammar feature per language); our marks do the
 markdown itself. Folding comes from our blocks too:
 `Parsed::folds` lists heading sections, fenced code and front matter, and
 `main_area/src/folding.rs` gives them to the editor as line ranges, after each
 edit (the editor forgets those around it).
 
-### Measured cost (debug build, 2026-12-12)
-
-Text files opened in Source mode, memory after load:
-
-| File | RSS | Above the 1 KB case |
-|---|---|---|
-| 1 KB | 193 MB | (GPUI baseline: GPU, fonts, window) |
-| 10 MB | 231 MB | +39 MB |
-| 50 MB | 403 MB | +211 MB |
-
-About **4× the file size**, vs ~1.2× for a bare rope: line and wrap layout,
-undo history, maybe a second copy of the text. Fine for normal markdown
-files. If huge files matter: turn soft wrap off above a size threshold, or
-look for the duplicate copy. Loading 50 MB costs ~1.4 s of CPU; idle CPU is
-~1% (probably the cursor blink).
+Memory by file size: [performance.md](performance.md).
 
 ## Requirements from markdown commands and lint
 

@@ -82,4 +82,4 @@ Measure from a disk, not from `/tmp`: in a tmpfs the code counts as private.
   0.14 / `zbus` 6. Goes away when both ask for the same; upstream.
 - Image formats we have little use for (EXR, TIFF...): GPUI turns them on.
 - Replacing our crates by the kit's would gain next to nothing (2 MB in all);
-  which are worth it anyway: [kit-features.md](kit-features.md).
+  which are worth it anyway: [gpui-kit.md](gpui-kit.md).

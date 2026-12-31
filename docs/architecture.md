@@ -30,11 +30,11 @@ Decided 2026-12-19, in this order of weight:
    features.
 3. **Maintainable, one coherent design:** no patchwork of fixes over a
    poor base. When a design stops fitting, rewrite that part, aiming for
-   less code ([core-redesign.md](core-redesign.md)).
+   less code (`docs/history/core-redesign.md`).
 4. **Fast over readable in the core, readable everywhere else.** In the
    core crates, when both can't be had, the faster or lighter code wins:
    with a comment saying why, behind a clear API, tested against the
-   plain version, listed in [fast-code.md](fast-code.md). Elsewhere
+   plain version, listed in [performance.md](performance.md#fast-code-and-its-readable-alternative). Elsewhere
    (panels, workspace, settings) readability wins.
 
 ## Why a standalone app, and not a Zed extension
@@ -65,7 +65,7 @@ goals.)
 | Git | the `git` program for everything (`panel_git/src/git.rs`): a commit needs it for hooks and signing, and `gix` would add many crates | in use |
 | Text editor (Source mode) | `gpui-component`'s `EditorState` / `Editor` (rope via `ropey`, undo, selections, search, diagnostics, code actions) | in use |
 | Markdown parsing | `pulldown-cmark` (gives source ranges), re-parsed around edits by our own code | in use |
-| Highlighting for txt/yaml/json/... | tree-sitter grammars | planned |
+| Highlighting for txt/yaml/json/... | tree-sitter grammars (through `gpui-kit`) | in use |
 | File watching | `notify` (`mdi_core::FolderWatcher`) | in use |
 | Comparing texts by line | `similar` | in use |
 
@@ -239,7 +239,7 @@ running holds a lock and listens on a local port, with a secret, for what
 other `mdi`s are asked to open. `TabItem::id` keeps tabs in the order
 they were opened, whichever file is read first.
 
-Later: reload when the file changes, a command to open the file.
+The file is read again when it is saved.
 
 ### Optional panels (Cargo features)
 

@@ -18,12 +18,10 @@ built in:
   `MD001`...`MD0xx` shown as diagnostics (underline + gutter + list), with
   "fix this" and "fix all" for the rules that can be fixed automatically.
 - [rumdl](https://github.com/rvben/rumdl): a fast markdownlint-compatible
-  linter written in Rust. Used as an **external program** when installed
-  (see [Lint](#lint-own-rules-rumdl-when-installed)), not as a library.
+  linter written in Rust: the [yardstick](#lint-our-own-rules) for ours.
 
 All three are MIT-style projects, but we still only reuse ideas and rule
 definitions, not code, unless we take a crate as a dependency.
-
 
 The editor-side requirements (one edit API, one undo step per command, ...)
 are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
@@ -34,12 +32,11 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   `mdi_markdown` (`commands/`). They need no UI, so they are unit
   tested on strings.
 - **Lint rules** return diagnostics, each with an optional fix (a
-  `Transaction`). Ours live in `mdi_lint` (`crates/lint`); the rumdl engine (a process call) goes in `mdi_core`.
+  `Transaction`). Ours live in `mdi_lint` (`crates/lint`);
 - **Lint runs off the UI thread**, debounced after typing stops, and on save.
   Results for an old version of the text are dropped.
 - **Config:** read the project's `.markdownlint.json` / `.markdownlint.jsonc`
-  so the rules match CI and other editors (rumdl reads it too, plus its
-  `.rumdl.toml`); `"lint": false` (or `{ "enabled": false }`) in
+  so the rules match CI and other editors; `"lint": false` (or `{ "enabled": false }`) in
   `settings.json` turns linting off (done 2026-12-25).
 - `main_area` only draws diagnostics and maps keys to commands.
 - **Code blocks** (idea, after the markdown rules): check only blocks whose
@@ -51,41 +48,15 @@ are in [editor.md](editor.md#requirements-from-markdown-commands-and-lint).
   no stable API), not language servers (too heavy for snippets). Blocks are
   fragments: keep syntax/style rules, drop "undefined name" kinds.
 
-### Lint: own rules, rumdl when installed
+### Lint: our own rules
 
-**Updated 2026-12-19:** rumdl is the yardstick, not a dependency. Our
-linter aims to handle, in time, every case rumdl does (markdownlint's
-rules plus rumdl's own) and their fixes. It is its own crate,
-`mdi_lint` ([core-redesign.md](core-redesign.md#stage-3-lint-on-the-shared-parse-in-its-own-crate)).
-We keep markdownlint's IDs, aliases and config files (rumdl reads them
-too), but drop compatibility with rumdl wherever it would constrain our
-design. The rumdl engine below is optional and not planned for now.
+rumdl is the yardstick, not a dependency: our linter aims to handle, in time,
+every case it does (markdownlint's rules plus its own) and their fixes. All 53
+of markdownlint's rules are there since 2026-12-26, with the same IDs, aliases,
+tags, default options, fixes and config keys.
 
-Decided 2026-12-16. rumdl as a library was ruled out: ~420k lines, heavy
-non-optional dependencies (`clap`, `oxc_parser`, `toml_edit`, `schemars`,
-`ignore`...), a 0.x CLI-first API, and `mdi_markdown` must stay light.
-
-- **Default engine: our rules**, markdownlint-compatible: same IDs, aliases
-  and tags (`MD009` / `no-trailing-spaces` / `whitespace`), same default
-  options and fixes, same config keys. All 53 rules since
-  2026-12-26.
-- **rumdl engine** (to build), used when installed and enabled; our rules
-  otherwise, and when it fails or its output can't be read. Setting:
-
-  ```jsonc
-  "lint": { "enabled": true, "rumdl": "auto" } // "auto" | "off" | "<path to rumdl>"
-  ```
-
-  It runs `rumdl check --stdin --stdin-filename <name> --output-format json`
-  in the file's folder (so it finds the project's config). The JSON gives
-  line, column, rule, message, and for fixable ones `fix.range`
-  (`start`/`end` bytes of the text sent, BOM and CRLF included) +
-  `replacement` + `additional_edits`: one `Transaction` per fix. On
-  Windows, start it with no console window. A process per run costs a few
-  ms, fine after the typing debounce; `rumdl server --stdio` (LSP) later
-  if needed. The status bar names the engine in use.
-- Both engines sit behind one interface (text in, diagnostics with fixes
-  out), so the UI never knows which one ran.
+Decided 2026-12-16 and 2026-12-19: no rumdl as a library (~420k lines, heavy
+dependencies, a 0.x CLI-first API), and running it as a program is not planned.
 
 **Done** (`mdi_lint`): `lint_parsed(text, &Parsed, &Config) -> Vec<Diagnostic>`
 (`lint(text, &Config)` parses first). A `Diagnostic` holds its rule,

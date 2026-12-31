@@ -31,8 +31,8 @@ panel, a setting, an action), styling and gotchas:
 - The debug build is fine for checking looks and behavior. Dependencies are
   still optimized (`[profile.dev.package."*"]` in `Cargo.toml`), so it stays
   usable.
-- Judge **speed, memory and binary size only on a release build**. Its first
-  build is slow because it fully optimizes GPUI; later builds are quick.
+- Judge **speed, memory and binary size only on a release build**. Every
+  one takes 5-7 min: the whole program is optimized at the end (fat LTO).
 
 ### A release copy for daily use
 
@@ -95,7 +95,7 @@ feature combination. To keep it small:
   them. `target/` at the root is the only build folder.
 
 Measured sizes (2026-12-13, after `cargo clean`): **2.0 GB** after
-`cargo build` (the `mdi` binary is ~82 MB), 2.1 GB after adding
+`cargo build`, 2.1 GB after adding
 `cargo test --workspace`, 2.6 GB after adding `cargo clippy --workspace`.
 Each extra feature combination or release build adds to that until the next
 `cargo clean`.

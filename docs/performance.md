@@ -1,4 +1,4 @@
-# Performance: how to measure, current figures, open fixes
+# Performance: how to measure, current figures, open fixes, fast code
 
 What is still slow on big markdown files and what each open fix would
 buy. Finished fixes and older figures: `docs/history/performance-fixes.md`.
@@ -18,7 +18,6 @@ App-level CPU and memory: see [howto.md](howto.md#gotchas)
 Test files: the step-4 `big.md` (6.5 MB, 240k blocks) and an 8.5 MB copy
 grown from it; `dense.md`: a 12-column table whose cells hold bold, code
 and a link (109 marks per row).
-
 
 Memory of the running app: the process is `mdi`. Its RSS is mostly
 shared GPU driver libraries; what the app itself uses is the private
@@ -40,10 +39,7 @@ of one character, median of 30, rendering not included): **~4.1 ms per
 key, the same at the top and at the end** (was 33-50 ms near the top).
 The parser's part is ~0.1 ms; the rest is the editor itself. Bench: a
 throwaway `#[ignore]` UI test that opens the file, parks, then times
-`window.input` after `ctrl-home` / `ctrl-end`. Binary: our crates are ~0.4 MB of the dev
-build's 38 MB of code; the rest is GPUI (D-Bus ~5 MB, wgpu + shader
-compiler ~2.3 MB, fonts ~2 MB, image decoders ~0.7 MB, kept: images are
-planned in Visual).
+`window.input` after `ctrl-home` / `ctrl-end`.
 
 ## Stage 0: release figures (2026-12-19)
 
@@ -70,7 +66,6 @@ instead cost ~10 us a line.
 
 App, release, the book opened (Visual): 0.3 s CPU in total, two frames
 (15 ms at most), peak RSS 142 MB.
-
 
 File I/O (2026-12-19, dev build, 8.5 MB, warm cache, ext4 on the NVMe):
 read + decode (`LoadedFile::read`) ~9 ms; save (`SaveJob::write`:
@@ -127,7 +122,7 @@ Visual layout), and what the +39 MB on switching to Source holds
 (rope, wrap row tree, line layouts, highlight spans, our lint store).
 Likely needs reading gpui-kit's editor (`crates/base/src/input/`) for
 caches that could be dropped or shrunk; any fix there goes upstream
-([gpui-kit-upstream.md](gpui-kit-upstream.md)).
+([gpui-kit.md](gpui-kit.md)).
 
 ### Not planned
 
@@ -140,3 +135,65 @@ caches that could be dropped or shrunk; any fix there goes upstream
 - Most of the remaining idle memory is probably the editor (soft wrap and
   layout caches), not our code: measure before acting.
 
+## Fast code and its readable alternative
+
+In the core crates (`mdi_text`, `mdi_markdown`, lint, the view) speed
+and memory win over readability when we can't have both
+([architecture.md](architecture.md#principles)). Each trick used is
+listed here with the plain version it replaces, so a reader can see what
+the code means, and a test can compare the two.
+
+Rules for a trick:
+
+- A comment at the code says why it is fast, and points here.
+- It stays behind a small, clear API; callers never see it.
+- A test compares it with the plain version (or a full re-run) on many
+  inputs.
+- It has a measurement in this file; no trick
+  without a number.
+
+Entry format: **where** - what it does / plain version / why faster /
+the test.
+
+### In use
+
+**Sum tree of parse items** (`markdown/src/blocks.rs`) - blocks stored
+in a balanced tree whose items hold offsets relative to their own
+start. / Plain: `Vec<Block>` with absolute byte offsets. / An edit
+replaces only the items of its window; later items keep their relative
+offsets, so nothing after the edit is shifted (8.5 MB: 6.4 ms -> 0.02 ms
+per key near the top). / `incremental.rs` tests: thousands of random
+edits compared with a full parse.
+
+**Item = block + the text after it** (`blocks.rs`) - item 0 is the text
+before the first block. / Plain: items are just blocks. / A re-parse
+window starts and ends at a block's start, so it always cuts on item
+boundaries: no item is split. / Same tests.
+
+**Item data behind an `Arc`** (`blocks.rs`) - / Plain: items owned
+directly. / Slicing the tree clones the items beside each cut; with
+`Arc` that is a pointer copy (typing in a 100 KB table: 3 ms -> ~0). /
+Same tests.
+
+**Marks as `u32` offsets in their item** (`blocks.rs`) - 12 B per mark.
+/ Plain: absolute `Range<usize>`, 24 B. / Half the memory, and they move
+with their item. / Same tests.
+
+**`TextSource` instead of a `String`** (`markdown/src/incremental.rs`,
+`main_area/src/rope_text.rs`) - the re-parse reads length, single bytes
+and the window's slice through a trait the rope implements. / Plain:
+`rope.to_string()` and parse the `&str`. / O(window) instead of O(file)
+per key (8.5 MB: 3.9 ms and an 8.5 MB allocation saved per key). /
+Re-parse tests use `str`; **missing:** a test of `RopeText` against
+`str` (todo, plan step 6).
+
+**Parallel first parse** (`markdown/src/parallel.rs`) - big texts cut at
+safe points, chunks parsed on all cores, items joined. / Plain: one
+`parse(text)`. / Uses every core on open. / Tests compare with a
+single-threaded parse.
+
+**Highlight merge by sweep** (`main_area/src/views/highlight.rs`
+`flatten`) - walks boundary points in order keeping the open marks. /
+Plain: for each run, filter the marks over it. / O(points x depth)
+instead of O(points x marks): dense table 233 -> 3.8 ms per 60 lines. /
+A test compares it with the plain version on many ranges.

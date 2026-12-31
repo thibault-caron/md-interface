@@ -79,9 +79,8 @@ Keys bound by gpui-kit are not in the help palette, but for `LISTED` in
 - **Why gpui-kit's `tree-sitter` feature is on** (root `Cargo.toml`):
   without it gpui-component uses a stub whose editor status colors are all
   transparent (invisible warning underlines, see-through diagnostic popup,
-  no active-line color). Only the base feature, no grammar: markdown stays
-  on our parser (editor.md). If the stub is fixed upstream, drop it only if
-  code blocks will never get tree-sitter colors (one line to switch back).
+  no active-line color). The `tree-sitter-*` grammars next to it color code
+  files and code blocks; markdown stays on our parser (editor.md).
 - **What we can't restyle** from the app (decided 2026-12-17: keep the
   library look rather than patch): the diagnostic hover popup (padding and
   layout in gpui-component's `input/popovers/diagnostic_popover.rs`) and

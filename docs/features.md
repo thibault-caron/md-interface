@@ -756,8 +756,8 @@ field):
 ## Limits
 
 - **Visual limits:** images inside a sentence or a table, and `data:` images,
-  show their alt text; no JPEG XL nor AVIF; no syntax colors in code
-  blocks, a huge code block is one block (laid out whole). Selecting does
+  show their alt text; no JPEG XL nor AVIF; a huge code
+  block is one block (laid out whole). Selecting does
   not auto-scroll when dragging past the edge (scroll with the wheel while
   dragging), and an edit in Source clears Visual's selection.
 - **Markdown commands use one selection:** with several cursors, only the

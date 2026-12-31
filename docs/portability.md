@@ -3,7 +3,7 @@
 Goal: once mdi is mostly feature-complete, another GPUI editor (Zed, for its
 markdown preview) should be able to take our markdown code **without** the
 rest of the app (docks, tabs, file tree, git, terminal, settings). The lint
-can also serve any editor, GPUI or not ([as a language server](#the-lint-elsewhere-a-language-server)).
+can also serve any editor, GPUI or not ([as a language server](#the-lint-elsewhere)).
 
 Each part stands alone: a host can take the view and keep its own editor
 and linters, or take only the lint. `mdi_lint` and `mdi_markdown_view` don't
@@ -138,38 +138,7 @@ given parse and cursor: it is in `mdi_markdown`, with no UI (plain ranges
 in, plain ranges out). Keep the part tied to gpui-component's editor
 (`main_area/src/visual_edit.rs`) thin.
 
-## The lint elsewhere: a language server
+## The lint elsewhere
 
-Editors don't build linters in: they show what an extension or a separate
-program sends them, mostly over LSP (the Language Server Protocol).
-VS Code: the markdownlint extension. Zed: the markdownlint or rumdl
-extension, both language servers. Neovim: an LSP client, or a plugin that
-runs a command. So `mdi_lint` can serve all of them, with none of our UI,
-through a small program. **Not built**; the plan:
-
-- A binary crate (`crates/lint_server`), GPL like the app or dual-licensed
-  like the lint, talking LSP on stdin/stdout. It depends on `mdi_lint`,
-  `mdi_markdown`, `mdi_text`, `lsp-types` (already in the tree) and
-  `serde_json`: no async runtime, a read loop and one worker thread.
-- **In:** `didOpen`, `didChange` (incremental), `didSave`, `didClose`. Keep
-  each file's text and `Parsed`; an edit goes to `Parsed::reparse`, so a
-  key costs ~0.1 ms of parsing, not a whole parse.
-- **Out:** `publishDiagnostics` (a `Diagnostic`'s rule as `code`,
-  `message()`, range), after a pause in typing, dropped if the text changed.
-- **Fixes:** `codeAction` (`fix()` as a `quickfix`, `fix_all()` as
-  `source.fixAll`). A `Transaction` maps to one `WorkspaceEdit`.
-- **Positions:** LSP counts lines and UTF-16 units (or UTF-8 if the client
-  offers it, as Zed and Neovim do); we count bytes. A line index converts.
-- **Config:** `main_area/src/markdownlint.rs` (finds and reads
-  `.markdownlint.json`) has to move to a crate both can use; it needs
-  `shared::jsonc`, which has no UI but lives in a crate that has.
-- **Command line:** the same program with file names prints the problems
-  (`--fix` applies them), for CI and editors without LSP.
-- Then one thin extension per editor, which only starts the program.
-
-Our app would not use it: linting in the same process shares the tab's parse
-and moves the problems with each edit. Worth building now that markdownlint's
-rules are all there ([commands-and-lint.md](commands-and-lint.md)); against
-rumdl, its case would be speed (figures:
-[performance.md](performance.md#lint-against-other-linters)) and fixes that
-don't change what is shown.
+Other editors could show our lint through a language server: planned, not
+built ([roadmap.md](roadmap.md#a-language-server-for-the-lint)).

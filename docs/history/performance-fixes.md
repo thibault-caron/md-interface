@@ -60,7 +60,6 @@ A key typed near the top of the 8.5 MB file costs ~12.5 ms (copy +
 reparse) against ~5 ms near the end: the difference is work over
 everything *after* the edit, not parsing.
 
-
 ## Fixes done
 
 ### 6. Highlight merge: sweep instead of nested loop [x]
@@ -254,7 +253,6 @@ say so in the status bar. Opening multi-GB logs fast would need a
 different, paged read-only viewer that never loads the whole file: a
 separate feature, not a parser change.
 
-
 ### 4. Lint: less work on big files [x]
 
 The whole file is linted 400 ms after each pause (464 ms CPU on 8.5 MB,
@@ -341,7 +339,7 @@ Done with core redesign stage 2 (chunked storage); figures in
 each `Ctrl+=` / `Ctrl+-` in Source freezes ~3.2 s (Preview: 3-7 ms).
 gpui-kit's `TextWrapper::set_font` wraps the whole text in the frame; our
 #4920 made only width changes gradual
-(`docs/gpui-kit-upstream.md`). No way round it from the
+(`docs/gpui-kit.md`). No way round it from the
 app: turning soft wrap off and on wraps at once too.
 
 Fixed upstream by our #5230 (merged 2026-12-27), after 1.1.0. Tried here

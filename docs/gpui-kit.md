@@ -1,10 +1,116 @@
-# gpui-kit upstream: issues, fixes, how to contribute
+# gpui-kit: its features and ours, bugs, contributing
+
+What we built, what gpui-kit 1.2.0 has for the same need, and whether to
+switch. Read it before building something the kit may have, or when updating
+gpui-kit. Written 2026-12-30 from the kit's source; none of the swaps was tried.
+
+**Rule:** use the kit's feature when it does about 80% of what is wanted.
+Build our own only when what is missing matters: ours fits exactly, but is
+more code, and more bugs to find ourselves.
+
+## Text and Markdown
+
+| Ours | The kit's | Verdict |
+|---|---|---|
+| Source editor: typing, undo, multi-cursor, wrap, line numbers | `Editor` | the kit's already |
+| Find and replace in a file | its search panel | the kit's already |
+| Visual page: rendering, alerts, footnotes, HTML, folds, line numbers | `TextView` | keep: theirs displays Markdown, ours is also edited in place |
+| Editing in Visual, lock, Markdown copy and paste | none | keep |
+| Markdown parser, Source colors | tree-sitter | keep: theirs misses tables, strikethrough, task boxes ([editor.md](editor.md#syntax-highlighting-our-parser-not-tree-sitter)) |
+| Images and their full-window viewer | basic images | keep |
+| Markdown commands | none | keep |
+| Lint, fixes, `F8` | draws the underlines (used) | keep |
+| Templates | none | keep |
+
+## Files and window
+
+| Ours | The kit's | Verdict |
+|---|---|---|
+| Opening, safe saving, reload, unsaved-changes questions | none | keep |
+| Sessions, recent folders, several windows, one app | none | keep |
+| Tabs | `TabBar` | the kit's already |
+| Right-click menus, buttons, tooltips, notifications | same | the kit's already |
+| Help palette, recent folders, template list | `Command` | keep for now: ours grays out what does not apply and has `Ctrl+Enter`; theirs has groups and keywords |
+| Docks | `DockArea` | keep; only for split views or panels to drag |
+| Status bar, word count, cursor position | `StatusBar` | keep: theirs is only a layout |
+| Settings file, themes, fonts, zoom | `Settings` form | keep the file; a form could go on top |
+| Linux GPU choice, portable mode | none | keep |
+
+## Panels
+
+| Ours | The kit's | Verdict |
+|---|---|---|
+| File tree | `Tree` | replaced *(done)*: see [below](#the-file-tree-on-the-kits-tree) |
+| Outline | `Tree` | keep: less to gain |
+| Search and replace in the folder | none | keep |
+| Git: staging, commit, history, push, discard | none | keep |
+| Git diff view | `Diff` | replaced *(done)* |
+| Terminal | none | keep |
+| Read aloud | none | keep |
+| Dictation | `SpeechState` | keep: no recognizer on Linux |
+
+Since 2026-12-30 the kit's `Diff` shows a file's changes and a commit. Gained: copying, colors, side by side, folding a commit's files, names
+that stay at the top. Not used: showing more lines around
+(needs both whole texts), resolving conflicts.
+
+- Speed is no concern (dev build): 50,000 lines read in 20 ms, a frame in
+  under 2 ms; 1,000 files take 2 s to color, in the background.
+- We still read what git prints (`patch.rs`): the kit refuses names that are
+  no UTF-8 and git's notes. It gets a patch written again from ours.
+- `set_files` goes back to the top and drops the selection: we go back to
+  the line.
+- It has no Markdown grammar: `main_area::text_colors` colors, given by the
+  app (`DiffColors`).
+
+## The file tree on the kit's `Tree`
+
+Since 2026-12-31. Gained: arrow keys, multiple selection, roles for screen
+readers. Ours still: reading a folder only when it is opened, colors, menus,
+names, the trash, watching. Not less code: the panel went from 633 to 947
+lines, for what the kit leaves to do and the commands on several files.
+
+- `set_items` forgets the selection: `show_rows` puts it back, by id.
+- Ids are text: `id_of` makes one of any path, `path` finds it again.
+- It emits `Expanded` / `Collapsed`; we read the folder then, and give all
+  the rows again. A folder not read yet is `TreeItem::folder(true)`.
+- The field for a new name is a disabled item: no selection, no click.
+- `Enter` is not bound by the kit; `Confirm` opens and closes a folder.
+- A right click would take the keyboard: `prevent_default` as it goes down.
+
+## Kit features to switch on
+
+1. The editor's line and occurrence commands: keys, and listed in the help
+   palette *(done, in Source)*.
+2. Drag tabs to reorder them: `TabBar::on_reorder` *(done)*. It takes the
+   tabs' hover group for itself. Their menu: `TabBar::context_menu`.
+3. Fold headings and code blocks in Source *(done)*: the editor folds, we say
+   where (`main_area/src/folding.rs`) and open what is gone to.
+4. Toggle comment *(done, in Source)*: the file's language is set on the
+   editor (`shared::file_kind::language`), its automatic closing of brackets
+   is off.
+5. Colors for files *(done)*: JSON, TOML, YAML, HTML, CSS, JavaScript,
+   Python, C, Rust, Bash. Each is a Cargo feature of the kit, and a line in
+   `shared::file_kind::language`. All: 4.3 MB.
+   In Markdown, for code blocks and front matter *(done)*:
+   `markdown_view/src/code_colors.rs` keeps a highlighter per language and the
+   colors of each block. A language more: its Cargo feature
+   and, if the kit does not know a name used after a fence, a line there. The
+   first block of a language costs 20 ms for JavaScript and Rust, 5 or less
+   for the others (dev).
+6. Show spaces and tabs *(done, in Source)*:
+   `EditorState::set_show_whitespaces`, "Toggle whitespace" in the palette.
+7. Lint marks beside the scrollbar: the overview ruler decorations.
+8. A settings form: the largest, so last.
+
+Next: 7.
+
+## Upstream: issues, fixes, how to contribute
 
 What we know about [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit)
 (our UI kit: `gpui-base` = editor engine, `gpui-component` = widgets,
 `gpui-kit` = facade). Checked 2026-12-28, at gpui-kit 1.2.0; we use 1.2.0.
 
-## Releases
+### Releases
 
 Weekly, on Mondays (0.9.1 2026-11-09 ... 0.13.0 2026-12-07, 1.0.0
 2026-12-14, 1.1.0 2026-12-21,
@@ -15,43 +121,15 @@ earlier releases used the `gpui-pre` snapshot); `gpui-fast` is
 Longbridge's fork, an opt-in feature, where most platform fixes land
 first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 
-## Our issues there
+### Our issues there
 
-- **Pop-ups take 6 px from the editor** (each one re-wrapped the whole
-  text, ~4 s on 8.5 MB): reported by someone else as #4858, fixed in
-  #4859, merged 2026-12-18, released in 1.1.0 (we have it).
-- **A wrap-width change re-wraps every line on the UI thread** (13.6 s
-  first layout, ~4.2 s per width change on 8.5 MB of prose): fixed by
-  our #4920 (below); reported by us as #4911 (2026-12-19). huacnlee
-  reproduced it on `main` (9-15 s per wrap, 9 MB, several fonts).
-  Cause: shaping, not `stale_rows` (the row tree alone takes ~40 ms):
-  each break probe re-shapes a paragraph prefix, ~115-150 us per visual
-  row; the `MonospaceWidths` fast path never turns on (f32 width drift);
-  shaping each paragraph once still costs 1.9 s, so the work must be
-  spread out. Agreed plan, PR from us: in `TextWrapper::set_wrap_width`,
-  wrap the rows near the viewport in the same frame, the rest under a
-  per-frame budget (not a background executor: it needs the `App` text
-  system), old row counts as estimates until done, scroll anchored to
-  the first visible buffer row. Tests asked: visible rows right in the
-  same frame, row count converges to a full wrap's, stable scroll
-  anchor. They offer their `#[ignore]` timing test in
-  `text_wrapper.rs`. Needed before resizable docks. Our PR: #4920
-  (opened 2026-12-19, merged 2026-12-20, released in 1.1.0; we have it). Tried in mdi (release, 9 MB
-  prose): smooth drag, ~50 s settle per wrap at <=44 % of a core, caret
-  and search land right; the wrap pauses while the window is hidden.
-  Work notes live in the gpui-kit clone, `docs/issue-4911/`.
+All fixed and released, details in `docs/history/gpui-kit-issues.md`:
 
-- **A font size change re-wrapped every line on the UI thread** (3.2 s
-  per zoom step on 1.4 MB of prose, dev build): `TextWrapper::set_font`,
-  left out of #4920 on purpose. Reported by us as #5224 (2026-12-26),
-  fixed by our #5230 (merged 2026-12-27, released in 1.2.0; we have it:
-  8-22 ms per step). The lines on screen wrap in the same frame, the rest
-  under the per-frame budget, and the text at the top stays in place.
-  Tried in mdi (dev, 1.4 MB): 14-20 ms per zoom step instead of ~3.2 s,
-  measured before the last review fixes. Work notes:
-  `docs/issue-font-resize/` in the gpui-kit clone.
+- #4858 (1.1.0): a pop-up re-wrapped the whole text.
+- #4911, our PR #4920 (1.1.0): a width change re-wrapped every line at once.
+- #5224, our PR #5230 (1.2.0): the same for a font size change.
 
-## Related issues worth knowing
+### Related issues worth knowing
 
 - #1220 (closed 2025): edits only re-wrap the changed lines; 200k lines
   editable. Width changes were left out.
@@ -74,7 +152,7 @@ first. Licence: Apache-2.0, so Zed's GPL code must not go into a PR.
 The full list of closed titles was saved during that check; search the
 tracker again rather than trusting this list.
 
-## How they want contributions
+### How they want contributions
 
 - Replies come the same day, mostly from an AI agent signing for
   @huacnlee; the human maintainer decides.
@@ -91,7 +169,7 @@ tracker again rather than trusting this list.
 - `main` moves daily: work on a fresh clone of `main`, rebase before
   opening.
 
-## How we work on a PR there
+### How we work on a PR there
 
 - Clone of our fork at `~/Projects/gpui-kit` (blobless clone; remotes
   `origin` = fork, `upstream` = longbridge). Branch from fresh
@@ -105,14 +183,8 @@ tracker again rather than trusting this list.
   Design comment on the issue before code, so the maintainer can object
   early.
 - Try the fix in mdi with a `[patch.crates-io]` entry, never committed.
-- #4911 design (reviewed 2026-12-19): per-row wrap epoch in the row
-  tree, byte-offset scroll anchor, visible rows wrapped in the same
-  frame, margin and the rest under a ~4 ms per-frame budget, first
-  layout in scope, font/tab/indent triggers out. Open: can Zed-style
-  background wrapping (`LineWrapper` off the main thread) replace the
-  ~1 min per-frame convergence (60 fps) later.
 
-## The graphics engine below: unused GPU drivers on Linux
+### The graphics engine below: unused GPU drivers on Linux
 
 Not gpui-kit's code: Zed's `gpui_renderer_wgpu` 0.3 (the
 default engine's renderer) creates its wgpu instance with `VULKAN | GL`, which
@@ -131,7 +203,7 @@ mapped on our dual-GPU laptop; numbers in
   driver (NVIDIA too) is still loaded; only `VK_LOADER_DRIVERS_SELECT`
   avoids that ([desktop-integration.md](desktop-integration.md)).
 
-### What to remove in mdi once it is fixed
+#### What to remove in mdi once it is fixed
 
 Check what a fixed engine (new gpui-kit release, or gpui-fast) loads: run
 mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
@@ -171,4 +243,3 @@ mdi with `"gpu_drivers": "all"` and count the unused drivers' libraries,
   brings the browser to the front.
 - Users who set `"gpu_drivers"` then get an "unknown key" warning; keep
   the key as ignored for a release if that matters.
-
