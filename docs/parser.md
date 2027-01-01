@@ -34,6 +34,7 @@ crates/markdown/src/
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── front_matter/fields.rs # its keys and values with their places (YAML only), `front_matter::fields`
+├── front_matter/drawn.rs # those as Visual draws them: `Block::properties`
 ├── link_targets.rs   # `[a](<my file.md>)` for targets with spaces
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
@@ -110,7 +111,7 @@ crates/markdown/src/
 | base (always on) | CommonMark: headings, paragraphs, emphasis, lists, links, images, code, quotes, HTML shown as text | first |
 | `gfm` | tables, task lists `- [ ]`, strikethrough `~~`, footnotes, alerts `> [!NOTE]`, *not yet:* bare-URL autolinks | done |
 | `html` | a short allowlist of tags rendered: `<details>`/`<summary>`, comments hidden, `<br>`, `<kbd>`, `<sub>`/`<sup>`, `<a id>` (see below) | done |
-| front matter (always on) | YAML or TOML block at the top of the file, shown as a code block | done |
+| front matter (always on) | YAML or TOML block at the top of the file; YAML drawn as rows, one per key, else as a code block | done |
 | `math` | `$inline$` and `$$block$$` | low |
 | `wikilinks` | Obsidian-style `[[page]]` and `[[page\|label]]` | low |
 

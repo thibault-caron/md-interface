@@ -8,7 +8,8 @@ use gpui_kit::component::{Icon, scroll::Scrollbar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_markdown::model::{
-    AlertKind, Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table,
+    AlertKind, Align, Block, BlockKind, Image, Inlines, ListMarker, Property, PropertyKind, Style,
+    Table,
 };
 use mdi_markdown::selection::{TextPos, selected_range};
 use mdi_markdown::{Side, Undrawn, commands::TableEdit};
@@ -892,6 +893,9 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .pb_3()
             .child(t.styled(&block.inlines))
             .into_any_element(),
+        BlockKind::FrontMatter { properties, .. } if !properties.is_empty() => {
+            properties_element(properties, t)
+        }
         BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter { .. } => div()
             .mb_3()
             .p_3()
@@ -1248,6 +1252,64 @@ fn alt_or_src(image: &Image) -> String {
         true => image.src.to_string(),
         false => image.alt.to_string(),
     }
+}
+
+/// The front matter: a row per key, lists as chips.
+fn properties_element(properties: &[Property], t: &mut Texts) -> AnyElement {
+    let p = t.p;
+    let rows = properties.iter().map(|property| {
+        let mut cells = property.cells.iter();
+        let key = cells.next().map(|key| t.styled(key));
+        let first = t.cell;
+        let values = cells.enumerate().map(|(i, value)| {
+            let cell = first + i;
+            let value = div().min_w_0().max_w_full().child(t.styled(value));
+            match property.kind {
+                PropertyKind::Text => value,
+                PropertyKind::List => value
+                    .debug_selector(move || format!("property-{cell}"))
+                    .px_2()
+                    .rounded(p.font_size * 0.6)
+                    .bg(p.code_background),
+                PropertyKind::Raw => value
+                    .font_family(p.mono_font_family.clone())
+                    .text_size(p.font_size * 0.875),
+            }
+        });
+        let values: Vec<_> = values.collect();
+        div()
+            .flex()
+            .gap_3()
+            .py_0p5()
+            .child(
+                div()
+                    .flex_none()
+                    .w(p.font_size * 7.)
+                    .text_color(p.muted_text)
+                    .children(key),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(values),
+            )
+    });
+    let rows: Vec<_> = rows.collect();
+    div()
+        .debug_selector(|| "properties".into())
+        .mb_3()
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .border_1()
+        .border_color(p.border)
+        .text_size(p.font_size * 0.9375)
+        .children(rows)
+        .into_any_element()
 }
 
 fn table_element(table: &Table, t: &mut Texts) -> AnyElement {

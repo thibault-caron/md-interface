@@ -374,7 +374,7 @@ fn plain_len(s: &str, inline: bool) -> Option<(usize, bool)> {
 
 /// The length of the Markdown link `s` starts with (`[text](url)`), if it
 /// does, on its first line.
-fn link_len(s: &str) -> Option<usize> {
+pub(super) fn link_len(s: &str) -> Option<usize> {
     let close = closing(s, 0, b'[', b']')?;
     let open = close + 1;
     if s.as_bytes().get(open) != Some(&b'(') {
@@ -390,7 +390,7 @@ fn link_len(s: &str) -> Option<usize> {
 }
 
 /// Where the bracket at `at` closes, on the same line.
-fn closing(s: &str, at: usize, open: u8, close: u8) -> Option<usize> {
+pub(super) fn closing(s: &str, at: usize, open: u8, close: u8) -> Option<usize> {
     let b = s.as_bytes();
     let mut depth = 0usize;
     let mut i = at;

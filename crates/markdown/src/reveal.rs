@@ -172,10 +172,16 @@ impl Parsed {
         // in its last, its own. (After it may be a cell the row does not have.)
         let cell = match (&block.kind, wanted.iter().map(|w| w.end).max()) {
             (BlockKind::Table(_), Some(end)) => self.text_pos_at(end - 1)?.cell,
+            // All of it in one text.
+            (BlockKind::FrontMatter { .. }, _) => 0,
             _ => pos.cell,
         };
         let none = Inlines::default();
-        let text = if bare { &none } else { block.text(cell)? };
+        let text = match block.kind {
+            _ if bare => &none,
+            BlockKind::FrontMatter { .. } => &block.inlines,
+            _ => block.text(cell)?,
+        };
         let inside = cursor - range.start;
         let backslash = |at: usize| source.byte(range.start + at) == Some(b'\\');
         let mut ranges: Vec<_> = text.escapes(inside, backslash).collect();
@@ -312,6 +318,9 @@ impl Parsed {
         };
         if block.is_unseen() {
             block.inlines = Inlines::default(); // All of it comes back.
+        }
+        if let BlockKind::FrontMatter { properties, .. } = &mut block.kind {
+            *properties = Box::default();
         }
         let text = match &mut block.kind {
             BlockKind::Table(table) => table.rows.iter_mut().flatten().nth(reveal.cell),

@@ -97,6 +97,10 @@ impl Parsed {
             let mut cell = 0;
             let rows: Vec<&[_]> = match &block.kind {
                 BlockKind::Table(t) => t.rows.iter().map(Vec::as_slice).collect(),
+                _ if !block.properties().is_empty() => {
+                    let rows = block.properties().iter();
+                    rows.map(|p| p.cells.as_slice()).collect()
+                }
                 _ => vec![std::slice::from_ref(&block.inlines)],
             };
             let mut first_row = true;

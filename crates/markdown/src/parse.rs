@@ -745,7 +745,8 @@ impl<'a> Builder<'a> {
         self.mark(close..block.end, MarkKind::Delimiter);
         let content = (open + 1).min(close)..close;
         let text = self.src(&content).trim_end_matches(['\n', '\r']);
-        self.start(BlockKind::FrontMatter { toml }, 0..end);
+        let properties = crate::front_matter::properties(self.src(&(0..end)));
+        self.start(BlockKind::FrontMatter { toml, properties }, 0..end);
         let from = Origin::Copied(content.start);
         self.text_from(text, Style::PLAIN, 0..end, from);
         self.flush();
@@ -1742,10 +1743,8 @@ mod tests {
     fn front_matter_at_the_start_only() {
         use BlockKind::*;
         let blocks = kinds("---\ntitle: A\n---\n# H\n");
-        assert_eq!(
-            blocks[0],
-            (FrontMatter { toml: false }, 0, 0, "title: A".into())
-        );
+        assert!(matches!(blocks[0].0, FrontMatter { toml: false, .. }));
+        assert_eq!(blocks[0].3, "title: A");
         assert_eq!(blocks[1].0, Heading(1));
         assert_eq!(blocks.len(), 2);
         // Elsewhere, `---` / text / `---` is a rule and a setext heading.

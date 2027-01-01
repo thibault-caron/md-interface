@@ -7,8 +7,10 @@
 //!
 //! [`fields`] reads the keys and values of a YAML one.
 
+mod drawn;
 mod fields;
 
+pub(crate) use drawn::properties;
 pub(crate) use fields::key;
 pub use fields::{Field, List, Quotes, Scalar, Value, fields};
 

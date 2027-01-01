@@ -1139,3 +1139,28 @@ fn a_file_opens_locked(cx: &mut TestAppContext) {
     visual.keys("ctrl-3");
     assert_eq!(visual.typed("y"), "xy|two\n");
 }
+
+/// Front matter is drawn as rows; the keys reach its source, and edit it.
+#[gpui_kit::test]
+fn visual_front_matter(cx: &mut TestAppContext) {
+    let text = "---\ntitle: My note\ntags: [one, two]\n---\n\nafter\n";
+    let mut visual = VisualMode::new(text, cx);
+    visual.keys("ctrl-end");
+    let written = visual.keys("up up up");
+    let at = written.find('|').unwrap();
+    assert!(at < written.find("\n\nafter").unwrap() + 1, "{written}");
+    visual.keys("ctrl-home down down");
+    visual.keys("end left");
+    assert_eq!(
+        visual.typed(", x"),
+        "---\ntitle: My note\ntags: [one, two, x|]\n---\n\nafter\n"
+    );
+    visual.keys("up home");
+    assert_eq!(
+        visual.typed("a: 1\n"),
+        "---\na: 1\n|title: My note\ntags: [one, two, x]\n---\n\nafter\n"
+    );
+    // All of it, over the rows.
+    visual.keys("ctrl-a");
+    assert_eq!(visual.typed("z"), "z|");
+}

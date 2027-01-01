@@ -455,8 +455,14 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   lists, quotes, code blocks, tables (with alignment), rules; `<br>`,
   `<br/>`, `<br />` break the line (other tags: [HTML](#html-visual)). Front
   matter (YAML `---` or TOML `+++`, only at the very start of the file,
-  `mdi_markdown::front_matter`) is shown as a code block, colored as one
-  in Source, left out of the outline and of lint. The first
+  `mdi_markdown::front_matter`) is colored as code
+  in Source, left out of the outline and of lint (but for
+  [our preferences](commands-and-lint.md#preferences)). In Visual, YAML is a
+  row per key: lists (and `tags`) as chips, Markdown links as their text, web
+  addresses clickable, no quotes; nested values as they are written, comments
+  not shown. With the cursor in it, its source shows as a code block (not when
+  a file has just opened, with the cursor at its very start). TOML, and YAML
+  that does not start with a key, are always a code block. The first
   parse runs off the UI thread above 256 KB, on all cores (8.5 MB novel:
   22 ms dev, 13 ms release; figures in `docs/performance.md`).
   After edits, only a window around them is re-parsed (`Parsed::reparse`,

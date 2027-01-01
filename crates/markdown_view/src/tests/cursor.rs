@@ -11,7 +11,7 @@ use crate::{MarkdownView, SharedParse, ViewEvent, cursor_in, test_style};
 /// The view of `text`, a host that moves its cursor as asked, and the
 /// links followed.
 #[allow(clippy::type_complexity)]
-fn with_cursor<'a>(
+pub(super) fn with_cursor<'a>(
     text: &str,
     cx: &'a mut TestAppContext,
 ) -> (
@@ -42,7 +42,7 @@ fn with_cursor<'a>(
 }
 
 /// Draws; where the cursor was painted.
-fn painted(cx: &mut VisualTestContext) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+pub(super) fn painted(cx: &mut VisualTestContext) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
     cx.run_until_parked();
     PAINTED_CURSOR.take();
     cx.update(|window, cx| {

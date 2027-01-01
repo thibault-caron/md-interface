@@ -328,6 +328,12 @@ impl Parsed {
             },
         };
         let inside = offset.saturating_sub(block.range.start);
+        if !block.properties().is_empty() {
+            let starts = |t: &Inlines| t.source_at(0, Side::After) <= inside;
+            let before = block.texts().enumerate().take_while(|(_, t)| starts(t));
+            let (cell, text) = before.last().or_else(|| block.texts().enumerate().next())?;
+            return Some(TextPos::new(block.ix, cell, text.text_at(inside)));
+        }
         // The last text that starts before it: in a table, of the row there.
         let (first, cells) = match &block.kind {
             BlockKind::Table(table) => {

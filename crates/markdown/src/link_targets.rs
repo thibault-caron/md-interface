@@ -58,7 +58,7 @@ pub fn to_bracket(s: &str) -> Vec<(Range<usize>, String)> {
 }
 
 /// How long the target at the start of `s` is, up to its title or its `)`.
-fn target_len(s: &str) -> Option<usize> {
+pub(crate) fn target_len(s: &str) -> Option<usize> {
     if s.starts_with('<') {
         return Some(s.find('>')? + 1);
     }

@@ -13,7 +13,8 @@ missed.
 - Lint: the options left and rumdl's own rules
   ([commands-and-lint.md](commands-and-lint.md), "Not yet").
 
-**Front matter** ([plan](#front-matter)), then **spelling** ([plan](#spelling-and-grammar))
+**Spelling** ([plan](#spelling-and-grammar)); front matter: what is left
+([list](#front-matter))
 
 **Outline**
 - Collapse / expand all.
@@ -54,9 +55,9 @@ missed.
    as it is, never rewritten. TOML: the same model, its own small reader.
 2. **Fixes** *(done)*: [preferences](commands-and-lint.md#preferences) of the
    lint. Left: link definitions.
-3. **Visual** (`mdi_markdown_view`): a row per key, tags as chips, links as
-   their text, clickable. The text shows when the cursor is in it, as other
-   markup. No date pickers and such at first.
+3. **Visual** *(done)*: a row per key, lists as chips, links as their text
+   ([features.md](features.md)). Left: TOML, editing in the rows (a `+` on
+   lists, date pickers...).
 
 ## Spelling and grammar
 

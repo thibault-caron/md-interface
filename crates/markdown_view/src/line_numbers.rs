@@ -59,6 +59,13 @@ impl LineNumbers {
             BlockKind::Table(table) => table.rows.first().map_or(1, |row| row.len().max(1)),
             _ => 1,
         };
+        // Front matter: beside its keys.
+        let keys = block.properties().iter().scan(0, |next, property| {
+            let key = *next;
+            *next += property.cells.len();
+            Some(key)
+        });
+        let keys: Vec<usize> = keys.collect();
         let numbers = canvas(
             |_, _, _| {},
             move |bounds, _, window, cx| {
@@ -77,6 +84,9 @@ impl LineNumbers {
                 let seen = window.content_mask().bounds;
                 let mut last = None;
                 for (cell, drawn) in layouts.iter().enumerate().step_by(columns) {
+                    if !keys.is_empty() && keys.binary_search(&cell).is_err() {
+                        continue;
+                    }
                     let height = drawn.line_height();
                     let (mut y, mut offset) = (drawn.layout.bounds().top(), 0);
                     for line in drawn.layout.line_layouts() {

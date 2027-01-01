@@ -233,6 +233,9 @@ pub struct MarkdownView {
     selection: Option<(TextPos, TextPos)>,
     /// The cursor, in source bytes. `None`: read-only.
     cursor: Option<usize>,
+    /// The cursor has only been at the very start, where a file opens: front
+    /// matter there stays drawn as rows.
+    cursor_unmoved: bool,
     revealed: Option<cursor::Revealed>,
     /// What the cursor is at, if not at a text.
     undrawn: Undrawn,
@@ -312,6 +315,7 @@ impl MarkdownView {
             folds: Rc::default(),
             selection: None,
             cursor: None,
+            cursor_unmoved: true,
             revealed: None,
             undrawn: Undrawn::None,
             placed: None,

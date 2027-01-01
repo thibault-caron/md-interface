@@ -265,6 +265,7 @@ impl MarkdownView {
             // The empty lines come or go.
             self.list.remeasure();
         }
+        self.cursor_unmoved &= cursor.is_none_or(|at| at == 0);
         if self.cursor != cursor {
             self.cursor = cursor;
             cx.notify();
@@ -317,6 +318,11 @@ impl MarkdownView {
             let undrawn = p.undrawn_at(cursor, &*source);
             let new = match undrawn {
                 Undrawn::Line { .. } => None,
+                _ if self.cursor_unmoved
+                    && p.block(0).is_some_and(|b| !b.properties().is_empty()) =>
+                {
+                    None
+                }
                 _ => p.reveal_at(cursor, &*source),
             };
             (undrawn, new)

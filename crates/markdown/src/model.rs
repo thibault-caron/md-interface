@@ -61,11 +61,15 @@ pub enum BlockKind {
     Summary,
     /// `</summary>` apart from its `<summary>`: nothing to show.
     SummaryEnd,
-    /// YAML or TOML at the start of the text ([`crate::front_matter`]):
-    /// its lines between the delimiters, shown as text.
+    /// YAML or TOML at the start of the text ([`crate::front_matter`]). Its
+    /// lines between the delimiters are the `inlines`, shown as text if there
+    /// are no `properties`.
     FrontMatter {
         /// Between `+++`: TOML, else YAML.
         toml: bool,
+        /// Its keys and values, to draw in place of the `inlines`. None for
+        /// TOML, what we can't read, and at the cursor.
+        properties: Box<[Property]>,
     },
     Rule,
     /// `[!NOTE]` at the start of a block quote: its title. No text: the host
@@ -87,6 +91,24 @@ pub enum BlockKind {
     /// definition's other blocks follow with the same `depth`. The label
     /// as written. Empty if the definition starts with another block.
     Footnote(Box<str>),
+}
+
+/// A key of the front matter, with its values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Property {
+    /// The key, then the value or the items of the list, if any.
+    pub cells: Vec<Inlines>,
+    pub kind: PropertyKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropertyKind {
+    /// One value at most.
+    Text,
+    /// Any number of them; tags, even if only one is written.
+    List,
+    /// Nested or on several lines: as it is written.
+    Raw,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -407,8 +429,8 @@ impl Block {
     pub fn code_language(&self) -> Option<&str> {
         match &self.kind {
             BlockKind::CodeBlock { lang, .. } => lang.as_deref(),
-            BlockKind::FrontMatter { toml: true } => Some("toml"),
-            BlockKind::FrontMatter { toml: false } => Some("yaml"),
+            BlockKind::FrontMatter { toml: true, .. } => Some("toml"),
+            BlockKind::FrontMatter { toml: false, .. } => Some("yaml"),
             _ => None,
         }
     }
@@ -422,19 +444,33 @@ impl Block {
         ) && self.inlines.text.is_empty()
     }
 
+    /// The keys and values of front matter, if they are drawn.
+    pub fn properties(&self) -> &[Property] {
+        match &self.kind {
+            BlockKind::FrontMatter { properties, .. } => properties,
+            _ => &[],
+        }
+    }
+
     /// The texts shown for this block, in reading order: a table's cells row
-    /// by row, or else the block's own inlines (empty for a rule).
+    /// by row, front matter's keys and values, or else the block's own inlines (empty for a rule).
     pub fn texts(&self) -> impl Iterator<Item = &Inlines> {
         let (own, rows): (Option<&Inlines>, &[Vec<Inlines>]) = match &self.kind {
             BlockKind::Table(table) => (None, &table.rows),
+            _ if !self.properties().is_empty() => (None, &[]),
             _ => (Some(&self.inlines), &[]),
         };
-        own.into_iter().chain(rows.iter().flatten())
+        let properties = self.properties().iter().flat_map(|p| &p.cells);
+        let rows = rows.iter().flatten();
+        own.into_iter().chain(rows).chain(properties)
     }
 
-    /// Text `cell` of [`Self::texts`], without going over those before: all
-    /// the rows of a table have as many cells as its header.
+    /// Text `cell` of [`Self::texts`], in a table without going over those
+    /// before: all its rows have as many cells as its header.
     pub fn text(&self, cell: usize) -> Option<&Inlines> {
+        if !self.properties().is_empty() {
+            return self.texts().nth(cell);
+        }
         let BlockKind::Table(table) = &self.kind else {
             return (cell == 0).then_some(&self.inlines);
         };

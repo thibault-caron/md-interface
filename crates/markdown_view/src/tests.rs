@@ -1,5 +1,6 @@
 mod cursor;
 mod footnotes;
+mod front_matter;
 mod line_numbers;
 mod sections;
 

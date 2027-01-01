@@ -5,6 +5,8 @@
 - The message about a file or link that can't be opened goes away after 8
   seconds, or with its close button; that of a failed save can be closed.
 
+- Visual shows YAML front matter as rows, lists as chips and links as their
+  text. Its source shows when the cursor is in it.
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.
