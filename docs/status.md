@@ -18,8 +18,7 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [development.md](development.md#a-release-copy-for-daily-use)), then
 [what is left](roadmap.md#left): writing is wanted fairly soon. Suggested first:
 
-1. Spelling in Visual; in Source it is done ([roadmap.md](roadmap.md#spelling-and-grammar)).
-2. Lint marks beside the scrollbar
+1. Lint marks beside the scrollbar
    ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).
 
 Put off: rumdl's own rules, a language server for the lint.

@@ -382,8 +382,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `<!-- markdownlint-disable MD013 -->` until `<!-- markdownlint-enable
   MD013 -->`, `-disable-line`, `-disable-next-line`, `-disable-file`...
   ([commands-and-lint.md](commands-and-lint.md#comments-that-turn-rules-off)).
-- **Spelling (Source, markdown files; off by default, as
-  Visual does not show it yet):** `"spelling": true`, or `{ "languages":
+- **Spelling (markdown files, in Source and in Visual unlocked; off by
+  default):** `"spelling": true`, or `{ "languages":
   ["en-US", "fr"] }` (a word is right in any of them). The front matter's
   `lang: fr` wins for its file; without either, US English. Unknown words are underlined
   in the theme's "info" color after the lint's pause. Right-click one: up to 5

@@ -21,7 +21,7 @@ use crate::actions::{
 use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
 use crate::line_numbers::LineNumbers;
-use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Scroll, ViewStyle};
+use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Misspelled, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page, in sizes of the text
 /// ([`ViewStyle::font_size`]): as many words a line at any size. 820 px at
@@ -92,6 +92,7 @@ impl Render for MarkdownView {
         let spoken = self.spoken.map(|at| parsed.block_ix_at(at));
         let version = self.doc.version();
         let found = self.found.clone().filter(|found| found.version == version);
+        let misspelled = self.misspelled.clone().filter(|m| m.version == version);
         let no_block = (self.folds.rows() == 0).then(|| lines(0)).flatten();
         self.rows.borrow_mut().clear();
         let rows = self.rows.clone();
@@ -138,6 +139,9 @@ impl Render for MarkdownView {
                 found: found
                     .as_ref()
                     .map_or(Vec::new(), |f| found_in(&block.range, f)),
+                misspelled: misspelled
+                    .as_ref()
+                    .map_or(Vec::new(), |m| misspelled_in(&block.range, m)),
             };
             let body = block_element(&block, &mut texts);
             let layouts = Rc::new(texts.layouts);
@@ -468,6 +472,8 @@ struct Texts<'a> {
     /// The matches of a search in this block, from its start in the source;
     /// whether it is the current one.
     found: Vec<(Range<usize>, bool)>,
+    /// The words told wrong in it, the same.
+    misspelled: Vec<Range<usize>>,
 }
 
 impl Texts<'_> {
@@ -493,19 +499,33 @@ impl Texts<'_> {
         })
     }
 
-    /// The matches in this text, as drawn.
-    fn found_in_text(&self, inlines: &Inlines) -> Vec<(Range<usize>, bool)> {
-        if self.found.is_empty() {
-            return Vec::new();
-        }
-        let start = inlines.source_at(0, Side::Before);
-        let end = inlines.source_at(inlines.text.len(), Side::After);
-        let inside = |(range, _): &&(Range<usize>, bool)| start <= range.start && range.end <= end;
-        let drawn = |(range, current): &(Range<usize>, bool)| {
-            let range = inlines.text_at(range.start)..inlines.text_at(range.end);
-            (range, *current)
+    /// What to mark in this text: the matches.
+    fn found_marks(&self, inlines: &Inlines) -> Marks {
+        let style = |current| HighlightStyle {
+            background_color: Some(match current {
+                true => self.p.found_current,
+                false => self.p.found,
+            }),
+            ..Default::default()
         };
-        self.found.iter().filter(inside).map(drawn).collect()
+        let found = self.found.iter();
+        drawn_in(
+            inlines,
+            found.map(|(range, current)| (range, style(*current))),
+        )
+    }
+
+    /// And the words told wrong.
+    fn misspelled_marks(&self, inlines: &Inlines) -> Marks {
+        let style = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(self.p.misspelled),
+                wavy: true,
+            }),
+            ..Default::default()
+        };
+        drawn_in(inlines, self.misspelled.iter().map(|range| (range, style)))
     }
 
     /// Text with its inline styles (bold, italic, code, links...), the
@@ -548,7 +568,8 @@ impl Texts<'_> {
             background_color: Some(p.selection),
             ..Default::default()
         };
-        let spans = with_found(spans, self.found_in_text(inlines), p);
+        let spans = with_marks(spans, self.found_marks(inlines));
+        let spans = with_marks(spans, self.misspelled_marks(inlines));
         let highlights = with_selection(spans, selected, selected_style, |mut s| {
             s.background_color = Some(p.selection);
             s
@@ -708,6 +729,7 @@ fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView
         block: usize::MAX,
         cell: 0,
         found: Vec::new(),
+        misspelled: Vec::new(),
         selection: None,
         layouts: Vec::new(),
         align: TextAlign::Left,
@@ -773,18 +795,45 @@ fn found_in(block: &Range<usize>, found: &Found) -> Vec<(Range<usize>, bool)> {
         .collect()
 }
 
-/// Adds the matches (in order, apart) to sorted highlights.
-fn with_found(
-    spans: Vec<(Range<usize>, HighlightStyle)>,
-    found: Vec<(Range<usize>, bool)>,
-    p: &ViewStyle,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    if found.is_empty() {
+/// The words told wrong in the block at `block`, from its start.
+fn misspelled_in(block: &Range<usize>, misspelled: &Misspelled) -> Vec<Range<usize>> {
+    let words = (misspelled.within)(block.clone()).into_iter();
+    words
+        .filter(|r| block.start <= r.start && r.end <= block.end)
+        .map(|r| r.start - block.start..r.end - block.start)
+        .collect()
+}
+
+/// Parts of a text and what to add to their style.
+type Marks = Vec<(Range<usize>, HighlightStyle)>;
+
+/// Those of `marks`, in the block's source, that are in this text, as drawn.
+fn drawn_in<'a>(
+    inlines: &Inlines,
+    marks: impl ExactSizeIterator<Item = (&'a Range<usize>, HighlightStyle)>,
+) -> Marks {
+    if marks.len() == 0 {
+        return Vec::new();
+    }
+    let start = inlines.source_at(0, Side::Before);
+    let end = inlines.source_at(inlines.text.len(), Side::After);
+    marks
+        .filter(|(range, _)| start <= range.start && range.end <= end)
+        .map(|(range, style)| {
+            let range = inlines.text_at(range.start)..inlines.text_at(range.end);
+            (range, style)
+        })
+        .collect()
+}
+
+/// Adds the marks (in order, apart) to sorted highlights.
+fn with_marks(spans: Marks, marks: Marks) -> Marks {
+    if marks.is_empty() {
         return spans;
     }
-    let mut out = Vec::with_capacity(spans.len() + 2 * found.len());
+    let mut out = Vec::with_capacity(spans.len() + 2 * marks.len());
     let mut left = VecDeque::from(spans);
-    for (range, current) in found.into_iter().filter(|(range, _)| !range.is_empty()) {
+    for (range, mark) in marks.into_iter().filter(|(range, _)| !range.is_empty()) {
         // Only the spans it touches: a long block may have many of both.
         let mut touched = Vec::new();
         while let Some(span) = left.pop_front_if(|span| span.0.start < range.end) {
@@ -793,13 +842,9 @@ fn with_found(
                 false => touched.push(span),
             }
         }
-        let color = Some(if current { p.found_current } else { p.found });
-        let plain = HighlightStyle {
-            background_color: color,
-            ..Default::default()
-        };
-        let mut marked = with_selection(touched, range.clone(), plain, |mut s| {
-            s.background_color = color;
+        let mut marked = with_selection(touched, range.clone(), mark, |mut s| {
+            s.background_color = mark.background_color.or(s.background_color);
+            s.underline = mark.underline.or(s.underline);
             s
         });
         // What goes on after it, for the next one.
@@ -1534,14 +1579,17 @@ mod tests {
 
     #[test]
     fn matches_are_marked_over_the_spans() {
-        let p = crate::tests::test_style();
+        let found = gpui_kit::HighlightStyle {
+            background_color: Some(hsla(0., 0., 0.5, 1.)),
+            ..Default::default()
+        };
         let bold = gpui_kit::HighlightStyle {
             font_weight: Some(gpui_kit::FontWeight::BOLD),
             ..Default::default()
         };
         // Two matches in one span, the second one going on after it.
-        let found = vec![(0..2, false), (4..5, false), (7..12, true)];
-        let got = super::with_found(vec![(3..10, bold)], found, &p);
+        let found = [0..2, 4..5, 7..12].map(|range| (range, found));
+        let got = super::with_marks(vec![(3..10, bold)], found.into());
         let got: Vec<_> = got
             .into_iter()
             .map(|(range, s)| (range, s.background_color.is_some(), s.font_weight.is_some()))
@@ -1555,6 +1603,24 @@ mod tests {
             (10..12, true, false),
         ];
         assert_eq!(got, expected);
+    }
+
+    /// `source`'s words, from its one block, as they are drawn.
+    #[test]
+    fn marks_are_where_the_text_is_drawn() {
+        for (source, word, drawn) in [
+            ("a **b**old x", "b**old", "bold"),
+            ("> [wrod](u) x", "wrod", "wrod"),
+            ("# a &amp; wrod", "wrod", "wrod"),
+        ] {
+            let parsed = mdi_markdown::parse(source);
+            let block = parsed.block(0).unwrap();
+            let at = source.find(word).unwrap() - block.range.start;
+            let range = at..at + word.len();
+            let marks = super::drawn_in(&block.inlines, [(&range, Default::default())].into_iter());
+            let text = marks.into_iter().map(|(r, _)| &block.inlines.text[r]);
+            assert_eq!(text.collect::<Vec<_>>(), [drawn]);
+        }
     }
 
     #[test]

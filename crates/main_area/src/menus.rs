@@ -82,10 +82,28 @@ impl MainArea {
         Some(&self.tabs.get(self.active)?.document.path)
     }
 
-    /// The menu of the text, in Visual mode. The view has moved its cursor.
+    /// The menu of the text, in Visual mode. The view has moved its cursor,
+    /// and told so by an event: the menu is made after it, once the editor's
+    /// cursor, which its items look at, is there too.
     pub(crate) fn visual_menu(
         &mut self,
         event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shown_view().is_none() {
+            return;
+        }
+        cx.stop_propagation();
+        let at = event.position;
+        cx.defer_in(window, move |this, window, cx| {
+            this.show_visual_menu(at, window, cx)
+        });
+    }
+
+    fn show_visual_menu(
+        &mut self,
+        position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -108,6 +126,7 @@ impl MainArea {
         let focus = shown.focus_handle(cx);
         let menu = NativeMenu::new();
         let menu = if tab.edits_visual() {
+            let menu = self.spelling_items(menu, &tab.document.editor, cx);
             let table = in_table(tab.document.editor.read(cx));
             let menu = edit_items(menu, selected, view::Copy, view::SelectAll);
             markdown_items(menu, table)
@@ -122,8 +141,7 @@ impl MainArea {
         let on_selection = selected && self.menu_block.is_none();
         let menu = read_item(menu, on_selection, window, cx);
         let menu = image_item(link_item(menu, link), image);
-        cx.stop_propagation();
-        menu.show(event.position, window, cx);
+        menu.show(position, window, cx);
     }
 }
 

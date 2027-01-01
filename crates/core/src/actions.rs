@@ -5,10 +5,20 @@
 #[action(namespace = mdi, no_json)]
 pub struct CopyText(pub gpui_kit::SharedString);
 
-/// Puts this in place of the misspelled word at the cursor: for a menu.
+/// Puts `guess` in place of `word`, misspelled there: for a menu.
 #[derive(Clone, PartialEq, gpui_kit::Action)]
 #[action(namespace = mdi, no_json)]
-pub struct Correct(pub gpui_kit::SharedString);
+pub struct Correct {
+    /// Bytes of the source.
+    pub range: std::ops::Range<usize>,
+    pub word: gpui_kit::SharedString,
+    pub guess: gpui_kit::SharedString,
+}
+
+/// Adds this word to the user's dictionary: for a menu.
+#[derive(Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = mdi, no_json)]
+pub struct AddWord(pub gpui_kit::SharedString);
 
 gpui_kit::actions!(
     mdi,

@@ -218,3 +218,20 @@ fn reading_from_the_menu(cx: &mut TestAppContext) {
     draw(window, cx);
     assert_eq!(at(cx), Some(0));
 }
+
+/// Of the place clicked, not of where the cursor was: on the first
+/// right-click, "Table" is there, above "Fix All Lint Problems", the last.
+#[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
+fn menu_of_a_table_in_visual(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.md", "| a |\n|---|\n| b |\n\nend\n");
+    let window = window(cx, &file, true);
+    keys(window, cx, "ctrl-3");
+    keys(window, cx, "ctrl-end");
+    right_click_text(window, cx, 40.);
+    // Insert Row Below.
+    keys(window, cx, "up up right down enter");
+    draw(window, cx);
+    let text = active_text(window, cx).unwrap();
+    assert_eq!(text.matches('\n').count(), 6, "{text}");
+}

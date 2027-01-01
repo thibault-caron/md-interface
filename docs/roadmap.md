@@ -61,10 +61,11 @@ missed.
 
 ## Spelling and grammar
 
-Spelling in Source is done ([features.md](features.md),
+Spelling is done, in Source and in Visual ([features.md](features.md),
 [commands-and-lint.md](commands-and-lint.md#spelling)). Left:
 
-- **In Visual**, which draws no squiggle yet. Then on by default.
+- **On by default?** A text in French with no `lang` would be underlined
+  whole: guess the language first, or keep it off.
 - By the keyboard: corrections without the right-click menu, going from one
   mistake to the next.
 - **Grammar:** an optional program the user installs, through LanguageTool's

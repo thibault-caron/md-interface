@@ -137,6 +137,8 @@ pub struct ViewStyle {
     /// Behind the matches of a search ([`Found`]), and the current one.
     pub found: Hsla,
     pub found_current: Hsla,
+    /// Under the words told wrong ([`Misspelled`]).
+    pub misspelled: Hsla,
     pub font_family: SharedString,
     pub mono_font_family: SharedString,
     /// Body text size; headings and code are sized from it, so the host can
@@ -199,6 +201,16 @@ pub struct Found {
     pub version: u64,
 }
 
+/// The words the host tells wrong, to underline.
+#[derive(Clone)]
+pub struct Misspelled {
+    /// Those in these bytes of the source, in order. Asked for the blocks
+    /// drawn only.
+    pub within: Rc<dyn Fn(Range<usize>) -> Vec<Range<usize>>>,
+    /// The parse they are of, as in [`Found`].
+    pub version: u64,
+}
+
 pub enum ViewEvent {
     /// [`MarkdownView::current_offset`] may have changed. Sent once the
     /// view is laid out, so after scrolling past an end is undone.
@@ -255,6 +267,7 @@ pub struct MarkdownView {
     /// The byte the block read aloud starts at.
     spoken: Option<usize>,
     found: Option<Found>,
+    misspelled: Option<Misspelled>,
     /// The byte to scroll into view instead of the cursor.
     reveal_at: Option<usize>,
     /// The table cell under the mouse (Visual mode); its byte does not count.
@@ -326,6 +339,7 @@ impl MarkdownView {
             up_left: px(0.),
             reveal: 0,
             found: None,
+            misspelled: None,
             reveal_at: None,
             composed: None,
             spoken: None,
@@ -548,6 +562,22 @@ impl MarkdownView {
         }
         self.found = found;
         cx.notify();
+    }
+
+    pub fn set_misspelled(&mut self, misspelled: Option<Misspelled>, cx: &mut Context<Self>) {
+        if self.misspelled.is_none() && misspelled.is_none() {
+            return;
+        }
+        self.misspelled = misspelled;
+        cx.notify();
+    }
+
+    /// What is underlined, for the UI tests.
+    #[doc(hidden)]
+    pub fn misspelled(&self) -> Vec<Range<usize>> {
+        let current = |m: &&Misspelled| m.version == self.doc.version();
+        let all = self.misspelled.as_ref().filter(current);
+        all.map_or(Vec::new(), |m| (m.within)(0..usize::MAX))
     }
 
     /// Scrolls byte `offset` of the source into view, if it is not; opens

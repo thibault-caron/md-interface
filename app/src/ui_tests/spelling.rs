@@ -1,4 +1,4 @@
-//! Spelling in Source, with a dictionary of a few words.
+//! Spelling in Source and Visual, with a dictionary of a few words.
 
 use std::path::Path;
 
@@ -40,11 +40,16 @@ fn told(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Vec<String> {
 
 /// Right of the first line: the cursor goes to its end.
 fn right_click_line(window: WindowHandle<Root>, cx: &mut TestAppContext) {
+    right_click_at(window, cx, 12.)
+}
+
+/// In Visual the line is lower: `below` the tabs.
+fn right_click_at(window: WindowHandle<Root>, cx: &mut TestAppContext, below: f32) {
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     let bar = visual.debug_bounds("close-a.md").unwrap();
     let at = gpui_kit::point(
         bar.left() + gpui_kit::px(200.),
-        bar.bottom() + gpui_kit::px(12.),
+        bar.bottom() + gpui_kit::px(below),
     );
     visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     visual.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
@@ -117,5 +122,60 @@ fn adds_to_the_dictionary(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(told(window, cx).is_empty());
     let words: &Path = &file.0.with_file_name("words.txt");
+    assert_eq!(std::fs::read_to_string(words).unwrap(), "zzyzx\n");
+}
+
+/// The words Visual underlines.
+fn underlined(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Vec<String> {
+    let text = active_text(window, cx).unwrap();
+    main_area(window, cx).read_with(cx, |m, cx| {
+        let ranges = m.shown_view().unwrap().read(cx).misspelled();
+        ranges.into_iter().map(|r| text[r].to_string()).collect()
+    })
+}
+
+#[gpui_kit::test]
+fn visual_underlines_while_editing(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "Hello **wrld**\n\nwurld\n");
+    keys(window, cx, "ctrl-3");
+    assert_eq!(underlined(window, cx), ["wrld", "wurld"]);
+    // They move with the text at once.
+    cx.simulate_input(window.into(), "world ");
+    draw(window, cx);
+    assert_eq!(underlined(window, cx), ["wrld", "wurld"]);
+    // Locked: to read.
+    keys(window, cx, "ctrl-1");
+    assert!(underlined(window, cx).is_empty());
+    keys(window, cx, "ctrl-3");
+    set(window, cx, |s| s.spelling.enabled = false);
+    assert!(underlined(window, cx).is_empty());
+}
+
+/// Beside the word, alone on its line: the column is centered. On the first
+/// right-click, before the editor's cursor has followed.
+#[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
+fn visual_corrects_from_the_menu(cx: &mut TestAppContext) {
+    for text in ["helo\n\nx\n", "**helo**\n\nx\n"] {
+        let (_file, window) = spelled(cx, text);
+        keys(window, cx, "ctrl-3");
+        keys(window, cx, "ctrl-end");
+        right_click_at(window, cx, 40.);
+        choose(window, cx, 1);
+        let text = text.replace("helo", "hello");
+        assert_eq!(active_text(window, cx).unwrap(), text);
+        assert!(underlined(window, cx).is_empty());
+    }
+}
+
+#[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
+fn visual_adds_to_the_dictionary(cx: &mut TestAppContext) {
+    let (file, window) = spelled(cx, "zzyzx\n\nzzyzx\n");
+    keys(window, cx, "ctrl-3");
+    right_click_at(window, cx, 40.);
+    choose(window, cx, 1);
+    assert!(underlined(window, cx).is_empty());
+    let words = file.0.with_file_name("words.txt");
     assert_eq!(std::fs::read_to_string(words).unwrap(), "zzyzx\n");
 }

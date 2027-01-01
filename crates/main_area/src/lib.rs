@@ -148,6 +148,8 @@ struct TabView {
     _events: Subscription,
     /// When its selection may have changed: the status bar follows.
     _changes: Subscription,
+    /// The mistakes it underlines, and of which parse.
+    misspelled: Option<(std::sync::Arc<problems::Problems>, u64)>,
 }
 
 pub struct MainArea {
@@ -396,6 +398,7 @@ impl MainArea {
         self.sync_parse(ix, true, cx);
         // The next key may come before that frame.
         self.update_visual_cursor(ix, cx);
+        self.update_misspelled(ix, cx);
         cx.notify();
     }
 

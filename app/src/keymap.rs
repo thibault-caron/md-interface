@@ -101,7 +101,7 @@ pub(crate) fn without_key() -> [(&'static str, Box<dyn Action>); 16] {
         ("Markdown", Box::new(MoveSectionDown)),
         ("Markdown", Box::new(PromoteSection)),
         ("Markdown", Box::new(DemoteSection)),
-        ("Source", Box::new(AddToDictionary)),
+        ("Markdown", Box::new(AddToDictionary)),
         ("Source", Box::new(input::CopyLineUp)),
         ("Source", Box::new(input::CopyLineDown)),
         ("Source", Box::new(ToggleWhitespace)),

@@ -271,6 +271,11 @@ user's words. Not in `mdi_lint`: a correction is a guess, never for
 
 - It runs in the lint's job (`lint.rs`), on the same parse, even with the lint
   off. Its results are in `Lint::spelled`, moved by edits like the problems.
+- Visual draws them (`MarkdownView::set_misspelled`) through a function that
+  gives those of a block: the sum tree is shared, nothing is copied at each
+  key. Not when locked: that is to read.
+- The menu looks at the editor's cursor. In Visual the view tells of the
+  right-click by an event, so the menu is made once that is handled (`visual_menu`).
 - No Cargo feature: one small crate, and nothing is loaded while it is off.
 - The menu is made at once, so corrections get 0.3 s on a thread, else none.
 - Measured 2027-01-01 (release): English loads in 8 ms and 2.3 MB of memory,

@@ -1,14 +1,14 @@
 //! The lint problems of one tab, as byte ranges in its current text, in a
 //! sum tree: each item holds its start relative to the previous item's,
 //! so an edit rewrites only the items it touched and the first one after
-//! them, whatever their number (O(log n) per edit).
+//! them, whatever their number (O(log n) per edit). A clone shares it all.
 
 use std::cmp::Ordering;
 use std::ops::Range;
 
 use sum_tree::{Bias, ContextLessSummary, Dimension, SeekTarget, SumTree};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Problems {
     tree: SumTree<Item>,
     /// The longest range: one starting this far before a byte may reach it.

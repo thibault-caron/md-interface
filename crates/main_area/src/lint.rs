@@ -199,8 +199,9 @@ impl MainArea {
             return;
         }
         let showed = !tab.lint.shows_nothing();
-        if !spelling_enabled(cx) {
+        if !spelling_enabled(cx) && !tab.lint.spelled.shown.is_empty() {
             tab.lint.spelled = Spelled::default();
+            cx.notify();
         }
         if !lint_enabled(cx) && !spelling_enabled(cx) {
             // Turned off: drop what an earlier run showed.
@@ -273,6 +274,8 @@ impl MainArea {
         }
         if let Some((spelled, error)) = outcome.spelled {
             tab.lint.spelled = spelled;
+            // Visual draws them too.
+            cx.notify();
             if let Some(err) = error {
                 self.error = Some(format!("Spelling: {err}").into());
                 cx.notify();
@@ -303,7 +306,7 @@ impl MainArea {
         }
         for (start, old_end, new_end) in edits {
             tab.lint.shown.edit(start, old_end, new_end);
-            tab.lint.spelled.shown.edit(start, old_end, new_end);
+            tab.lint.spelled.edit(start, old_end, new_end);
         }
         tab.lint.show(&tab.document.editor, cx);
         // The edit dropped the problems it touched.

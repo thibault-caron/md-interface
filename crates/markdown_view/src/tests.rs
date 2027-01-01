@@ -24,6 +24,7 @@ pub fn test_style() -> ViewStyle {
         cursor: gray,
         found: gray,
         found_current: gray,
+        misspelled: gray,
         font_family: "Arial".into(),
         mono_font_family: "Courier".into(),
         font_size: px(17.),

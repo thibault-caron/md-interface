@@ -26,6 +26,7 @@ impl MainArea {
             view.set_spoken(spoken, cx);
         });
         self.update_visual_cursor(self.active, cx);
+        self.update_misspelled(self.active, cx);
     }
 
     /// The view of the active tab in Visual mode.
@@ -69,6 +70,7 @@ impl MainArea {
             entity: view.clone(),
             _events: events,
             _changes: changes,
+            misspelled: None,
         });
         view
     }
@@ -103,6 +105,8 @@ fn view_style(code: &CodeColors, cx: &App) -> ViewStyle {
         cursor: theme.caret,
         found: theme.yellow.opacity(0.25),
         found_current: theme.yellow.opacity(0.6),
+        // As in Source.
+        misspelled: theme.highlight_theme.style.status.info(cx),
         font_family: settings.map_or(theme.font_family.clone(), |s| {
             SharedString::from(s.text_font().to_string())
         }),
