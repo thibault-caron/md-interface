@@ -1,26 +1,33 @@
-//! Adds and removes items of a front matter's lists (YAML), touching only
-//! the item: quotes, comments and layout around it stay as written.
+//! Changes a front matter's values (YAML): one-line ones, and the items of
+//! lists. Touches only the value: quotes, comments and layout around it stay
+//! as written.
 
 use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
 
 use crate::{
-    front_matter::{Field, List, Scalar, Value, fields, is_tags, written},
+    front_matter::{Field, List, Quotes, Scalar, Value, fields, is_tags, retyped, written},
     lines,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ListEdit {
+pub enum PropertyEdit {
     /// At the end. Of tags: several with commas between, `#` left out.
     Add(String),
     /// Counted without the empty ones, as they are drawn.
     Remove(usize),
+    /// The one-line value, as it reads: quotes are added if it needs some.
+    /// Blank: no value.
+    Set(String),
+    /// `true` to `false`, and back.
+    Toggle,
 }
 
-/// Edits the list of `key` in the front matter `text` starts with; one value
-/// counts as a list of it. `None`: nothing to change, or not such a field.
-pub fn edit_list(text: &str, key: &str, edit: &ListEdit) -> Option<Transaction> {
+/// Edits the value of `key` in the front matter `text` starts with; for a list
+/// edit, one value counts as a list of it. `None`: nothing to change, or not
+/// such a field.
+pub fn edit_property(text: &str, key: &str, edit: &PropertyEdit) -> Option<Transaction> {
     let fields = fields(text)?;
     let field = fields.iter().find(|f| text[f.key.clone()] == *key)?;
     // Written twice: which one is meant is not known.
@@ -29,10 +36,58 @@ pub fn edit_list(text: &str, key: &str, edit: &ListEdit) -> Option<Transaction> 
         return None;
     }
     let edit = match edit {
-        ListEdit::Add(typed) => add(text, field, &wanted(typed, is_tags(key)))?,
-        ListEdit::Remove(item) => remove(text, field, *item)?,
+        PropertyEdit::Add(typed) => add(text, field, &wanted(typed, is_tags(key)))?,
+        PropertyEdit::Remove(item) => remove(text, field, *item)?,
+        PropertyEdit::Set(typed) => set(text, field, typed)?,
+        PropertyEdit::Toggle => toggle(text, field)?,
     };
     Some(Transaction::new(vec![edit]))
+}
+
+fn set(text: &str, field: &Field, typed: &str) -> Option<Edit> {
+    let new = typed.trim();
+    match &field.value {
+        Value::Empty if new.is_empty() => None,
+        // Nothing tells its type: a number or a date stays one.
+        Value::Empty => {
+            let new = retyped(new);
+            Some(Edit::new(
+                field.after_key..field.after_key,
+                format!(" {new}"),
+            ))
+        }
+        Value::Text(scalar) => {
+            let said = scalar.text(text);
+            if said == typed || said == new {
+                return None;
+            }
+            if new.is_empty() && scalar.quotes == Quotes::None {
+                return Some(Edit::new(field.after_key..scalar.range.end, ""));
+            }
+            // A number stays a number; a text that looks like one gets quotes.
+            let new = match scalar.is_typed(text) {
+                true => retyped(new),
+                false => scalar.rewritten(text, new, false),
+            };
+            Some(Edit::new(scalar.range.clone(), new))
+        }
+        Value::List(_) | Value::Other(_) => None,
+    }
+}
+
+fn toggle(text: &str, field: &Field) -> Option<Edit> {
+    let Value::Text(scalar) = &field.value else {
+        return None;
+    };
+    let new = match (scalar.checked(text)?, &text[scalar.range.clone()]) {
+        (true, "True") => "False",
+        (true, "TRUE") => "FALSE",
+        (true, _) => "false",
+        (false, "False") => "True",
+        (false, "FALSE") => "TRUE",
+        (false, _) => "true",
+    };
+    Some(Edit::new(scalar.range.clone(), new))
 }
 
 fn wanted(typed: &str, tags: bool) -> Vec<&str> {
@@ -145,9 +200,9 @@ mod tests {
     use super::*;
 
     /// `front` after `edit` of `key`, both without the `---` lines.
-    fn edited(front: &str, key: &str, edit: ListEdit) -> Option<String> {
+    fn edited(front: &str, key: &str, edit: PropertyEdit) -> Option<String> {
         let text = format!("---\n{front}\n---\n\nbody\n");
-        let (range, new) = edit_list(&text, key, &edit)?.compose(&text)?;
+        let (range, new) = edit_property(&text, key, &edit)?.compose(&text)?;
         let out = format!("{}{new}{}", &text[..range.start], &text[range.end..]);
         assert!(fields(&out).is_some(), "{out}");
         let out = out.strip_prefix("---\n").unwrap();
@@ -155,11 +210,11 @@ mod tests {
     }
 
     fn added(front: &str, new: &str) -> Option<String> {
-        edited(front, "tags", ListEdit::Add(new.into()))
+        edited(front, "tags", PropertyEdit::Add(new.into()))
     }
 
     fn removed(front: &str, item: usize) -> Option<String> {
-        edited(front, "tags", ListEdit::Remove(item))
+        edited(front, "tags", PropertyEdit::Remove(item))
     }
 
     #[test]
@@ -187,6 +242,53 @@ mod tests {
     }
 
     #[test]
+    fn sets() {
+        for (front, new, out) in [
+            ("k: a # c\nz: 1", "b c", Some("k: b c # c\nz: 1")),
+            ("k: a", " b ", Some("k: b")),
+            ("k: a", "x: y", Some("k: \"x: y\"")),
+            ("k: a", "b #c", Some("k: \"b #c\"")),
+            ("k: 'a'", "it's", Some("k: 'it''s'")),
+            ("k: \"a\"", "b", Some("k: \"b\"")),
+            ("k: [T](a.md)", "[U](a.md)", Some("k: \"[U](a.md)\"")),
+            // The type stays.
+            ("k: a", "2027", Some("k: \"2027\"")),
+            ("k: 3", "4", Some("k: 4")),
+            ("k: 2027-01-01", "2027-01-02", Some("k: 2027-01-02")),
+            ("k: 3", "a: b", Some("k: \"a: b\"")),
+            ("k: # c", "4", Some("k: 4 # c")),
+            ("k:", "a", Some("k: a")),
+            ("k: a # c", "", Some("k: # c")),
+            ("k: 'a'", " ", Some("k: ''")),
+            // Nothing to change, or not one line.
+            ("k: a", "a ", None),
+            ("k: ' a'", " a", None),
+            ("k:", " ", None),
+            ("k: [a]", "b", None),
+            ("k:\n  a: 1", "b", None),
+            ("k: a\nk: b", "c", None),
+        ] {
+            let set = edited(front, "k", PropertyEdit::Set(new.into()));
+            assert_eq!(set.as_deref(), out, "{front}, {new}");
+        }
+    }
+
+    #[test]
+    fn toggles() {
+        for (front, out) in [
+            ("k: true # c", Some("k: false # c")),
+            ("k: false", Some("k: true")),
+            ("k: True", Some("k: False")),
+            ("k: 'true'", None),
+            ("k: yes", None),
+            ("k:", None),
+        ] {
+            let toggled = edited(front, "k", PropertyEdit::Toggle);
+            assert_eq!(toggled.as_deref(), out, "{front}");
+        }
+    }
+
+    #[test]
     fn what_is_typed() {
         assert_eq!(
             added("tags: [a]", "#b, a, c ,b,").unwrap(),
@@ -205,7 +307,7 @@ mod tests {
         for text in ["2nd", "3d-print", "v1.2", "a-b"] {
             assert_eq!(added("tags:", text).unwrap(), format!("tags: [{text}]"));
         }
-        let add = |new: &str| edited("aliases: [a]", "aliases", ListEdit::Add(new.into()));
+        let add = |new: &str| edited("aliases: [a]", "aliases", PropertyEdit::Add(new.into()));
         assert_eq!(add("b, c").unwrap(), "aliases: [a, \"b, c\"]");
         assert_eq!(add("[T](t.md)").unwrap(), "aliases: [a, \"[T](t.md)\"]");
         for nothing in ["a", " ", ""] {

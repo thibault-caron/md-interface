@@ -484,7 +484,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `×` (mouse on a chip) removes it, `+` opens a field (`Enter` adds and waits for another;
   a click elsewhere, saving, closing or locking adds, `Escape` closes; tags can be typed with commas between), one undo step each.
   Only the item changes in the source: layout, quotes and comments stay. A key with one value or none has them
-  if it is `tags`, `aliases`, `categories` or `keywords`. With the cursor in it, its source shows as a code block (not when
+  if it is `tags`, `aliases`, `categories` or `keywords`. One-line values too: a click opens a field (`Enter` or a click elsewhere keeps the change, `Escape` cancels;
+  `Ctrl`+click follows a link), with quotes added if YAML needs them; emptied, the key stays. `true` and `false`
+  have a box to click. With the cursor in it (arrows, or a click on a key), its source shows as a code block (not when
   a file has just opened, with the cursor at its very start). TOML, and YAML
   that does not start with a key, are always a code block. The first
   parse runs off the UI thread above 256 KB, on all cores (8.5 MB novel:

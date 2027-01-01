@@ -47,7 +47,7 @@ use std::{
 use gpui_kit::*;
 use mdi_markdown::{
     Splice, Undrawn,
-    commands::{ListEdit, TableEdit},
+    commands::{PropertyEdit, TableEdit},
 };
 use mdi_markdown::{
     model::{AlertKind, BlockKind},
@@ -231,10 +231,10 @@ pub enum ViewEvent {
     /// A `+` next to a table was clicked: the host makes this change to the
     /// table at the cursor, just placed.
     TableEdited(TableEdit),
-    /// An item was added to the list of this front matter key, or removed:
-    /// the host makes the change ([`mdi_markdown::commands::edit_list`]). The
+    /// The value of this front matter key was changed, or an item of its list:
+    /// the host makes the change ([`mdi_markdown::commands::edit_property`]). The
     /// cursor stays where it is.
-    ListEdited(SharedString, ListEdit),
+    PropertyEdited(SharedString, PropertyEdit),
     /// [`MarkdownView::image_folders`] changed: images were found.
     ImagesFound,
 }
@@ -292,7 +292,7 @@ pub struct MarkdownView {
     /// See [`Self::take_right_image`].
     right_image: Option<String>,
     rows: cursor::Rows,
-    adding: Option<properties::Adding>,
+    open_field: Option<properties::OpenField>,
     /// The left button went down in the text and is still down.
     dragging: bool,
     /// Where to scroll once the first parse is done (a link from another
@@ -359,7 +359,7 @@ impl MarkdownView {
             right_image: None,
             right_on_line: false,
             rows: Default::default(),
-            adding: None,
+            open_field: None,
             dragging: false,
             pending_scroll: None,
             went_to: None,

@@ -56,12 +56,12 @@ impl MainArea {
             ViewEvent::ImagesFound => this.watch_folders(cx),
             ViewEvent::Moved => this.update_section(cx),
             ViewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
-            ViewEvent::ListEdited(key, edit) => {
+            ViewEvent::PropertyEdited(key, edit) => {
                 // Maybe not the active one any more: a field left by going to
                 // another tab.
                 let of = |tab: &TabItem| tab.view.as_ref().is_some_and(|v| v.entity == *view);
                 if let Some(ix) = this.tabs.iter().position(of) {
-                    this.edit_front_list(ix, key, edit, window, cx);
+                    this.edit_front_matter(ix, key, edit, window, cx);
                 }
             }
             ViewEvent::CursorPlaced(hidden) => {

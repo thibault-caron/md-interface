@@ -100,8 +100,8 @@ it emits `ViewEvent::LinkClicked(url)` and the host opens the link, and
 `Moved` when `current_offset()` (the block being read) changes.
 To edit in it (Visual mode), the host gives the cursor (`set_cursor`, and
 `set_composed` for an input method), moves it on `CursorPlaced`, and
-changes the table on `TableEdited` and front matter's lists on `ListEdited`
-(`commands::edit_list`); the text stays the host's. While `is_adding`, the host's editing keys must not run;
+changes the table on `TableEdited` and front matter's values on `PropertyEdited`
+(`commands::edit_property`); the text stays the host's. While `is_in_field`, the host's editing keys must not run;
 before it saves, closes or locks, it takes what is in that field (`take_typed`).
 `set_misspelled` gives the words to underline.
 Its image viewer covers the window by itself; the host only binds its keys

@@ -34,7 +34,7 @@ pub(super) fn render(
         .inset_0()
     };
     let page = div().size_full().child(view.clone());
-    if view.read(cx).is_adding(window, cx) {
+    if view.read(cx).is_in_field(window, cx) {
         // The keys are for the field: none edits the document.
         return page.into_any_element();
     }

@@ -17,7 +17,7 @@ _Last updated: 2027-01-01_
 The roadmap's ten steps are done. In this order, then
 [what is left](roadmap.md#left):
 
-1. Front matter rows in Visual: one-line values, then dates, then suggesting
+1. Front matter rows in Visual: dates, then suggesting
    tags ([roadmap.md](roadmap.md#front-matter)).
 2. Spelling by the keyboard ([roadmap.md](roadmap.md#spelling-and-grammar)).
 3. Lint marks beside the scrollbar

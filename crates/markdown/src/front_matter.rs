@@ -13,8 +13,8 @@ mod fields;
 
 pub use drawn::is_tags;
 pub(crate) use drawn::properties;
-pub(crate) use fields::key;
 pub use fields::{Field, List, Quotes, Scalar, Value, fields, written};
+pub(crate) use fields::{key, retyped};
 
 use std::ops::Range;
 

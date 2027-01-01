@@ -1,4 +1,4 @@
-//! Front matter drawn as rows: its lists are edited in place, with a cursor
+//! Front matter drawn as rows: its values are edited in place, with a cursor
 //! (Visual mode). The view tells what to change; the host changes the text.
 
 use gpui_kit::component::{
@@ -8,7 +8,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_markdown::{
-    commands::ListEdit,
+    commands::PropertyEdit,
     model::{Property, PropertyKind},
 };
 
@@ -16,11 +16,13 @@ use crate::{MarkdownView, ViewEvent, render::Texts};
 
 const CHIP_GROUP: &str = "property";
 
-/// The field open after a list, for a new item.
+/// The field open after a list, for a new item, or in place of a value.
 #[derive(Clone)]
-pub(crate) struct Adding {
+pub(crate) struct OpenField {
     key: SharedString,
     input: Entity<InputState>,
+    /// The value it replaces, as last sent. `None`: for a new item.
+    replaces: Option<SharedString>,
     /// Its right-click menu opens, and takes the keyboard for a while.
     menu: bool,
 }
@@ -28,29 +30,41 @@ pub(crate) struct Adding {
 impl MarkdownView {
     /// Whether a field of the page has the keyboard: the host's keys that
     /// edit the document must not run.
-    pub fn is_adding(&self, window: &Window, cx: &App) -> bool {
-        let field = self.adding.as_ref().map(|a| a.input.focus_handle(cx));
+    pub fn is_in_field(&self, window: &Window, cx: &App) -> bool {
+        let field = self.open_field.as_ref().map(|a| a.input.focus_handle(cx));
         field.is_some_and(|field| field.is_focused(window))
     }
 
-    fn add_to_list(&mut self, key: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_field(
+        &mut self,
+        key: SharedString,
+        replaces: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.leave_field(window, cx);
         let input = cx.new(|cx| InputState::new(window, cx));
-        input.update(cx, |input, cx| input.focus(window, cx));
+        input.update(cx, |input, cx| {
+            if let Some(value) = &replaces {
+                input.set_value(value.clone(), window, cx);
+            }
+            input.focus(window, cx);
+        });
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             // Not one there was before.
-            let Some(adding) = this.adding.as_mut().filter(|a| a.input == *input) else {
+            let Some(open_field) = this.open_field.as_mut().filter(|a| a.input == *input) else {
                 return;
             };
             match event {
-                // Stays open for the next one; empty, it closes.
+                // For a new item, stays open for the next one; empty, it closes.
                 InputEvent::PressEnter { .. } => {
-                    if !this.add_typed(window, cx) {
-                        this.stop_adding(window, cx);
+                    let replaces = open_field.replaces.is_some();
+                    if !this.add_typed(window, cx) || replaces {
+                        this.close_field(window, cx);
                     }
                 }
                 InputEvent::Blur if window.is_window_active() => {
-                    let menu = std::mem::take(&mut adding.menu);
+                    let menu = std::mem::take(&mut open_field.menu);
                     // Scrolled out of view, it still has the keyboard.
                     if !menu && !input.focus_handle(cx).is_focused(window) {
                         this.leave_field(window, cx);
@@ -60,48 +74,58 @@ impl MarkdownView {
             }
         })
         .detach();
-        self.adding = Some(Adding {
+        self.open_field = Some(OpenField {
             key,
             input,
+            replaces,
             menu: false,
         });
         cx.notify();
     }
 
-    /// What is typed in the field and not added yet, with the list's key; the
-    /// field is emptied. For the host, before it saves or closes the document
+    /// What is typed in the field and not in the text yet, with its key; a new
+    /// item's field is emptied. For the host, before it saves or closes the document
     /// or changes its mode.
     pub fn take_typed(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(SharedString, ListEdit)> {
-        let Adding { key, input, .. } = self.adding.as_ref()?;
-        let typed = input.read(cx).value();
+    ) -> Option<(SharedString, PropertyEdit)> {
+        let field = self.open_field.as_mut()?;
+        let typed = field.input.read(cx).value();
+        if let Some(value) = &mut field.replaces {
+            if *value == typed {
+                return None;
+            }
+            *value = typed.clone();
+            return Some((field.key.clone(), PropertyEdit::Set(typed.to_string())));
+        }
         if typed.trim().is_empty() {
             return None;
         }
+        let input = field.input.clone();
+        let key = field.key.clone();
         input.update(cx, |input, cx| input.set_value("", window, cx));
-        Some((key.clone(), ListEdit::Add(typed.to_string())))
+        Some((key, PropertyEdit::Add(typed.to_string())))
     }
 
     /// False: nothing was typed.
     fn add_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let typed = self.take_typed(window, cx);
-        let added = typed.map(|(key, edit)| cx.emit(ViewEvent::ListEdited(key, edit)));
+        let added = typed.map(|(key, edit)| cx.emit(ViewEvent::PropertyEdited(key, edit)));
         added.is_some()
     }
 
     /// Adds what is typed and closes the field, if one is open.
     pub(crate) fn leave_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.add_typed(window, cx);
-        if self.adding.take().is_some() {
+        if self.open_field.take().is_some() {
             cx.notify();
         }
     }
 
-    fn stop_adding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.adding = None;
+    fn close_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_field = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -124,7 +148,7 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
             let cell = first + i;
             let value = div().min_w_0().max_w_full().child(t.styled(value));
             match property.kind {
-                PropertyKind::Text => value,
+                PropertyKind::Text | PropertyKind::Checkbox(_) => value,
                 PropertyKind::List => value
                     .debug_selector(move || format!("property-{cell}"))
                     .px_2()
@@ -140,11 +164,23 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
                     .text_size(p.font_size * 0.875),
             }
         });
-        let values: Vec<_> = values.collect();
-        let add = (edits && property.kind == PropertyKind::List).then(|| match &t.adding {
-            Some(adding) if adding.key == name => field(adding, t),
+        let mut values: Vec<_> = values.collect();
+        let open = t.open_field.as_ref().filter(|f| edits && f.key == name);
+        let add = (edits && property.kind == PropertyKind::List).then(|| match open {
+            Some(open) => field(open, t),
             _ => add_button(&name, t),
         });
+        match property.kind {
+            PropertyKind::Text if edits => {
+                let value = values.pop();
+                values.push(one_value(&name, &property.said, value, open, t));
+            }
+            PropertyKind::Checkbox(checked) => {
+                let value = values.pop();
+                values.push(checkbox(&name, checked, value, edits, t));
+            }
+            _ => {}
+        }
         div()
             .flex()
             .gap_3()
@@ -181,6 +217,86 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
         .into_any_element()
 }
 
+/// A one-line value: a click opens a field in its place.
+fn one_value(
+    key: &SharedString,
+    said: &str,
+    value: Option<Div>,
+    open: Option<&OpenField>,
+    t: &Texts,
+) -> Div {
+    let row = div().relative().flex_1().min_w_0();
+    if let Some(open) = open {
+        // Still laid out: the page looks for places in every text.
+        let value = value.map(|v| v.absolute().top_0().left_0().w_full().opacity(0.));
+        let hidden = div().absolute().inset_0().overflow_hidden();
+        return row.child(hidden.children(value)).child(field(open, t));
+    }
+    let (this, over, p) = (t.this.clone(), t.this.clone(), t.p);
+    let (name, key) = (key.clone(), key.clone());
+    let said = SharedString::from(said.to_string());
+    // Following a link, or selecting up to there.
+    let is_pages = |this: &WeakEntity<MarkdownView>, window: &Window, cx: &App| {
+        let links = this
+            .upgrade()
+            .is_some_and(|v| v.read(cx).follows_links(window, cx));
+        links || window.modifiers().shift
+    };
+    row.child(
+        div()
+            .id(SharedString::from(format!("value-{key}")))
+            .debug_selector(move || format!("value-{name}"))
+            .w_full()
+            // Empty: a line to click.
+            .min_h(p.font_size * 1.4)
+            .rounded(p.font_size * 0.3)
+            .hover(|d| d.bg(p.code_background))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                if !is_pages(&over, window, cx) {
+                    cx.stop_propagation();
+                }
+            })
+            .on_click(move |_, window, cx| {
+                if is_pages(&this, window, cx) {
+                    return;
+                }
+                cx.stop_propagation();
+                let (key, said) = (key.clone(), said.clone());
+                this.update(cx, |this, cx| this.open_field(key, Some(said), window, cx))
+                    .ok();
+            })
+            .children(value),
+    )
+}
+
+/// `true` or `false`, with a box to click.
+fn checkbox(key: &SharedString, checked: bool, value: Option<Div>, edits: bool, t: &Texts) -> Div {
+    let (this, name, key, p) = (t.this.clone(), key.clone(), key.clone(), t.p);
+    let mark = div()
+        .id(SharedString::from(format!("check-{key}")))
+        .debug_selector(move || format!("check-{name}"))
+        .flex_none()
+        .child(if checked { "☑" } else { "☐" })
+        .when(edits, |d| {
+            d.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let event = ViewEvent::PropertyEdited(key.clone(), PropertyEdit::Toggle);
+                    this.update(cx, |this, cx| {
+                        this.leave_field(window, cx);
+                        cx.emit(event);
+                    })
+                    .ok();
+                })
+        });
+    div()
+        .flex()
+        .gap_2()
+        .child(mark)
+        .children(value.map(|v| v.text_color(p.muted_text)))
+}
+
 /// The `×` of a chip, over its end: shown with the mouse on it.
 fn remove_button(cell: usize, key: &SharedString, item: usize, t: &Texts) -> impl IntoElement {
     let (this, key, p) = (t.this.clone(), key.clone(), t.p);
@@ -205,7 +321,7 @@ fn remove_button(cell: usize, key: &SharedString, item: usize, t: &Texts) -> imp
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
-            let event = ViewEvent::ListEdited(key.clone(), ListEdit::Remove(item));
+            let event = ViewEvent::PropertyEdited(key.clone(), PropertyEdit::Remove(item));
             this.update(cx, |_, cx| cx.emit(event)).ok();
         })
         .child("×")
@@ -224,18 +340,23 @@ fn add_button(key: &SharedString, t: &Texts) -> AnyElement {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            this.update(cx, |this, cx| this.add_to_list(key.clone(), window, cx))
-                .ok();
+            this.update(cx, |this, cx| {
+                this.open_field(key.clone(), None, window, cx)
+            })
+            .ok();
         })
         .child("+")
         .into_any_element()
 }
 
-fn field(adding: &Adding, t: &Texts) -> AnyElement {
+fn field(open_field: &OpenField, t: &Texts) -> AnyElement {
     let (this, right, p) = (t.this.clone(), t.this.clone(), t.p);
     div()
         .debug_selector(|| "new-item".into())
-        .w(p.font_size * 10.)
+        .map(|d| match open_field.replaces {
+            Some(_) => d.w_full(),
+            None => d.w(p.font_size * 10.),
+        })
         .rounded(p.font_size * 0.6)
         .bg(p.code_background)
         // Linux's is drawn in the window; elsewhere it is the system's.
@@ -244,8 +365,8 @@ fn field(adding: &Adding, t: &Texts) -> AnyElement {
                 let menu = event.button == MouseButton::Right;
                 right
                     .update(cx, |this, _| {
-                        if let Some(adding) = &mut this.adding {
-                            adding.menu = menu;
+                        if let Some(open_field) = &mut this.open_field {
+                            open_field.menu = menu;
                         }
                     })
                     .ok();
@@ -255,9 +376,9 @@ fn field(adding: &Adding, t: &Texts) -> AnyElement {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .on_action(move |_: &Escape, window, cx| {
-            this.update(cx, |this, cx| this.stop_adding(window, cx))
+            this.update(cx, |this, cx| this.close_field(window, cx))
                 .ok();
         })
-        .child(Input::new(&adding.input).xsmall().appearance(false))
+        .child(Input::new(&open_field.input).xsmall().appearance(false))
         .into_any_element()
 }

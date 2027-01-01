@@ -36,7 +36,7 @@ pub(super) fn with_cursor<'a>(
             ViewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
             ViewEvent::Moved
             | ViewEvent::TableEdited(_)
-            | ViewEvent::ListEdited(..)
+            | ViewEvent::PropertyEdited(..)
             | ViewEvent::ImagesFound => {}
         })
         .detach();

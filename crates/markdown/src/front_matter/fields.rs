@@ -79,6 +79,20 @@ impl Scalar {
         }
     }
 
+    /// Whether YAML takes it for a number, a date, a boolean or nothing.
+    pub fn is_typed(&self, text: &str) -> bool {
+        self.quotes == Quotes::None && is_typed(&text[self.range.clone()])
+    }
+
+    /// Of a boolean, which one. Not of `yes` or `no`: a text for YAML 1.2.
+    pub fn checked(&self, text: &str) -> Option<bool> {
+        match &text[self.range.clone()] {
+            "true" | "True" | "TRUE" => Some(true),
+            "false" | "False" | "FALSE" => Some(false),
+            _ => None,
+        }
+    }
+
     /// The source for `new` in this value's place, with its quotes, or some
     /// if they are needed. `inline`: in a list `[a, b]`. As it is written if
     /// `new` is what it says already and that can stay.
@@ -97,6 +111,14 @@ impl Scalar {
 /// The source for a new value, with quotes if it needs some.
 pub fn written(value: &str, inline: bool) -> String {
     match is_plain(value, inline) && !is_typed(value) {
+        true => value.into(),
+        false => double_quoted(value),
+    }
+}
+
+/// [`written`], where a number, a date or a boolean is meant as one.
+pub(crate) fn retyped(value: &str) -> String {
+    match is_plain(value, false) {
         true => value.into(),
         false => double_quoted(value),
     }

@@ -27,7 +27,7 @@ pub use heading::{heading_down, heading_up};
 pub use indent::{indent_list, outdent_list};
 pub use link::{escape_name, insert_link};
 pub use list::continue_list;
-pub use property::{ListEdit, edit_list};
+pub use property::{PropertyEdit, edit_property};
 pub use section::SectionEdit;
 pub use table::{TableAt, TableCommand, TableEdit, format_table};
 pub use task::toggle_task;

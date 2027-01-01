@@ -20,7 +20,7 @@ use crate::actions::{
 use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
 use crate::line_numbers::LineNumbers;
-use crate::properties::{Adding, properties_element};
+use crate::properties::{OpenField, properties_element};
 use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Misspelled, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page, in sizes of the text
@@ -100,8 +100,8 @@ impl Render for MarkdownView {
         let folds = self.folds.clone();
         let count = folds.rows();
         let images = self.images.clone();
-        let adding = self.adding.clone();
-        let on_page = !self.is_adding(window, cx);
+        let open_field = self.open_field.clone();
+        let on_page = !self.is_in_field(window, cx);
         let items = list(list_state.clone(), move |row, window, cx| {
             // The list has `count` rows, one per block shown.
             let ix = folds.block_of(row);
@@ -135,7 +135,7 @@ impl Render for MarkdownView {
                 },
                 images: shown,
                 with_cursor,
-                adding: adding.clone(),
+                open_field: open_field.clone(),
                 over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
                 section: folds.is_open(ix).filter(|_| !folds.is_heading(ix)),
@@ -475,7 +475,7 @@ pub(crate) struct Texts<'a> {
     images: Vec<Shown>,
     /// With a cursor (Visual mode).
     pub(crate) with_cursor: bool,
-    pub(crate) adding: Option<Adding>,
+    pub(crate) open_field: Option<OpenField>,
     /// For a table in Visual mode: the cell under the mouse.
     over: Option<usize>,
     /// The text an input method is composing: underlined.
@@ -747,7 +747,7 @@ fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView
         tail: (0, 0),
         images: Vec::new(),
         with_cursor: false,
-        adding: None,
+        open_field: None,
         over: None,
         composed: None,
         section: None,

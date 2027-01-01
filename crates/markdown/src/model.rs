@@ -98,6 +98,9 @@ pub enum BlockKind {
 pub struct Property {
     /// The key, then the value or the items of the list, if any.
     pub cells: Vec<Inlines>,
+    /// The one value, without its quotes but with its links as they are
+    /// written: what is edited. Empty if there is none, or a list.
+    pub said: Box<str>,
     pub kind: PropertyKind,
 }
 
@@ -105,6 +108,8 @@ pub struct Property {
 pub enum PropertyKind {
     /// One value at most.
     Text,
+    /// `true` or `false`.
+    Checkbox(bool),
     /// Any number of them; tags, aliases, categories and keywords, even if
     /// only one is written, or none.
     List,

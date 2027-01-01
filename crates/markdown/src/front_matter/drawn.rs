@@ -34,11 +34,16 @@ fn one_value(key: &str) -> PropertyKind {
 fn property(text: &str, field: &Field) -> Property {
     let name = &text[field.key.clone()];
     let mut cells = vec![copied(text, field.key.clone())];
+    let mut said = String::new();
     let kind = match &field.value {
         Value::Empty => one_value(name),
         Value::Text(scalar) => {
             cells.push(value(text, scalar));
-            one_value(name)
+            said = scalar.text(text).into_owned();
+            match (one_value(name), scalar.checked(text)) {
+                (PropertyKind::Text, Some(checked)) => PropertyKind::Checkbox(checked),
+                (kind, _) => kind,
+            }
         }
         Value::List(list) => {
             let items = list.items.iter().filter(|item| !item.range.is_empty());
@@ -53,7 +58,8 @@ fn property(text: &str, field: &Field) -> Property {
             PropertyKind::Raw
         }
     };
-    Property { cells, kind }
+    let said = said.into();
+    Property { cells, said, kind }
 }
 
 fn copied(text: &str, range: Range<usize>) -> Inlines {

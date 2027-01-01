@@ -3,7 +3,7 @@
 //! `Transaction`.
 
 use super::*;
-use mdi_markdown::commands::{ListEdit, TableCommand, TableEdit};
+use mdi_markdown::commands::{PropertyEdit, TableCommand, TableEdit};
 
 /// Lines above and below the cursor that list commands see: enough to find
 /// a nested item's parent or renumber an ordered list (longer ones are
@@ -107,13 +107,13 @@ impl MainArea {
         self.run_table(TableCommand::Edit(edit), window, cx);
     }
 
-    /// Adds or removes an item of a front matter's list in tab `ix`, in Visual.
+    /// Changes a value of the front matter in tab `ix`, in Visual.
     /// The cursor and the page stay where they are.
-    pub(crate) fn edit_front_list(
+    pub(crate) fn edit_front_matter(
         &mut self,
         ix: usize,
         key: &str,
-        edit: &ListEdit,
+        edit: &PropertyEdit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -128,7 +128,7 @@ impl MainArea {
             let parsed = parsed.filter(|_| tab.seen.len() == text.len());
             let front = parsed.and_then(|p| Some(p.block(0)?.range.end));
             let front = text.slice(0..front.unwrap_or(text.len())).to_string();
-            let Some(tx) = commands::edit_list(&front, key, edit) else {
+            let Some(tx) = commands::edit_property(&front, key, edit) else {
                 return;
             };
             let cursor = state.selected_range();
@@ -154,7 +154,7 @@ impl MainArea {
         let view = view.map(|view| view.entity.clone());
         let typed = view.and_then(|v| v.update(cx, |v, cx| v.take_typed(window, cx)));
         if let Some((key, edit)) = &typed {
-            self.edit_front_list(ix, key, edit, window, cx);
+            self.edit_front_matter(ix, key, edit, window, cx);
         }
         typed.is_some()
     }

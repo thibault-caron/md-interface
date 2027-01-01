@@ -1224,6 +1224,70 @@ fn visual_front_matter_lists(cx: &mut TestAppContext) {
     assert!(undone.contains("tags: [two, ab, c]\n"), "{undone}");
 }
 
+/// One-line values are edited in their row, `true` and `false` by a click.
+#[gpui_kit::test]
+fn visual_front_matter_values(cx: &mut TestAppContext) {
+    let text = "---\ntitle: My note # c\ndraft: true\nsub:\n---\n\nafter\n";
+    let mut visual = VisualMode::new(text, cx);
+    visual.keys("ctrl-end");
+    visual.activate();
+    let front = |text: String| {
+        assert!(text.ends_with("---\n\nafter|\n"), "{text}");
+        text.split("\n---").next().unwrap()["---\n".len()..].to_string()
+    };
+    visual.click("value-title");
+    visual.keys("end");
+    visual.typed(": 2");
+    // `Escape` leaves it as it was.
+    assert_eq!(
+        front(visual.keys("escape")),
+        "title: My note # c\ndraft: true\nsub:"
+    );
+    visual.click("value-title");
+    visual.keys("end");
+    visual.typed(": 2");
+    let titled = "title: \"My note: 2\" # c\n";
+    assert_eq!(
+        front(visual.keys("enter")),
+        format!("{titled}draft: true\nsub:")
+    );
+    assert_eq!(
+        front(visual.click("check-draft")),
+        format!("{titled}draft: false\nsub:")
+    );
+    // Empty, and left by a click on another.
+    visual.click("value-sub");
+    visual.typed("3");
+    assert_eq!(
+        front(visual.click("value-title")),
+        format!("{titled}draft: false\nsub: 3")
+    );
+    visual.keys("escape");
+    // One undo step each; the keys are the page's again.
+    for left in ["draft: false\nsub:", "draft: true\nsub:"] {
+        let undone = visual.keys("ctrl-z").replace('|', "");
+        assert!(undone.contains(&format!("{titled}{left}\n")), "{undone}");
+    }
+    let undone = visual.keys("ctrl-z").replace('|', "");
+    assert_eq!(undone, text);
+}
+
+/// Saved with the field open: what is typed is in the file, and only once.
+#[gpui_kit::test]
+fn visual_front_matter_value_saved(cx: &mut TestAppContext) {
+    let mut visual = VisualMode::new("---\ntitle: a\n---\n\nx\n", cx);
+    visual.activate();
+    visual.click("value-title");
+    visual.keys("end");
+    visual.typed("b");
+    visual.keys("ctrl-s");
+    let saved = std::fs::read_to_string(&visual._file.0).unwrap();
+    assert_eq!(saved, "---\ntitle: ab\n---\n\nx\n");
+    visual.typed("c");
+    let text = visual.keys("enter").replace('|', "");
+    assert_eq!(text, "---\ntitle: abc\n---\n\nx\n");
+}
+
 /// What is typed goes to its file, even left by going to another one; locked,
 /// there is nothing to click.
 #[gpui_kit::test]
