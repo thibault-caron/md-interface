@@ -1,0 +1,257 @@
+//! Spelling in the Source editor. Found by the lint's run (`lint.rs`), but
+//! kept apart from its problems: a correction is a guess, so the count,
+//! `F8`, "fix all" and fix on save leave it out. Corrected from the
+//! right-click menu, or the word is added to the user's.
+
+use std::{
+    collections::HashMap,
+    ops::Range,
+    path::PathBuf,
+    sync::{Arc, Mutex, mpsc},
+    time::Duration,
+};
+
+use gpui_kit::component::input::EditorState;
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::*;
+use mdi_core::actions::{AddToDictionary, Correct};
+use mdi_core::{Edit, SpellingSettings, Transaction, TransactionExt as _};
+use mdi_markdown::Parsed;
+use mdi_spell::{DEFAULT_LANGUAGE, Dictionary, Mistake, Speller, UserWords, find, mistakes};
+
+use crate::MainArea;
+use crate::problems::Problems;
+
+/// Corrections in the menu.
+const SUGGESTIONS: usize = 5;
+/// The menu waits this long for them: they take up to 0.2 s in French.
+const SUGGEST_TIME: Duration = Duration::from_millis(300);
+
+/// Where the dictionaries and the user's words are; the dictionaries read,
+/// shared by the windows. Set by the app; without it, no spelling.
+pub struct Spelling {
+    /// Searched in order.
+    folders: Vec<PathBuf>,
+    /// The user's words.
+    words: PathBuf,
+    loaded: Arc<Loaded>,
+}
+
+/// By language as asked; `None`: there is none, already told.
+type Loaded = Mutex<HashMap<String, Option<Dictionary>>>;
+
+impl Global for Spelling {}
+
+impl Spelling {
+    pub fn new(folders: Vec<PathBuf>, words: PathBuf) -> Self {
+        Self {
+            folders,
+            words,
+            loaded: Arc::default(),
+        }
+    }
+}
+
+/// The mistakes of a tab.
+#[derive(Default)]
+pub(crate) struct Spelled {
+    speller: Arc<Speller>,
+    /// The last run's.
+    mistakes: Vec<Mistake>,
+    /// Where they are in the current text; those an edit touched are dropped.
+    pub(crate) shown: Problems,
+}
+
+impl Spelled {
+    pub(crate) fn new(speller: Arc<Speller>, mistakes: Vec<Mistake>) -> Self {
+        Self {
+            shown: Problems::new(mistakes.iter().map(|m| m.range.clone())),
+            speller,
+            mistakes,
+        }
+    }
+
+    /// The words to underline among bytes `range`, where they are now.
+    pub(crate) fn within(&self, range: Range<usize>) -> impl Iterator<Item = (Range<usize>, &str)> {
+        let shown = self.shown.within(range);
+        shown.map(|(range, ix)| (range, self.mistakes[ix].word.as_str()))
+    }
+}
+
+/// What a run needs, to check a text in the background.
+pub(crate) struct Job {
+    languages: Vec<String>,
+    folders: Vec<PathBuf>,
+    words: PathBuf,
+    loaded: Arc<Loaded>,
+}
+
+/// `None` if spelling is off.
+pub(crate) fn job(cx: &App) -> Option<Job> {
+    let settings = spelling_settings(cx).filter(|s| s.enabled)?;
+    let spelling = cx.try_global::<Spelling>()?;
+    Some(Job {
+        languages: settings.languages.clone(),
+        folders: spelling.folders.clone(),
+        words: spelling.words.clone(),
+        loaded: spelling.loaded.clone(),
+    })
+}
+
+impl Job {
+    /// The mistakes, and an error to show: only once for each language.
+    pub(crate) fn run(self, parsed: &Parsed) -> (Spelled, Option<String>) {
+        let mut languages = match parsed.language() {
+            Some(language) => vec![language],
+            None => self.languages.clone(),
+        };
+        if languages.is_empty() {
+            languages.push(DEFAULT_LANGUAGE.into());
+        }
+        let mut errors = vec![];
+        let dictionaries = languages.iter();
+        let dictionaries = dictionaries.filter_map(|l| self.dictionary(l, &mut errors));
+        let dictionaries = dictionaries.collect();
+        // Small, and edited by hand too: read each time.
+        let user_words = UserWords::load(&self.words).unwrap_or_else(|err| {
+            errors.push(format!("{}: {err}", self.words.display()));
+            UserWords::default()
+        });
+        let speller = Speller {
+            dictionaries,
+            user_words,
+        };
+        let mistakes = mistakes(parsed, &speller);
+        let error = (!errors.is_empty()).then(|| errors.join("; "));
+        (Spelled::new(Arc::new(speller), mistakes), error)
+    }
+
+    fn dictionary(&self, language: &str, errors: &mut Vec<String>) -> Option<Dictionary> {
+        // Held while reading: another run may want the same one. Never
+        // locked by the UI thread.
+        let mut loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(known) = loaded.get(language) {
+            return known.clone();
+        }
+        let read = match find(&self.folders, language) {
+            Some(aff) => Dictionary::load(&aff).map_err(|e| format!("{}: {e}", aff.display())),
+            None => Err(match self.folders.first() {
+                Some(folder) => format!(
+                    "no dictionary for “{language}”: put its .aff and .dic files in {}",
+                    folder.display()
+                ),
+                None => format!("no dictionary for “{language}”"),
+            }),
+        };
+        let read = read.map_err(|e| errors.push(e)).ok();
+        loaded.insert(language.into(), read.clone());
+        read
+    }
+}
+
+pub(crate) fn spelling_settings(cx: &App) -> Option<&SpellingSettings> {
+    cx.try_global::<mdi_core::Settings>().map(|s| &s.spelling)
+}
+
+/// The `"spelling"` setting.
+pub(crate) fn spelling_enabled(cx: &App) -> bool {
+    spelling_settings(cx).is_some_and(|s| s.enabled)
+}
+
+/// The setting changed: the dictionaries are read again when needed, as
+/// one may have been added.
+pub(crate) fn forget_dictionaries(cx: &mut App) {
+    if cx.has_global::<Spelling>() {
+        cx.global_mut::<Spelling>().loaded = Arc::default();
+    }
+}
+
+impl MainArea {
+    /// The mistake at the cursor of `editor`.
+    fn mistake_at_cursor(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> Option<(Range<usize>, &str, &Arc<Speller>)> {
+        let spelled = &self.tabs[self.tab_of(editor)?].lint.spelled;
+        let cursor = editor.read(cx).selected_range().end;
+        let (range, word) = spelled.within(cursor..cursor).next()?;
+        Some((range, word, &spelled.speller))
+    }
+
+    /// Puts the corrections of the word at the cursor first in `menu`.
+    pub(crate) fn spelling_items(
+        &self,
+        menu: NativeMenu,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> NativeMenu {
+        let Some((range, word, speller)) = self.mistake_at_cursor(editor, cx) else {
+            return menu;
+        };
+        // Not with markup in it (`**b**old`), which a correction would drop.
+        let plain = editor.read(cx).text().slice(range) == word;
+        let guesses = match plain {
+            true => suggest(speller.clone(), word.to_string()),
+            false => vec![],
+        };
+        let menu = match guesses.is_empty() {
+            true => menu.menu_with_disabled("No Suggestions", true, Box::new(AddToDictionary)),
+            false => guesses.into_iter().fold(menu, |menu, guess| {
+                menu.menu(guess.clone(), Box::new(Correct(guess.into())))
+            }),
+        };
+        menu.separator()
+            .menu("Add to Dictionary", Box::new(AddToDictionary))
+            .separator()
+    }
+
+    /// Replaces the word at the cursor, from the menu.
+    pub(crate) fn correct(&mut self, guess: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.active_editor() else {
+            return;
+        };
+        let Some((range, ..)) = self.mistake_at_cursor(editor, cx) else {
+            return;
+        };
+        let end = range.start + guess.len();
+        Transaction::new(vec![Edit::new(range, guess)])
+            .with_selection(end..end)
+            .apply(editor, window, cx);
+    }
+
+    /// The word at the cursor is right from now on, in every text.
+    pub(crate) fn add_to_dictionary(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.active_editor() else {
+            return;
+        };
+        let Some((_, word, _)) = self.mistake_at_cursor(editor, cx) else {
+            return;
+        };
+        let word = word.to_string();
+        // Tells every window ([`Self::spelling_changed`]).
+        let path = cx.global_mut::<Spelling>().words.clone();
+        let added = UserWords::load(&path).and_then(|mut words| words.add(&word, &path));
+        if let Err(err) = added {
+            self.error = Some(format!("{}: {err}", path.display()).into());
+            cx.notify();
+        }
+    }
+
+    /// Checks every tab again: a word was added.
+    pub(crate) fn spelling_changed(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.tabs.len() {
+            self.schedule_lint(ix, false, cx);
+        }
+    }
+}
+
+/// The best corrections; none if they take too long. On another thread, as
+/// the menu is being made and can't be changed later.
+fn suggest(speller: Arc<Speller>, word: String) -> Vec<String> {
+    let (send, guesses) = mpsc::channel();
+    std::thread::spawn(move || send.send(speller.suggest(&word)).ok());
+    let mut guesses = guesses.recv_timeout(SUGGEST_TIME).unwrap_or_default();
+    guesses.truncate(SUGGESTIONS);
+    guesses
+}

@@ -4,12 +4,12 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    DeleteTableColumn, DeleteTableRow, DemoteSection, FixAllLint, FixLintProblem, FoldAll,
-    FormatTable, HeadingDown, HeadingUp, InsertFootnote, InsertImage, InsertLink,
-    InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove, InsertTableRowBelow,
-    InsertTemplate, InsertToc, MoveSectionDown, MoveSectionUp, PromoteSection, ToggleBold,
-    ToggleCode, ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask, ToggleWhitespace,
-    UnfoldAll,
+    AddToDictionary, Correct, DeleteTableColumn, DeleteTableRow, DemoteSection, FixAllLint,
+    FixLintProblem, FoldAll, FormatTable, HeadingDown, HeadingUp, InsertFootnote, InsertImage,
+    InsertLink, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
+    InsertTableRowBelow, InsertTemplate, InsertToc, MoveSectionDown, MoveSectionUp, PromoteSection,
+    ToggleBold, ToggleCode, ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask,
+    ToggleWhitespace, UnfoldAll,
 };
 use mdi_markdown::commands;
 use shared::FileKind;
@@ -31,25 +31,26 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
     )
     .absolute()
     .size_0();
-    let root =
-        div()
-            .size_full()
-            .child(
-                Editor::new(&tab.document.editor)
-                    .appearance(false)
-                    .h_full()
-                    .context_menu({
-                        let (editor, kind) = (tab.document.editor.clone(), tab.document.kind);
-                        let parse = tab.parse.clone();
-                        move |menu, window, cx| {
-                            crate::menus::source_menu(menu, &editor, &parse, kind, window, cx)
-                        }
-                    }),
-            )
-            .child(laid_out)
-            .on_action(cx.listener(|this, _: &ToggleWhitespace, window, cx| {
+    let root = div()
+        .size_full()
+        .child(
+            Editor::new(&tab.document.editor)
+                .appearance(false)
+                .h_full()
+                .context_menu({
+                    let (editor, kind) = (tab.document.editor.clone(), tab.document.kind);
+                    let (parse, this) = (tab.parse.clone(), cx.entity().downgrade());
+                    move |menu, window, cx| {
+                        crate::menus::source_menu(&this, menu, &editor, &parse, kind, window, cx)
+                    }
+                }),
+        )
+        .child(laid_out)
+        .on_action(
+            cx.listener(|this, _: &ToggleWhitespace, window, cx| {
                 this.toggle_whitespace(window, cx)
-            }));
+            }),
+        );
     if !markdown {
         return root.into_any_element();
     }
@@ -61,6 +62,12 @@ pub(super) fn render(tab: &TabItem, cx: &mut Context<MainArea>) -> AnyElement {
         .on_action(
             cx.listener(|this, _: &FixLintProblem, window, cx| this.fix_lint_at_cursor(window, cx)),
         )
+        .on_action(
+            cx.listener(|this, Correct(guess): &Correct, window, cx| {
+                this.correct(guess, window, cx)
+            }),
+        )
+        .on_action(cx.listener(|this, _: &AddToDictionary, _, cx| this.add_to_dictionary(cx)))
         // Runs before the editor's own `Enter` (capture phase); when it
         // continues a list, the editor never sees the key.
         .capture_action(cx.listener(|this, action: &Enter, window, cx| {

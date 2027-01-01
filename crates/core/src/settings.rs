@@ -87,6 +87,7 @@ pub struct Settings {
     /// Where the templates are. A full path (`~/` read as the home folder).
     pub template_folder: Option<PathBuf>,
     pub lint: LintSettings,
+    pub spelling: SpellingSettings,
     pub speech: SpeechSettings,
 }
 
@@ -107,6 +108,7 @@ impl Default for Settings {
             gpu_drivers: GpuDrivers::default(),
             template_folder: None,
             lint: LintSettings::default(),
+            spelling: SpellingSettings::default(),
             speech: SpeechSettings::default(),
         }
     }
@@ -150,6 +152,16 @@ pub struct LintSettings {
     pub rules: Vec<(String, Value)>,
     /// `Ctrl+S` first applies every fix of the enabled rules.
     pub fix_on_save: bool,
+}
+
+/// The `"spelling"` key: `true`, or `{ "enabled", "languages" }`, which
+/// turns it on. Off by default: Visual does not show it yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SpellingSettings {
+    pub enabled: bool,
+    /// Of texts whose front matter gives none (`fr`, `en-GB`): a word is
+    /// right in any of them. Empty: US English.
+    pub languages: Vec<String>,
 }
 
 /// Our defaults where markdownlint's don't suit notes: MD013 (line
@@ -358,6 +370,13 @@ impl Settings {
                     Value::Object(lint) => read_lint(lint, &mut settings.lint, &mut warnings),
                     _ => warnings.push(bad("true, false or { ... }")),
                 },
+                "spelling" => match value {
+                    Value::Bool(on) => settings.spelling.enabled = *on,
+                    Value::Object(spelling) => {
+                        read_spelling(spelling, &mut settings.spelling, &mut warnings)
+                    }
+                    _ => warnings.push(bad("true, false or { ... }")),
+                },
                 "ui_font" | "text_font" | "code_font" => {
                     let font = match value {
                         Value::Null => None,
@@ -452,6 +471,33 @@ fn read_speech(
     }
 }
 
+/// The `"spelling"` object.
+fn read_spelling(
+    spelling: &serde_json::Map<String, Value>,
+    out: &mut SpellingSettings,
+    warnings: &mut Vec<String>,
+) {
+    let bad = |key: &str, expected: &str| {
+        format!("invalid value for \"spelling.{key}\" (expected {expected}); using default")
+    };
+    out.enabled = true;
+    for (key, value) in spelling {
+        match (key.as_str(), value) {
+            ("enabled", Value::Bool(on)) => out.enabled = *on,
+            ("enabled", _) => warnings.push(bad(key, "true or false")),
+            ("languages", Value::Array(languages)) => {
+                let text = |l: &Value| Some(l.as_str()?.trim().to_string());
+                match languages.iter().map(text).collect() {
+                    Some(languages) => out.languages = languages,
+                    None => warnings.push(bad(key, "[\"en-US\", \"fr\"]")),
+                }
+            }
+            ("languages", _) => warnings.push(bad(key, "[\"en-US\", \"fr\"]")),
+            _ => warnings.push(format!("unknown setting \"spelling.{key}\" (ignored)")),
+        }
+    }
+}
+
 /// The keys of a `"lint": { ... }` object.
 fn read_lint(
     lint: &serde_json::Map<String, Value>,
@@ -493,6 +539,24 @@ fn portable_path(program: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spelling() {
+        let parse = |text: &str| {
+            let (settings, warnings) = Settings::parse(text);
+            let spelling = settings.spelling;
+            (spelling.enabled, spelling.languages, warnings.len())
+        };
+        assert_eq!(parse("{}"), (false, vec![], 0));
+        assert_eq!(parse(r#"{"spelling": true}"#), (true, vec![], 0));
+        let languages = r#"{"spelling": {"languages": ["en-GB", "fr"]}}"#;
+        assert_eq!(
+            parse(languages),
+            (true, vec!["en-GB".into(), "fr".into()], 0)
+        );
+        let off = r#"{"spelling": {"enabled": false, "languages": "fr", "x": 1}}"#;
+        assert_eq!(parse(off), (false, vec![], 2));
+    }
 
     #[test]
     fn portable_only_with_a_settings_file_next_to_the_program() {

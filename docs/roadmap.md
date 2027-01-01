@@ -61,31 +61,12 @@ missed.
 
 ## Spelling and grammar
 
-After the front matter. Spelling in Source first, then in Visual (which draws
-no squiggle yet), then grammar if missed.
+Spelling in Source is done ([features.md](features.md),
+[commands-and-lint.md](commands-and-lint.md#spelling)). Left:
 
-- **Crate `mdi_spell`: done**, not wired to the app yet (Cargo feature `spell`
-  then), no UI, over `spellbook` (pure
-  Rust, Hunspell dictionaries, MPL-2.0, alpha: hidden behind our own API).
-  Measured 2027-01-01: English loads in 7 ms and 2.3 MB of memory, French in
-  13 ms and 5.7 MB; a word takes 0.05 to 2 µs, its suggestions 5 to 175 ms (only
-  when asked, off the UI thread).
-- Words come from the parse: no code, URLs, HTML. Checked in the background
-  after a pause, as the lint. A 9 MB book takes 0.14 s (each different word is
-  looked up once per check), so no cache is kept between checks.
-- Not in `mdi_lint`: "fix all" and fix on save must never apply a guess.
-  `main_area` shows both.
-- **Dictionaries are files, all of them** (`fr.aff`, `fr.dic`), none in the
-  binary. Looked for in a `dictionaries` folder beside `settings.json`, then
-  beside the program (English and French come in the packages), then the
-  system's (`/usr/share/hunspell`). Loaded only when used.
-- English (US) and French are in `app/assets/dictionaries` (source and licences:
-  its README). Once the app reads them: copy the folder in both packages
-  (`.github/workflows/release.yml`) and for the daily-use copy
-  ([development.md](development.md#a-release-copy-for-daily-use)).
-- The user's words: a text file beside `settings.json`, "Add to dictionary".
-- Language: the front matter's `lang`, else a setting, else `en-US`. With several, a word is
-  right if one knows it. Off by default until Visual shows it.
+- **In Visual**, which draws no squiggle yet. Then on by default.
+- By the keyboard: corrections without the right-click menu, going from one
+  mistake to the next.
 - **Grammar:** an optional program the user installs, through LanguageTool's
   local HTTP API (also spoken by grammalocal, for Grammalecte). Never a remote
   server by default.

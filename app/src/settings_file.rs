@@ -25,6 +25,31 @@ const EMPTY: &str = "{\n}\n";
 /// So that the warnings of a save replace those of the one before.
 struct SettingsNote;
 
+/// Where the dictionaries are: the user's, beside the settings file, then
+/// those that come with the app, then the system's. The user's words too.
+pub(crate) fn spelling() -> Option<main_area::Spelling> {
+    const FOLDER: &str = "dictionaries";
+    let settings = Settings::path()?;
+    let mut folders = vec![settings.with_file_name(FOLDER)];
+    if let Some(program) = std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(Path::parent)
+    {
+        folders.push(program.join(FOLDER));
+        #[cfg(unix)]
+        folders.push(program.join("../share/md-interface").join(FOLDER));
+    }
+    #[cfg(debug_assertions)]
+    folders.push(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/dictionaries").into());
+    #[cfg(unix)]
+    folders.push("/usr/share/hunspell".into());
+    Some(main_area::Spelling::new(
+        folders,
+        settings.with_file_name("dictionary.txt"),
+    ))
+}
+
 /// Follows the settings file from now on.
 pub(crate) fn follow(cx: &mut App) {
     let Some(path) = Settings::path() else { return };

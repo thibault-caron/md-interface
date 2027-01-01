@@ -12,6 +12,9 @@
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.
+- Spelling in Source, off by default (`"spelling": true`): right-click a word for
+  corrections, or to add it to your dictionary. English (US) and French come
+  with the app; others are two files to add.
 
 ## 0.2.0
 

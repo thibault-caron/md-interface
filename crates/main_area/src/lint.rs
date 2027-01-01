@@ -30,6 +30,7 @@ use shared::FileKind;
 
 use crate::MainArea;
 use crate::problems::Problems;
+use crate::spelling::{self, Spelled, spelling_enabled};
 
 /// Quiet time after the last edit before linting.
 const DEBOUNCE: Duration = Duration::from_millis(400);
@@ -50,6 +51,7 @@ pub(crate) struct Lint {
     /// Where `diagnostics` are in the current text; those an edit touched
     /// are dropped.
     pub(crate) shown: Problems,
+    pub(crate) spelled: Spelled,
     /// The rows whose problems the editor has.
     rows: Range<usize>,
     /// `diagnostics` belong to the current text (false from an edit until
@@ -65,6 +67,8 @@ struct Outcome {
     diagnostics: Vec<Diagnostic>,
     /// `.markdownlint.json` could not be read: linted with the defaults.
     config_error: Option<String>,
+    /// And an error. `None`: not checked.
+    spelled: Option<(Spelled, Option<String>)>,
 }
 
 /// Parsed `.markdownlint.json(c)` files by path, shared by every tab and
@@ -135,12 +139,13 @@ impl ConfigCache {
 
 /// The work of one lint run of the file at `path`, holding `rope`, to run
 /// in the background. `parsed`: the tab's parse of that same text if it is
-/// current, else the text is parsed here.
+/// current, else the text is parsed here. `spelling`: checks it too.
 fn job(
     path: &Path,
     configs: &ConfigCache,
     rope: Rope,
     parsed: Option<Parsed>,
+    spelling: Option<spelling::Job>,
     cx: &App,
 ) -> impl Future<Output = Outcome> + use<> {
     let dir = path.parent().map(Path::to_path_buf);
@@ -148,13 +153,21 @@ fn job(
     let user_rules = lint_settings(cx)
         .map(|s| s.rules.clone())
         .unwrap_or_default();
+    let lints = lint_enabled(cx);
     async move {
         let text = rope.to_string();
         let parsed = parsed.unwrap_or_else(|| mdi_markdown::parse(&text));
-        let (config, config_error) = configs.get(dir.as_deref(), &user_rules);
+        let (diagnostics, config_error) = match lints {
+            true => {
+                let (config, error) = configs.get(dir.as_deref(), &user_rules);
+                (lint::lint_parsed(&text, &parsed, &config), error)
+            }
+            false => (vec![], None),
+        };
         Outcome {
-            diagnostics: lint::lint_parsed(&text, &parsed, &config),
+            diagnostics,
             config_error,
+            spelled: spelling.map(|job| job.run(&parsed)),
         }
     }
 }
@@ -170,6 +183,7 @@ impl MainArea {
             &self.lint_configs,
             rope.clone(),
             parsed,
+            None,
             cx,
         );
         (rope, job)
@@ -184,10 +198,14 @@ impl MainArea {
         if tab.document.kind != FileKind::Markdown {
             return;
         }
-        if !lint_enabled(cx) {
+        let showed = !tab.lint.shows_nothing();
+        if !spelling_enabled(cx) {
+            tab.lint.spelled = Spelled::default();
+        }
+        if !lint_enabled(cx) && !spelling_enabled(cx) {
             // Turned off: drop what an earlier run showed.
-            if !tab.lint.diagnostics.is_empty() {
-                tab.lint = Lint::default();
+            tab.lint = Lint::default();
+            if showed {
                 tab.lint.show(&tab.document.editor, cx);
             }
             return;
@@ -215,7 +233,10 @@ impl MainArea {
                 })
                 .ok()
                 .flatten();
-            let Ok(job) = this.update(cx, |_, cx| job(&path, &configs, rope, parsed, cx)) else {
+            let Ok(job) = this.update(cx, |_, cx| {
+                let spelling = spelling::job(cx);
+                job(&path, &configs, rope, parsed, spelling, cx)
+            }) else {
                 return;
             };
             let outcome = cx.background_spawn(job).await;
@@ -224,12 +245,18 @@ impl MainArea {
         }));
     }
 
-    /// The settings changed: lints every tab again if it was those of the lint.
+    /// The settings changed: lints every tab again if it was those of the
+    /// lint or of the spelling.
     pub(crate) fn lint_settings_changed(&mut self, cx: &mut Context<Self>) {
-        if lint_settings(cx) == self.linted_with.as_ref() {
+        let spelling = spelling::spelling_settings(cx) != self.spelled_with.as_ref();
+        if lint_settings(cx) == self.linted_with.as_ref() && !spelling {
             return;
         }
         self.linted_with = lint_settings(cx).cloned();
+        if spelling {
+            self.spelled_with = spelling::spelling_settings(cx).cloned();
+            spelling::forget_dictionaries(cx);
+        }
         for ix in 0..self.tabs.len() {
             self.schedule_lint(ix, false, cx);
         }
@@ -243,6 +270,13 @@ impl MainArea {
         if let Some(err) = outcome.config_error {
             self.error = Some(format!("Lint config: {err}").into());
             cx.notify();
+        }
+        if let Some((spelled, error)) = outcome.spelled {
+            tab.lint.spelled = spelled;
+            if let Some(err) = error {
+                self.error = Some(format!("Spelling: {err}").into());
+                cx.notify();
+            }
         }
         // `lint` sorts by start.
         tab.lint.shown = Problems::new(outcome.diagnostics.iter().map(|d| d.range.clone()));
@@ -264,11 +298,12 @@ impl MainArea {
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
         };
-        if tab.lint.shown.is_empty() {
+        if tab.lint.shows_nothing() {
             return;
         }
         for (start, old_end, new_end) in edits {
             tab.lint.shown.edit(start, old_end, new_end);
+            tab.lint.spelled.shown.edit(start, old_end, new_end);
         }
         tab.lint.show(&tab.document.editor, cx);
         // The edit dropped the problems it touched.
@@ -315,7 +350,7 @@ impl MainArea {
             return;
         };
         let rows = &tab.lint.rows;
-        if tab.lint.shown.is_empty() || (rows.start <= visible.start && visible.end <= rows.end) {
+        if tab.lint.shows_nothing() || (rows.start <= visible.start && visible.end <= rows.end) {
             return;
         }
         let (this, editor) = (this.clone(), editor.clone());
@@ -441,6 +476,10 @@ impl MainArea {
 }
 
 impl Lint {
+    fn shows_nothing(&self) -> bool {
+        self.shown.is_empty() && self.spelled.shown.is_empty()
+    }
+
     /// Replaces the editor's diagnostics with the problems near the rows
     /// on screen (around the cursor before the first layout).
     fn show(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
@@ -456,7 +495,11 @@ impl Lint {
             editor
                 .read(cx)
                 .diagnostics()
-                .and_then(|set| set.for_offset(offset))
+                .and_then(|set| {
+                    // Not the spelling mistake there.
+                    let mut there = set.range(offset..offset + 1);
+                    there.find(|d| d.severity == DiagnosticSeverity::Warning)
+                })
                 .cloned()
         };
         let entry = match has(cx) {
@@ -486,6 +529,14 @@ impl Lint {
             set.reset(&rope);
             let bytes = rope.line_start_offset(rows.start)
                 ..rope.line_end_offset(rows.end.saturating_sub(1).max(rows.start));
+            set.extend(self.spelled.within(bytes.clone()).map(|(range, word)| {
+                EditorDiagnostic::new(
+                    rope.offset_to_position(range.start)..rope.offset_to_position(range.end),
+                    format!("Unknown word: {word}"),
+                )
+                .with_severity(DiagnosticSeverity::Info)
+                .with_source("spelling")
+            }));
             set.extend(self.shown.within(bytes).map(|(range, ix)| {
                 let d = &self.diagnostics[ix];
                 let range = shown_range(&rope, range);

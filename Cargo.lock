@@ -4412,6 +4412,7 @@ dependencies = [
  "mdi_lint",
  "mdi_markdown",
  "mdi_markdown_view",
+ "mdi_spell",
  "serde_json",
  "shared",
  "similar",

@@ -52,6 +52,8 @@ pub fn mistakes(parsed: &Parsed, speller: &Speller) -> Vec<Mistake> {
             _ => add(&block.block.inlines),
         }
     }
+    // Blocks are, but not promised by the parser.
+    out.sort_by_key(|m| m.range.start);
     out
 }
 

@@ -129,6 +129,7 @@ impl MainArea {
 
 /// The menu of the text in Source.
 pub(crate) fn source_menu(
+    this: &WeakEntity<MainArea>,
     menu: NativeMenu,
     editor: &Entity<EditorState>,
     parse: &SharedParse,
@@ -136,6 +137,10 @@ pub(crate) fn source_menu(
     window: &mut Window,
     cx: &mut App,
 ) -> NativeMenu {
+    let menu = match this.upgrade() {
+        Some(this) => this.read(cx).spelling_items(menu, editor, cx),
+        None => menu,
+    };
     let state = editor.read(cx);
     let selected = !state.selected_range().is_empty();
     let cursor = state.selected_range().end;

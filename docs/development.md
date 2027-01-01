@@ -42,7 +42,11 @@ does not remove it. To update it:
 ```sh
 cargo build --release -F speech
 install -m755 target/release/mdi ~/.local/bin/mdi
+mkdir -p ~/.local/share/md-interface
+cp -r app/assets/dictionaries ~/.local/share/md-interface/
 ```
+
+The dictionaries are for the spelling; a debug build finds them by itself.
 
 While developing: `cargo run -F speech -- .`.
 

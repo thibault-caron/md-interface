@@ -5,6 +5,11 @@
 #[action(namespace = mdi, no_json)]
 pub struct CopyText(pub gpui_kit::SharedString);
 
+/// Puts this in place of the misspelled word at the cursor: for a menu.
+#[derive(Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = mdi, no_json)]
+pub struct Correct(pub gpui_kit::SharedString);
+
 gpui_kit::actions!(
     mdi,
     [
@@ -98,6 +103,8 @@ gpui_kit::actions!(
         InsertImage,
         InsertTemplate,
         // Lint (key context `MarkdownEditor`)
+        /// The misspelled word at the cursor.
+        AddToDictionary,
         FixAllLint,
         FixLintProblem,
         ToggleFold,

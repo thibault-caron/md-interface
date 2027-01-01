@@ -127,11 +127,11 @@ app ──► main_area, panel_* ──► mdi_core ──► shared ──► g
 main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
 main_area ──► mdi_markdown   └──► gpui-kit
 main_area ──► mdi_lint ──► mdi_markdown, mdi_text
+main_area ──► mdi_spell ──► mdi_markdown
 panel_outline ──► mdi_markdown
 mdi_core ──► mdi_text
 panel_search ──► mdi_search
 app ──► mdi_speech
-mdi_spell ──► mdi_markdown   (nothing uses it yet)
 ```
 
 - **`shared`** knows nothing about the app. Generic, reusable code only: pure

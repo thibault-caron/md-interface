@@ -21,6 +21,7 @@ mod outline;
 mod session;
 mod settings;
 mod speech;
+mod spelling;
 mod tabs;
 mod templates;
 #[cfg(all(unix, feature = "terminal"))]

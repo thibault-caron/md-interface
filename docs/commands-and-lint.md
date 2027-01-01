@@ -260,6 +260,23 @@ for MD022/MD023/MD031/MD032,
 up). Front matter is skipped, as in markdownlint (B13, 2026-12-19), but by the
 [preferences](#preferences).
 
+### Spelling
+
+`mdi_spell` finds the mistakes of a `Parsed` (`mistakes`) and suggests
+(`Speller::suggest`), over `spellbook`, hidden behind it as it is alpha.
+`main_area/src/spelling.rs` is the rest: the dictionaries (global `Spelling`,
+set by `app/src/settings_file.rs`, shared by the windows), the menu, the
+user's words. Not in `mdi_lint`: a correction is a guess, never for
+"fix all" or fix on save.
+
+- It runs in the lint's job (`lint.rs`), on the same parse, even with the lint
+  off. Its results are in `Lint::spelled`, moved by edits like the problems.
+- No Cargo feature: one small crate, and nothing is loaded while it is off.
+- The menu is made at once, so corrections get 0.3 s on a thread, else none.
+- Measured 2027-01-01 (release): English loads in 8 ms and 2.3 MB of memory,
+  French in 20 ms and 5.7 MB; the 9 MB book is checked in 0.14 s (each
+  different word looked up once per run, no cache kept); suggestions take 5 to 180 ms.
+
 ### Done so far
 
 `commands::{toggle_bold, toggle_italic, toggle_strikethrough, toggle_code,

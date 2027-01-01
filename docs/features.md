@@ -382,6 +382,21 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `<!-- markdownlint-disable MD013 -->` until `<!-- markdownlint-enable
   MD013 -->`, `-disable-line`, `-disable-next-line`, `-disable-file`...
   ([commands-and-lint.md](commands-and-lint.md#comments-that-turn-rules-off)).
+- **Spelling (Source, markdown files; off by default, as
+  Visual does not show it yet):** `"spelling": true`, or `{ "languages":
+  ["en-US", "fr"] }` (a word is right in any of them). The front matter's
+  `lang: fr` wins for its file; without either, US English. Unknown words are underlined
+  in the theme's "info" color after the lint's pause. Right-click one: up to 5
+  corrections, or Add to Dictionary (also in the help palette), which writes it to `dictionary.txt`
+  beside `settings.json`, one word a line. Not checked: code, URLs, HTML,
+  front matter, file names, words with digits or inner capitals. Apart from
+  the lint: not in the problem count, `F8`, `Alt+Shift+L` or fix on save. A word with
+  markup in it (`**b**old`) gets no correction.
+  Dictionaries are Hunspell's two files (`de_DE.aff`, `de_DE.dic`), looked for
+  in `dictionaries` beside `settings.json`, then beside the program (English (US) and French come with it) or in its
+  `../share/md-interface`, then in `/usr/share/hunspell`. Without the region asked for, another
+  one is used (`en_US` for `en-GB`). None: told once. After adding one, save a
+  change to `"spelling"` or start again.
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
   [desktop-integration.md](desktop-integration.md)), Wayland shows the MI
@@ -395,7 +410,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has thirteen keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has fourteen keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and
@@ -416,6 +431,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `"template_folder"`: a full path or one from `~/` (see [Templates](#templates)).
   `"speech"`: see [Reading aloud](#reading-aloud) and
   [Dictation](#dictation).
+  `"spelling"`: see "Spelling" above.
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
   underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
   { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`
@@ -432,7 +448,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   the close prompt and on quit don't fix. Unknown keys and bad values show a warning
   in the window (and the terminal) and fall back to the default; the app never fails to start
   because of the file. **Saved, it is read again at once** ("Open settings" in the
-  help palette opens it): fonts, colors, sizes, lint, all but `"gpu_drivers"`,
+  help palette opens it): fonts, colors, sizes, lint, spelling, all but `"gpu_drivers"`,
   which waits for the next start. A file that can't be read (a comma missing)
   changes nothing.
 - **Only the screen's GPU driver (Linux):** at startup the app tells the

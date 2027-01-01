@@ -91,6 +91,7 @@ mdi_lint = { path = "crates/lint" }
 mdi_markdown_view = { path = "crates/markdown_view" }
 mdi_speech = { path = "crates/speech" }
 mdi_search = { path = "crates/search" }
+mdi_spell = { path = "crates/spell" }
 panel_search = { path = "crates/panel_search" }
 panel_tree = { path = "crates/panel_tree" }
 panel_git = { path = "crates/panel_git" }

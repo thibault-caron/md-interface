@@ -1,0 +1,121 @@
+//! Spelling in Source, with a dictionary of a few words.
+
+use std::path::Path;
+
+use super::menus::choose;
+use super::session::{draw, keys, window};
+use super::*;
+use gpui_kit::{Modifiers, MouseButton, VisualTestContext};
+
+/// Spelling on, in `a.md`'s folder: `dict/en_US`, `words.txt`.
+fn spelled(cx: &mut TestAppContext, text: &str) -> (TempFile, WindowHandle<Root>) {
+    let file = TempFile::named("a.md", text);
+    let folder = file.0.parent().unwrap();
+    let dict = folder.join("dict");
+    std::fs::create_dir(&dict).unwrap();
+    std::fs::write(dict.join("en_US.aff"), "SET UTF-8\nTRY helo\n").unwrap();
+    std::fs::write(dict.join("en_US.dic"), "2\nhello\nworld\n").unwrap();
+    let words = folder.join("words.txt");
+    cx.update(|cx| cx.set_global(main_area::Spelling::new(vec![dict], words)));
+    let window = window(cx, &file, true);
+    set(window, cx, |s| s.spelling.enabled = true);
+    keys(window, cx, "ctrl-2");
+    draw(window, cx);
+    (file, window)
+}
+
+fn set(window: WindowHandle<Root>, cx: &mut TestAppContext, change: fn(&mut Settings)) {
+    cx.update(|cx| change(cx.global_mut::<Settings>()));
+    cx.run_until_parked();
+    draw(window, cx);
+}
+
+/// What the editor underlines, from the lint too.
+fn told(window: WindowHandle<Root>, cx: &mut TestAppContext) -> Vec<String> {
+    main_area(window, cx).read_with(cx, |m, cx| {
+        let set = m.active_editor().unwrap().read(cx).diagnostics().unwrap();
+        set.iter().map(|d| d.message.to_string()).collect()
+    })
+}
+
+/// Right of the first line: the cursor goes to its end.
+fn right_click_line(window: WindowHandle<Root>, cx: &mut TestAppContext) {
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let bar = visual.debug_bounds("close-a.md").unwrap();
+    let at = gpui_kit::point(
+        bar.left() + gpui_kit::px(200.),
+        bar.bottom() + gpui_kit::px(12.),
+    );
+    visual.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    visual.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    draw(window, cx);
+}
+
+#[gpui_kit::test]
+fn underlines_unknown_words(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "# Hello wrld\n\n`cde` world\n");
+    assert_eq!(told(window, cx), ["Unknown word: wrld"]);
+    // Without the lint too; not its problem.
+    set(window, cx, |s| s.lint.enabled = false);
+    assert_eq!(told(window, cx), ["Unknown word: wrld"]);
+    set(window, cx, |s| s.spelling.enabled = false);
+    assert!(told(window, cx).is_empty());
+}
+
+#[gpui_kit::test]
+fn follows_edits(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "# Hello wrld\n");
+    keys(window, cx, "ctrl-home");
+    keys(window, cx, "enter");
+    assert_eq!(told(window, cx).last().unwrap(), "Unknown word: wrld");
+    keys(window, cx, "ctrl-end");
+    cx.simulate_input(window.into(), "wurld\n");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    let told = told(window, cx);
+    assert!(told.contains(&"Unknown word: wurld".into()), "{told:?}");
+}
+
+/// A guess is never applied by itself.
+#[gpui_kit::test]
+fn fix_all_leaves_words(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "# Hello wrld\n\nhelo   \n");
+    keys(window, cx, "alt-shift-l");
+    draw(window, cx);
+    assert_eq!(active_text(window, cx).unwrap(), "# Hello wrld\n\nhelo\n");
+}
+
+/// One it has no dictionary for: nothing is underlined, and it is told.
+#[gpui_kit::test]
+fn language_of_the_front_matter(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "---\nlang: xx\n---\n\n# Hello wrld\n");
+    assert!(told(window, cx).is_empty());
+}
+
+#[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
+fn corrects_from_the_menu(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "# world helo\n");
+    right_click_line(window, cx);
+    choose(window, cx, 1);
+    assert_eq!(active_text(window, cx).unwrap(), "# world hello\n");
+    cx.run_until_parked();
+    assert!(told(window, cx).is_empty());
+    keys(window, cx, "ctrl-z");
+    assert_eq!(active_text(window, cx).unwrap(), "# world helo\n");
+}
+
+#[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
+fn adds_to_the_dictionary(cx: &mut TestAppContext) {
+    // No suggestion for it: the first item that can be chosen adds it.
+    let (file, window) = spelled(cx, "# world zzyzx\n\nzzyzx\n");
+    assert_eq!(told(window, cx).len(), 2);
+    right_click_line(window, cx);
+    choose(window, cx, 1);
+    cx.run_until_parked();
+    assert!(told(window, cx).is_empty());
+    let words: &Path = &file.0.with_file_name("words.txt");
+    assert_eq!(std::fs::read_to_string(words).unwrap(), "zzyzx\n");
+}

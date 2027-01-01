@@ -25,6 +25,7 @@ mod problem_count;
 mod problems;
 mod rope_text;
 mod session;
+mod spelling;
 mod spoken;
 mod tab_view;
 mod unsaved;
@@ -70,6 +71,7 @@ pub use file_info::{Counts, FileInfo};
 /// The view's crate, for its actions and key context (keymap).
 pub use mdi_markdown_view as markdown_view;
 pub use problem_count::ProblemCount;
+pub use spelling::Spelling;
 pub use spoken::Spoken;
 pub use views::highlight::text_colors;
 pub use visual_edit::VisualInput;
@@ -217,6 +219,8 @@ pub struct MainArea {
     code_colors: Rc<RefCell<CodeColors>>,
     /// The lint's settings, to lint again when they change.
     linted_with: Option<mdi_core::LintSettings>,
+    spelled_with: Option<mdi_core::SpellingSettings>,
+    _spelling: Subscription,
     /// Redraws when the settings change (content zoom): the view reads
     /// its text size from them while rendering.
     _settings: Subscription,
@@ -263,6 +267,8 @@ impl MainArea {
                 cx.theme().highlight_theme.clone(),
             ))),
             linted_with: lint::lint_settings(cx).cloned(),
+            spelled_with: spelling::spelling_settings(cx).cloned(),
+            _spelling: cx.observe_global::<Spelling>(Self::spelling_changed),
             _settings: cx.observe_global::<mdi_core::Settings>(|this, cx| {
                 this.lint_settings_changed(cx);
                 cx.notify();
