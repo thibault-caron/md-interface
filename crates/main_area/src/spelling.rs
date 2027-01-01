@@ -4,11 +4,11 @@
 //! right-click menu, or the word is added to the user's.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ops::Range,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, Weak, mpsc},
     time::Duration,
 };
 
@@ -19,7 +19,7 @@ use mdi_core::actions::{AddWord, Correct};
 use mdi_core::{Edit, SpellingSettings, Transaction, TransactionExt as _};
 use mdi_markdown::Parsed;
 use mdi_markdown_view::Misspelled;
-use mdi_spell::{DEFAULT_LANGUAGE, Dictionary, Mistake, Speller, UserWords, find, mistakes};
+use mdi_spell::{Dictionary, Mistake, Speller, UserWords, find, guess, mistakes};
 
 use crate::MainArea;
 use crate::problems::Problems;
@@ -39,8 +39,14 @@ pub struct Spelling {
     loaded: Arc<Loaded>,
 }
 
-/// By language as asked; `None`: there is none, already told.
-type Loaded = Mutex<HashMap<String, Option<Dictionary>>>;
+#[derive(Default)]
+struct Loaded {
+    /// By `.aff` file. Kept by the open tabs checked with them
+    /// ([`Spelled::speller`]): freed with the last one.
+    dictionaries: Mutex<HashMap<PathBuf, Weak<Dictionary>>>,
+    /// The errors shown, each only once.
+    told: Mutex<HashSet<String>>,
+}
 
 impl Global for Spelling {}
 
@@ -109,19 +115,22 @@ pub(crate) fn job(cx: &App) -> Option<Job> {
 }
 
 impl Job {
-    /// The mistakes, and an error to show: only once for each language.
+    /// The mistakes, and an error to show, if it was not yet.
     pub(crate) fn run(self, parsed: &Parsed) -> (Spelled, Option<String>) {
-        let mut languages = match parsed.language() {
-            Some(language) => vec![language],
-            None => self.languages.clone(),
-        };
+        // What the text says it is in goes first: nothing to guess.
+        let mut languages = parsed.languages();
+        // Of one nobody asked for, a missing dictionary is no error.
+        let asked = !languages.is_empty() || !self.languages.is_empty();
         if languages.is_empty() {
-            languages.push(DEFAULT_LANGUAGE.into());
+            languages = guess(parsed, &self.languages);
         }
         let mut errors = vec![];
         let dictionaries = languages.iter();
         let dictionaries = dictionaries.filter_map(|l| self.dictionary(l, &mut errors));
         let dictionaries = dictionaries.collect();
+        if !asked {
+            errors.clear();
+        }
         // Small, and edited by hand too: read each time.
         let user_words = UserWords::load(&self.words).unwrap_or_else(|err| {
             errors.push(format!("{}: {err}", self.words.display()));
@@ -132,30 +141,39 @@ impl Job {
             user_words,
         };
         let mistakes = mistakes(parsed, &speller);
+        let mut told = self.loaded.told.lock().unwrap_or_else(|e| e.into_inner());
+        errors.retain(|e| told.insert(e.clone()));
         let error = (!errors.is_empty()).then(|| errors.join("; "));
         (Spelled::new(Arc::new(speller), mistakes), error)
     }
 
-    fn dictionary(&self, language: &str, errors: &mut Vec<String>) -> Option<Dictionary> {
+    fn dictionary(&self, language: &str, errors: &mut Vec<String>) -> Option<Arc<Dictionary>> {
+        let Some(aff) = find(&self.folders, language) else {
+            let place = self.folders.first().map_or(String::new(), |folder| {
+                let folder = folder.display();
+                format!(": put its .aff and .dic files in {folder}")
+            });
+            errors.push(format!("no dictionary for “{language}”{place}"));
+            return None;
+        };
         // Held while reading: another run may want the same one. Never
         // locked by the UI thread.
-        let mut loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(known) = loaded.get(language) {
-            return known.clone();
+        let loaded = self.loaded.dictionaries.lock();
+        let mut loaded = loaded.unwrap_or_else(|e| e.into_inner());
+        if let Some(known) = loaded.get(&aff).and_then(Weak::upgrade) {
+            return Some(known);
         }
-        let read = match find(&self.folders, language) {
-            Some(aff) => Dictionary::load(&aff).map_err(|e| format!("{}: {e}", aff.display())),
-            None => Err(match self.folders.first() {
-                Some(folder) => format!(
-                    "no dictionary for “{language}”: put its .aff and .dic files in {}",
-                    folder.display()
-                ),
-                None => format!("no dictionary for “{language}”"),
-            }),
-        };
-        let read = read.map_err(|e| errors.push(e)).ok();
-        loaded.insert(language.into(), read.clone());
-        read
+        match Dictionary::load(&aff) {
+            Ok(read) => {
+                let read = Arc::new(read);
+                loaded.insert(aff, Arc::downgrade(&read));
+                Some(read)
+            }
+            Err(err) => {
+                errors.push(format!("{}: {err}", aff.display()));
+                None
+            }
+        }
     }
 }
 
@@ -168,8 +186,8 @@ pub(crate) fn spelling_enabled(cx: &App) -> bool {
     spelling_settings(cx).is_some_and(|s| s.enabled)
 }
 
-/// The setting changed: the dictionaries are read again when needed, as
-/// one may have been added.
+/// The setting changed: the dictionaries are read again, and what is wrong
+/// told again.
 pub(crate) fn forget_dictionaries(cx: &mut App) {
     if cx.has_global::<Spelling>() {
         cx.global_mut::<Spelling>().loaded = Arc::default();
@@ -309,4 +327,34 @@ fn suggest(speller: Arc<Speller>, word: String) -> Vec<String> {
     let mut guesses = guesses.recv_timeout(SUGGEST_TIME).unwrap_or_default();
     guesses.truncate(SUGGESTIONS);
     guesses
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Dictionary, Job};
+    use std::sync::Arc;
+
+    #[test]
+    fn dictionaries_are_shared_then_freed() {
+        let folder = std::env::temp_dir().join(format!("mdi-dictionaries-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["en_US.aff", "en_US.dic"] {
+            std::fs::write(folder.join(name), "1\nhello\n").unwrap();
+        }
+        let job = Job {
+            languages: vec![],
+            folders: vec![folder.clone()],
+            words: folder.join("words.txt"),
+            loaded: Default::default(),
+        };
+        let get = |language| -> Arc<Dictionary> { job.dictionary(language, &mut vec![]).unwrap() };
+        // Two tabs, one dictionary, however it is asked for.
+        let (a, b) = (get("en"), get("en-US"));
+        assert!(Arc::ptr_eq(&a, &b));
+        let kept = Arc::downgrade(&a);
+        drop((a, b));
+        assert!(kept.upgrade().is_none());
+        get("en");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

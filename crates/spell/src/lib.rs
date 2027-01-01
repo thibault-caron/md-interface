@@ -6,24 +6,26 @@
 //! given, [`Dictionary::load`] reads it (some ms: not on the UI thread).
 
 mod dictionary;
+mod guess;
 mod text;
 mod user_words;
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 pub use dictionary::{Dictionary, find};
+pub use guess::guess;
 pub use text::{Mistake, mistakes};
 pub use user_words::UserWords;
 
 /// The language of a text when neither its front matter nor the settings
-/// tell.
+/// tell, and it can't be guessed.
 pub const DEFAULT_LANGUAGE: &str = "en-US";
 
 /// The dictionaries a text is checked with, and the user's words.
 #[derive(Clone, Default)]
 pub struct Speller {
     /// A word is right if one of them knows it.
-    pub dictionaries: Vec<Dictionary>,
+    pub dictionaries: Vec<Arc<Dictionary>>,
     pub user_words: UserWords,
 }
 
@@ -87,8 +89,12 @@ mod tests {
         let french = "SET UTF-8\nTRY esantirulo\nPFX L Y 1\nPFX L 0 l' .\n";
         Speller {
             dictionaries: vec![
-                Dictionary::new(english, "2\nhello\nfriend/S\n").unwrap(),
-                Dictionary::new(french, "2\nhomme/L\nété/L\n").unwrap(),
+                Dictionary::new(english, "2\nhello\nfriend/S\n")
+                    .unwrap()
+                    .into(),
+                Dictionary::new(french, "2\nhomme/L\nété/L\n")
+                    .unwrap()
+                    .into(),
             ],
             user_words: UserWords::parse("Obsidian\nmdi\n"),
         }
@@ -134,7 +140,7 @@ mod tests {
         let load = |language| {
             let aff = find(&[folder.into()], language).unwrap();
             Speller {
-                dictionaries: vec![Dictionary::load(&aff).unwrap()],
+                dictionaries: vec![Dictionary::load(&aff).unwrap().into()],
                 ..Default::default()
             }
         };
@@ -156,7 +162,10 @@ mod portability {
         let deps = manifest.split("[dependencies]").nth(1).unwrap();
         for line in deps.lines().filter(|l| !l.is_empty()) {
             let name = line.split(['.', ' ', '=']).next().unwrap();
-            assert!(["mdi_markdown", "spellbook"].contains(&name), "`{name}`");
+            assert!(
+                ["mdi_markdown", "spellbook", "whatlang"].contains(&name),
+                "`{name}`"
+            );
         }
     }
 }

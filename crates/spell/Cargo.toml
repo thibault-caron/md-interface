@@ -9,3 +9,4 @@ rust-version.workspace = true
 [dependencies]
 mdi_markdown.workspace = true
 spellbook.workspace = true
+whatlang.workspace = true

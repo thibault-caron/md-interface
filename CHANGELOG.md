@@ -12,7 +12,8 @@
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.
-- Spelling, off by default (`"spelling": true`): right-click a word for
+- Spelling, in the language of each file (guessed, or its `lang`; `"spelling":
+  false` turns it off): right-click a word for
   corrections, or to add it to your dictionary. English (US) and French come
   with the app; others are two files to add.
 - Right-clicking a table in Visual offers its "Table" commands the first time

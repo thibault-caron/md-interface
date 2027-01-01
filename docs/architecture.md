@@ -161,7 +161,7 @@ app ──► mdi_speech
   `memchr`, never on GPUI. Time it with its example `time`.
 - **`mdi_spell`** (folder `crates/spell`): the spelling mistakes of a `Parsed`,
   suggestions, finding and reading Hunspell dictionaries, the user's words.
-  Depends only on `mdi_markdown` and `spellbook` (a test enforces this). Time
+  Depends only on `mdi_markdown`, `spellbook` and `whatlang` (a test enforces this). Time
   it with its example `time`.
 - **`mdi_speech`** (folder `crates/speech`): runs the speech programs,
   plays what they make, gives them what the microphone hears
@@ -189,6 +189,7 @@ alone use, or a second version of one, adds build time and size.
 | `image` | `mdi_markdown_view` | decodes the view's images at the size shown | yes |
 | `ignore`, `regex`, `memchr` | `mdi_search` (`memchr`: `mdi_lint` too) | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
 | `spellbook` | `mdi_spell` | reads Hunspell dictionaries; alpha, seen only there; MPL-2.0 | no |
+| `whatlang` 0.16 | `mdi_spell` | the language of a text | no (0.17 and later would add a copy of `hashbrown`) |
 | `serde_json` | `app`, `mdi_core`, `main_area`, `mdi_speech`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
 | `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_git`, `panel_search`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |

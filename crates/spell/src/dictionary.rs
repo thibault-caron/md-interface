@@ -4,13 +4,11 @@ use std::{
     fs,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
-/// A dictionary in memory (2 to 6 MB). Cheap to clone: shared.
-#[derive(Clone)]
+/// A dictionary in memory (2 to 6 MB): to share.
 pub struct Dictionary {
-    words: Arc<spellbook::Dictionary>,
+    words: spellbook::Dictionary,
     /// Its words are in Latin letters.
     latin: bool,
 }
@@ -23,7 +21,7 @@ impl Dictionary {
         let sample = || dic.lines().skip(1).step_by(97);
         let latin = sample().filter(|word| crate::is_latin(word)).count();
         Ok(Self {
-            words: Arc::new(words),
+            words,
             latin: latin * 2 >= sample().count(),
         })
     }

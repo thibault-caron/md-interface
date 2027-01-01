@@ -24,37 +24,43 @@ pub fn mistakes(parsed: &Parsed, speller: &Speller) -> Vec<Mistake> {
     // Each word is looked up once.
     let mut known = HashMap::new();
     let mut out = vec![];
-    for block in parsed.blocks() {
-        let mut add = |inlines| {
-            words(inlines, |at, word| {
-                if *known.entry(word).or_insert_with(|| speller.check(word)) {
-                    return;
-                }
-                let start = inlines.source_at(at, Side::After);
-                let end = inlines.source_at(at + word.len(), Side::Before);
-                // Empty: all of it is one entity.
-                if start < end {
-                    out.push(Mistake {
-                        range: block.range.start + start..block.range.start + end,
-                        word: word.to_string(),
-                    });
-                }
-            })
-        };
-        match &block.block.kind {
+    for (start_of_block, inlines) in prose(parsed) {
+        words(inlines, |at, word| {
+            if *known.entry(word).or_insert_with(|| speller.check(word)) {
+                return;
+            }
+            let start = inlines.source_at(at, Side::After);
+            let end = inlines.source_at(at + word.len(), Side::Before);
+            // Empty: all of it is one entity.
+            if start < end {
+                out.push(Mistake {
+                    range: start_of_block + start..start_of_block + end,
+                    word: word.to_string(),
+                });
+            }
+        });
+    }
+    // Blocks are, but not promised by the parser.
+    out.sort_by_key(|m| m.range.start);
+    out
+}
+
+/// The texts to check, each with where its block starts.
+pub(crate) fn prose(parsed: &Parsed) -> impl Iterator<Item = (usize, &Inlines)> {
+    parsed.blocks().flat_map(|block| {
+        let (rows, own) = match &block.block.kind {
             BlockKind::CodeBlock { .. }
             | BlockKind::Html
             | BlockKind::FrontMatter { .. }
             | BlockKind::Definition
             // Its text is ours, not the source's.
-            | BlockKind::Details { titled: false, .. } => {}
-            BlockKind::Table(table) => table.rows.iter().flatten().for_each(add),
-            _ => add(&block.block.inlines),
-        }
-    }
-    // Blocks are, but not promised by the parser.
-    out.sort_by_key(|m| m.range.start);
-    out
+            | BlockKind::Details { titled: false, .. } => (&[][..], None),
+            BlockKind::Table(table) => (&table.rows[..], None),
+            _ => (&[][..], Some(&block.block.inlines)),
+        };
+        let start = block.range.start;
+        rows.iter().flatten().chain(own).map(move |i| (start, i))
+    })
 }
 
 /// Calls `found` with each word to check, and where it is in the text.
@@ -125,7 +131,7 @@ mod tests {
     /// Every word checked, as a dictionary without words finds them.
     fn found(text: &str) -> Vec<(String, String)> {
         let speller = Speller {
-            dictionaries: vec![Dictionary::new("SET UTF-8\n", "1\nzzz\n").unwrap()],
+            dictionaries: vec![Dictionary::new("SET UTF-8\n", "1\nzzz\n").unwrap().into()],
             ..Default::default()
         };
         let found = mistakes(&parse(text), &speller).into_iter();

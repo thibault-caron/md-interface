@@ -154,14 +154,22 @@ pub struct LintSettings {
     pub fix_on_save: bool,
 }
 
-/// The `"spelling"` key: `true`, or `{ "enabled", "languages" }`, which
-/// turns it on. Off by default: Visual does not show it yet.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// The `"spelling"` key: `false`, or `{ "enabled", "languages" }`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SpellingSettings {
     pub enabled: bool,
-    /// Of texts whose front matter gives none (`fr`, `en-GB`): a word is
-    /// right in any of them. Empty: US English.
+    /// The user's (`fr`, `en-GB`): the language of a text is guessed among
+    /// them, unless its front matter gives it. Empty: among all.
     pub languages: Vec<String>,
+}
+
+impl Default for SpellingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            languages: Vec::new(),
+        }
+    }
 }
 
 /// Our defaults where markdownlint's don't suit notes: MD013 (line
@@ -480,7 +488,6 @@ fn read_spelling(
     let bad = |key: &str, expected: &str| {
         format!("invalid value for \"spelling.{key}\" (expected {expected}); using default")
     };
-    out.enabled = true;
     for (key, value) in spelling {
         match (key.as_str(), value) {
             ("enabled", Value::Bool(on)) => out.enabled = *on,
@@ -547,8 +554,8 @@ mod tests {
             let spelling = settings.spelling;
             (spelling.enabled, spelling.languages, warnings.len())
         };
-        assert_eq!(parse("{}"), (false, vec![], 0));
-        assert_eq!(parse(r#"{"spelling": true}"#), (true, vec![], 0));
+        assert_eq!(parse("{}"), (true, vec![], 0));
+        assert_eq!(parse(r#"{"spelling": false}"#), (false, vec![], 0));
         let languages = r#"{"spelling": {"languages": ["en-GB", "fr"]}}"#;
         assert_eq!(
             parse(languages),

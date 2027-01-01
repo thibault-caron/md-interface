@@ -75,7 +75,9 @@ Before a release, in a commit of its own:
 - `cargo update --dry-run --verbose` also lists the new major versions
   (`available:`). Take one only if it adds no second copy: `dirs`, `similar`
   and `windows-sys` stay at gpui-kit's version
-  ([architecture.md](architecture.md#external-crates)).
+  ([architecture.md](architecture.md#external-crates)). `whatlang` stays at 0.16
+  while `cargo tree -i hashbrown@0.14.5` shows another crate (`zed-xim`);
+  then take the version whose `hashbrown` is one we have.
 - The dictionaries: if LibreOffice's are newer than
   `app/assets/dictionaries/README.md` says, copy them, their notices, and
   change the version and the commit there. They rarely change.

@@ -4,7 +4,7 @@
 
 use std::{collections::HashMap, error::Error, time::Instant};
 
-use mdi_spell::{Dictionary, Speller, find, mistakes};
+use mdi_spell::{Dictionary, Speller, find, guess, mistakes};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -13,7 +13,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let aff = find(&[folder.into()], language).ok_or("no such dictionary")?;
     let start = Instant::now();
-    let dictionaries = vec![Dictionary::load(&aff)?];
+    let dictionaries = vec![Dictionary::load(&aff)?.into()];
     println!("{}: {:?}", aff.display(), start.elapsed());
     let speller = Speller {
         dictionaries,
@@ -21,6 +21,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let parsed = mdi_markdown::parse(&std::fs::read_to_string(file)?);
+    let start = Instant::now();
+    let guessed = guess(&parsed, &[]);
+    println!("guessed {guessed:?}: {:?}", start.elapsed());
     let mut found = vec![];
     for _ in 0..3 {
         let start = Instant::now();

@@ -179,3 +179,16 @@ fn visual_adds_to_the_dictionary(cx: &mut TestAppContext) {
     let words = file.0.with_file_name("words.txt");
     assert_eq!(std::fs::read_to_string(words).unwrap(), "zzyzx\n");
 }
+
+/// The language is guessed; the front matter's goes first.
+#[gpui_kit::test]
+fn guesses_the_language(cx: &mut TestAppContext) {
+    let french = "Ceci est un texte sur le temps, qui était plutôt beau hier. Nous avons marché \
+        le long de la rivière avec nos amis, puis nous avons déjeuné dans un petit endroit.\n";
+    // No dictionary for it, and nobody asked: not checked in English.
+    let (_file, window) = spelled(cx, french);
+    let unknown = |told: Vec<String>| told.iter().filter(|t| t.starts_with("Unknown")).count();
+    assert_eq!(unknown(told(window, cx)), 0);
+    let (_file, window) = spelled(cx, &format!("---\nlang: [en]\n---\n\n{french}"));
+    assert!(unknown(told(window, cx)) > 10);
+}

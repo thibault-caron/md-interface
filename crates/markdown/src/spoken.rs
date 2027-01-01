@@ -33,18 +33,34 @@ impl Parsed {
             .collect()
     }
 
-    /// The language the front matter gives: `lang: fr`, `lang = "fr"`.
+    /// The language the front matter gives (the first one): `lang: fr`,
+    /// `lang = "fr"`.
     pub fn language(&self) -> Option<String> {
-        let first = self.block(0)?.block;
-        if !matches!(first.kind, BlockKind::FrontMatter { .. }) {
-            return None;
-        }
-        first.inlines.text.lines().find_map(|line| {
+        self.languages().into_iter().next()
+    }
+
+    /// All of them: `lang: [en, fr]`, or one `- en` per line.
+    pub fn languages(&self) -> Vec<String> {
+        let first = self.block(0).map(|b| b.block);
+        let front = first.filter(|b| matches!(b.kind, BlockKind::FrontMatter { .. }));
+        let mut lines = front.map_or("", |b| &b.inlines.text).lines();
+        let value = lines.find_map(|line| {
             let value = line.strip_prefix("lang")?.trim_start();
-            let value = value.strip_prefix([':', '='])?.trim();
-            let value = value.trim_matches(['"', '\'']);
-            (!value.is_empty()).then(|| value.to_string())
-        })
+            let value = value.strip_prefix([':', '='])?;
+            Some(value.split(" #").next().unwrap_or(value).trim())
+        });
+        let items: Vec<_> = match value {
+            None => vec![],
+            Some("") => lines.map_while(|l| l.trim().strip_prefix('-')).collect(),
+            Some(value) => {
+                let list = value.strip_prefix('[').and_then(|v| v.strip_suffix(']'));
+                list.map_or(vec![value], |list| list.split(',').collect())
+            }
+        };
+        let items = items
+            .into_iter()
+            .map(|i| i.trim().trim_matches(['"', '\'']));
+        items.filter(|i| !i.is_empty()).map(Into::into).collect()
     }
 }
 
@@ -126,6 +142,13 @@ mod tests {
         assert_eq!(language("+++\nlang = \"en-GB\"\n+++\n").unwrap(), "en-GB");
         assert_eq!(language("---\nlanguages: 2\nlang:\n---\n"), None);
         assert_eq!(language("lang: fr\n"), None);
+        for text in [
+            "---\nlang: [en, 'fr']\n---\n",
+            "---\nlang: # two\n  - en\n  - \"fr\"\ntitle: x\n---\n",
+            "+++\nlang = [\"en\", \"fr\"]\n+++\n",
+        ] {
+            assert_eq!(parse(text).languages(), ["en", "fr"], "{text}");
+        }
     }
 
     #[test]

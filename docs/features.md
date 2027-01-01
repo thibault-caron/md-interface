@@ -382,10 +382,13 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `<!-- markdownlint-disable MD013 -->` until `<!-- markdownlint-enable
   MD013 -->`, `-disable-line`, `-disable-next-line`, `-disable-file`...
   ([commands-and-lint.md](commands-and-lint.md#comments-that-turn-rules-off)).
-- **Spelling (markdown files, in Source and in Visual unlocked; off by
-  default):** `"spelling": true`, or `{ "languages":
-  ["en-US", "fr"] }` (a word is right in any of them). The front matter's
-  `lang: fr` wins for its file; without either, US English. Unknown words are underlined
+- **Spelling (markdown files, in Source and in Visual unlocked):** on by
+  default; `"spelling": false` in `settings.json` turns it off, `"spelling": { "languages":
+  ["en-US", "fr"] }` names your languages. The language of a file: its front matter's `lang: fr`
+  or `lang: [en, fr]` (then a word is right in any of them); else guessed from its
+  text, among `"languages"` if set. Not clear (under 100 to 200 characters): the first of
+  `"languages"`, else US English. Guessed without `"languages"`, and no dictionary for it: the file is
+  not checked. Unknown words are underlined
   in the theme's "info" color after the lint's pause. Right-click one: up to 5
   corrections, or Add to Dictionary (also in the help palette), which writes it to `dictionary.txt`
   beside `settings.json`, one word a line. Not checked: code, URLs, HTML,
@@ -395,8 +398,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Dictionaries are Hunspell's two files (`de_DE.aff`, `de_DE.dic`), looked for
   in `dictionaries` beside `settings.json`, then beside the program (English (US) and French come with it) or in its
   `../share/md-interface`, then in `/usr/share/hunspell`. Without the region asked for, another
-  one is used (`en_US` for `en-GB`). None: told once. After adding one, save a
-  change to `"spelling"` or start again.
+  one is used (`en_US` for `en-GB`). None for a language asked for: told once. One added is used at the
+  next check.
 - **App icon (Linux):** the window's app id is `md-interface`; once
   `app/assets/md-interface.{svg,desktop}` are installed (see
   [desktop-integration.md](desktop-integration.md)), Wayland shows the MI

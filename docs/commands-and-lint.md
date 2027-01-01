@@ -276,6 +276,13 @@ user's words. Not in `mdi_lint`: a correction is a guess, never for
   key. Not when locked: that is to read.
 - The menu looks at the editor's cursor. In Visual the view tells of the
   right-click by an event, so the menu is made once that is handled (`visual_menu`).
+- The language is guessed (`guess.rs`) from the first 2000 characters of prose by
+  `whatlang` (MIT), without a dictionary. Measured 2027-01-01 on our docs,
+  English and French, among its 69 languages: right for 80 to 95% of texts of 50 characters, 94 to 100% of
+  100, 99.4% and more from 200; sure and wrong: 0.1% at most. 0.1 ms, 290 KB in
+  the binary. Not sure: the first language wanted.
+- A dictionary is kept by the open tabs checked with it (`Weak` in
+  `Loaded`), and freed with the last one.
 - No Cargo feature: one small crate, and nothing is loaded while it is off.
 - The menu is made at once, so corrections get 0.3 s on a thread, else none.
 - Measured 2027-01-01 (release): English loads in 8 ms and 2.3 MB of memory,
