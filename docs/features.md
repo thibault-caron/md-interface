@@ -364,7 +364,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   its message shown in the editor's pop-up (any cursor move closes the
   pop-up, a hover's too);
   `Shift+F8`: the previous one; both wrap around, and switch from
-  Visual to Source.
+  Visual to Source. In Source, marks beside the scrollbar show where the problems are in the
+  whole file (not the misspelled words; of those less than 1/500 of the file apart, only the first).
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
   (`mdi_lint`, all 53 of markdownlint's rules, with their options, and five of ours) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning

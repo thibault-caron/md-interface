@@ -646,6 +646,7 @@ impl Render for MainArea {
         let theme = &cx.theme().highlight_theme;
         if !self.code_colors.borrow().are_of(theme) {
             self.code_colors.replace(CodeColors::new(theme.clone()));
+            self.mark_problems(cx);
         }
         self.update_view(window, cx);
         self.update_found(window, cx);

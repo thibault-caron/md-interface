@@ -21,7 +21,13 @@ use std::{
 };
 
 use gpui_kit::base::input::{Diagnostic as EditorDiagnostic, DiagnosticSeverity};
-use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
+use gpui_kit::component::{
+    ActiveTheme as _,
+    input::{
+        EditorState, OverviewRulerDecoration, OverviewRulerDecorationCollection, OverviewRulerLane,
+        Rope, RopeExt as _,
+    },
+};
 use gpui_kit::*;
 use mdi_core::TransactionExt as _;
 use mdi_lint::{self as lint, Config, Diagnostic};
@@ -43,6 +49,10 @@ const BIG_DEBOUNCE: Duration = Duration::from_secs(2);
 /// needs no update.
 const MARGIN: usize = 2;
 const MIN_MARGIN: usize = 50;
+/// Marks beside the scrollbar at most: each is 6 pixels high. The editor looks
+/// for the row of each one again at each edit (262 in a 9 MB book: 1 ms, dev
+/// build).
+const MAX_MARKS: usize = 500;
 
 #[derive(Default)]
 pub(crate) struct Lint {
@@ -52,6 +62,9 @@ pub(crate) struct Lint {
     /// are dropped.
     pub(crate) shown: Problems,
     pub(crate) spelled: Spelled,
+    /// Where the problems are in the whole text, beside the scrollbar. The
+    /// editor moves them with the edits.
+    marks: Option<OverviewRulerDecorationCollection>,
     /// The rows whose problems the editor has.
     rows: Range<usize>,
     /// `diagnostics` belong to the current text (false from an edit until
@@ -208,6 +221,9 @@ impl MainArea {
         }
         if !lint_enabled(cx) && !spelling_enabled(cx) {
             // Turned off: drop what an earlier run showed.
+            if let Some(marks) = tab.lint.marks.take() {
+                marks.dispose(cx);
+            }
             tab.lint = Lint::default();
             if showed {
                 tab.lint.show(&tab.document.editor, cx);
@@ -289,7 +305,15 @@ impl MainArea {
         tab.lint.diagnostics = outcome.diagnostics;
         tab.lint.fresh = true;
         tab.lint.show(&editor, cx);
+        tab.lint.mark(&editor, cx);
         self.sync_problem_count(cx);
+    }
+
+    /// The theme changed.
+    pub(crate) fn mark_problems(&mut self, cx: &mut Context<Self>) {
+        for tab in &mut self.tabs {
+            tab.lint.mark(&tab.document.editor, cx);
+        }
     }
 
     /// The text of tab `ix` changed (`start..old_end` became
@@ -531,6 +555,35 @@ impl Lint {
         self.selection = editor.read(cx).selected_range();
     }
 
+    /// The ranges marked, for the UI tests.
+    pub(crate) fn marked(&self, cx: &App) -> Vec<Range<usize>> {
+        self.marks.as_ref().map_or(Vec::new(), |m| m.get_ranges(cx))
+    }
+
+    /// Marks the problems beside the scrollbar, as the underlines.
+    fn mark(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
+        if self.shown.is_empty() && self.marks.is_none() {
+            return;
+        }
+        let color = cx.theme().highlight_theme.style.status.warning(cx);
+        let len = editor.read(cx).text().len();
+        let all = self.shown.within(0..len).map(|(range, _)| range);
+        let marks = spread(all, len / MAX_MARKS).map(|range| {
+            OverviewRulerDecoration::new(range)
+                .with_lane(OverviewRulerLane::Right)
+                .with_color(color)
+        });
+        let marks = marks.collect();
+        match &self.marks {
+            Some(collection) => collection.set(marks, cx),
+            None => {
+                self.marks = Some(editor.update(cx, |state, cx| {
+                    state.create_overview_ruler_decorations_collection(marks, cx)
+                }))
+            }
+        }
+    }
+
     fn show_rows(&mut self, editor: &Entity<EditorState>, rows: Range<usize>, cx: &mut App) {
         editor.update(cx, |state, cx| {
             let rope = state.text().clone();
@@ -567,6 +620,22 @@ impl Lint {
         });
         self.rows = rows;
     }
+}
+
+/// Those of `ranges`, in order, that start more than `apart` bytes after the
+/// last one kept.
+fn spread(
+    ranges: impl Iterator<Item = Range<usize>>,
+    apart: usize,
+) -> impl Iterator<Item = Range<usize>> {
+    let mut last: Option<usize> = None;
+    ranges.filter(move |range| {
+        let kept = last.is_none_or(|last| range.start > last + apart);
+        if kept {
+            last = Some(range.start);
+        }
+        kept
+    })
 }
 
 /// Whether links in files of the folder `dir` are wanted as `<my file.md>`
@@ -643,5 +712,21 @@ fn shown_range(rope: &Rope, range: Range<usize>) -> Range<usize> {
         range.start - 1..range.start
     } else {
         range
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spread;
+
+    #[test]
+    fn marks_are_spread() {
+        let at = |starts: &[usize], apart| -> Vec<usize> {
+            let ranges = starts.iter().map(|&s| s..s + 1);
+            spread(ranges, apart).map(|r| r.start).collect()
+        };
+        // A short text keeps one a place.
+        assert_eq!(at(&[0, 0, 1, 5], 0), [0, 1, 5]);
+        assert_eq!(at(&[0, 5, 10, 11, 12, 30], 10), [0, 11, 30]);
     }
 }

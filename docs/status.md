@@ -14,11 +14,8 @@ _Last updated: 2027-01-01_
 
 ## Next step
 
-The roadmap's ten steps are done. In this order, then
-[what is left](roadmap.md#left):
-
-1. Lint marks beside the scrollbar
-   ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).
+A review (below), a little early: front matter and spelling added much code.
+Then to choose in [what is left](roadmap.md#left).
 
 Put off: rumdl's own rules, a language server for the lint.
 

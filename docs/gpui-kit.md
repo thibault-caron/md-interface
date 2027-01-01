@@ -99,10 +99,11 @@ lines, for what the kit leaves to do and the commands on several files.
    for the others (dev).
 6. Show spaces and tabs *(done, in Source)*:
    `EditorState::set_show_whitespaces`, "Toggle whitespace" in the palette.
-7. Lint marks beside the scrollbar: the overview ruler decorations.
+7. Lint marks beside the scrollbar *(done)*: the overview ruler decorations,
+   at most 500 (`main_area/src/lint.rs`).
 8. A settings form: the largest, so last.
 
-Next: 7.
+Next: 8.
 
 ## Upstream: issues, fixes, how to contribute
 

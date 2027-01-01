@@ -89,3 +89,35 @@ fn warnings_go_once_fixed(cx: &mut TestAppContext) {
     assert_eq!(notes(cx, Some("{ oops")), 1);
     assert_eq!(notes(cx, Some("{}")), 0);
 }
+
+/// Beside the scrollbar: every problem, moved by edits, gone with the lint.
+#[gpui_kit::test]
+fn problems_marked_beside_the_scrollbar(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n\na   \n\nb\n\nc   \n");
+    let window = open(cx, &file);
+    let update = |keys: &str, typed: &str, cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| {
+            for key in keys.split_whitespace() {
+                window.press(key, cx);
+            }
+            window.draw(cx).clear(cx);
+            if !typed.is_empty() {
+                window.input(typed, cx);
+            }
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let starts = |cx: &mut TestAppContext| -> Vec<usize> {
+        let marks = main_area(window, cx).read_with(cx, |m, cx| m.problem_marks(cx));
+        marks.iter().map(|range| range.start).collect()
+    };
+    update("ctrl-2", "", cx);
+    assert_eq!(starts(cx), [6, 15]);
+    update("ctrl-home end", "bc", cx);
+    assert_eq!(starts(cx), [8, 17], "before the next run");
+    cx.update(|cx| cx.global_mut::<Settings>().lint.enabled = false);
+    cx.run_until_parked();
+    assert!(starts(cx).is_empty());
+}

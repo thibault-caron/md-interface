@@ -9,6 +9,7 @@
   text. Its source shows when the cursor is in it.
 - Front matter that is not valid YAML is underlined, with a fix where quotes
   are missing.
+- Marks beside Source's scrollbar show where the lint's problems are.
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, dates as `YYYY-MM-DD`, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.

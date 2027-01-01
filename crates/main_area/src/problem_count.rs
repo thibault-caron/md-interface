@@ -86,6 +86,13 @@ impl MainArea {
             .update(cx, |view, cx| view.set(count, cx));
     }
 
+    /// The problems marked beside the scrollbar, for the UI tests.
+    #[doc(hidden)]
+    pub fn problem_marks(&self, cx: &App) -> Vec<std::ops::Range<usize>> {
+        let tab = self.tabs.get(self.active);
+        tab.map_or(Vec::new(), |tab| tab.lint.marked(cx))
+    }
+
     /// Puts the cursor on the next problem after it (`!forward`: the one
     /// before), wrapping around; switches to Source first. From the top if
     /// the tab is locked.
