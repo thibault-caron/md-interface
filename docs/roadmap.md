@@ -13,6 +13,8 @@ missed.
 - Lint: the options left and rumdl's own rules
   ([commands-and-lint.md](commands-and-lint.md), "Not yet").
 
+**Front matter** ([plan](#front-matter)), then **spelling** ([plan](#spelling-and-grammar))
+
 **Outline**
 - Collapse / expand all.
 
@@ -43,6 +45,51 @@ missed.
 - `main()` errors (e.g. a bad path argument) are invisible in release builds
   (no console): show them in a message box.
 - Version info in the `.exe`, then an installer.
+
+## Front matter
+
+1. **Reader** *(done for YAML)*:
+   `mdi_markdown::front_matter::fields` gives keys, one-line values and lists
+   with their places. The rest (nested, several lines) is `Value::Other`: shown
+   as it is, never rewritten. TOML: the same model, its own small reader.
+2. **Fixes**, in `mdi_lint`: preferences (`mdi` tag, off by default, one undo
+   step).
+   - Tags (`tags`, `tag` only): spaces and illegal characters become `_`, a
+     leading `#` goes. Accents, `-` and `/` stay.
+   - Lists one item per line become `[a, b]`; not with comments or nested
+     items. No maximum width by default; an option sets one.
+   - Markdown links get quotes: `[[T](a.md)]` is not valid YAML,
+     `["[T](a.md)"]` is.
+   - Link targets with spaces go in `<>` (`[T](<my file.md>)`), in the front
+     matter and the body.
+3. **Visual** (`mdi_markdown_view`): a row per key, tags as chips, links as
+   their text, clickable. The text shows when the cursor is in it, as other
+   markup. No date pickers and such at first.
+
+## Spelling and grammar
+
+After the front matter. Spelling in Source first, then in Visual (which draws
+no squiggle yet), then grammar if missed.
+
+- **Crate `mdi_spell`**, no UI, Cargo feature `spell`, over `spellbook` (pure
+  Rust, Hunspell dictionaries, MPL-2.0, alpha: hidden behind our own API).
+  Measured 2027-01-01: English loads in 7 ms and 2.3 MB of memory, French in
+  13 ms and 5.7 MB; a word takes 0.05 to 2 µs, its suggestions 5 to 175 ms (only
+  when asked, off the UI thread).
+- Words come from the parse: no code, URLs, HTML. Checked in the background
+  after a pause, as the lint; big files need a cache of the words seen.
+- Not in `mdi_lint`: "fix all" and fix on save must never apply a guess.
+  `main_area` shows both.
+- **Dictionaries are files, all of them** (`fr.aff`, `fr.dic`), none in the
+  binary. Looked for in a `dictionaries` folder beside `settings.json`, then
+  beside the program (English and French come in the packages), then the
+  system's (`/usr/share/hunspell`). Loaded only when used.
+- The user's words: a text file beside `settings.json`, "Add to dictionary".
+- Language: the front matter's `lang`, else a setting. With several, a word is
+  right if one knows it. Off by default until Visual shows it.
+- **Grammar:** an optional program the user installs, through LanguageTool's
+  local HTTP API (also spoken by grammalocal, for Grammalecte). Never a remote
+  server by default.
 
 ## On hold
 

@@ -137,8 +137,8 @@ fn entries(front: &str) -> Option<Vec<(&str, String)>> {
     for line in front[from..closing_line(front).max(from)].split_inclusive('\n') {
         if line.trim().is_empty() || line.starts_with('#') {
             above.push_str(line);
-        } else if let Some(key) = key(line) {
-            entries.push((key, std::mem::take(&mut above) + line));
+        } else if let Some((key, _)) = crate::front_matter::key(line) {
+            entries.push((&line[key], std::mem::take(&mut above) + line));
         } else {
             let (_, lines) = entries.last_mut()?;
             lines.push_str(&std::mem::take(&mut above));
@@ -146,20 +146,6 @@ fn entries(front: &str) -> Option<Vec<(&str, String)>> {
         }
     }
     Some(entries)
-}
-
-/// The key that `line` starts with, if it is a top-level one.
-fn key(line: &str) -> Option<&str> {
-    let line = line.trim_end();
-    if line.starts_with([' ', '\t', '{', '}', '[', ']']) || line == "-" || line.starts_with("- ") {
-        return None;
-    }
-    if let Some(quote) = line.chars().next().filter(|c| matches!(c, '"' | '\'')) {
-        let (key, rest) = line[1..].split_once(quote)?;
-        return rest.trim_start().starts_with(':').then_some(key);
-    }
-    let key = line.split_once(": ").map(|(key, _)| key);
-    key.or(line.strip_suffix(':')).map(str::trim_end)
 }
 
 #[cfg(test)]

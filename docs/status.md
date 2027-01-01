@@ -3,7 +3,7 @@
 The build's state, the next step, known problems. One line each; details
 live in the doc named.
 
-_Last updated: 2026-12-31_
+_Last updated: 2027-01-01_
 
 ## State of the build
 
@@ -18,7 +18,9 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [development.md](development.md#a-release-copy-for-daily-use)), then
 [what is left](roadmap.md#left): writing is wanted fairly soon. Suggested first:
 
-1. Lint marks beside the scrollbar
+1. Front matter: the reader is done, next its fixes, then Visual
+   ([roadmap.md](roadmap.md#front-matter)).
+2. Lint marks beside the scrollbar
    ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).
 
 Put off: rumdl's own rules, a language server for the lint.

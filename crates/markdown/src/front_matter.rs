@@ -4,6 +4,13 @@
 //!
 //! Only at byte 0, like markdownlint: pulldown-cmark's own option also
 //! takes `---` / text / `---` in the middle of a document, so it stays off.
+//!
+//! [`fields`] reads the keys and values of a YAML one.
+
+mod fields;
+
+pub(crate) use fields::key;
+pub use fields::{Field, List, Quotes, Scalar, Value, fields};
 
 use crate::incremental::TextSource;
 
