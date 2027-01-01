@@ -13,24 +13,41 @@
   made from the SVG (command below).
 - `app/assets/mdi.rc` + `app/build.rs`: embed the `.ico` into `mdi.exe`.
 
+## Installed files (Linux)
+
+`scripts/install.sh` installs or updates mdi for one user:
+
+| What | Where | Who looks there |
+|---|---|---|
+| Program, `dictionaries/` | `~/.local/opt/md-interface/` | only the link below |
+| Command `mdi`: a link | `~/.local/bin/` | shells and desktops, through `PATH` |
+| Menu entry `md-interface.desktop` | `~/.local/share/applications/` | every desktop (freedesktop.org standard) |
+| Icon `md-interface.svg` | `~/.local/share/icons/hicolor/scalable/apps/` | the same |
+
+For all users, the same are in `/opt` or `/usr/bin`, `/usr/share/applications`
+and `/usr/share/icons`. Settings are apart (`~/.config/md-interface`),
+so an update never touches them. The script keeps a menu entry changed by
+hand, and never empties the folder: a `settings.json` in it is the user's
+(portable mode).
+
+To remove mdi, delete these four; look first for a `settings.json` in the folder.
+
 ## How the desktop finds it (Linux)
 
 The window sets its app id to `md-interface` (`app/src/main.rs`). On Wayland
 the desktop looks for `md-interface.desktop` and uses its `Icon=md-interface`,
-searched in the icon theme (`hicolor`). Install once per user:
+searched in the icon theme (`hicolor`). `Exec=mdi` needs `mdi` on the `PATH`
+to launch from the menu; the icon doesn't.
+
+If a desktop does not draw the SVG, add PNGs:
 
 ```sh
 I=~/.local/share/icons/hicolor
-install -Dm644 app/assets/md-interface.svg $I/scalable/apps/md-interface.svg
-install -Dm644 app/assets/md-interface.desktop ~/.local/share/applications/md-interface.desktop
 for s in 16 24 32 48 64 128 256; do mkdir -p $I/${s}x$s/apps
   rsvg-convert -w $s -h $s app/assets/md-interface.svg -o $I/${s}x$s/apps/md-interface.png; done
 gtk-update-icon-cache -f -t $I   # an old cache without the icon hides it from Qt
 kbuildsycoca6                    # KDE: reload the app database
 ```
-
-`Exec=mdi` in the `.desktop` file needs `mdi` on the `PATH`
-(`cargo install --path app`) to launch from the menu; the icon doesn't.
 
 **Laptops with two GPUs (Intel + NVIDIA):** nothing to do. On Linux the
 app loads only the Vulkan driver of the GPU that drives the screen and no

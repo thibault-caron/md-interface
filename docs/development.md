@@ -37,16 +37,16 @@ panel, a setting, an action), styling and gotchas:
 ### A release copy for daily use
 
 The `mdi` command is a copy, so that no build changes it and `cargo clean`
-does not remove it. To update it:
+does not remove it. To install it, or update it:
 
 ```sh
-cargo build --release -F speech
-install -m755 target/release/mdi ~/.local/bin/mdi
-mkdir -p ~/.local/share/md-interface
-cp -r app/assets/dictionaries ~/.local/share/md-interface/
+scripts/install.sh
 ```
 
-The dictionaries are for the spelling; a debug build finds them by itself.
+It builds with `speech`, then copies the program and the dictionaries to
+`~/.local/opt/md-interface`, and sets up the command, the menu entry and the
+icon ([what goes where](desktop-integration.md#installed-files-linux)). A debug
+build finds the dictionaries by itself.
 
 While developing: `cargo run -F speech -- .`.
 
