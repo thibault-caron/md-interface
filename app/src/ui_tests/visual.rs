@@ -1513,6 +1513,31 @@ fn visual_front_matter_new_key(cx: &mut TestAppContext) {
     assert_eq!(undone, format!("---\n{all}\n---\n\nx\n"));
 }
 
+/// Names that can't be keys, or can't be told apart; values a field would spoil.
+#[gpui_kit::test]
+fn visual_front_matter_no_field(cx: &mut TestAppContext) {
+    let text = "---\na: 1\na: 2\nb: \"x\\ny\"\nc: u\tv\n---\n\nx\n";
+    let mut visual = VisualMode::new(text, cx);
+    visual.keys("ctrl-end");
+    visual.activate();
+    // No field for these, and the page has the keyboard again.
+    for key in ["a", "b", "c"] {
+        visual.click("add-key");
+        visual.typed(key);
+        visual.keys("enter ctrl-end");
+        let typed = visual.typed("!").replace('|', "");
+        assert_eq!(typed, text.replace("x\n", "x!\n"), "{key}");
+        visual.keys("ctrl-z");
+    }
+    // No quotes typed; the colon is not in the name.
+    visual.click("add-key");
+    visual.typed("d");
+    visual.typed("\"");
+    visual.typed(":");
+    let added = visual.keys("enter").replace('|', "");
+    assert_eq!(added, text.replace("\n---\n\n", "\nd:\n---\n\n"));
+}
+
 /// The command makes a front matter where there is none, even with the cursor
 /// at the top.
 #[gpui_kit::test]

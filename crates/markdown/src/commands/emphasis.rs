@@ -18,6 +18,8 @@ use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
 
+use crate::selection::{is_word, word_end, word_start};
+
 #[derive(Clone, Copy)]
 enum Style {
     Bold,
@@ -44,7 +46,8 @@ pub fn toggle_code(text: &str, selection: Range<usize>) -> Transaction {
 
 fn toggle(text: &str, selection: Range<usize>, style: Style) -> Transaction {
     let target = if selection.is_empty() {
-        word_at(text, selection.start)
+        let at = selection.start;
+        word_start(text, at, is_word)..word_end(text, at, is_word)
     } else {
         trim(text, selection.clone())
     };
@@ -108,28 +111,6 @@ fn longest_run(s: &str, m: u8) -> usize {
         .map(<[u8]>::len)
         .max()
         .unwrap_or(0)
-}
-
-/// Letters, digits and `_` (so `snake_case` is one word, and `_a_` is a
-/// word whose own markers are found by [`marker_run`]).
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// The word touching `pos`, or the empty range `pos..pos`.
-fn word_at(text: &str, pos: usize) -> Range<usize> {
-    let back: usize = text[..pos]
-        .chars()
-        .rev()
-        .take_while(|&c| is_word(c))
-        .map(char::len_utf8)
-        .sum();
-    let fwd: usize = text[pos..]
-        .chars()
-        .take_while(|&c| is_word(c))
-        .map(char::len_utf8)
-        .sum();
-    pos - back..pos + fwd
 }
 
 /// `range` without leading and trailing whitespace (unchanged if blank).

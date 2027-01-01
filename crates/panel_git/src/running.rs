@@ -4,13 +4,14 @@ use std::{
     io::{self, Write as _},
     process::{Child, Command, Stdio},
     sync::{
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
     },
     time::Duration,
 };
 
-use crate::git::{cant_run, read_aside};
+use crate::git::cant_run;
 
 /// Between two looks at whether git has ended.
 const LOOK: Duration = Duration::from_millis(25);
@@ -94,11 +95,48 @@ impl Running {
             std::thread::sleep(LOOK);
         };
         let printed = printed.into_iter().flatten().map(|printed| {
-            let text = printed.all(Some(END));
+            let text = printed.all();
             String::from_utf8_lossy(&text).trim().to_string()
         });
         let printed: Vec<_> = printed.filter(|text| !text.is_empty()).collect();
         Ok((status.success(), printed.join("\n")))
+    }
+}
+
+/// What a program prints, read on a thread of its own.
+struct Printed {
+    text: Arc<Mutex<Vec<u8>>>,
+    /// Closed at the end.
+    ended: Receiver<()>,
+}
+
+fn read_aside(mut from: impl io::Read + Send + 'static) -> Printed {
+    let text = Arc::new(Mutex::new(Vec::new()));
+    let (open, ended) = mpsc::channel();
+    let to = text.clone();
+    std::thread::spawn(move || {
+        let _open: mpsc::Sender<()> = open;
+        let mut buffer = vec![0; 1 << 16];
+        loop {
+            match from.read(&mut buffer) {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => return,
+                Ok(len) => lock(&to).extend_from_slice(&buffer[..len]),
+            }
+        }
+    });
+    Printed { text, ended }
+}
+
+fn lock(text: &Mutex<Vec<u8>>) -> MutexGuard<'_, Vec<u8>> {
+    text.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+impl Printed {
+    /// All of it, or what there is after `END`.
+    fn all(self) -> Vec<u8> {
+        self.ended.recv_timeout(END).ok();
+        std::mem::take(&mut lock(&self.text))
     }
 }
 
@@ -110,12 +148,6 @@ fn end_all(child: &mut Child) {
     command.args(["/T", "/F", "/PID", &child.id().to_string()]);
     command.stdin(Stdio::null());
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     // Not waited for: this is the UI thread.
     if command.spawn().is_err() {
         child.kill().ok();

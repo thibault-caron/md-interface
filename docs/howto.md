@@ -20,6 +20,8 @@ in this code base. Commands and build setup:
    create it and `add_panel` it to a dock (left: files; right: outline, git;
    bottom: terminal). Its status bar button and its toggle action come
    from the dock (`Dock::panel_buttons`, `Dock::on_toggle_actions`).
+   The dock keeps the panel's last frame (`cached`): it is drawn again only
+   after `cx.notify()` on it or on an entity it reads, so notify each change.
 6. Bind `ToggleXxx` to a key in `app/src/keymap.rs`, behind the same
    `#[cfg]`.
 

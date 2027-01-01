@@ -9,7 +9,6 @@ use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::*;
 use mdi_core::ViewMode;
 use mdi_core::actions::NextProblem;
-use shared::FileKind;
 
 use crate::MainArea;
 
@@ -77,11 +76,9 @@ impl MainArea {
 
     /// Brings the problem count up to the active tab's problems.
     pub(crate) fn sync_problem_count(&self, cx: &mut App) {
-        let count = self
-            .tabs
-            .get(self.active)
-            .filter(|t| t.document.kind == FileKind::Markdown && crate::lint::lint_enabled(cx))
-            .map(|t| t.lint.shown.len());
+        let tab = self.markdown_tab();
+        let tab = tab.filter(|_| crate::lint::lint_enabled(cx));
+        let count = tab.map(|t| t.lint.shown.len());
         self.problem_count
             .update(cx, |view, cx| view.set(count, cx));
     }
@@ -98,12 +95,9 @@ impl MainArea {
     /// the tab is locked.
     pub fn go_to_problem(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_guest(window, cx);
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.markdown_tab() else {
             return;
         };
-        if tab.document.kind != FileKind::Markdown {
-            return;
-        }
         let editor = tab.document.editor.clone();
         // Locked, it shows no cursor.
         let from = match tab.is_locked() {

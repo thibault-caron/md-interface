@@ -44,6 +44,14 @@ const DEBOUNCE: Duration = Duration::from_millis(400);
 /// wait for a longer pause: `BIG_DEBOUNCE`.
 const BIG_FILE: usize = 1 << 20;
 const BIG_DEBOUNCE: Duration = Duration::from_secs(2);
+/// The quiet time after the last edit before reading all of `text`.
+pub(crate) fn pause(text: &Rope) -> Duration {
+    match text.len() > BIG_FILE {
+        true => BIG_DEBOUNCE,
+        false => DEBOUNCE,
+    }
+}
+
 /// Rows given to the editor on each side of the rows on screen, as a
 /// multiple of their count (at least `MIN_MARGIN`): scrolling within them
 /// needs no update.
@@ -186,22 +194,6 @@ fn job(
 }
 
 impl MainArea {
-    /// The text of tab `ix` as it is now, and the [`job`] linting it.
-    fn lint_job(&self, ix: usize, cx: &App) -> (Rope, impl Future<Output = Outcome> + use<>) {
-        let tab = &self.tabs[ix];
-        let rope = tab.document.editor.read(cx).text().clone();
-        let parsed = tab.parse.current();
-        let job = job(
-            &tab.document.path,
-            &self.lint_configs,
-            rope.clone(),
-            parsed,
-            None,
-            cx,
-        );
-        (rope, job)
-    }
-
     /// Lints tab `ix` after `DEBOUNCE` (now if `!debounce`), replacing any
     /// pending run. Markdown files only.
     pub(crate) fn schedule_lint(&mut self, ix: usize, debounce: bool, cx: &mut Context<Self>) {
@@ -235,11 +227,7 @@ impl MainArea {
         // Any edit replaces this task, so the text can't change before the
         // result is shown.
         let rope = editor.read(cx).text().clone();
-        let delay = match (debounce, rope.len() > BIG_FILE) {
-            (false, _) => None,
-            (true, false) => Some(DEBOUNCE),
-            (true, true) => Some(BIG_DEBOUNCE),
-        };
+        let delay = debounce.then(|| pause(&rope));
         let (path, configs) = (tab.document.path.clone(), self.lint_configs.clone());
         tab.lint.task = Some(cx.spawn(async move |this, cx| {
             if let Some(delay) = delay {
@@ -435,10 +423,7 @@ impl MainArea {
     /// current diagnostics; right after typing, lints first (in the
     /// background) and fixes when that run ends. An edit meanwhile cancels.
     pub(crate) fn fix_all_lint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        if tab.document.kind != FileKind::Markdown || !lint_enabled(cx) {
+        if self.markdown_tab().is_none() || !lint_enabled(cx) {
             return;
         }
         self.fix_all(false, window, cx);
@@ -446,16 +431,11 @@ impl MainArea {
 }
 
 impl MainArea {
-    /// `Ctrl+S` with `"fix_on_save"`: every fix of the active tab, then the
-    /// save. Typing right after `Ctrl+S` still saves, without the fixes,
-    /// which no longer match.
-    pub(crate) fn fix_and_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.fix_all(true, window, cx);
-    }
-
-    /// With fresh diagnostics at once; else lints first, in the background.
-    /// Not tied to the lint task, which an edit cancels.
-    fn fix_all(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Every fix of the active tab: with fresh diagnostics at once; else lints
+    /// first, in the background. Not tied to the lint task, which an edit
+    /// cancels. Then the `save`, of `Ctrl+S` with `"fix_on_save"`: typing right
+    /// after it still saves, without the fixes, which no longer match.
+    pub(crate) fn fix_all(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -467,7 +447,9 @@ impl MainArea {
             }
             return;
         }
-        let (rope, job) = self.lint_job(self.active, cx);
+        let rope = editor.read(cx).text().clone();
+        let (path, parsed) = (&tab.document.path, tab.parse.current());
+        let job = job(path, &self.lint_configs, rope.clone(), parsed, None, cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = cx.background_spawn(job).await;
             this.update_in(cx, |this, window, cx| {

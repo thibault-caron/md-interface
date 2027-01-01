@@ -7,9 +7,8 @@ use super::*;
 impl MainArea {
     /// The file on screen, if it is a markdown one that takes edits.
     pub fn takes_dictation(&self) -> Option<EntityId> {
-        let tab = self.tabs.get(self.active)?;
-        let takes = tab.document.kind == FileKind::Markdown && !tab.is_locked();
-        (takes && self.guest.is_none()).then(|| tab.document.editor.entity_id())
+        let tab = self.markdown_tab()?;
+        (!tab.is_locked() && self.guest.is_none()).then(|| tab.document.editor.entity_id())
     }
 
     /// Puts `text` at the cursor of `editor`, in place of its selection, as

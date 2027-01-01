@@ -320,9 +320,7 @@ impl Settings {
         let mut settings = Self::default();
         for (key, value) in object {
             // One key at a time, so a bad value only resets that key.
-            let bad = |expected: &str| {
-                format!("invalid value for \"{key}\" (expected {expected}); using default")
-            };
+            let bad = |expected: &str| invalid(key, expected);
             match key.as_str() {
                 "theme" => match value.as_str() {
                     Some("dark") => settings.theme = ThemeSetting::Dark,
@@ -450,15 +448,17 @@ fn full_path(path: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
+fn invalid(key: &str, expected: &str) -> String {
+    format!("invalid value for \"{key}\" (expected {expected}); using default")
+}
+
 /// The `"speech"` object.
 fn read_speech(
     speech: &serde_json::Map<String, Value>,
     out: &mut SpeechSettings,
     warnings: &mut Vec<String>,
 ) {
-    let bad = |key: &str, expected: &str| {
-        format!("invalid value for \"speech\": \"{key}\" (expected {expected}); using default")
-    };
+    let bad = |key: &str, expected: &str| invalid(&format!("speech.{key}"), expected);
     for (key, value) in speech {
         if key == "corrections" {
             let pair = |(from, to): (&String, &Value)| Some((from.clone(), to.as_str()?.into()));
@@ -474,7 +474,7 @@ fn read_speech(
             ("language", Some(language)) => out.language = Some(language.into()),
             ("stt", Some(stt)) => out.stt = Some(stt.into()),
             ("tts" | "language" | "stt", None) => warnings.push(bad(key, "a text")),
-            _ => warnings.push(format!("unknown setting \"speech\": \"{key}\" (ignored)")),
+            _ => warnings.push(format!("unknown setting \"speech.{key}\" (ignored)")),
         }
     }
 }
@@ -485,9 +485,7 @@ fn read_spelling(
     out: &mut SpellingSettings,
     warnings: &mut Vec<String>,
 ) {
-    let bad = |key: &str, expected: &str| {
-        format!("invalid value for \"spelling.{key}\" (expected {expected}); using default")
-    };
+    let bad = |key: &str, expected: &str| invalid(&format!("spelling.{key}"), expected);
     for (key, value) in spelling {
         match (key.as_str(), value) {
             ("enabled", Value::Bool(on)) => out.enabled = *on,
@@ -511,9 +509,7 @@ fn read_lint(
     out: &mut LintSettings,
     warnings: &mut Vec<String>,
 ) {
-    let bad = |key: &str, expected: &str| {
-        format!("invalid value for \"lint.{key}\" (expected {expected}); using default")
-    };
+    let bad = |key: &str, expected: &str| invalid(&format!("lint.{key}"), expected);
     for (key, value) in lint {
         match (key.as_str(), value) {
             ("enabled", Value::Bool(on)) => out.enabled = *on,

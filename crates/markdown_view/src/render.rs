@@ -576,35 +576,30 @@ impl Texts<'_> {
                 colors
             }
         };
-        let selected = self.selection.map_or(0..0, |(a, b)| {
-            selected_range(a, b, self.block, self.cell, inlines.text.len())
-        });
+        let drawn_range = |ends: Option<(TextPos, TextPos)>| {
+            let (a, b) = ends?;
+            let range = selected_range(a, b, self.block, self.cell, inlines.text.len());
+            (!range.is_empty()).then_some(range)
+        };
         let selected_style = HighlightStyle {
             background_color: Some(p.selection),
             ..Default::default()
         };
-        let spans = with_marks(spans, self.found_marks(inlines));
-        let spans = with_marks(spans, self.misspelled_marks(inlines));
-        let highlights = with_selection(spans, selected, selected_style, |mut s| {
-            s.background_color = Some(p.selection);
-            s
-        });
-        let composed = self.composed.map_or(0..0, |(a, b)| {
-            selected_range(a, b, self.block, self.cell, inlines.text.len())
-        });
-        let underline = Some(UnderlineStyle {
-            thickness: px(1.),
-            color: Some(p.text),
-            wavy: false,
-        });
-        let plain = HighlightStyle {
-            underline,
+        let composed_style = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(p.text),
+                wavy: false,
+            }),
             ..Default::default()
         };
-        let highlights = with_selection(highlights, composed, plain, |mut s| {
-            s.underline = underline;
-            s
-        });
+        let mark = |range: Option<Range<usize>>, style| range.map(|r| (r, style));
+        let selected = mark(drawn_range(self.selection), selected_style);
+        let composed = mark(drawn_range(self.composed), composed_style);
+        let spans = with_marks(spans, self.found_marks(inlines));
+        let spans = with_marks(spans, self.misspelled_marks(inlines));
+        let spans = with_marks(spans, Vec::from_iter(selected));
+        let highlights = with_marks(spans, Vec::from_iter(composed));
         self.cell += 1;
         let drawn = match self.tail {
             (0, 0) => inlines.text.clone(),

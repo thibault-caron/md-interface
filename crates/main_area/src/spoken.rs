@@ -36,13 +36,7 @@ impl MainArea {
     }
 
     fn spoken_from(&self, block: Option<usize>, cx: &App) -> Option<Spoken> {
-        let tab = self
-            .tabs
-            .get(self.active)
-            .filter(|_| self.guest.is_none())?;
-        if tab.document.kind != FileKind::Markdown {
-            return None;
-        }
+        let tab = self.markdown_tab().filter(|_| self.guest.is_none())?;
         let editor = tab.document.editor.read(cx);
         let view = self.shown_view().map(|view| {
             let view = view.read(cx);

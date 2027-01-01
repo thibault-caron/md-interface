@@ -80,11 +80,6 @@ impl FileKind {
             _ => Self::OtherText,
         }
     }
-
-    /// Only Markdown gets Visual mode.
-    pub fn supports_rendered_modes(self) -> bool {
-        matches!(self, Self::Markdown)
-    }
 }
 
 #[cfg(test)]

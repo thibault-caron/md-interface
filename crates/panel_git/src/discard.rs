@@ -71,7 +71,7 @@ pub fn discard(shown: &Status, changes: &[Change], to_trash: ToTrash) -> Result<
 /// Whether another git holds the lock that writing files needs.
 fn is_locked(top: &Path) -> bool {
     let lock = reading(top, &["rev-parse", "--git-path", "index.lock"]);
-    run(lock, b"").is_ok_and(|path| {
+    run(lock).is_ok_and(|path| {
         let path = path.strip_suffix(b"\n").unwrap_or(&path);
         top.join(name_arg(path)).exists()
     })

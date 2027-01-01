@@ -13,7 +13,7 @@ mod fields;
 mod values;
 
 pub(crate) use drawn::properties;
-pub use drawn::{is_list, is_tags};
+pub use drawn::{can_be_key, is_list, is_tags};
 pub use fields::{Field, List, Quotes, Scalar, Value, fields, written};
 pub(crate) use fields::{key, retyped};
 pub use values::{keys, values};

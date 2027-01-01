@@ -112,10 +112,7 @@ pub fn join(shown: &Status) -> Result<String, String> {
 fn about_branch<const N: usize>(shown: &Status, what: [&str; N]) -> Result<[String; N], String> {
     let format = format!("--format={}", what.join("%00"));
     let branch = format!("refs/heads/{}", shown.branch);
-    let said = run(
-        reading(&shown.top, &["for-each-ref", &format, &branch]),
-        b"",
-    )?;
+    let said = run(reading(&shown.top, &["for-each-ref", &format, &branch]))?;
     let said = String::from_utf8_lossy(&said);
     let mut parts = said.trim_end_matches('\n').split('\0');
     Ok(what.map(|_| parts.next().unwrap_or_default().to_string()))
@@ -133,10 +130,7 @@ fn destination(shown: &Status, remote: &str) -> Result<String, String> {
         return Ok(set); // By `remote.<name>.push`.
     }
     let same_name = format!("refs/heads/{}", shown.branch);
-    let default = run(
-        reading(&shown.top, &["config", "--get", "push.default"]),
-        b"",
-    );
+    let default = run(reading(&shown.top, &["config", "--get", "push.default"]));
     let default = default.unwrap_or_default();
     let follows = shown.published && followed_remote == remote;
     match String::from_utf8_lossy(&default).trim() {
@@ -161,14 +155,14 @@ fn destination(shown: &Status, remote: &str) -> Result<String, String> {
 }
 
 fn head(shown: &Status) -> Result<String, String> {
-    let head = run(reading(&shown.top, &["rev-parse", "--verify", "HEAD"]), b"")?;
+    let head = run(reading(&shown.top, &["rev-parse", "--verify", "HEAD"]))?;
     Ok(String::from_utf8_lossy(&head).trim().into())
 }
 
 /// What is pushed can't be taken back: only the commits shown.
 fn still_there(action: Action, shown: &Status) -> Result<(), String> {
     let name = reading(&shown.top, &["symbolic-ref", "--quiet", "HEAD"]);
-    let name = run(name, b"").unwrap_or_default();
+    let name = run(name).unwrap_or_default();
     let name = String::from_utf8_lossy(&name);
     if name.trim().strip_prefix("refs/heads/") != Some(&*shown.branch) {
         return Err("Not done: the branch changed. Try again if it is right.".into());
@@ -183,7 +177,7 @@ fn chose_how_to_pull(shown: &Status) -> bool {
     let branch = format!("branch.{}.rebase", shown.branch);
     ["pull.rebase", "pull.ff", &branch].iter().any(|name| {
         let command = reading(&shown.top, &["config", "--get", name]);
-        run(command, b"").is_ok()
+        run(command).is_ok()
     })
 }
 

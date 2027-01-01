@@ -336,13 +336,12 @@ impl<'a> Builder<'a> {
                 kind
             }
         };
-        let kind = match (kind, self.marker.take()) {
-            (BlockKind::Paragraph, Some(marker)) => BlockKind::ListItem(marker),
-            (kind, Some(marker)) => {
-                self.push_marker(marker, range.start);
+        let kind = match kind {
+            BlockKind::Paragraph => self.marker.take().map_or(kind, BlockKind::ListItem),
+            _ => {
+                self.push_marker(range.start);
                 kind
             }
-            (kind, None) => kind,
         };
         self.open = Some(Open {
             kind,
@@ -353,8 +352,10 @@ impl<'a> Builder<'a> {
 
     /// A list item whose first content is not a paragraph (code block,
     /// rule, table): its marker becomes an empty block at `at`, before it.
-    fn push_marker(&mut self, marker: ListMarker, at: usize) {
-        self.push_block(BlockKind::ListItem(marker), at..at, Inlines::default());
+    fn push_marker(&mut self, at: usize) {
+        if let Some(marker) = self.marker.take() {
+            self.push_block(BlockKind::ListItem(marker), at..at, Inlines::default());
+        }
     }
 
     /// Same for a footnote whose first content is not a paragraph: its label
@@ -426,8 +427,6 @@ impl<'a> Builder<'a> {
                 let ids = crate::html::targets(&open.inlines.text).into_iter();
                 self.targets
                     .extend(ids.map(|(at, id)| (source_of(&open.inlines.pieces, at), id)));
-            }
-            if open.kind == BlockKind::Html {
                 if let Some(pieces) = crate::html::split(&open.inlines.text) {
                     return self.push_html_pieces(pieces, &open.inlines.pieces, open.range);
                 }
@@ -552,8 +551,7 @@ impl<'a> Builder<'a> {
         // Opens the block itself: an image with no alt text sends no text.
         self.start(BlockKind::Paragraph, range.clone());
         let open = self.open.as_mut().expect("just started");
-        open.range.start = open.range.start.min(range.start);
-        open.range.end = open.range.end.max(range.end);
+        open.cover(range);
         let at = open.inlines.text.len();
         self.images.push(ImageAt {
             alt: at..at,
@@ -832,12 +830,8 @@ impl<'a> Builder<'a> {
         let s = self.src(&range);
         let head = s.find('\n').unwrap_or(s.len());
         self.mark(range.start..range.start + head, MarkKind::TableHeader);
-        let mut prev = 0;
-        for (i, b) in s.bytes().enumerate() {
-            if b == b'|' && prev != b'\\' {
-                self.mark(range.start + i..range.start + i + 1, MarkKind::Delimiter);
-            }
-            prev = b;
+        for i in crate::tables::pipes(s) {
+            self.mark(range.start + i..range.start + i + 1, MarkKind::Delimiter);
         }
         if head < s.len() {
             let row = &s[head + 1..];
@@ -910,9 +904,7 @@ impl<'a> Builder<'a> {
                 self.mark(rule, MarkKind::Rule);
                 self.flush();
                 self.push_footnote_label();
-                if let Some(marker) = self.marker.take() {
-                    self.push_marker(marker, range.start);
-                }
+                self.push_marker(range.start);
                 self.push_block(BlockKind::Rule, range, Inlines::default());
             }
             Event::TaskListMarker(checked) => {
@@ -983,8 +975,8 @@ impl<'a> Builder<'a> {
             Tag::BlockQuote(kind) => {
                 self.flush();
                 self.push_footnote_label();
-                if let Some(marker) = self.marker.take_if(|_| kind.is_some()) {
-                    self.push_marker(marker, range.start);
+                if kind.is_some() {
+                    self.push_marker(range.start);
                 }
                 self.quote = self.quote.saturating_add(1);
                 self.mark_quote(&range, self.quote);
@@ -1019,9 +1011,7 @@ impl<'a> Builder<'a> {
                 self.mark_table(range.clone());
                 self.flush();
                 self.push_footnote_label();
-                if let Some(marker) = self.marker.take() {
-                    self.push_marker(marker, range.start);
-                }
+                self.push_marker(range.start);
                 let aligns = aligns
                     .into_iter()
                     .map(|a| match a {
@@ -1105,9 +1095,7 @@ impl<'a> Builder<'a> {
                     self.mark(range.start..range.start + end + 2, MarkKind::Link);
                 }
                 // `- [^1]: note`: the item's marker comes first.
-                if let Some(marker) = self.marker.take() {
-                    self.push_marker(marker, range.start);
-                }
+                self.push_marker(range.start);
                 self.footnote = Some((label.as_ref().into(), range.start));
                 self.footnotes = self.footnotes.saturating_add(1);
             }

@@ -228,6 +228,18 @@ fn selected(window: WindowHandle<Root>, cx: &mut TestAppContext) -> String {
     })
 }
 
+/// The first `F7` takes a word the cursor is right before.
+#[gpui_kit::test]
+fn from_right_before(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "helo wrld\n");
+    keys(window, cx, "ctrl-2 ctrl-home");
+    for word in ["helo", "wrld", "helo"] {
+        keys(window, cx, "f7");
+        draw(window, cx);
+        assert_eq!(selected(window, cx), word);
+    }
+}
+
 /// `F7`, `Ctrl+.`, `Enter`: one word after the other, in both modes.
 #[gpui_kit::test]
 fn by_the_keyboard(cx: &mut TestAppContext) {

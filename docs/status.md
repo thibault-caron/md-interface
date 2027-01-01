@@ -14,8 +14,7 @@ _Last updated: 2027-01-01_
 
 ## Next step
 
-A review (below), a little early: front matter and spelling added much code.
-Then to choose in [what is left](roadmap.md#left).
+To choose in [what is left](roadmap.md#left).
 
 Put off: rumdl's own rules, a language server for the lint.
 
@@ -34,5 +33,5 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 
 ## Next review
 
-At ~72,100 lines of Rust ([code-review.md](code-review.md)). Last:
-2027-01-01, all fixed.
+At ~74,300 lines of Rust ([code-review.md](code-review.md)). Last:
+2027-01-01 (the second that day), all fixed.

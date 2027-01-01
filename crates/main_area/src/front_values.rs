@@ -16,18 +16,6 @@ use mdi_markdown::{commands, front_matter};
 
 use super::*;
 
-/// Stops when dropped.
-pub(crate) struct Finding {
-    cancelled: Arc<AtomicBool>,
-    _task: Task<()>,
-}
-
-impl Drop for Finding {
-    fn drop(&mut self) {
-        self.cancelled.store(true, Ordering::Relaxed);
-    }
-}
-
 impl MainArea {
     pub(crate) fn find_values(
         &mut self,
@@ -54,7 +42,7 @@ impl MainArea {
     }
 
     /// Gives `show` what `read` finds in the folder's front matters, with the
-    /// number of files that have each.
+    /// number of files that have each, unless its field closes first.
     fn find_in_fronts<T: Ord + Hash + Send + 'static>(
         &mut self,
         read: impl Fn(&str) -> Vec<T> + Send + Sync + 'static,
@@ -63,36 +51,33 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) {
         let (folder, open) = (self.folder.clone(), self.open_texts(cx));
-        let (cancelled, view) = (Arc::new(AtomicBool::new(false)), view.downgrade());
-        let cancel = cancelled.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (cancel, closed) = (cancelled.clone(), cancelled.clone());
+        let search = Subscription::new(move || cancel.store(true, Ordering::Relaxed));
+        view.update(cx, |view, _| view.while_field_open(search));
+        let (view, cancel) = (view.downgrade(), cancelled);
         let found = cx.background_spawn(async move {
             let open = open.into_iter();
             let open: HashMap<PathBuf, String> =
                 open.map(|(path, text)| (path, text.to_string())).collect();
             mdi_search::front_values(&folder, &open, &cancel, read)
         });
-        let task = cx.spawn(async move |this, cx| {
+        cx.spawn(async move |_, cx| {
             let found = found.await;
-            view.update(cx, |view, cx| show(view, found, cx)).ok();
-            // Last: this drops the task that runs this code.
-            this.update(cx, |this, _| this.finding_values = None).ok();
-        });
-        self.finding_values = Some(Finding {
-            cancelled,
-            _task: task,
-        });
+            if !closed.load(Ordering::Relaxed) {
+                view.update(cx, |view, cx| show(view, found, cx)).ok();
+            }
+        })
+        .detach();
     }
 
     /// Visual: opens the field for a new key, in a new front matter if there is
     /// none. Source: an empty line for it.
     pub(crate) fn add_front_matter_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_deletes(cx);
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.markdown_tab() else {
             return;
         };
-        if tab.document.kind != FileKind::Markdown {
-            return;
-        }
         let editor = tab.document.editor.clone();
         let (text, cursor) = {
             let state = editor.read(cx);

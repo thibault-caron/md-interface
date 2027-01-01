@@ -6,12 +6,9 @@ use super::*;
 impl MainArea {
     /// The active tab leaves its mode: its other view goes to the same place.
     pub(crate) fn carry_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.markdown_tab() else {
             return;
         };
-        if tab.document.kind != FileKind::Markdown {
-            return;
-        }
         let editor = tab.document.editor.clone();
         let state = editor.read(cx);
         let text = state.text();

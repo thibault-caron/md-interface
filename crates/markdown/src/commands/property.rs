@@ -7,7 +7,9 @@ use std::ops::Range;
 use mdi_text::{Edit, Transaction};
 
 use crate::{
-    front_matter::{self, Field, List, Quotes, Scalar, Value, fields, is_tags, retyped, written},
+    front_matter::{
+        self, Field, List, Quotes, Scalar, Value, can_be_key, fields, is_tags, retyped, written,
+    },
     lines,
 };
 
@@ -54,8 +56,7 @@ fn new_key(text: &str, key: &str, list: bool) -> Option<Transaction> {
     let there = fields(text)?;
     let key = key.trim();
     let same = |f: &Field| text[f.key.clone()].eq_ignore_ascii_case(key);
-    // No escapes in a key: they are not read.
-    if key.is_empty() || key.contains(['"', '\\']) || there.iter().any(same) {
+    if key.is_empty() || !can_be_key(key) || there.iter().any(same) {
         return None;
     }
     let close = front_matter::body(&text[..front_matter::end(text)?]).end;

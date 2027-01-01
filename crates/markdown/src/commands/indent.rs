@@ -21,8 +21,7 @@ use super::list::{Item, parent};
 
 pub fn indent_list(text: &str, selection: Range<usize>) -> Option<Transaction> {
     let lines = super::lines_touched(text, selection.clone());
-    let (start, line) = first_item(&lines)?;
-    let item = Item::parse(line)?;
+    let (start, _, item) = first_item(&lines)?;
     let width = sibling_above(text, start, item.indent)
         .unwrap_or(item.after_marker - item.marker.start)
         .max(item.marker.len() + 1);
@@ -38,18 +37,17 @@ pub fn indent_list(text: &str, selection: Range<usize>) -> Option<Transaction> {
 
 pub fn outdent_list(text: &str, selection: Range<usize>) -> Option<Transaction> {
     let lines = super::lines_touched(text, selection.clone());
-    let (start, line) = first_item(&lines)?;
-    let item = Item::parse(line)?;
+    let (start, line, item) = first_item(&lines)?;
     let target = match parent(text, start, item.indent) {
         Some(p) => Item::parse(lines::at(text, p))?.indent,
         // No parent: drop the whitespace before the marker.
-        None => item.indent - whitespace_before(line, item.marker.start).1,
+        None => item.indent - whitespace_before(line, item.marker.start, usize::MAX).1,
     };
     let amount = item.indent.checked_sub(target).filter(|&a| a > 0)?;
     let edits = non_blank(&lines)
         .filter_map(|(start, line)| {
             let end = prefix_len(line);
-            let (bytes, _) = whitespace_before_cols(line, end, amount);
+            let (bytes, _) = whitespace_before(line, end, amount);
             (bytes > 0).then(|| Edit::new(start + end - bytes..start + end, ""))
         })
         .collect();
@@ -76,26 +74,21 @@ fn non_blank<'a>(lines: &'a [(usize, &'a str)]) -> impl Iterator<Item = (usize, 
         .filter(|(_, line)| !line.trim().is_empty())
 }
 
-fn first_item<'a>(lines: &'a [(usize, &'a str)]) -> Option<(usize, &'a str)> {
+fn first_item<'a>(lines: &'a [(usize, &'a str)]) -> Option<(usize, &'a str, Item)> {
     let (start, line) = non_blank(lines).next()?;
-    Item::parse(line).map(|_| (start, line))
+    Item::parse(line).map(|item| (start, line, item))
 }
 
 /// Length of the leading whitespace and quote markers.
-fn prefix_len(line: &str) -> usize {
+pub(super) fn prefix_len(line: &str) -> usize {
     line.bytes()
         .take_while(|&c| matches!(c, b' ' | b'\t' | b'>'))
         .count()
 }
 
-/// The whitespace right before byte `end`: (bytes, columns).
-fn whitespace_before(line: &str, end: usize) -> (usize, usize) {
-    whitespace_before_cols(line, end, usize::MAX)
-}
-
 /// Up to `max` columns of whitespace right before byte `end`, as (bytes,
 /// columns). A tab is 4 columns.
-fn whitespace_before_cols(line: &str, end: usize, max: usize) -> (usize, usize) {
+fn whitespace_before(line: &str, end: usize, max: usize) -> (usize, usize) {
     let (mut bytes, mut cols) = (0, 0);
     for c in line[..end].bytes().rev() {
         let w = match c {

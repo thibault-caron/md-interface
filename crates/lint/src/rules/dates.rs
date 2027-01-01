@@ -105,6 +105,11 @@ pub(super) fn mdi006(doc: &Doc, sink: &mut Sink) {
         }
         let value = scalar.text(doc.text);
         let range = scalar.range.clone();
+        let dated = KEYS.iter().any(|k| key.eq_ignore_ascii_case(k));
+        // `2024.12.1`: a version, or an address.
+        if !dated && value.contains('.') && !value.contains(['-', '/']) {
+            continue;
+        }
         match check(&value) {
             Some(Found::Date { len, new }) => {
                 // The date only: its quotes and time stay. Escapes in it: told.
@@ -119,7 +124,6 @@ pub(super) fn mdi006(doc: &Doc, sink: &mut Sink) {
             }
             Some(Found::NoSuchDay) => sink.report(range, Detail::Note("no such day"), None),
             None => {
-                let dated = KEYS.iter().any(|k| key.eq_ignore_ascii_case(k));
                 let nothing = matches!(&*value, "" | "~" | "null") || value.contains("{{");
                 if dated && !nothing && !is_date(&value) {
                     sink.report(range, Detail::Note("not a date"), None);
@@ -150,7 +154,8 @@ mod tests {
     fn dates() {
         for (yaml, out) in [
             ("date: 2027/1/5 # c", "date: 2027-01-05 # c"),
-            ("any: 2027.01.05", "any: 2027-01-05"),
+            ("any: 2027/01/05", "any: 2027-01-05"),
+            ("due: 2027.01.05", "due: 2027-01-05"),
             ("date: '2027-1-5'", "date: '2027-01-05'"),
             ("date: 25/12/2027", "date: 2027-12-25"),
             ("date: 12/25/2027", "date: 2027-12-25"),
@@ -188,6 +193,9 @@ mod tests {
             "date: null",
             "date: \"{{date}}\"",
             "version: 1.2.3",
+            "version: 2024.12.1",
+            "version: 2024.1.0",
+            "ip: 10.10.2024",
             "phone: 01.02.03.04.05",
             "years: 2026-2027",
             "path: 2027/01/notes",

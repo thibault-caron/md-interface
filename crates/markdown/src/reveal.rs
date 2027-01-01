@@ -110,15 +110,27 @@ impl Inlines {
     }
 }
 
-/// The name of an HTML tag, and whether it closes one.
-pub(crate) fn tag_name(tag: &str) -> Option<(bool, String)> {
+/// Reads an HTML tag, at `range`. If it closes one of the tags `open`, by name:
+/// where that one is. Those opened after it are never closed.
+pub(crate) fn closed_by(
+    tag: &str,
+    range: &Range<usize>,
+    open: &mut Vec<(String, Range<usize>)>,
+) -> Option<Range<usize>> {
     let rest = tag.strip_prefix('<')?;
-    let (closes, rest) = match rest.strip_prefix('/') {
-        Some(rest) => (true, rest),
-        None => (false, rest),
-    };
-    let len = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
-    (len > 0).then(|| (closes, rest[..len].to_ascii_lowercase()))
+    let name = rest.strip_prefix('/').unwrap_or(rest);
+    let len = name.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    if len == 0 {
+        return None;
+    }
+    let closes = name.len() < rest.len();
+    let name = name[..len].to_ascii_lowercase();
+    if !closes {
+        open.push((name, range.clone()));
+        return None;
+    }
+    let ix = open.iter().rposition(|(n, _)| *n == name)?;
+    open.drain(ix..).next().map(|(_, range)| range)
 }
 
 impl Parsed {
@@ -264,22 +276,14 @@ impl Parsed {
                 continue;
             }
             if m.kind == MarkKind::Html {
-                let tag = tag_name(&source.slice(m.range.clone()));
                 if touches(&m.range) {
                     wanted.push(m.range.clone());
                 }
-                match tag {
-                    Some((false, name)) => open.push((name, m.range)),
-                    Some((true, name)) => {
-                        if let Some(i) = open.iter().rposition(|(n, _)| *n == name) {
-                            let (_, first) = open.swap_remove(i);
-                            open.truncate(i);
-                            if touches(&(first.start..m.range.end)) {
-                                wanted.extend([first, m.range]);
-                            }
-                        }
-                    }
-                    None => {}
+                let first = closed_by(&source.slice(m.range.clone()), &m.range, &mut open);
+                if let Some(first) = first
+                    && touches(&(first.start..m.range.end))
+                {
+                    wanted.extend([first, m.range]);
                 }
                 continue;
             }

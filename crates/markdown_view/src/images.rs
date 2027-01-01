@@ -356,11 +356,7 @@ impl Images {
 
     /// Frees every image, on the GPU too.
     pub(crate) fn clear(&mut self, cx: &mut App) {
-        for (_, entry) in self.entries.drain() {
-            if let Some(pixels) = entry.pixels {
-                cx.drop_image(pixels.image, None);
-            }
-        }
+        self.forget(cx, |_, _| true);
     }
 
     /// Forgets the web images: how to get them changed.

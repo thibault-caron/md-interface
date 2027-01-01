@@ -316,8 +316,7 @@ impl GitPanel {
 
     fn set_as_list(&mut self, as_list: bool, cx: &mut Context<Self>) {
         self.as_list = as_list;
-        let save = UiState::save_choice(Choice::GitAsAList, as_list, cx);
-        cx.background_spawn(async move { save() }).detach();
+        UiState::save_choice(Choice::GitAsAList, as_list, cx);
         self.list_rows(cx);
     }
 

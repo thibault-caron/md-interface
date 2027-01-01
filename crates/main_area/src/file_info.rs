@@ -1,10 +1,10 @@
 //! The status bar's word count, and line and column of the cursor in Source,
 //! for the active tab.
 //!
-//! Its own small view, as the problem count: a cursor move redraws neither
-//! the main area nor the status bar.
+//! Its own small view, as the problem count: what it shows is kept apart from
+//! the main area.
 
-use std::{ops::Range, time::Duration};
+use std::ops::Range;
 
 use gpui_kit::component::input::{EditorState, Rope, RopeExt as _};
 use gpui_kit::component::{ActiveTheme as _, tooltip::Tooltip};
@@ -13,10 +13,7 @@ use mdi_core::{FileFormat, ViewMode};
 use shared::FileKind;
 use sum_tree::Bias;
 
-use crate::MainArea;
-
-/// Quiet time after the last edit before counting again.
-const DEBOUNCE: Duration = Duration::from_millis(300);
+use crate::{MainArea, lint::pause};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Counts {
@@ -261,7 +258,7 @@ impl MainArea {
         }));
     }
 
-    /// Counts the words of tab `ix` off the UI thread, after `DEBOUNCE` if
+    /// Counts the words of tab `ix` off the UI thread, after a [`pause`] if
     /// `debounce`, replacing any pending count. Prose only: markdown and
     /// plain text.
     pub(crate) fn schedule_word_count(
@@ -279,7 +276,7 @@ impl MainArea {
         let text: Rope = editor.read(cx).text().clone();
         tab.word_count.task = Some(cx.spawn(async move |this, cx| {
             if debounce {
-                cx.background_executor().timer(DEBOUNCE).await;
+                cx.background_executor().timer(pause(&text)).await;
             }
             let count = cx.background_spawn(async move { Counts::of(text.chars()) });
             let counts = count.await;

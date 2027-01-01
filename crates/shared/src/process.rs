@@ -25,11 +25,18 @@ pub fn vars_of_app() -> &'static [&'static str] {
     SET_BY_APP.get().map_or(&[], Vec::as_slice)
 }
 
-/// A [`Command`] for `program`, without the app's own variables.
+/// A [`Command`] for `program`, without the app's own variables, nor a console
+/// window on Windows.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     for var in SET_BY_APP.get().into_iter().flatten() {
         command.env_remove(var);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     command
 }

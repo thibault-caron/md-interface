@@ -112,6 +112,12 @@ our lint took 48 ms on 8 MB. Measured before the `memchr` searches of
 
 ## Open fixes
 
+**Many headings, Visual** [ ]: each key lists all sections again
+(`markdown_view/src/lib.rs`, `catch_up`). 8.5 MB with 22k headings: 18 ms a key
+in dev, 3.3 if the folds were kept when no heading changed (~20 lines); a book
+with 319 headings: 0.3 ms. Left: no real file needs it.
+
+
 Many images (2026-12-26, dev, 1.4 MB file, 256 images, scrolled through):
 156 MB private, was 370 MB before `M_MMAP_THRESHOLD` was fixed at startup
 (`app/src/memory.rs`: glibc kept freed decode buffers). On an integrated GPU
@@ -179,6 +185,17 @@ Entry format: **where** - what it does / plain version / why faster /
 the test.
 
 ### In use
+
+**Panels keep their last frame** (`core/src/dock.rs`, `.cached`) - GPUI draws
+the panel again only once it, or what it reads, changed. / Plain:
+`.child(panel)`. / Every frame (a key, the cursor's blink) drew the file tree
+and the outline again: 4.5 -> 1.3 ms a frame in Source, 5.0 -> 1.7 in Visual (dev,
+headless, 9 MB book, 2027-01-01). / `a_panel_kept_from_the_last_frame_follows`.
+
+**Plain words first** (`spell/src/text.rs` `plain`) - a word of small ASCII
+letters skips the tests for addresses, hyphens, accents. / Plain: the rest of
+`words`, which reads the others. / 9 MB book: 2.9 -> 1.2 s (dev), 178 -> 98 ms
+(release). / `plain_words` compares both ways.
 
 **Sum tree of parse items** (`markdown/src/blocks.rs`) - blocks stored
 in a balanced tree whose items hold offsets relative to their own

@@ -9,14 +9,9 @@
 use std::{
     collections::{BTreeSet, HashMap},
     ffi::OsStr,
-    io::{self, Write as _},
+    io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        Arc, Mutex, MutexGuard,
-        mpsc::{self, Receiver},
-    },
-    time::Duration,
 };
 
 use crate::{patch::Patch, running::Running};
@@ -116,12 +111,6 @@ pub(crate) fn git(folder: &Path) -> Command {
     }
     // No terminal to ask for a password in.
     command.env("GIT_TERMINAL_PROMPT", "0");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     command
 }
 
@@ -131,17 +120,20 @@ fn literal(command: &mut Command) {
     command.env("GIT_LITERAL_PATHSPECS", "1");
 }
 
-/// Runs it with `input`, and returns what it printed.
-pub(crate) fn run(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
-    run_for(command, input, None)
-}
-
-/// The same, for what may run a hook: it may leave a program in the
-/// background, which would keep the output open. Only `END` is given for the
-/// last of it once git has ended.
-fn run_hooks(command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
-    const END: Duration = Duration::from_millis(500);
-    run_for(command, input, Some(END))
+/// Runs it, and returns what it printed. Not for what may run a hook, which may
+/// leave a program in the background, or needs an input: [`Running::output`].
+pub(crate) fn run(mut command: Command) -> Result<Vec<u8>, String> {
+    let output = command.stdin(Stdio::null()).output();
+    let output = output.map_err(|err| cant_run(&err))?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    // Some errors are printed as plain output.
+    let said = [&output.stderr, &output.stdout]
+        .map(|text| String::from_utf8_lossy(text).trim().to_string())
+        .into_iter()
+        .find(|text| !text.is_empty());
+    Err(said.unwrap_or_else(|| format!("git failed ({})", output.status)))
 }
 
 /// Why git did not start.
@@ -158,75 +150,6 @@ pub(crate) fn read_again(shown: &Status) -> Result<Status, String> {
         Ok((now, _)) => Ok(now),
         Err(Error::NotARepository) => Err("Not a git repository any more".into()),
         Err(Error::Failed(said)) => Err(said),
-    }
-}
-
-fn run_for(mut command: Command, input: &[u8], end: Option<Duration>) -> Result<Vec<u8>, String> {
-    let output = (|| -> io::Result<_> {
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdout = child.stdout.take().map(read_aside);
-        let stderr = child.stderr.take().map(read_aside);
-        // If git stops before reading it all, its own error says why.
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(input).ok();
-        }
-        let status = child.wait()?;
-        let all = |printed: Option<Printed>| printed.map(|p| p.all(end)).unwrap_or_default();
-        Ok((status, all(stdout), all(stderr)))
-    })();
-    let (status, stdout, stderr) = output.map_err(|err| cant_run(&err))?;
-    if status.success() {
-        return Ok(stdout);
-    }
-    // Some errors are printed as plain output.
-    let said = [&stderr, &stdout]
-        .map(|text| String::from_utf8_lossy(text).trim().to_string())
-        .into_iter()
-        .find(|text| !text.is_empty());
-    Err(said.unwrap_or_else(|| format!("git failed ({status})")))
-}
-
-/// What a program prints, read on a thread of its own.
-pub(crate) struct Printed {
-    text: Arc<Mutex<Vec<u8>>>,
-    /// Closed at the end.
-    ended: Receiver<()>,
-}
-
-pub(crate) fn read_aside(mut from: impl io::Read + Send + 'static) -> Printed {
-    let text = Arc::new(Mutex::new(Vec::new()));
-    let (open, ended) = mpsc::channel();
-    let to = text.clone();
-    std::thread::spawn(move || {
-        let _open: mpsc::Sender<()> = open;
-        let mut buffer = vec![0; 1 << 16];
-        loop {
-            match from.read(&mut buffer) {
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
-                Ok(0) | Err(_) => return,
-                Ok(len) => lock(&to).extend_from_slice(&buffer[..len]),
-            }
-        }
-    });
-    Printed { text, ended }
-}
-
-fn lock(text: &Mutex<Vec<u8>>) -> MutexGuard<'_, Vec<u8>> {
-    text.lock().unwrap_or_else(|err| err.into_inner())
-}
-
-impl Printed {
-    /// All of it, or what there is after `end`.
-    pub fn all(self, end: Option<Duration>) -> Vec<u8> {
-        match end {
-            Some(end) => self.ended.recv_timeout(end).ok(),
-            None => self.ended.recv().ok(),
-        };
-        std::mem::take(&mut lock(&self.text))
     }
 }
 
@@ -259,7 +182,7 @@ fn without_filters(folder: &Path) -> Result<Settings, String> {
 /// All the settings, with where each comes from.
 fn settings(folder: &Path) -> Result<Vec<u8>, String> {
     let args = ["config", "--list", "--show-scope", "-z"];
-    run(reading(folder, &args), b"")
+    run(reading(folder, &args))
 }
 
 /// Reads `git config --list --show-scope -z`.
@@ -306,7 +229,7 @@ fn filters_to_change(output: &[u8]) -> Settings {
 fn not_pushed(folder: &Path, remote: &str, branch: &str) -> Option<usize> {
     let count = |without: &[&str]| {
         let args = [&["rev-list", "--count", "HEAD", "--not"], without].concat();
-        let count = run(reading(folder, &args), b"").ok()?;
+        let count = run(reading(folder, &args)).ok()?;
         String::from_utf8_lossy(&count).trim().parse().ok()
     };
     // Never pushed there: what none of its branches has.
@@ -407,7 +330,7 @@ pub(crate) fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     };
     let merge = ["--git-path", "MERGE_HEAD"];
     let places = command(&[&["rev-parse", "--show-toplevel"], &merge[..]].concat());
-    let places = run(places, b"").map_err(failed)?;
+    let places = run(places).map_err(failed)?;
     let places = String::from_utf8_lossy(&places);
     let mut places = places.lines();
     let mut place = || places.next().unwrap_or_default();
@@ -426,7 +349,7 @@ pub(crate) fn read(folder: &Path) -> Result<(Status, Settings), Error> {
     ];
     let mut command = command(&args);
     set(&mut command, &settings);
-    let mut status = parse(&run(command, b"").map_err(failed)?);
+    let mut status = parse(&run(command).map_err(failed)?);
     status.top = shared::path::canonical(Path::new(top));
     status.merging = merge.exists();
     let goes = remote_for(&listed, &status.branch);
@@ -447,7 +370,7 @@ fn count_lines(status: &mut Status, settings: &Settings) {
         let known = |c: &Change| !matches!(c.kind, Kind::New | Kind::Conflict);
         if list.iter().any(known) {
             // Without the counts if it fails: the files matter more.
-            let output = run(comparing(top, settings, staged, &["--numstat", "-z"]), b"");
+            let output = run(comparing(top, settings, staged, &["--numstat", "-z"]));
             let counts = parse_counts(&output.unwrap_or_default());
             for change in list.iter_mut().filter(|c| known(c)) {
                 change.lines = counts.get(&change.names[0]).copied();
@@ -525,7 +448,7 @@ pub fn diff(top: &Path, change: &Change, staged: bool) -> Result<Patch, String> 
     for name in &change.names {
         command.arg(name_arg(name));
     }
-    let output = run(command, b"")?;
+    let output = run(command)?;
     let mut patch = Patch::parse(&String::from_utf8_lossy(&output));
     // Not once it is solved.
     if patch.lines.is_empty() && output.starts_with(b"* Unmerged path ") {
@@ -539,7 +462,7 @@ fn is_known(top: &Path, change: &Change) -> Result<bool, String> {
     let mut command = reading(top, &["ls-files", "-z", "--"]);
     literal(&mut command);
     command.arg(name_arg(&change.names[0]));
-    run(command, b"").map(|names| !names.is_empty())
+    run(command).map(|names| !names.is_empty())
 }
 
 #[cfg(unix)]
@@ -677,7 +600,7 @@ pub fn stage(top: &Path, changes: &[Change], stage: bool) -> Result<(), String> 
     if !input.is_empty() {
         let mut command = git(top);
         command.args(["update-index", "--add", "--remove", "-z", "--stdin"]);
-        run_hooks(command, &input)?;
+        Running::default().output(command, &input)?;
     }
     let there = changes.iter().filter(|c| c.kind != Kind::Deleted);
     with_names(top, &["add", "--all"], there.map(|c| &c.names[0]))
@@ -713,7 +636,7 @@ fn with_names<'a>(
     // By the input: a command line has a maximum length.
     command.args(args);
     command.args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-    run_hooks(command, &input).map(drop)
+    Running::default().output(command, &input).map(drop)
 }
 
 /// Commits what is staged, if it is still what was `shown`: another program
@@ -776,7 +699,7 @@ pub(crate) mod tests {
         pub fn git(&self, args: &[&str]) -> String {
             let mut command = git(&self.0);
             command.args(args);
-            String::from_utf8(run(command, b"").unwrap()).unwrap()
+            String::from_utf8(run(command).unwrap()).unwrap()
         }
 
         pub fn write(&self, name: &str, text: &str) {
@@ -965,7 +888,7 @@ pub(crate) mod tests {
         save("three\n");
         let mut merge = git(&repo.0);
         merge.args(["merge", "other"]);
-        run(merge, b"").unwrap_err();
+        run(merge).unwrap_err();
         let (staged, unstaged) = listed(&repo.status());
         assert_eq!(staged, []);
         assert_eq!(unstaged, [(Kind::Conflict, "a.md".into())]);
@@ -1203,7 +1126,7 @@ pub(crate) mod tests {
         write(&["theirs"], "three\n");
         let mut merge = git(&repo.0);
         merge.args(["merge", "other"]);
-        run(merge, b"").unwrap_err();
+        run(merge).unwrap_err();
         let notes = repo.status().unstaged.into_iter().map(|change| {
             assert_eq!(change.kind, Kind::Conflict);
             diff(&repo.0, &change, false).unwrap().note

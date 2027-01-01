@@ -522,13 +522,13 @@ impl Tag<'_> {
 
     /// What `#links` call it: its `id`, or the `name` of an `<a>`.
     fn id(&self) -> Option<Box<str>> {
-        let name = || self.attribute("name").filter(|_| self.is("a"));
-        let id = self.attribute("id").or_else(name)?;
-        (!self.closing && !id.is_empty()).then(|| {
-            let mut out = String::with_capacity(id.len());
-            unescape(id, |s, _| out.push_str(s));
-            out.into()
-        })
+        let name = match self.attribute("id") {
+            Some(_) => "id",
+            None if self.is("a") => "name",
+            None => return None,
+        };
+        let id = self.unescaped(name)?;
+        (!self.closing && !id.is_empty()).then_some(id)
     }
 
     /// `<a id="x">`, not a link: nothing to show.

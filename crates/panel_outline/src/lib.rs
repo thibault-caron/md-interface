@@ -25,7 +25,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mdi_core::{Heading, Panel, RevealOffset};
+use mdi_core::{Heading, OutlineChanged, Panel, RevealOffset};
 pub use mdi_markdown::commands::SectionEdit;
 
 pub const PANEL_ID: &str = "outline";
@@ -242,10 +242,12 @@ impl OutlinePanel {
 
     pub fn set_headings(
         &mut self,
-        path: Option<PathBuf>,
-        headings: Rc<[Heading]>,
-        section: Option<usize>,
-        moved: Option<usize>,
+        OutlineChanged {
+            path,
+            headings,
+            section,
+            moved,
+        }: OutlineChanged,
         cx: &mut Context<Self>,
     ) {
         // Where the heading selected is now. The id of one that moved may be
@@ -666,7 +668,7 @@ mod tests {
 mod panel_tests {
     use super::OutlinePanel;
     use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
-    use mdi_core::Heading;
+    use mdi_core::{Heading, OutlineChanged};
 
     /// Lists headings of these levels, the last one's section current.
     fn list(panel: &Entity<OutlinePanel>, levels: &[u8], cx: &mut VisualTestContext) {
@@ -679,7 +681,13 @@ mod panel_tests {
         let headings: Vec<_> = levels.iter().enumerate().map(heading).collect();
         let last = headings.len() - 1;
         panel.update(cx, |p, cx| {
-            p.set_headings(Some("a.md".into()), headings.into(), Some(last), None, cx)
+            let changed = OutlineChanged {
+                path: Some("a.md".into()),
+                headings: headings.into(),
+                section: Some(last),
+                moved: None,
+            };
+            p.set_headings(changed, cx)
         });
         cx.run_until_parked();
     }

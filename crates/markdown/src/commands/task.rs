@@ -11,6 +11,8 @@ use std::ops::Range;
 
 use mdi_text::{Edit, Transaction};
 
+use super::{indent::prefix_len, list::Item};
+
 enum Line {
     /// Only whitespace and quote markers; `at` is where content would go.
     Blank {
@@ -81,49 +83,22 @@ pub fn toggle_task(text: &str, selection: Range<usize>) -> Transaction {
 
 /// Classifies one line (without its `\n`) starting at byte `offset`.
 fn parse_line(line: &str, offset: usize) -> Line {
-    let b = line.as_bytes();
-    let blank = |c: u8| c == b' ' || c == b'\t';
-    let mut i = 0;
-    while i < b.len() && (blank(b[i]) || b[i] == b'>') {
-        i += 1;
-    }
-    if i == b.len() {
-        return Line::Blank { at: offset + i };
-    }
-
-    let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
-    let marker_len = match b[i] {
-        b'-' | b'*' | b'+' => 1,
-        _ if (1..=9).contains(&digits) && matches!(b.get(i + digits), Some(b'.' | b')')) => {
-            digits + 1
-        }
-        _ => 0,
+    let Some(item) = Item::parse(line) else {
+        let at = prefix_len(line);
+        return match at == line.len() {
+            true => Line::Blank { at: offset + at },
+            false => Line::Plain { at: offset + at },
+        };
     };
-    let after = i + marker_len;
-    match (marker_len, b.get(after)) {
-        (0, _) => Line::Plain { at: offset + i },
-        (_, None) => Line::List {
-            at: offset + after,
-            text: " [ ] ",
+    let at = offset + item.after_marker;
+    match item.task {
+        true => Line::Task {
+            mark: at + 1,
+            checked: line.as_bytes()[item.after_marker + 1] != b' ',
         },
-        (_, Some(&c)) if blank(c) => {
-            let j = after + 1;
-            let rest = &line[j..];
-            let boxed = ["[ ]", "[x]", "[X]"].iter().any(|m| rest.starts_with(m))
-                && b.get(j + 3).is_none_or(|&c| blank(c));
-            if boxed {
-                Line::Task {
-                    mark: offset + j + 1,
-                    checked: b[j + 1] != b' ',
-                }
-            } else {
-                Line::List {
-                    at: offset + j,
-                    text: "[ ] ",
-                }
-            }
-        }
-        _ => Line::Plain { at: offset + i },
+        // `-` alone has no space yet.
+        false if item.after_marker == item.marker.end => Line::List { at, text: " [ ] " },
+        false => Line::List { at, text: "[ ] " },
     }
 }
 
@@ -155,6 +130,9 @@ mod tests {
         assert_eq!(t("**bold|**"), "- [ ] **bold|**");
         assert_eq!(t("-foo|"), "- [ ] -foo|");
         assert_eq!(t("- [x]done|"), "- [ ] [x]done|");
+        // Several spaces after the marker.
+        assert_eq!(t("-  [ ] a|"), "-  [x] a|");
+        assert_eq!(t("-  a|"), "-  [ ] a|");
     }
 
     #[test]

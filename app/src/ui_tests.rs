@@ -1376,6 +1376,29 @@ fn watch_section(
     seen
 }
 
+/// A dock draws its panel again only when it changed: it must see that.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn a_panel_kept_from_the_last_frame_follows(cx: &mut TestAppContext) {
+    let file = TempFile::new("# A\n");
+    let window = open(cx, &file);
+    let rows = |cx: &mut TestAppContext| {
+        session::draw(window, cx);
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let rows = ["outline-heading-0", "outline-heading-1"];
+        rows.map(|row| cx.debug_bounds(row).is_some())
+    };
+    if rows(cx) == [false, false] {
+        session::keys(window, cx, "ctrl-shift-o");
+    }
+    assert_eq!(rows(cx), [true, false]);
+    session::keys(window, cx, "ctrl-2 ctrl-home");
+    cx.simulate_input(window.into(), "# B\n\n");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    assert_eq!(rows(cx), [true, true]);
+}
+
 /// The outline is told the section of the cursor (Source) or of the scroll
 /// position (Visual), also when the heading can't get to the top. (Real
 /// keystrokes: `window.press` draws a frame first, which hides what is told

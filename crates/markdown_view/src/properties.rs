@@ -1,6 +1,8 @@
 //! Front matter drawn as rows: its values are edited in place, with a cursor
 //! (Visual mode). The view tells what to change; the host changes the text.
 
+use std::rc::Rc;
+
 use gpui_kit::component::{
     Sizable as _,
     input::{Escape, Input, InputEvent, InputState},
@@ -35,6 +37,8 @@ pub(crate) struct OpenField {
     pub(crate) suggestions: Entity<ListState<Suggestions>>,
     /// They just came: to show when the field is drawn.
     pub(crate) offer: bool,
+    /// Stops the host's search for them, with the field.
+    _search: Option<Rc<Subscription>>,
     /// Its right-click menu opens, and takes the keyboard for a while.
     menu: bool,
 }
@@ -50,12 +54,31 @@ pub(crate) fn name(property: &Property) -> SharedString {
     SharedString::from(property.cells[0].text.to_string())
 }
 
+/// Not if its key is written twice: which one to edit can't be told.
+fn is_once(property: &Property, all: &[Property]) -> bool {
+    let same = |p: &&Property| p.cells[0].text == property.cells[0].text;
+    all.iter().filter(same).count() == 1
+}
+
+/// The key typed, without the colon some write after it.
+fn key_of(typed: &str) -> SharedString {
+    let key = typed.trim();
+    key.strip_suffix(':')
+        .unwrap_or(key)
+        .trim_end()
+        .to_string()
+        .into()
+}
+
 impl MarkdownView {
     /// Opens the field for a new key of the front matter, which must be there.
     pub fn add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_field(SharedString::default(), None, window, cx);
         if let Some(field) = &mut self.open_field {
             field.new_key = Some(Vec::new());
+            field.input.update(cx, |input, cx| {
+                input.set_validator(|typed, _| front_matter::can_be_key(typed), cx)
+            });
         }
         cx.emit(ViewEvent::KeysWanted);
     }
@@ -66,7 +89,7 @@ impl MarkdownView {
         let Some(field) = &self.open_field else {
             return false;
         };
-        let typed = SharedString::from(field.input.read(cx).value().trim().to_string());
+        let typed = key_of(&field.input.read(cx).value());
         if typed.is_empty() {
             return false;
         }
@@ -76,7 +99,9 @@ impl MarkdownView {
             let mut all = front.properties().iter();
             all.find(|p| name(p).eq_ignore_ascii_case(&typed))
         });
+        let twice = |p| front.as_ref().is_some_and(|f| !is_once(p, f.properties()));
         let (key, list, said) = match there {
+            Some(property) if twice(property) => return false,
             Some(property) => {
                 let list = match property.kind {
                     PropertyKind::List => true,
@@ -168,9 +193,18 @@ impl MarkdownView {
             key,
             input,
             replaces,
+            _search: None,
             menu: false,
         });
         cx.notify();
+    }
+
+    /// Keeps `search`, the host's for [`ViewEvent::ValuesWanted`] or
+    /// [`ViewEvent::KeysWanted`], until the field closes.
+    pub fn while_field_open(&mut self, search: Subscription) {
+        if let Some(field) = &mut self.open_field {
+            field._search = Some(Rc::new(search));
+        }
     }
 
     /// What is typed in the field and not in the text yet, with its key; a new
@@ -190,13 +224,13 @@ impl MarkdownView {
             *value = typed.clone();
             return Some((field.key.clone(), PropertyEdit::Set(typed.to_string())));
         }
-        if typed.trim().is_empty() {
+        if key_of(&typed).is_empty() {
             return None;
         }
         let input = field.input.clone();
         let (key, edit) = match &field.new_key {
             Some(lists) => {
-                let key = SharedString::from(typed.trim().to_string());
+                let key = key_of(&typed);
                 let list = lists.contains(&key);
                 (key, PropertyEdit::New { list })
             }
@@ -263,11 +297,7 @@ pub(crate) fn properties_element(
         let mut cells = property.cells.iter();
         let key = cells.next().map(|key| t.styled(key));
         let first = t.cell;
-        // A key written twice: which one to edit can't be told.
-        let same = properties
-            .iter()
-            .filter(|p| p.cells[0].text == property.cells[0].text);
-        let edits = t.with_cursor && same.count() == 1;
+        let edits = t.with_cursor && is_once(property, properties);
         let values = cells.enumerate().map(|(i, value)| {
             let cell = first + i;
             let value = div().min_w_0().max_w_full().child(t.styled(value));
@@ -292,7 +322,15 @@ pub(crate) fn properties_element(
         let open = t.open_field.as_ref().filter(|f| edits && f.is_of(&name));
         let add = (edits && property.kind == PropertyKind::List).then(|| match open {
             Some(open) => field(open, t),
-            _ => add_button(&name, t),
+            _ => {
+                let key = name.clone();
+                plus_button(
+                    format!("add-item-{name}"),
+                    "+",
+                    t,
+                    move |this, window, cx| this.open_field(key.clone(), None, window, cx),
+                )
+            }
         });
         match property.kind {
             PropertyKind::Text if edits => {
@@ -330,7 +368,7 @@ pub(crate) fn properties_element(
     let rows: Vec<_> = rows.collect();
     let new_key = t.with_cursor.then(|| match &t.open_field {
         Some(open) if open.new_key.is_some() => field(open, t),
-        _ => add_key_button(t),
+        _ => plus_button("add-key".into(), "+ key", t, MarkdownView::add_key),
     });
     // The page looks for places in every text.
     let hidden = div().absolute().inset_0().overflow_hidden().opacity(0.);
@@ -460,11 +498,17 @@ fn remove_button(cell: usize, key: &SharedString, item: usize, t: &Texts) -> imp
         .child("×")
 }
 
-fn add_button(key: &SharedString, t: &Texts) -> AnyElement {
-    let (this, name, key, p) = (t.this.clone(), key.clone(), key.clone(), t.p);
+/// A `+`: for a new item or a new key.
+fn plus_button(
+    id: String,
+    label: &'static str,
+    t: &Texts,
+    open: impl Fn(&mut MarkdownView, &mut Window, &mut Context<MarkdownView>) + 'static,
+) -> AnyElement {
+    let (this, selector, p) = (t.this.clone(), id.clone(), t.p);
     div()
-        .id(SharedString::from(format!("add-item-{key}")))
-        .debug_selector(move || format!("add-item-{name}"))
+        .id(SharedString::from(id))
+        .debug_selector(move || selector)
         .px_2()
         .rounded(p.font_size * 0.6)
         .text_color(p.muted_text)
@@ -473,31 +517,9 @@ fn add_button(key: &SharedString, t: &Texts) -> AnyElement {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            this.update(cx, |this, cx| {
-                this.open_field(key.clone(), None, window, cx)
-            })
-            .ok();
+            this.update(cx, |this, cx| open(this, window, cx)).ok();
         })
-        .child("+")
-        .into_any_element()
-}
-
-fn add_key_button(t: &Texts) -> AnyElement {
-    let (this, p) = (t.this.clone(), t.p);
-    div()
-        .id("add-key")
-        .debug_selector(|| "add-key".into())
-        .px_2()
-        .rounded(p.font_size * 0.6)
-        .text_color(p.muted_text)
-        .hover(|d| d.bg(p.code_background).text_color(p.text))
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            this.update(cx, |this, cx| this.add_key(window, cx)).ok();
-        })
-        .child("+ key")
+        .child(label)
         .into_any_element()
 }
 

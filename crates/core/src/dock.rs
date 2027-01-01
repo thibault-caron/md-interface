@@ -475,11 +475,13 @@ impl Render for Dock {
                 }))
             }));
 
+        let panel = self.panels[self.active].view();
         let body = div()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .child(self.panels[self.active].view());
+            // Drawn again only when something it shows changed, not on each frame.
+            .child(panel.cached(StyleRefinement::default().size_full()));
 
         let dock = v_flex()
             .id("dock")

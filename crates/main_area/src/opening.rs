@@ -271,7 +271,8 @@ impl MainArea {
         });
         let default = cx.try_global::<Settings>().map(|s| s.default_mode);
         let default = default.unwrap_or_default();
-        let source = default == DefaultMode::Source || !document.kind.supports_rendered_modes();
+        let source =
+            default == DefaultMode::Source || !ViewMode::Visual.available_for(document.kind);
         let shown = self.shown();
         let ix = self.tabs.partition_point(|t| t.id < id);
         let tab = TabItem {

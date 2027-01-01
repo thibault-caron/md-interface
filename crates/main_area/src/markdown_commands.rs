@@ -208,12 +208,9 @@ impl MainArea {
         if !self.visual_selection_to_editor(cx) {
             return false;
         }
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.markdown_tab() else {
             return false;
         };
-        if tab.document.kind != FileKind::Markdown {
-            return false;
-        }
         let editor = tab.document.editor.clone();
         let (start, text, selection) = {
             let state = editor.read(cx);

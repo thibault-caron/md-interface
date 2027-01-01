@@ -144,7 +144,6 @@ impl Parsed {
             return (pos, pos);
         };
         let at = text.floor_char_boundary(pos.offset);
-        let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let after = text[at..].chars().next();
         let before = text[..at].chars().next_back();
         let (start, end) = match (before, after) {
@@ -190,7 +189,6 @@ impl Parsed {
         let block = self.block(pos.block)?;
         let text = &*block.block.text(pos.cell)?.text;
         let at = text.floor_char_boundary(pos.offset);
-        let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let offset = match (forward, word) {
             (true, _) if at == text.len() => return self.next_text(pos, true, shown),
             (false, _) if at == 0 => return self.next_text(pos, false, shown),
@@ -298,7 +296,12 @@ fn is_item(block: &Block) -> bool {
     matches!(block.kind, BlockKind::ListItem(_))
 }
 
-fn word_start(text: &str, at: usize, is_word: impl Fn(char) -> bool) -> usize {
+/// Letters, digits and `_`: `snake_case` is one word.
+pub(crate) fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+pub(crate) fn word_start(text: &str, at: usize, is_word: impl Fn(char) -> bool) -> usize {
     text[..at]
         .char_indices()
         .rev()
@@ -307,7 +310,7 @@ fn word_start(text: &str, at: usize, is_word: impl Fn(char) -> bool) -> usize {
         .map_or(at, |(i, _)| i)
 }
 
-fn word_end(text: &str, at: usize, is_word: impl Fn(char) -> bool) -> usize {
+pub(crate) fn word_end(text: &str, at: usize, is_word: impl Fn(char) -> bool) -> usize {
     text[at..]
         .char_indices()
         .find(|&(_, c)| !is_word(c))

@@ -8,7 +8,7 @@ use crate::{
     Parsed, Side, TextSource,
     lines::{line_end, line_start},
     model::{Block, BlockKind, Mark, MarkKind},
-    reveal::tag_name,
+    reveal::closed_by,
     selection::{TextPos, selected_range},
 };
 
@@ -542,18 +542,12 @@ impl Parsed {
                 if m.kind != MarkKind::Html {
                     continue;
                 }
-                match tag_name(&source.slice(m.range.clone())) {
-                    Some((false, name)) => open.push((name, m.range)),
-                    Some((true, name)) => {
-                        if let Some(i) = open.iter().rposition(|(n, _)| *n == name) {
-                            let (_, tag) = open.swap_remove(i);
-                            open.truncate(i);
-                            if tag.start < range.end && range.start < m.range.end {
-                                out.push((tag.start..m.range.end, tag.end..m.range.start));
-                            }
-                        }
-                    }
-                    None => {}
+                let tag = closed_by(&source.slice(m.range.clone()), &m.range, &mut open);
+                if let Some(tag) = tag
+                    && tag.start < range.end
+                    && range.start < m.range.end
+                {
+                    out.push((tag.start..m.range.end, tag.end..m.range.start));
                 }
             }
         }

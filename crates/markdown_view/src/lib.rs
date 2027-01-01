@@ -246,6 +246,14 @@ pub enum ViewEvent {
     ImagesFound,
 }
 
+/// To scroll to the top of a row.
+fn row_top(item_ix: usize) -> ListOffset {
+    ListOffset {
+        item_ix,
+        ..Default::default()
+    }
+}
+
 /// The view of one document: parsed blocks, scroll and selection.
 pub struct MarkdownView {
     focus: FocusHandle,
@@ -475,7 +483,7 @@ impl MarkdownView {
     /// cursor, that at the top of the view.
     pub fn toggle_fold(&mut self, cx: &mut Context<Self>) {
         self.catch_up();
-        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let top = self.top_block();
         let at = self.caret().map_or(top, |c| c.pos.block);
         if self.viewer.is_none()
             && let Some(title) = self.folds.around(at)
@@ -513,7 +521,7 @@ impl MarkdownView {
 
     /// The arrow of the section whose title is block `ix` was clicked.
     fn fold_clicked(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let top = self.top_block();
         self.toggle_section(ix);
         self.scroll_out_of_fold(top);
         self.cursor_out_of_fold(cx);
@@ -523,10 +531,7 @@ impl MarkdownView {
     /// Block `top` was at the top: if it is hidden now, what hides it is.
     fn scroll_out_of_fold(&mut self, top: usize) {
         if let Some(title) = self.folds.hiding(top) {
-            self.list.scroll_to(ListOffset {
-                item_ix: self.folds.row_of(title),
-                offset_in_item: px(0.),
-            });
+            self.list.scroll_to(row_top(self.folds.row_of(title)));
         }
     }
 
@@ -602,9 +607,7 @@ impl MarkdownView {
     pub fn reveal_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.catch_up();
         let block = self.doc.read(|p| p.block_ix_at(offset));
-        while let Some(section) = self.folds.hiding(block) {
-            self.toggle_section(section);
-        }
+        self.open_to(block);
         self.reveal_cursor(cx);
         self.reveal_at = Some(offset);
     }
@@ -651,7 +654,7 @@ impl MarkdownView {
     /// one last scrolled to if it is too near the end to get there. `None`
     /// before the first parse is shown.
     pub fn current_offset(&self) -> Option<usize> {
-        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let top = self.top_block();
         let block = match self.went_to {
             Some(block) if block > top && self.at_end() => block,
             _ => top,
@@ -666,7 +669,7 @@ impl MarkdownView {
     /// Laid out: forgets the block scrolled to if the view has left it, and
     /// tells the host where it is now.
     fn settled(&mut self, cx: &mut Context<Self>) {
-        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let top = self.top_block();
         let there = |block| block == top || (block > top && self.at_end());
         if !self.went_to.is_some_and(there) {
             self.went_to = None;
@@ -690,7 +693,7 @@ impl MarkdownView {
         if self.shown == 0 {
             return None;
         }
-        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let top = self.top_block();
         // At its end, this view cannot go down to where the other one is.
         let at_end = self.at_end();
         self.doc.read(|p| {
@@ -714,30 +717,34 @@ impl MarkdownView {
             self.pending_scroll = Some(PendingScroll::Follow(offset, at_end));
             return;
         }
-        let top = self.folds.block_of(self.list.logical_scroll_top().item_ix);
+        let top = self.top_block();
         let (ix, count) = self.doc.read(|p| (p.block_ix_at(offset), p.block_count()));
         let ix = ix.min(count.saturating_sub(1));
         let ix = self.folds.hiding(ix).unwrap_or(ix);
         if ix < count && ix != top && !(at_end && top > ix) {
             self.told = None;
-            self.list.scroll_to(ListOffset {
-                item_ix: self.folds.row_of(ix),
-                offset_in_item: px(0.),
-            });
+            self.list.scroll_to(row_top(self.folds.row_of(ix)));
         }
     }
 
+    /// The block at the top of the view.
+    fn top_block(&self) -> usize {
+        self.folds.block_of(self.list.logical_scroll_top().item_ix)
+    }
+
     /// Opens the sections block `ix` is in, if closed.
-    fn scroll_to_block(&mut self, ix: usize) {
+    fn open_to(&mut self, ix: usize) {
         while let Some(section) = self.folds.hiding(ix) {
             self.toggle_section(section);
         }
+    }
+
+    /// Also opens the sections it is in.
+    fn scroll_to_block(&mut self, ix: usize) {
+        self.open_to(ix);
         self.went_to = Some(ix);
         self.told = None;
-        self.list.scroll_to(ListOffset {
-            item_ix: self.folds.row_of(ix),
-            offset_in_item: px(0.),
-        });
+        self.list.scroll_to(row_top(self.folds.row_of(ix)));
     }
 
     /// The selection in reading order, if it is not empty.

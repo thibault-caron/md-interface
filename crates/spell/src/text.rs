@@ -1,7 +1,7 @@
 //! The words of a parsed text. Read as drawn, so `**b**old` is one word and
 //! code, URLs and HTML are left out.
 
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use mdi_markdown::{
     Parsed, Side,
@@ -16,18 +16,24 @@ pub struct Mistake {
     /// In the source. Its text is not `word` if there is markup in it
     /// (`**b**old`, `caf&eacute;`): then it can't just be replaced.
     pub range: Range<usize>,
-    pub word: String,
+    pub word: Arc<str>,
 }
 
 /// The mistakes of a whole text, in order. Not on the UI thread for a big one.
 pub fn mistakes(parsed: &Parsed, speller: &Speller) -> Vec<Mistake> {
-    // Each word is looked up once.
-    let mut known = HashMap::new();
+    // Each word is looked up once, and kept once if it is wrong.
+    let mut known = HashMap::<&str, Option<Arc<str>>>::new();
     let mut out = vec![];
     for (start_of_block, inlines) in prose(parsed) {
         words(inlines, |at, word, whole| {
-            let mut is_right = |word| *known.entry(word).or_insert_with(|| speller.check(word));
-            if is_right(word) || whole != word && is_right(whole) {
+            let mut wrong = |word| {
+                let look_up = || (!speller.check(word)).then(|| Arc::from(word));
+                known.entry(word).or_insert_with(look_up).clone()
+            };
+            let Some(mistake) = wrong(word) else {
+                return;
+            };
+            if whole != word && wrong(whole).is_none() {
                 return;
             }
             let start = inlines.source_at(at, Side::After);
@@ -36,7 +42,7 @@ pub fn mistakes(parsed: &Parsed, speller: &Speller) -> Vec<Mistake> {
             if start < end {
                 out.push(Mistake {
                     range: start_of_block + start..start_of_block + end,
-                    word: word.to_string(),
+                    word: mistake,
                 });
             }
         });
@@ -74,12 +80,24 @@ fn words<'a>(inlines: &'a Inlines, mut found: impl FnMut(usize, &'a str, &'a str
     let skipped: Vec<_> = spans.chain(notes.map(|l| &l.range)).collect();
 
     let text = &*inlines.text;
-    for chunk in text.split_whitespace().filter(|c| !is_address(c)) {
+    let skips = |r: Range<usize>| skipped.iter().any(|s| s.start < r.end && r.start < s.end);
+    for chunk in text.split_whitespace() {
+        // Most words, several times faster (docs/performance.md).
+        if let Some(word) = plain(chunk) {
+            let at = chunk.as_ptr() as usize - text.as_ptr() as usize;
+            if !skips(at..at + word.len()) {
+                found(at, word, word);
+            }
+            continue;
+        }
+        if is_address(chunk) {
+            continue;
+        }
         for run in chunk.split(|c| !in_word(c)) {
             let run = run.trim_matches(['\'', '’', '-']);
             let at = run.as_ptr() as usize - text.as_ptr() as usize;
             let end = at + run.len();
-            if run.is_empty() || skipped.iter().any(|s| s.start < end && at < s.end) {
+            if run.is_empty() || skips(at..end) {
                 continue;
             }
             for part in run.split('-').filter(|p| is_checked(p)) {
@@ -88,6 +106,15 @@ fn words<'a>(inlines: &'a Inlines, mut found: impl FnMut(usize, &'a str, &'a str
             }
         }
     }
+}
+
+/// `chunk` without the punctuation after it, if that leaves one word to check as
+/// it is: ASCII letters, small but for the first.
+fn plain(chunk: &str) -> Option<&str> {
+    let word = chunk.trim_end_matches([',', '.', ';', ':', '!', '?', ')']);
+    let (first, rest) = word.as_bytes().split_first()?;
+    let small = !rest.is_empty() && rest.iter().all(u8::is_ascii_lowercase);
+    (small && first.is_ascii_alphabetic()).then_some(word)
 }
 
 /// A URL, an email, a file's name, an identifier. Not `and/or`, `wait...what`.
@@ -136,7 +163,9 @@ mod tests {
             ..Default::default()
         };
         let found = mistakes(&parse(text), &speller).into_iter();
-        found.map(|m| (m.word, text[m.range].to_string())).collect()
+        found
+            .map(|m| (m.word.to_string(), text[m.range].to_string()))
+            .collect()
     }
 
     fn words(text: &str) -> Vec<String> {
@@ -187,6 +216,21 @@ mod tests {
         ] {
             assert_eq!(words(text).join(" "), all, "{text}");
         }
+    }
+
+    /// [`plain`] changes nothing: a `-` before a word is cut, but not by it.
+    #[test]
+    fn plain_words() {
+        for word in [
+            "word", "Word", "WORD", "wOrd", "a", "I", "no1", "l'eau", "été",
+        ] {
+            for end in ["", ",", ".", "...", "?!", ").", ":", "'", "-", "/"] {
+                let chunk = format!("{word}{end}");
+                assert_eq!(words(&chunk), words(&format!("-{chunk}")), "{chunk}");
+            }
+        }
+        assert_eq!(plain("Word)."), Some("Word"));
+        assert_eq!(words("`code`word code"), ["code"]);
     }
 
     #[test]

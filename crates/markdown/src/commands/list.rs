@@ -127,12 +127,6 @@ impl Item {
         } else {
             after_marker
         };
-        let after_marker = if spaces == 0 {
-            // `-` alone at the end of the line: new items get one space.
-            marker.end
-        } else {
-            after_marker
-        };
         Some(Item {
             marker,
             after_marker,

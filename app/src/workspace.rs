@@ -135,15 +135,7 @@ impl Workspace {
             subscriptions.push(cx.subscribe(
                 &main,
                 move |_, _, event: &mdi_core::OutlineChanged, cx| {
-                    panel.update(cx, |o, cx| {
-                        o.set_headings(
-                            event.path.clone(),
-                            event.headings.clone(),
-                            event.section,
-                            event.moved,
-                            cx,
-                        );
-                    })
+                    panel.update(cx, |o, cx| o.set_headings(event.clone(), cx))
                 },
             ));
             let panel = outline.clone();
@@ -414,9 +406,7 @@ impl Workspace {
             dock.add_panel(panel, cx);
             dock.show_panel(ID, window, cx);
         });
-        let save =
-            mdi_core::UiState::save_choice(mdi_core::Choice::TerminalOnTheRight, to_the_right, cx);
-        cx.background_spawn(async move { save() }).detach();
+        mdi_core::UiState::save_choice(mdi_core::Choice::TerminalOnTheRight, to_the_right, cx);
     }
 
     pub(crate) fn has_palette(&self) -> bool {

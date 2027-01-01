@@ -221,8 +221,7 @@ pub(crate) fn side_by_side_button(shown: &Entity<DiffState>, cx: &App) -> Button
                 false => DiffMode::Split,
             };
             shown.update(cx, |shown, cx| shown.set_mode(mode, cx));
-            let save = UiState::save_choice(Choice::DiffSideBySide, !is_split, cx);
-            cx.background_spawn(async move { save() }).detach();
+            UiState::save_choice(Choice::DiffSideBySide, !is_split, cx);
         })
 }
 

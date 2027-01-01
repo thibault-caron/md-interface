@@ -102,7 +102,7 @@ impl Spelled {
     /// The words to underline among bytes `range`, where they are now.
     pub(crate) fn within(&self, range: Range<usize>) -> impl Iterator<Item = (Range<usize>, &str)> {
         let shown = self.shown.within(range);
-        shown.map(|(range, ix)| (range, self.mistakes[ix].word.as_str()))
+        shown.map(|(range, ix)| (range, &*self.mistakes[ix].word))
     }
 }
 
@@ -299,8 +299,13 @@ impl MainArea {
             return;
         };
         let editor = tab.document.editor.clone();
-        let from = editor.read(cx).selected_range().start;
-        let Some(word) = tab.lint.spelled.shown.next(from, forward) else {
+        let from = editor.read(cx).selected_range();
+        let shown = &tab.lint.spelled.shown;
+        // One the cursor is right before is not passed yet.
+        let mut near = shown.within(from.clone()).map(|(word, _)| word);
+        let here = near.find(|word| forward && from.is_empty() && word.start == from.start);
+        drop(near);
+        let Some(word) = here.or_else(|| shown.next(from.start, forward)) else {
             let why = match tab.lint.fresh {
                 _ if !spelling_enabled(cx) => "Spelling is off in the settings",
                 false => "Still checking the spelling",

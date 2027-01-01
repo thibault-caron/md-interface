@@ -78,7 +78,7 @@ pub fn log(top: &Path, skip: usize, count: usize) -> Result<Vec<Entry>, String> 
     );
     command.args([format!("--skip={skip}"), format!("--max-count={count}")]);
     command.arg("--format=tformat:%H%x00%an%x00%at%x00%ad%x00%D%x00%s");
-    let output = run(command, b"")?;
+    let output = run(command)?;
     let text = String::from_utf8_lossy(&output);
     let fields: Vec<_> = text.split_terminator('\0').collect();
     let entries = fields.as_chunks::<6>().0.iter().map(|fields| Entry {
@@ -120,7 +120,7 @@ pub fn details(top: &Path, id: &str) -> Result<Details, String> {
     let format = "--format=tformat:%an%x00%ae%x00%ad%x00%P%x00%B";
     let date = "--date=format-local:%Y-%m-%d %H:%M";
     let about = printing(top, &["show", "--no-patch", date, format, id]);
-    let about = run(about, b"")?;
+    let about = run(about)?;
     let about = String::from_utf8_lossy(&about);
     let mut about = about.splitn(5, '\0');
     let mut field = || about.next().unwrap_or_default().trim();
@@ -148,7 +148,7 @@ fn files(top: &Path, id: &str) -> Result<Vec<File>, String> {
         command
     };
     let list = |renames| {
-        let listed = run(show(&[renames, "--numstat"]), b"")?;
+        let listed = run(show(&[renames, "--numstat"]))?;
         let (mut listed, counts) = parse_list(&listed);
         let counts = parse_counts(counts);
         for one in &mut listed {
@@ -188,7 +188,7 @@ fn files(top: &Path, id: &str) -> Result<Vec<File>, String> {
         for name in left_out.iter().flat_map(|&ix| &listed[ix].names) {
             command.arg(name_arg(&[b":(top,exclude,literal)", &name[..]].concat()));
         }
-        patches = parse_patches(&run(command, b"")?);
+        patches = parse_patches(&run(command)?);
     }
     let files = listed.into_iter().map(|one| {
         let mut file = one.file;

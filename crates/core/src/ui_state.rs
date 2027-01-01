@@ -118,11 +118,14 @@ impl UiState {
         state.is_some_and(|state| read(&state.path).get(choice.name()) == Some(&true.into()))
     }
 
-    /// What remembers it: to call off the UI thread.
-    pub fn save_choice(choice: Choice, on: bool, cx: &App) -> impl FnOnce() + Send + use<> {
-        Self::save(cx, move |values, _| {
+    /// Remembers it, in the background.
+    pub fn save_choice(choice: Choice, on: bool, cx: &App) {
+        let save = Self::save(cx, move |values, _| {
             values.insert(choice.name().into(), on.into());
-        })
+        });
+        cx.background_executor()
+            .spawn(async move { save() })
+            .detach();
     }
 
     fn save<F: FnOnce(&mut Map<String, Value>, &StoredPaths) + Send + 'static>(

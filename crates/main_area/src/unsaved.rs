@@ -301,7 +301,7 @@ impl MainArea {
             return;
         }
         if crate::lint::fixes_on_save(tab, cx) && !tab.is_locked() {
-            self.fix_and_save(window, cx);
+            self.fix_all(true, window, cx);
         } else {
             self.save_and_flash(self.active, window, cx);
         }

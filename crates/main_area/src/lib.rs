@@ -158,7 +158,6 @@ pub struct MainArea {
     /// be chosen, once it is drawn.
     choose_first: bool,
     folder: PathBuf,
-    finding_values: Option<front_values::Finding>,
     /// Files dragged over the text, which it can take.
     dragged: Option<ExternalPaths>,
     /// A dialog asks for the file of a link.
@@ -244,7 +243,6 @@ impl MainArea {
         let this = cx.weak_entity();
         Self {
             folder,
-            finding_values: None,
             choose_first: false,
             problem_count: cx.new(|_| ProblemCount::new(this)),
             file_info: cx.new(|_| FileInfo::default()),
@@ -296,14 +294,19 @@ impl MainArea {
                 state.set_show_whitespaces(self.whitespace, window, cx)
             });
         }
-        let save = UiState::save_choice(Choice::Whitespace, self.whitespace, cx);
-        cx.background_spawn(async move { save() }).detach();
+        UiState::save_choice(Choice::Whitespace, self.whitespace, cx);
     }
 
     /// Whether Source shows spaces and tabs, for the UI tests.
     #[doc(hidden)]
     pub fn shows_whitespace(&self) -> bool {
         self.whitespace
+    }
+
+    /// The active tab, if it is a markdown one.
+    pub(crate) fn markdown_tab(&self) -> Option<&TabItem> {
+        let tab = self.tabs.get(self.active)?;
+        (tab.document.kind == FileKind::Markdown).then_some(tab)
     }
 
     /// The texts of the open files (cloning a rope is cheap). Not only those

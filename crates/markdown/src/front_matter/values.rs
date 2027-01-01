@@ -43,7 +43,8 @@ pub fn values(text: &str, key: &str) -> Vec<String> {
                     true => value.trim().trim_start_matches('#').trim_start(),
                     false => value.trim(),
                 };
-                if !matches!(value, "" | "~" | "null") && !value.contains("{{") {
+                let one_line = !value.contains(char::is_control);
+                if one_line && !matches!(value, "" | "~" | "null") && !value.contains("{{") {
                     out.push(value.to_string());
                 }
             }
@@ -55,6 +56,11 @@ pub fn values(text: &str, key: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{keys, values};
+
+    #[test]
+    fn of_one_line() {
+        assert_eq!(values("---\na: [\"b\\nc\", d]\n---\n", "a"), ["d"]);
+    }
 
     #[test]
     fn of_a_file() {

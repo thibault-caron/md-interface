@@ -22,6 +22,11 @@ pub fn is_tags(key: &str) -> bool {
     key.eq_ignore_ascii_case("tags") || key.eq_ignore_ascii_case("tag")
 }
 
+/// Whether `key` can be added: no escapes, which are not read in one.
+pub fn can_be_key(key: &str) -> bool {
+    !key.contains(['"', '\\'])
+}
+
 /// Whether `key` is for a list, even with one value or none.
 pub fn is_list(key: &str) -> bool {
     let lists = ["aliases", "categories", "keywords"];
@@ -47,6 +52,8 @@ fn property(text: &str, field: &Field) -> Property {
             said = scalar.text(text).into_owned();
             match (one_value(name), scalar.checked(text)) {
                 (PropertyKind::Text, Some(checked)) => PropertyKind::Checkbox(checked),
+                // A field of one line would lose them.
+                (PropertyKind::Text, _) if said.contains(char::is_control) => PropertyKind::Raw,
                 (kind, _) => kind,
             }
         }

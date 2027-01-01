@@ -35,7 +35,7 @@ impl ViewMode {
 
     /// Whether this mode makes sense for this kind of file.
     pub fn available_for(self, kind: FileKind) -> bool {
-        self == Self::Source || kind.supports_rendered_modes()
+        self == Self::Source || kind == FileKind::Markdown
     }
 
     pub fn other(self) -> Self {

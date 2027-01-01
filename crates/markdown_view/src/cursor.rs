@@ -1108,10 +1108,7 @@ impl MarkdownView {
             let row = self.folds.row_of(caret.pos.block);
             match self.reveal {
                 TRIES => self.list.scroll_to_reveal_item(row),
-                _ => self.list.scroll_to(ListOffset {
-                    item_ix: row,
-                    offset_in_item: px(0.),
-                }),
+                _ => self.list.scroll_to(crate::row_top(row)),
             }
             self.reveal -= 1;
         }
