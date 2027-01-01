@@ -34,6 +34,7 @@ crates/markdown/src/
 ├── incremental.rs    # re-parse a window after edits (`Change`, `Parsed::reparse`)
 ├── front_matter.rs   # YAML/TOML front matter, only at byte 0
 ├── front_matter/fields.rs # its keys and values with their places (YAML only), `front_matter::fields`
+├── link_targets.rs   # `[a](<my file.md>)` for targets with spaces
 ├── lines.rs          # line start/end for commands and lint (`\n` or `\r\n`)
 ├── selection.rs      # `TextPos` in the rendered text, copy text, words
 ├── source_map.rs     # drawn text <-> source: `Parsed::source_of`, `text_pos_at`

@@ -3,6 +3,8 @@
 
 use std::path::{Component, Path};
 
+use mdi_markdown::link_targets;
+
 use mdi_core::{Edit, Transaction, TransactionExt as _};
 
 use super::*;
@@ -60,7 +62,9 @@ impl MainArea {
         let view = tab.view.as_ref().map(|view| view.entity.clone());
         let base = tab.document.path.parent().unwrap_or(Path::new(""));
         let images = paths.paths().iter().filter(|path| is_image(path));
-        let images: Vec<_> = images.filter_map(|path| markdown(path, base)).collect();
+        let brackets = crate::lint::wants_brackets(Some(base), cx);
+        let images = images.filter_map(|path| markdown(path, base, brackets));
+        let images: Vec<_> = images.collect();
         if images.is_empty() {
             return;
         }
@@ -160,13 +164,14 @@ fn paragraph(text: &str, at: usize, block: &str) -> Transaction {
 }
 
 /// The image at `path` for a file in the folder `base`.
-fn markdown(path: &Path, base: &Path) -> Option<String> {
+fn markdown(path: &Path, base: &Path, brackets: bool) -> Option<String> {
     let alt = commands::escape_name(path.file_stem()?.to_str()?);
-    Some(format!("![{alt}]({})", address(path, base)?))
+    Some(format!("![{alt}]({})", address(path, base, brackets)?))
 }
 
-/// `path` from the folder `base`, or in full if it is on another drive.
-pub(crate) fn address(path: &Path, base: &Path) -> Option<String> {
+/// `path` from the folder `base`, or in full if it is on another drive. With
+/// `brackets`, one with spaces is `<my file.md>`.
+pub(crate) fn address(path: &Path, base: &Path, brackets: bool) -> Option<String> {
     let relative = match path.strip_prefix(base) {
         // As dropped: a folder of images can be a link to another place.
         Ok(inside) => Some(inside.to_path_buf()),
@@ -187,6 +192,7 @@ pub(crate) fn address(path: &Path, base: &Path) -> Option<String> {
     }
     let parts = parts.join("/");
     Some(match relative {
+        Some(_) if brackets => link_targets::bracketed(&parts).unwrap_or(parts),
         Some(_) => parts,
         None => format!("{}/{parts}", drive_url(&drive)),
     })
@@ -236,7 +242,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn addresses_are_relative_to_the_note() {
-        let md = |path| markdown(Path::new(path), Path::new("/none/notes")).unwrap();
+        let md = |path| markdown(Path::new(path), Path::new("/none/notes"), false).unwrap();
         assert_eq!(md("/none/notes/images/a.png"), "![a](images/a.png)");
         assert_eq!(md("/none/images/a.png"), "![a](../images/a.png)");
         assert_eq!(
@@ -244,12 +250,18 @@ mod tests {
             "![été (1) 5%](été%20%281%29%205%25.png)"
         );
         assert_eq!(md("/none/notes/[a]:b.png"), r"![\[a\]:b]([a]%3Ab.png)");
+        let md = |path| markdown(Path::new(path), Path::new("/none/notes"), true).unwrap();
+        assert_eq!(
+            md("/none/notes/été (1) 5%.png"),
+            "![été (1) 5%](<été (1) 5%25.png>)"
+        );
+        assert_eq!(md("/none/images/a.png"), "![a](../images/a.png)");
     }
 
     #[cfg(windows)]
     #[test]
     fn addresses_on_windows() {
-        let md = |path| markdown(Path::new(path), Path::new(r"C:\none\notes")).unwrap();
+        let md = |path| markdown(Path::new(path), Path::new(r"C:\none\notes"), false).unwrap();
         assert_eq!(md(r"C:\none\notes\images\a.png"), "![a](images/a.png)");
         assert_eq!(md(r"C:\none\my images\a.png"), "![a](../my%20images/a.png)");
         assert_eq!(md(r"D:\pics\a.png"), "![a](file:///D:/pics/a.png)");

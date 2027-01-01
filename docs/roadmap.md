@@ -52,16 +52,8 @@ missed.
    `mdi_markdown::front_matter::fields` gives keys, one-line values and lists
    with their places. The rest (nested, several lines) is `Value::Other`: shown
    as it is, never rewritten. TOML: the same model, its own small reader.
-2. **Fixes**, in `mdi_lint`: preferences (`mdi` tag, off by default, one undo
-   step).
-   - Tags (`tags`, `tag` only): spaces and illegal characters become `_`, a
-     leading `#` goes. Accents, `-` and `/` stay.
-   - Lists one item per line become `[a, b]`; not with comments or nested
-     items. No maximum width by default; an option sets one.
-   - Markdown links get quotes: `[[T](a.md)]` is not valid YAML,
-     `["[T](a.md)"]` is.
-   - Link targets with spaces go in `<>` (`[T](<my file.md>)`), in the front
-     matter and the body.
+2. **Fixes** *(done)*: [preferences](commands-and-lint.md#preferences) of the
+   lint. Left: link definitions.
 3. **Visual** (`mdi_markdown_view`): a row per key, tags as chips, links as
    their text, clickable. The text shows when the cursor is in it, as other
    markup. No date pickers and such at first.

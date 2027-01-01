@@ -17,6 +17,7 @@ mod html;
 mod incremental;
 mod inline_tags;
 pub mod lines;
+pub mod link_targets;
 pub mod model;
 mod parallel;
 mod parse;

@@ -41,6 +41,16 @@ pub(super) struct Doc<'a> {
     pub front_matter_title: bool,
     /// The most blank lines in a row MD012 lets, if it is on.
     pub max_blanks: Option<u32>,
+    pub prefers: Prefers,
+}
+
+/// The preferences that are on and change the same values as others.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Prefers {
+    /// MDI001.
+    pub tags: bool,
+    /// MDI004.
+    pub brackets: bool,
 }
 
 pub(super) struct Heading {
@@ -120,6 +130,7 @@ impl<'a> Doc<'a> {
             starts_with_heading: false,
             front_matter_title: false,
             max_blanks: None,
+            prefers: Prefers::default(),
         };
         doc.scan(parsed);
         doc

@@ -91,6 +91,23 @@ fn dropped_images(cx: &mut TestAppContext) {
     assert_eq!(text(cx), format!("one{cat}x\n\ntwo\n"));
 }
 
+/// With the preference for `<>` (MDI004) on.
+#[gpui_kit::test]
+fn dropped_in_brackets(cx: &mut TestAppContext) {
+    let file = TempFile::named("a.md", "one\n");
+    let image = file.0.with_file_name("my b.png");
+    let window = window(cx, &file, true);
+    cx.update(|cx| {
+        let rules = &mut cx.global_mut::<Settings>().lint.rules;
+        rules.push(("mdi".into(), true.into()));
+    });
+    keys(window, cx, "ctrl-3");
+    let first = at(window, cx, 40.);
+    drop_files(window, cx, first, &[image]);
+    let text = active_text(window, cx).unwrap();
+    assert_eq!(text, "one\n\n![my b](<my b.png>)\n");
+}
+
 /// After the whole list, not in the middle of it.
 #[gpui_kit::test]
 fn dropped_on_a_list(cx: &mut TestAppContext) {

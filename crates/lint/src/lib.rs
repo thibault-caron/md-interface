@@ -24,6 +24,10 @@ use doc::Doc;
 pub use options::OptionValue;
 pub(crate) use options::Options;
 
+/// The tag of the rules that are not markdownlint's but the user's
+/// preferences: off unless the config names them.
+pub const PREFERENCES: &str = "mdi";
+
 /// A lint rule, as markdownlint names it.
 pub struct Rule {
     /// `MD009`.
@@ -43,6 +47,11 @@ impl Rule {
         std::iter::once(&self.id)
             .chain(self.aliases)
             .any(|name| key.eq_ignore_ascii_case(name))
+    }
+
+    /// One of the user's preferences ([`PREFERENCES`]), not markdownlint's.
+    pub fn is_preference(&self) -> bool {
+        self.tags.contains(&PREFERENCES)
     }
 
     pub(crate) fn has_tag(&self, key: &str) -> bool {
@@ -247,8 +256,8 @@ impl Diagnostic {
     }
 }
 
-/// Which rules run, and their options. Starts with every rule on and
-/// markdownlint's default options.
+/// Which rules run, and their options. Starts with every rule of markdownlint
+/// on, and its default options.
 #[derive(Clone, Debug)]
 pub struct Config {
     enabled: Vec<bool>,
@@ -258,7 +267,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            enabled: vec![true; rules().len()],
+            enabled: rules().iter().map(|r| !r.is_preference()).collect(),
             options: Options::default(),
         }
     }
@@ -286,7 +295,8 @@ impl Config {
         let all = key.eq_ignore_ascii_case("default");
         let mut known = all;
         for (rule, enabled) in rules().iter().zip(&mut self.enabled) {
-            if all || rule.is_named(key) || rule.has_tag(key) {
+            // `"default": true` is for markdownlint's rules.
+            if all && !(on && rule.is_preference()) || rule.is_named(key) || rule.has_tag(key) {
                 *enabled = on;
                 known = true;
             }
@@ -325,6 +335,11 @@ pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnost
     let mut doc = Doc::new(text, parsed, &config.options);
     let blanks = rule("MD012").is_some_and(|r| config.is_enabled(r));
     doc.max_blanks = blanks.then_some(config.options.max_blanks);
+    let on = |id| rule(id).is_some_and(|r| config.is_enabled(r));
+    doc.prefers = doc::Prefers {
+        tags: on("MDI001"),
+        brackets: on("MDI004"),
+    };
     let on = config.enabled.iter().enumerate();
     let on = on.fold(0, |set, (i, &on)| set | comments::Set::from(on) << i);
     let lines = comments::Lines::new(&doc, on);
@@ -472,7 +487,11 @@ mod tests {
         assert!(config.set("whitespace", false));
         assert!(!config.is_enabled(md009));
         assert!(config.set("default", true));
-        assert!(rules().iter().all(|r| config.is_enabled(r)));
+        assert!(
+            rules()
+                .iter()
+                .all(|r| config.is_enabled(r) != r.is_preference())
+        );
         assert!(!config.set("MD999", false));
 
         let text = "a  \t\n";

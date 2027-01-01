@@ -11,6 +11,7 @@ mod inline;
 mod links;
 mod lists;
 mod names;
+mod preferences;
 #[cfg(test)]
 mod structure_tests;
 mod style;
@@ -23,7 +24,7 @@ use super::{
     doc::{CodeBlock, Doc},
 };
 
-pub(super) static RULES: [Rule; 53] = [
+pub(super) static RULES: [Rule; 57] = [
     Rule {
         id: "MD001",
         aliases: &["heading-increment"],
@@ -394,6 +395,34 @@ pub(super) static RULES: [Rule; 53] = [
         tags: &["table"],
         description: "Table column style",
         check: tables::md060,
+    },
+    Rule {
+        id: "MDI001",
+        aliases: &["front-matter-tags"],
+        tags: &[crate::PREFERENCES],
+        description: "Tags should have no spaces or special characters",
+        check: preferences::mdi001,
+    },
+    Rule {
+        id: "MDI002",
+        aliases: &["front-matter-lists"],
+        tags: &[crate::PREFERENCES],
+        description: "Front matter lists should be on one line",
+        check: preferences::mdi002,
+    },
+    Rule {
+        id: "MDI003",
+        aliases: &["front-matter-quotes"],
+        tags: &[crate::PREFERENCES],
+        description: "Front matter links and tags with # need quotes",
+        check: preferences::mdi003,
+    },
+    Rule {
+        id: "MDI004",
+        aliases: &["link-target-brackets"],
+        tags: &[crate::PREFERENCES],
+        description: "Link targets with spaces should be in <>",
+        check: preferences::mdi004,
     },
 ];
 

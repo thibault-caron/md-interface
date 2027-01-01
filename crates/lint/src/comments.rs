@@ -2,7 +2,8 @@
 //! `<!-- markdownlint-disable MD013 -->`, `-enable`, `-disable-line`,
 //! `-disable-next-line`, `-disable-file`, `-enable-file`, `-capture`,
 //! `-restore`. After the word: rule IDs, aliases or tags (any case, others
-//! ignored); none means every rule. A change counts from its own line on.
+//! ignored); none means every rule, but turns on no preference (`mdi`) the
+//! config has off. A change counts from its own line on.
 //!
 //! Only real comments count: not those shown in code (rumdl does the same;
 //! markdownlint takes them).
@@ -27,7 +28,16 @@ pub(crate) struct Lines {
 impl Lines {
     /// `on`: the config's rules.
     pub fn new(doc: &Doc, on: Set) -> Self {
-        let found = directives(doc);
+        let mut found = directives(doc);
+        let ours = rules().iter().enumerate();
+        let off = ours
+            .filter(|(i, r)| r.is_preference() && on >> i & 1 == 0)
+            .fold(0, |set: Set, (i, _)| set | 1 << i);
+        for d in &mut found {
+            if d.rules == Set::MAX && d.word.starts_with("enable") {
+                d.rules &= !off;
+            }
+        }
         let start = found.iter().fold(on, |on, d| match d.word {
             "disable-file" => on & !d.rules,
             "enable-file" => on | d.rules,

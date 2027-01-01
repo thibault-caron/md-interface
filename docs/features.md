@@ -422,7 +422,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   keys and options) chooses the rules where no project `.markdownlint.json`
   is found up the folder tree (a project file wins whole). Our default
   there: MD013 (line length) and MD033 (HTML tags) off (`DEFAULT_RULES` in `core/src/settings.rs`);
-  `"MD013": true` or an options object turns it on. `"lint": { "fix_on_save": true }`:
+  `"MD013": true` or an options object turns it on. `"mdi": true` turns on our
+  own preferences, off by default: front matter tags without spaces, lists on
+  one line, links in quotes, and `<my file.md>` rather than `my%20file.md`, for
+  dropped images too ([list](commands-and-lint.md#preferences)). `"lint": { "fix_on_save": true }`:
   `Ctrl+S` first applies every fix (one undo step; lints first if the
   results are stale; typing meanwhile saves without the fixes). Saves from
   the close prompt and on quit don't fix. Unknown keys and bad values show a warning

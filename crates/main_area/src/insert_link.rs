@@ -36,9 +36,10 @@ impl MainArea {
                     Err(_) => None,
                 };
                 let base = this.active_path().and_then(|path| path.parent());
+                let brackets = crate::lint::wants_brackets(base, cx);
                 let file = path.as_deref().zip(base).and_then(|(path, base)| {
                     let name = path.file_stem()?.to_str()?;
-                    Some((commands::escape_name(name), address(path, base)?))
+                    Some((commands::escape_name(name), address(path, base, brackets)?))
                 });
                 // On an empty line in Visual, not to join those around.
                 let alone = commands::insert_link("", 0..0, image, file.clone());

@@ -101,6 +101,9 @@ pub(crate) struct Options {
     /// MD060 `style` (empty: any), `aligned_delimiter`.
     pub table_style: &'static str,
     pub aligned_delimiter: bool,
+    /// MDI002 `line_length`: a list that would make a longer line stays as it
+    /// is (0: no limit).
+    pub front_matter_list_length: u32,
 }
 
 /// The ways to write a link that are allowed.
@@ -213,6 +216,7 @@ impl Default for Options {
                 .into(),
             table_style: "",
             aligned_delimiter: false,
+            front_matter_list_length: 0,
         }
     }
 }
@@ -380,6 +384,7 @@ impl Options {
                 }
             }
             ("MD060", "aligned_delimiter") => self.aligned_delimiter = flag()?,
+            ("MDI002", "line_length") => self.front_matter_list_length = count(100_000)?,
             _ => return Err("unknown or not supported yet".into()),
         }
         Ok(())

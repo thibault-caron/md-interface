@@ -5,6 +5,10 @@
 - The message about a file or link that can't be opened goes away after 8
   seconds, or with its close button; that of a failed save can be closed.
 
+- New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
+  matter tags without spaces, lists on one line, links in quotes, and link
+  targets with spaces in `<>`, for dropped images too.
+
 ## 0.2.0
 
 **Reading and editing**

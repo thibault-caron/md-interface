@@ -157,6 +157,24 @@ items and fences in quotes (MD027), `_a*b_` (MD049), or where a `\` would
 end the line or escape a `]` (MD009, MD010, MD026, MD039). Tabs at the end
 of a line are deleted, not turned into spaces (MD010: two make a line break).
 
+#### Preferences
+
+`lint/src/rules/preferences.rs`, tag `mdi`, off by default, even with
+`"default": true` or a bare `markdownlint-enable` comment. On with `"lint": {
+"rules": { "mdi": true } }` in `settings.json`, or one by one. As all rules, a
+project's `.markdownlint.json` replaces them. The source shown is `mdi`.
+
+| Rule | Fix | Not fixed |
+|---|---|---|
+| MDI001 `front-matter-tags` | In `tags`, `tag`: each run of illegal characters becomes one `_`, a leading `#` goes | `tags: a b` and `tags: a, b` (one tag or several?: told), `{{...}}` |
+| MDI002 `front-matter-lists` | Any key's list of several lines becomes `[a, b]`; quotes added where needed. Option `line_length` (0, the default: no limit): a list that would be wider stays | Not told: with comments, empty or nested items |
+| MDI003 `front-matter-quotes` | `"[T](a.md)"`, `"#tag"` | `color: #fff` (a comment, for YAML): told |
+| MDI004 `link-target-brackets` | `[T](my file.md)`, `[T](my%20file.md)` -> `[T](<my file.md>)`, in the body and the front matter. Dropped and inserted files are written so too (`lint::wants_brackets`) | URLs (`https:`, `file:`), `[1](see there)` (no folder or extension), definitions (`[a]: my%20file.md`) |
+
+Each fix writes a value as all the preferences that are on want it
+(`Doc::prefers`), so one "fix all" is enough. YAML only
+(`front_matter::fields`); the targets are `mdi_markdown::link_targets`.
+
 #### Comments that turn rules off
 
 `lint/src/comments.rs`, as in markdownlint: `<!-- markdownlint-disable -->`
@@ -220,7 +238,8 @@ regex options (`front_matter_title`, MD043's `%` patterns and `^` loops),
 MD054's fix, headings/lists inside block quotes and list items
 for MD022/MD023/MD031/MD032,
 `.markdownlint.yaml` and `extends`. Then rumdl's own rules (MD057, MD061 and
-up). Front matter is skipped, as in markdownlint (B13, 2026-12-19).
+up). Front matter is skipped, as in markdownlint (B13, 2026-12-19), but by the
+[preferences](#preferences).
 
 ### Done so far
 

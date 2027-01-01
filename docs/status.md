@@ -18,7 +18,7 @@ The roadmap's ten steps are done. Use the app for a while (release build,
 [development.md](development.md#a-release-copy-for-daily-use)), then
 [what is left](roadmap.md#left): writing is wanted fairly soon. Suggested first:
 
-1. Front matter: the reader is done, next its fixes, then Visual
+1. Front matter in Visual; its reader and fixes are done
    ([roadmap.md](roadmap.md#front-matter)).
 2. Lint marks beside the scrollbar
    ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).

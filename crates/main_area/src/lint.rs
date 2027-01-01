@@ -495,12 +495,30 @@ impl Lint {
                 )
                 .with_severity(DiagnosticSeverity::Warning)
                 .with_code(format!("{}/{}", d.rule.id, d.rule.aliases[0]))
-                .with_source("markdownlint")
+                .with_source(if d.rule.is_preference() {
+                    "mdi"
+                } else {
+                    "markdownlint"
+                })
             }));
             cx.notify();
         });
         self.rows = rows;
     }
+}
+
+/// Whether links in files of the folder `dir` are wanted as `<my file.md>`
+/// (MDI004), not `my%20file.md`.
+pub(crate) fn wants_brackets(dir: Option<&Path>, cx: &App) -> bool {
+    // (Not through `ConfigCache`: it gives a bad file's error only once.)
+    let keys = match dir.and_then(crate::markdownlint::find) {
+        Some(path) => crate::markdownlint::read(&path).unwrap_or_default(),
+        None => lint_settings(cx)
+            .map(|s| s.rules.clone())
+            .unwrap_or_default(),
+    };
+    let (config, _) = crate::markdownlint::config(&keys);
+    lint_enabled(cx) && lint::rule("MDI004").is_some_and(|rule| config.is_enabled(rule))
 }
 
 /// As they are now.
