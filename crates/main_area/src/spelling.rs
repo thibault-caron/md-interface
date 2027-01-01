@@ -1,7 +1,8 @@
 //! Spelling in Source, and in Visual unlocked. Found by the lint's run (`lint.rs`), but
 //! kept apart from its problems: a correction is a guess, so the count,
 //! `F8`, "fix all" and fix on save leave it out. Corrected from the
-//! right-click menu, or the word is added to the user's.
+//! right-click menu or the one of `Ctrl+.`, or the word is added to the
+//! user's. `F7` goes from one to the next.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -12,6 +13,7 @@ use std::{
     time::Duration,
 };
 
+use gpui_kit::base::actions::SelectFirst;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::*;
@@ -245,31 +247,75 @@ impl MainArea {
         };
         let spelled = &self.tabs[tab].lint.spelled;
         let cursor = editor.read(cx).selected_range().end;
-        let Some((range, word)) = spelled.within(cursor..cursor).next() else {
-            return menu;
+        match spelled.within(cursor..cursor).next() {
+            Some((range, word)) => {
+                let guesses = guesses(spelled, editor, &range, word, cx);
+                corrections(menu, &range, word, guesses).separator()
+            }
+            None => menu,
+        }
+    }
+
+    /// The misspelled word the cursor is in or beside.
+    pub(crate) fn misspelled_at_cursor(&self, cx: &App) -> Option<(Range<usize>, &str)> {
+        let tab = self.tabs.get(self.active)?;
+        let cursor = tab.document.editor.read(cx).selected_range().end;
+        tab.lint.spelled.within(cursor..cursor).next()
+    }
+
+    /// Offers corrections under the misspelled word at the cursor, the first
+    /// one chosen: `Enter` is enough. Nothing chosen without any, not to add
+    /// the word to the dictionary by mistake.
+    pub(crate) fn show_corrections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((range, word)) = self.misspelled_at_cursor(cx) else {
+            return;
         };
-        // Not with markup in it (`**b**old`), which a correction would drop.
-        let plain = reads(editor.read(cx).text(), &range, word);
-        let guesses = match plain {
-            true => suggest(spelled.speller.clone(), word.to_string()),
-            false => vec![],
+        let tab = &self.tabs[self.active];
+        let editor = &tab.document.editor;
+        let under = match self.visual_view(cx) {
+            Some(view) => view.read(cx).cursor_bounds(),
+            None => editor.read(cx).range_to_bounds(&range),
         };
-        let word = SharedString::from(word.to_string());
-        let add = || Box::new(AddToDictionary);
-        let menu = match guesses.is_empty() {
-            true => menu.menu_with_disabled("No Suggestions", true, add()),
-            false => guesses.into_iter().fold(menu, |menu, guess| {
-                let correct = Correct {
-                    range: range.clone(),
-                    word: word.clone(),
-                    guess: guess.clone().into(),
-                };
-                menu.menu(guess, Box::new(correct))
-            }),
+        // Scrolled out of view: where the mouse is.
+        let at = under.map_or(window.mouse_position(), |b| b.bottom_left());
+        let guesses = guesses(&tab.lint.spelled, editor, &range, word, cx);
+        let choose = !guesses.is_empty();
+        let menu = corrections(NativeMenu::new(), &range, word, guesses);
+        self.choose_first = choose && cfg!(target_os = "linux");
+        menu.show(at, window, cx);
+        cx.notify();
+    }
+
+    /// Selects the next misspelled word after the cursor (`!forward`: the one
+    /// before), wrapping around. Tells why if there is none.
+    pub(crate) fn go_to_misspelled(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.visual_selection_to_editor(cx);
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
         };
-        menu.separator()
-            .menu("Add to Dictionary", add())
-            .separator()
+        let editor = tab.document.editor.clone();
+        let from = editor.read(cx).selected_range().start;
+        let Some(word) = tab.lint.spelled.shown.next(from, forward) else {
+            let why = match tab.lint.fresh {
+                _ if !spelling_enabled(cx) => "Spelling is off in the settings",
+                false => "Still checking the spelling",
+                true if tab.lint.spelled.speller.dictionaries.is_empty() => {
+                    "No dictionary for this file's language"
+                }
+                true => "No spelling mistakes",
+            };
+            return shared::ui::note(why, window, cx);
+        };
+        if self.visual_view(cx).is_none() {
+            self.reveal(word.start, window, cx);
+        }
+        editor.update(cx, |state, cx| state.set_selected_range(word, cx));
+        self.visual_edited(cx);
     }
 
     /// Replaces a word, from the menu, if it is still there.
@@ -290,15 +336,12 @@ impl MainArea {
         Transaction::new(vec![Edit::new(range.clone(), guess.to_string())])
             .with_selection(end..end)
             .apply(editor, window, cx);
+        self.visual_reselect(false, cx);
     }
 
     /// The misspelled word at the cursor is right from now on, in every text.
     pub(crate) fn add_word_at_cursor(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        let cursor = tab.document.editor.read(cx).selected_range().end;
-        let word = tab.lint.spelled.within(cursor..cursor).next();
+        let word = self.misspelled_at_cursor(cx);
         let Some(word) = word.map(|(_, word)| word.to_string()) else {
             return;
         };
@@ -317,6 +360,57 @@ impl MainArea {
             self.schedule_lint(ix, false, cx);
         }
     }
+}
+
+/// Chooses the first item of the menu that has the keyboard, once drawn.
+pub(crate) fn choose_first() -> impl IntoElement {
+    canvas(
+        |_, window, cx| {
+            window.defer(cx, |window, cx| {
+                window.dispatch_action(Box::new(SelectFirst), cx);
+            });
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
+/// The corrections for `word`, at `range` of the text.
+fn guesses(
+    spelled: &Spelled,
+    editor: &Entity<EditorState>,
+    range: &Range<usize>,
+    word: &str,
+    cx: &App,
+) -> Vec<String> {
+    // Not with markup in it (`**b**old`), which a correction would drop.
+    match reads(editor.read(cx).text(), range, word) {
+        true => suggest(spelled.speller.clone(), word.to_string()),
+        false => vec![],
+    }
+}
+
+fn corrections(
+    menu: NativeMenu,
+    range: &Range<usize>,
+    word: &str,
+    guesses: Vec<String>,
+) -> NativeMenu {
+    let word = SharedString::from(word.to_string());
+    let add = || Box::new(AddToDictionary);
+    let menu = match guesses.is_empty() {
+        true => menu.menu_with_disabled("No Suggestions", true, add()),
+        false => guesses.into_iter().fold(menu, |menu, guess| {
+            let correct = Correct {
+                range: range.clone(),
+                word: word.clone(),
+                guess: guess.clone().into(),
+            };
+            menu.menu(guess, Box::new(correct))
+        }),
+    };
+    menu.separator().menu("Add to Dictionary", add())
 }
 
 /// Whether `range` is still `word` in `text`, which may have changed: a place

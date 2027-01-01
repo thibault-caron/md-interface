@@ -391,7 +391,10 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   not checked. Unknown words are underlined
   in the theme's "info" color after the lint's pause. Right-click one: up to 5
   corrections, or Add to Dictionary (also in the help palette), which writes it to `dictionary.txt`
-  beside `settings.json`, one word a line. Not checked: code, URLs, HTML,
+  beside `settings.json`, one word a line. By the keyboard: `F7` / `Shift+F7` select the next / previous one (they
+  wrap around; a message if there is none), `Ctrl+.` opens the same corrections at the word, the first one chosen on Linux, so
+  `Enter` is enough. In Source, `Ctrl+.` fixes a lint problem at the cursor first, then the word, then a lint problem
+  elsewhere on the line. Not checked: code, URLs, HTML,
   front matter, file names, words with digits or inner capitals. Apart from
   the lint: not in the problem count, `F8`, `Alt+Shift+L` or fix on save. A word with
   markup in it (`**b**old`) gets no correction.
@@ -436,7 +439,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   [Dictation](#dictation).
   `"spelling"`: see "Spelling" above.
   `"lint": false` (or `{ "enabled": false }`) turns lint off: no
-  underlines, `Ctrl+.` and `Alt+Shift+L` do nothing. `"lint": { "rules":
+  underlines, `Alt+Shift+L` does nothing, `Ctrl+.` only corrects words. `"lint": { "rules":
   { "whitespace": false, "MD009": { "br_spaces": 3 } } }` (`.markdownlint.json`
   keys and options) chooses the rules where no project `.markdownlint.json`
   is found up the folder tree (a project file wins whole). Our default

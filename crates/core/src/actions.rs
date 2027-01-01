@@ -111,6 +111,9 @@ gpui_kit::actions!(
         // Lint (key context `MarkdownEditor`)
         /// The misspelled word at the cursor.
         AddToDictionary,
+        CorrectSpelling,
+        NextMisspelledWord,
+        PreviousMisspelledWord,
         FixAllLint,
         FixLintProblem,
         ToggleFold,

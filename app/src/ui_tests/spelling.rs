@@ -220,3 +220,91 @@ fn errors_of_the_lint_and_of_the_spelling(cx: &mut TestAppContext) {
     assert!(error.contains("Lint config: "), "{error}");
     assert!(error.contains("no dictionary for “xx”"), "{error}");
 }
+
+fn selected(window: WindowHandle<Root>, cx: &mut TestAppContext) -> String {
+    let text = active_text(window, cx).unwrap();
+    main_area(window, cx).read_with(cx, |m, cx| {
+        text[m.active_editor().unwrap().read(cx).selected_range()].to_string()
+    })
+}
+
+/// `F7`, `Ctrl+.`, `Enter`: one word after the other, in both modes.
+#[gpui_kit::test]
+fn by_the_keyboard(cx: &mut TestAppContext) {
+    let wrong = "# world\n\nhelo **wrld** hello\n";
+    for mode in ["ctrl-2", "ctrl-3"] {
+        let (_file, window) = spelled(cx, wrong);
+        keys(window, cx, mode);
+        keys(window, cx, "ctrl-home");
+        for word in ["helo", "wrld", "helo"] {
+            keys(window, cx, "f7");
+            draw(window, cx);
+            assert_eq!(selected(window, cx), word, "{mode}");
+        }
+        for word in ["wrld", "helo"] {
+            keys(window, cx, "shift-f7");
+            draw(window, cx);
+            assert_eq!(selected(window, cx), word, "{mode}");
+        }
+        if cfg!(not(target_os = "linux")) {
+            continue;
+        }
+        keys(window, cx, "ctrl-.");
+        draw(window, cx);
+        draw(window, cx);
+        // The first is chosen.
+        keys(window, cx, "enter");
+        draw(window, cx);
+        let text = active_text(window, cx).unwrap();
+        assert_eq!(text, wrong.replace("helo", "hello"), "{mode}");
+        // What is typed goes after it, not in its place.
+        keys(window, cx, "f7");
+        draw(window, cx);
+        assert_eq!(selected(window, cx), "wrld", "{mode}");
+        keys(window, cx, "ctrl-.");
+        draw(window, cx);
+        draw(window, cx);
+        keys(window, cx, "escape");
+        draw(window, cx);
+        assert_eq!(active_text(window, cx).unwrap(), text, "{mode}");
+        keys(window, cx, "ctrl-z");
+        assert_eq!(active_text(window, cx).unwrap(), wrong, "{mode}");
+    }
+}
+
+/// Without suggestions, `Enter` adds nothing to the dictionary.
+#[gpui_kit::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws this menu")]
+fn no_word_added_by_mistake(cx: &mut TestAppContext) {
+    let (file, window) = spelled(cx, "# world zzyzx\n");
+    keys(window, cx, "ctrl-home f7 ctrl-.");
+    draw(window, cx);
+    draw(window, cx);
+    keys(window, cx, "enter");
+    draw(window, cx);
+    assert!(!file.0.with_file_name("words.txt").exists());
+    assert_eq!(active_text(window, cx).unwrap(), "# world zzyzx\n");
+}
+
+/// The problem at the cursor, then the word, then the line's problem.
+#[gpui_kit::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws this menu")]
+fn a_lint_fix_or_a_correction(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "# world\n\nhelo world   \n");
+    keys(window, cx, "ctrl-home f7 ctrl-.");
+    draw(window, cx);
+    draw(window, cx);
+    keys(window, cx, "enter");
+    draw(window, cx);
+    // The lint runs again after a pause.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(
+        active_text(window, cx).unwrap(),
+        "# world\n\nhello world   \n"
+    );
+    keys(window, cx, "ctrl-.");
+    draw(window, cx);
+    assert_eq!(active_text(window, cx).unwrap(), "# world\n\nhello world\n");
+}

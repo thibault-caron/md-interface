@@ -63,8 +63,6 @@ missed.
 Spelling is done, in Source and in Visual ([features.md](features.md),
 [commands-and-lint.md](commands-and-lint.md#spelling)). Left:
 
-- By the keyboard: corrections without the right-click menu, going from one
-  mistake to the next.
 - **Grammar:** an optional program the user installs, through LanguageTool's
   local HTTP API (also spoken by grammalocal, for Grammalecte). Never a remote
   server by default.

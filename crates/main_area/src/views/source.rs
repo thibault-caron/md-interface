@@ -4,10 +4,11 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    AddFrontMatterKey, AddToDictionary, Correct, DeleteTableColumn, DeleteTableRow, DemoteSection,
-    FixAllLint, FixLintProblem, FoldAll, FormatTable, HeadingDown, HeadingUp, InsertFootnote,
-    InsertImage, InsertLink, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
-    InsertTableRowBelow, InsertTemplate, InsertToc, MoveSectionDown, MoveSectionUp, PromoteSection,
+    AddFrontMatterKey, AddToDictionary, Correct, CorrectSpelling, DeleteTableColumn,
+    DeleteTableRow, DemoteSection, FixAllLint, FixLintProblem, FoldAll, FormatTable, HeadingDown,
+    HeadingUp, InsertFootnote, InsertImage, InsertLink, InsertTableColumnLeft,
+    InsertTableColumnRight, InsertTableRowAbove, InsertTableRowBelow, InsertTemplate, InsertToc,
+    MoveSectionDown, MoveSectionUp, NextMisspelledWord, PreviousMisspelledWord, PromoteSection,
     ToggleBold, ToggleCode, ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask,
     ToggleWhitespace, UnfoldAll,
 };
@@ -149,5 +150,15 @@ pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
     .on_action(cx.listener(|_, _: &InsertTemplate, _, cx| cx.emit(mdi_core::TemplateWanted)))
     .on_action(cx.listener(|this, _: &FixAllLint, window, cx| this.fix_all_lint(window, cx)))
     .on_action(cx.listener(|this, correct: &Correct, window, cx| this.correct(correct, window, cx)))
+    .on_action(cx.listener(|this, _: &CorrectSpelling, window, cx| {
+        this.visual_selection_to_editor(cx);
+        this.show_corrections(window, cx);
+    }))
+    .on_action(cx.listener(|this, _: &NextMisspelledWord, window, cx| {
+        this.go_to_misspelled(true, window, cx)
+    }))
+    .on_action(cx.listener(|this, _: &PreviousMisspelledWord, window, cx| {
+        this.go_to_misspelled(false, window, cx)
+    }))
     .on_action(cx.listener(|this, _: &AddToDictionary, _, cx| this.add_word_at_cursor(cx)))
 }

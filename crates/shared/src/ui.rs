@@ -40,6 +40,11 @@ pub fn warn(message: impl Into<SharedString>, window: &mut Window, cx: &mut App)
     window.push_notification(Notification::warning(message).timeout(Some(WARNING)), cx);
 }
 
+/// Tells of something that is no problem.
+pub fn note(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    window.push_notification(Notification::info(message), cx);
+}
+
 /// The color of a folder's name.
 pub fn folder_color(cx: &App) -> Hsla {
     base_text_color(cx.theme().blue, cx)

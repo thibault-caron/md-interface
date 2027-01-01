@@ -56,7 +56,7 @@ pub(crate) struct Lint {
     rows: Range<usize>,
     /// `diagnostics` belong to the current text (false from an edit until
     /// the next run ends): only then are their fixes used.
-    fresh: bool,
+    pub(crate) fresh: bool,
     /// The pending run; replacing it cancels it.
     task: Option<Task<()>>,
     /// The editor's selection when last seen: a change closes the pop-up.
@@ -370,8 +370,9 @@ impl MainArea {
         });
     }
 
-    /// `Ctrl+.`: fixes the problem under the cursor, else the first fixable
-    /// one on its line.
+    /// `Ctrl+.`: fixes the problem under the cursor, else offers corrections
+    /// for the misspelled word there, else fixes the first fixable problem on
+    /// its line.
     pub(crate) fn fix_lint_at_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
@@ -387,12 +388,16 @@ impl MainArea {
                 rope.line_start_offset(row)..rope.line_end_offset(row),
             )
         };
-        if !tab.lint.fresh || !lint_enabled(cx) {
-            return;
+        let fixes = tab.lint.fresh && lint_enabled(cx);
+        let fixable = || {
+            let all = tab.lint.diagnostics.iter().filter(|_| fixes);
+            all.filter(|d| d.is_fixable())
+        };
+        let here = fixable().find(|d| d.range.start <= cursor && cursor <= d.range.end);
+        if here.is_none() && self.misspelled_at_cursor(cx).is_some() {
+            return self.show_corrections(window, cx);
         }
-        let fixable = || tab.lint.diagnostics.iter().filter(|d| d.is_fixable());
-        let found = fixable()
-            .find(|d| d.range.start <= cursor && cursor <= d.range.end)
+        let found = here
             .or_else(|| fixable().find(|d| d.range.start <= line.end && line.start <= d.range.end));
         let Some(fix) = found.and_then(Diagnostic::fix) else {
             return;

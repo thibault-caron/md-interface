@@ -119,6 +119,8 @@ More: [docs/features.md](docs/features.md).
 | `Ctrl+Shift+N`                                          | Folder in a new window      |
 | `Ctrl+Q`                                                | Quit (asks if unsaved)      |
 | `F8`                                                    | Next lint problem           |
+| `F7` / `Shift+F7`                                       | Next / previous misspelled word |
+| `Ctrl+.`                                                | Fix the lint problem or correct the word at the cursor |
 | `Alt+Shift+L`                                           | Fix all lint problems       |
 | `F1`                                                    | All commands and keys       |
 

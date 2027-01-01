@@ -195,7 +195,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-i", InsertTemplate, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-p", AddFrontMatterKey, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
+        // In Source, where a lint fix goes first: it corrects the word if there is none.
         KeyBinding::new("ctrl-.", FixLintProblem, Some(MARKDOWN_SOURCE)),
+        KeyBinding::new("ctrl-.", CorrectSpelling, Some(VIEW_EDIT)),
+        KeyBinding::new("f7", NextMisspelledWord, Some(MARKDOWN)),
+        KeyBinding::new("shift-f7", PreviousMisspelledWord, Some(MARKDOWN)),
         // As in VS Code and Zed.
         KeyBinding::new("ctrl-k ctrl-l", ToggleFold, Some(MARKDOWN_SOURCE)),
         KeyBinding::new("ctrl-k ctrl-0", FoldAll, Some(MARKDOWN_SOURCE)),

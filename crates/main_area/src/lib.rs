@@ -154,6 +154,9 @@ struct TabView {
 }
 
 pub struct MainArea {
+    /// A menu of corrections was just opened by the keyboard: its first item is to
+    /// be chosen, once it is drawn.
+    choose_first: bool,
     folder: PathBuf,
     finding_values: Option<front_values::Finding>,
     /// Files dragged over the text, which it can take.
@@ -242,6 +245,7 @@ impl MainArea {
         Self {
             folder,
             finding_values: None,
+            choose_first: false,
             problem_count: cx.new(|_| ProblemCount::new(this)),
             file_info: cx.new(|_| FileInfo::default()),
             focus: cx.focus_handle(),
@@ -750,5 +754,8 @@ impl Render for MainArea {
                     .on_drag_move(cx.listener(Self::files_dragged))
                     .child(dropped::catcher(cx.weak_entity())),
             )
+            .when(std::mem::take(&mut self.choose_first), |d| {
+                d.child(spelling::choose_first())
+            })
     }
 }
