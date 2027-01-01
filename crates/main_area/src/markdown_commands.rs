@@ -3,7 +3,7 @@
 //! `Transaction`.
 
 use super::*;
-use mdi_markdown::commands::{TableCommand, TableEdit};
+use mdi_markdown::commands::{ListEdit, TableCommand, TableEdit};
 
 /// Lines above and below the cursor that list commands see: enough to find
 /// a nested item's parent or renumber an ordered list (longer ones are
@@ -105,6 +105,43 @@ impl MainArea {
         cx: &mut Context<Self>,
     ) {
         self.run_table(TableCommand::Edit(edit), window, cx);
+    }
+
+    /// Adds or removes an item of a front matter's list in tab `ix`, in Visual.
+    /// The cursor and the page stay where they are.
+    pub(crate) fn edit_front_list(
+        &mut self,
+        ix: usize,
+        key: &str,
+        edit: &ListEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.end_deletes(cx);
+        let tab = &self.tabs[ix];
+        if !tab.edits_visual() {
+            return;
+        }
+        let editor = tab.document.editor.clone();
+        let tx = {
+            let state = editor.read(cx);
+            let text = state.text();
+            // All of the text while a whole parse runs.
+            let parsed = tab.parse.current();
+            let parsed = parsed.filter(|_| tab.seen.len() == text.len());
+            let front = parsed.and_then(|p| Some(p.block(0)?.range.end));
+            let front = text.slice(0..front.unwrap_or(text.len())).to_string();
+            let Some(tx) = commands::edit_list(&front, key, edit) else {
+                return;
+            };
+            let cursor = state.selected_range();
+            let cursor = tx.map_offset(cursor.start)..tx.map_offset(cursor.end);
+            tx.with_selection(cursor)
+        };
+        tx.apply(&editor, window, cx);
+        if ix == self.active {
+            self.visual_reselect(false, cx);
+        }
     }
 
     /// Needs every heading: sees the whole document.

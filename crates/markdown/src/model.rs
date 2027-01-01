@@ -105,7 +105,8 @@ pub struct Property {
 pub enum PropertyKind {
     /// One value at most.
     Text,
-    /// Any number of them; tags, even if only one is written.
+    /// Any number of them; tags, aliases, categories and keywords, even if
+    /// only one is written, or none.
     List,
     /// Nested or on several lines: as it is written.
     Raw,

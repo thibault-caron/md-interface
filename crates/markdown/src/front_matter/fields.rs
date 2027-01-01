@@ -94,6 +94,14 @@ impl Scalar {
     }
 }
 
+/// The source for a new value, with quotes if it needs some.
+pub(crate) fn written(value: &str, inline: bool) -> String {
+    match is_plain(value, inline) && !is_typed(value) {
+        true => value.into(),
+        false => double_quoted(value),
+    }
+}
+
 /// Whether `value` can be written without quotes.
 fn is_plain(value: &str, inline: bool) -> bool {
     !value.is_empty()

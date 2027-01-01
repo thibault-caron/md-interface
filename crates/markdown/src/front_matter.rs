@@ -10,9 +10,9 @@
 mod drawn;
 mod fields;
 
-pub(crate) use drawn::properties;
-pub(crate) use fields::key;
+pub(crate) use drawn::{is_tags, properties};
 pub use fields::{Field, List, Quotes, Scalar, Value, fields};
+pub(crate) use fields::{key, written};
 
 use crate::incremental::TextSource;
 

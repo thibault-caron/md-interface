@@ -34,7 +34,10 @@ pub(super) fn with_cursor<'a>(
                 view.update(cx, |view, cx| view.set_cursor(Some(at), cx))
             }
             ViewEvent::LinkClicked(url) => links.borrow_mut().push(url.clone()),
-            ViewEvent::Moved | ViewEvent::TableEdited(_) | ViewEvent::ImagesFound => {}
+            ViewEvent::Moved
+            | ViewEvent::TableEdited(_)
+            | ViewEvent::ListEdited(..)
+            | ViewEvent::ImagesFound => {}
         })
         .detach();
     });

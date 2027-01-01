@@ -33,6 +33,7 @@ mod folds;
 mod images;
 pub use images::{WebImages, is_image};
 mod line_numbers;
+mod properties;
 mod render;
 mod viewer;
 
@@ -44,7 +45,10 @@ use std::{
 };
 
 use gpui_kit::*;
-use mdi_markdown::{Splice, Undrawn, commands::TableEdit};
+use mdi_markdown::{
+    Splice, Undrawn,
+    commands::{ListEdit, TableEdit},
+};
 use mdi_markdown::{
     model::{AlertKind, BlockKind},
     selection::TextPos,
@@ -227,6 +231,10 @@ pub enum ViewEvent {
     /// A `+` next to a table was clicked: the host makes this change to the
     /// table at the cursor, just placed.
     TableEdited(TableEdit),
+    /// An item was added to the list of this front matter key, or removed:
+    /// the host makes the change ([`mdi_markdown::commands::edit_list`]). The
+    /// cursor stays where it is.
+    ListEdited(SharedString, ListEdit),
     /// [`MarkdownView::image_folders`] changed: images were found.
     ImagesFound,
 }
@@ -284,6 +292,7 @@ pub struct MarkdownView {
     /// See [`Self::take_right_image`].
     right_image: Option<String>,
     rows: cursor::Rows,
+    adding: Option<properties::Adding>,
     /// The left button went down in the text and is still down.
     dragging: bool,
     /// Where to scroll once the first parse is done (a link from another
@@ -350,6 +359,7 @@ impl MarkdownView {
             right_image: None,
             right_on_line: false,
             rows: Default::default(),
+            adding: None,
             dragging: false,
             pending_scroll: None,
             went_to: None,

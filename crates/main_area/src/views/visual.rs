@@ -15,6 +15,7 @@ pub(super) fn render(
     tab: &TabItem,
     view: &Entity<MarkdownView>,
     replays: bool,
+    window: &Window,
     cx: &mut Context<MainArea>,
 ) -> AnyElement {
     let (this, editor) = (cx.entity(), tab.document.editor.clone());
@@ -32,11 +33,12 @@ pub(super) fn render(
         .absolute()
         .inset_0()
     };
-    let visual = div()
-        .size_full()
-        .key_context(MARKDOWN_CONTEXT)
-        .child(view.clone())
-        .child(input);
+    let page = div().size_full().child(view.clone());
+    if view.read(cx).is_adding(window, cx) {
+        // The keys are for the field: none edits the document.
+        return page.into_any_element();
+    }
+    let visual = page.key_context(MARKDOWN_CONTEXT).child(input);
     let visual = super::source::markdown_actions(visual, cx)
         .on_action(cx.listener(|this, _: &Backspace, window, cx| {
             this.visual_delete(false, false, window, cx)

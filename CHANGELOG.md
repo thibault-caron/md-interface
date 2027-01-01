@@ -12,6 +12,8 @@
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.
+- Visual: tags and other lists of the front matter are edited in place, with
+  `+` and `×`.
 - Spelling, in the language of each file (guessed, or its `lang`; `"spelling":
   false` turns it off): right-click a word for
   corrections, or to add it to your dictionary. English (US) and French come

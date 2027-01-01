@@ -254,6 +254,12 @@ Its parts:
   places the cursor, then sends `ViewEvent::TableEdited` for the host's
   `edit_table`.
 
+- Front matter's lists (`markdown_view/src/properties.rs`): the view sends
+  `ViewEvent::ListEdited`, the host runs `commands::edit_list` on the tab of
+  that view, and keeps the cursor. While the field for a new item has the
+  keyboard (`MarkdownView::is_adding`), neither the view nor
+  `views/visual.rs` has its key context and actions.
+
 - Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
   of a selection, with the delimiters, fence or table header it cuts off;
   `pasted` drops a marker the line already has.

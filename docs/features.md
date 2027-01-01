@@ -480,7 +480,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   [our preferences](commands-and-lint.md#preferences)). In Visual, YAML is a
   row per key: lists (and `tags`) as chips, Markdown links as their text, web
   addresses clickable, no quotes; nested values as they are written, comments
-  not shown. With the cursor in it, its source shows as a code block (not when
+  not shown. Unlocked, the lists are edited there, the cursor staying where it is:
+  `×` (mouse on a chip) removes it, `+` opens a field (`Enter` adds and waits for another,
+  a click elsewhere adds, `Escape` closes; tags can be typed with commas between), one undo step each.
+  Only the item changes in the source: layout, quotes and comments stay. A key with one value or none has them
+  if it is `tags`, `aliases`, `categories` or `keywords`. With the cursor in it, its source shows as a code block (not when
   a file has just opened, with the cursor at its very start). TOML, and YAML
   that does not start with a key, are always a code block. The first
   parse runs off the UI thread above 256 KB, on all cores (8.5 MB novel:

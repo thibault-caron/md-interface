@@ -125,6 +125,26 @@ impl<'a> VisualMode<'a> {
         self.text()
     }
 
+    /// As when the user is in it: a field left is told so.
+    fn activate(&mut self) {
+        self.cx
+            .update_window(self.window.into(), |_, window, _| window.activate_window())
+            .unwrap();
+        self.draw();
+    }
+
+    /// A click on what has this debug name, the mouse there first.
+    fn click(&mut self, name: &'static str) -> String {
+        let mut cx = gpui_kit::VisualTestContext::from_window(self.window.into(), self.cx);
+        let at = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::none());
+        self.draw();
+        let mut cx = gpui_kit::VisualTestContext::from_window(self.window.into(), self.cx);
+        cx.simulate_click(at, gpui_kit::Modifiers::none());
+        self.draw();
+        self.text()
+    }
+
     fn text(&mut self) -> String {
         let main = self.main();
         main.read_with(self.cx, |m, cx| {
@@ -1163,4 +1183,63 @@ fn visual_front_matter(cx: &mut TestAppContext) {
     // All of it, over the rows.
     visual.keys("ctrl-a");
     assert_eq!(visual.typed("z"), "z|");
+}
+
+/// Tags are added and removed in the rows: the cursor stays in the text.
+#[gpui_kit::test]
+fn visual_front_matter_lists(cx: &mut TestAppContext) {
+    let text = "---\ntitle: T\ntags: [one, two]\naliases:\n---\n\nafter\n";
+    let mut visual = VisualMode::new(text, cx);
+    visual.keys("ctrl-end");
+    visual.activate();
+    let front = |text: String| {
+        assert!(text.ends_with("---\n\nafter|\n"), "{text}");
+        text.split("\n---").next().unwrap()["---\ntitle: T\n".len()..].to_string()
+    };
+    // Cells: title, T, tags, one, two, aliases.
+    assert_eq!(
+        front(visual.click("remove-item-3")),
+        "tags: [two]\naliases:"
+    );
+    visual.click("add-item-tags");
+    // `Enter` adds, and waits for another; the page's keys do nothing.
+    visual.typed("a b");
+    assert_eq!(
+        front(visual.keys("ctrl-b left backspace")),
+        "tags: [two]\naliases:"
+    );
+    assert_eq!(front(visual.keys("enter")), "tags: [two, ab]\naliases:");
+    visual.typed("c");
+    assert_eq!(front(visual.keys("enter")), "tags: [two, ab, c]\naliases:");
+    // Left by a click on another one: added too.
+    visual.typed("d");
+    visual.click("add-item-aliases");
+    visual.typed("x");
+    visual.keys("escape");
+    assert_eq!(front(visual.text()), "tags: [two, ab, c, d]\naliases:");
+    // The keys are the page's again, and each item an undo step.
+    assert_eq!(visual.typed("!").matches("after!|").count(), 1);
+    visual.keys("ctrl-z");
+    let undone = visual.keys("ctrl-z").replace('|', "");
+    assert!(undone.contains("tags: [two, ab, c]\n"), "{undone}");
+}
+
+/// What is typed goes to its file, even left by going to another one; locked,
+/// there is nothing to click.
+#[gpui_kit::test]
+fn visual_front_matter_list_of_another_tab(cx: &mut TestAppContext) {
+    let mut visual = VisualMode::new("---\ntags: [a]\n---\n\nx\n", cx);
+    visual.activate();
+    visual.click("add-item-tags");
+    visual.typed("b");
+    let other = TempFile::new("---\ntags: [z]\n---\n");
+    open_file(visual.window, visual.cx, &other.0);
+    visual.draw();
+    visual.draw();
+    let open = visual.main().read_with(visual.cx, |m, cx| m.open_texts(cx));
+    let texts: Vec<_> = open.iter().map(|(_, text)| text.to_string()).collect();
+    assert_eq!(
+        texts,
+        ["---\ntags: [a, b]\n---\n\nx\n", "---\ntags: [z]\n---\n"]
+    );
 }

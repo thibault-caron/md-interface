@@ -647,7 +647,7 @@ impl Render for MainArea {
         let content: AnyElement = if let Some(guest) = &self.guest {
             guest.view.clone().into_any_element()
         } else if let Some(tab) = self.tabs.get(self.active) {
-            views::render(tab, self.has_replays(), cx)
+            views::render(tab, self.has_replays(), window, cx)
         } else {
             let msg = match (self.active_loading(), &self.error) {
                 (Some(loading), _) => loading.message(),

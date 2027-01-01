@@ -8,8 +8,7 @@ use gpui_kit::component::{Icon, scroll::Scrollbar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_markdown::model::{
-    AlertKind, Align, Block, BlockKind, Image, Inlines, ListMarker, Property, PropertyKind, Style,
-    Table,
+    AlertKind, Align, Block, BlockKind, Image, Inlines, ListMarker, Style, Table,
 };
 use mdi_markdown::selection::{TextPos, selected_range};
 use mdi_markdown::{Side, Undrawn, commands::TableEdit};
@@ -21,6 +20,7 @@ use crate::actions::{
 use crate::cursor::{Caret, Drawn, closest};
 use crate::images::{self, Shown};
 use crate::line_numbers::LineNumbers;
+use crate::properties::{Adding, properties_element};
 use crate::{EDIT_KEY_CONTEXT, Found, KEY_CONTEXT, MarkdownView, Misspelled, Scroll, ViewStyle};
 
 /// Max width of the text column, like a book page, in sizes of the text
@@ -39,7 +39,7 @@ const ARROW_WIDTH: f32 = 14.;
 const HEADING_GROUP: &str = "heading";
 
 impl Render for MarkdownView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.catch_up();
         self.unfold_for_cursor();
         images::begin_render(&self.images, cx);
@@ -100,6 +100,8 @@ impl Render for MarkdownView {
         let folds = self.folds.clone();
         let count = folds.rows();
         let images = self.images.clone();
+        let adding = self.adding.clone();
+        let on_page = !self.is_adding(window, cx);
         let items = list(list_state.clone(), move |row, window, cx| {
             // The list has `count` rows, one per block shown.
             let ix = folds.block_of(row);
@@ -133,6 +135,7 @@ impl Render for MarkdownView {
                 },
                 images: shown,
                 with_cursor,
+                adding: adding.clone(),
                 over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
                 section: folds.is_open(ix).filter(|_| !folds.is_heading(ix)),
@@ -255,12 +258,15 @@ impl Render for MarkdownView {
         div()
             .relative()
             .size_full()
-            .when(with_cursor, |d| Self::on_moves(d, cx))
+            .when(with_cursor && on_page, |d| Self::on_moves(d, cx))
             .track_focus(&self.focus)
-            .key_context(if with_cursor {
-                EDIT_KEY_CONTEXT
-            } else {
-                KEY_CONTEXT
+            // Not for the keys typed in a field of the page.
+            .when(on_page, |d| {
+                d.key_context(if with_cursor {
+                    EDIT_KEY_CONTEXT
+                } else {
+                    KEY_CONTEXT
+                })
             })
             .font_family(self.style.font_family.clone())
             .text_size(self.style.font_size)
@@ -446,12 +452,12 @@ fn hit(block: usize, layouts: &[Drawn], position: Point<Pixels>) -> Caret {
 
 /// Builds the texts of one block, in the order of `Block::texts()`, and
 /// keeps their layouts for [`hit`].
-struct Texts<'a> {
-    p: &'a ViewStyle,
-    this: &'a WeakEntity<MarkdownView>,
+pub(crate) struct Texts<'a> {
+    pub(crate) p: &'a ViewStyle,
+    pub(crate) this: &'a WeakEntity<MarkdownView>,
     block: usize,
     /// Index of the next text.
-    cell: usize,
+    pub(crate) cell: usize,
     selection: Option<(TextPos, TextPos)>,
     layouts: Vec<Drawn>,
     /// How the next texts are aligned, for their layouts.
@@ -464,7 +470,8 @@ struct Texts<'a> {
     /// For an image block: what to show for each of its images.
     images: Vec<Shown>,
     /// With a cursor (Visual mode).
-    with_cursor: bool,
+    pub(crate) with_cursor: bool,
+    pub(crate) adding: Option<Adding>,
     /// For a table in Visual mode: the cell under the mouse.
     over: Option<usize>,
     /// The text an input method is composing: underlined.
@@ -530,7 +537,7 @@ impl Texts<'_> {
 
     /// Text with its inline styles (bold, italic, code, links...), the
     /// selection, and clickable links.
-    fn styled(&mut self, inlines: &Inlines) -> AnyElement {
+    pub(crate) fn styled(&mut self, inlines: &Inlines) -> AnyElement {
         self.colored(inlines, Vec::new())
     }
 
@@ -736,6 +743,7 @@ fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView
         tail: (0, 0),
         images: Vec::new(),
         with_cursor: false,
+        adding: None,
         over: None,
         composed: None,
         section: None,
@@ -1297,64 +1305,6 @@ fn alt_or_src(image: &Image) -> String {
         true => image.src.to_string(),
         false => image.alt.to_string(),
     }
-}
-
-/// The front matter: a row per key, lists as chips.
-fn properties_element(properties: &[Property], t: &mut Texts) -> AnyElement {
-    let p = t.p;
-    let rows = properties.iter().map(|property| {
-        let mut cells = property.cells.iter();
-        let key = cells.next().map(|key| t.styled(key));
-        let first = t.cell;
-        let values = cells.enumerate().map(|(i, value)| {
-            let cell = first + i;
-            let value = div().min_w_0().max_w_full().child(t.styled(value));
-            match property.kind {
-                PropertyKind::Text => value,
-                PropertyKind::List => value
-                    .debug_selector(move || format!("property-{cell}"))
-                    .px_2()
-                    .rounded(p.font_size * 0.6)
-                    .bg(p.code_background),
-                PropertyKind::Raw => value
-                    .font_family(p.mono_font_family.clone())
-                    .text_size(p.font_size * 0.875),
-            }
-        });
-        let values: Vec<_> = values.collect();
-        div()
-            .flex()
-            .gap_3()
-            .py_0p5()
-            .child(
-                div()
-                    .flex_none()
-                    .w(p.font_size * 7.)
-                    .text_color(p.muted_text)
-                    .children(key),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .children(values),
-            )
-    });
-    let rows: Vec<_> = rows.collect();
-    div()
-        .debug_selector(|| "properties".into())
-        .mb_3()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(p.border)
-        .text_size(p.font_size * 0.9375)
-        .children(rows)
-        .into_any_element()
 }
 
 fn table_element(table: &Table, t: &mut Texts) -> AnyElement {

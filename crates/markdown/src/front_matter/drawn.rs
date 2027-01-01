@@ -17,18 +17,27 @@ pub(crate) fn properties(text: &str) -> Box<[Property]> {
     fields.iter().map(|field| property(text, field)).collect()
 }
 
+pub(crate) fn is_tags(key: &str) -> bool {
+    key.eq_ignore_ascii_case("tags") || key.eq_ignore_ascii_case("tag")
+}
+
+/// How none or one value of `key` is drawn.
+fn one_value(key: &str) -> PropertyKind {
+    let lists = ["aliases", "categories", "keywords"];
+    match is_tags(key) || lists.iter().any(|l| key.eq_ignore_ascii_case(l)) {
+        true => PropertyKind::List,
+        false => PropertyKind::Text,
+    }
+}
+
 fn property(text: &str, field: &Field) -> Property {
     let name = &text[field.key.clone()];
     let mut cells = vec![copied(text, field.key.clone())];
-    let tags = name.eq_ignore_ascii_case("tags") || name.eq_ignore_ascii_case("tag");
     let kind = match &field.value {
-        Value::Empty => PropertyKind::Text,
+        Value::Empty => one_value(name),
         Value::Text(scalar) => {
             cells.push(value(text, scalar));
-            match tags {
-                true => PropertyKind::List,
-                false => PropertyKind::Text,
-            }
+            one_value(name)
         }
         Value::List(list) => {
             let items = list.items.iter().filter(|item| !item.range.is_empty());

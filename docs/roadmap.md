@@ -56,8 +56,9 @@ missed.
 2. **Fixes** *(done)*: [preferences](commands-and-lint.md#preferences) of the
    lint. Left: link definitions.
 3. **Visual** *(done)*: a row per key, lists as chips, links as their text
-   ([features.md](features.md)). Left: TOML, editing in the rows (a `+` on
-   lists, date pickers...).
+   ([features.md](features.md)). Lists are edited in
+   the rows. Left: dates (a picker), one-line texts, checkboxes, adding a key; suggesting
+   the tags used in other files; TOML.
 
 ## Spelling and grammar
 

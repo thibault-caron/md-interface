@@ -51,11 +51,19 @@ impl MainArea {
         let style = view_style(&self.code_colors.borrow(), cx);
         let parse = self.tabs[ix].parse.clone();
         let view = cx.new(|cx| MarkdownView::new(parse, style, cx));
-        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+        let events = cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
             ViewEvent::LinkClicked(url) => this.open_link(url, window, cx),
             ViewEvent::ImagesFound => this.watch_folders(cx),
             ViewEvent::Moved => this.update_section(cx),
             ViewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
+            ViewEvent::ListEdited(key, edit) => {
+                // Maybe not the active one any more: a field left by going to
+                // another tab.
+                let of = |tab: &TabItem| tab.view.as_ref().is_some_and(|v| v.entity == *view);
+                if let Some(ix) = this.tabs.iter().position(of) {
+                    this.edit_front_list(ix, key, edit, window, cx);
+                }
+            }
             ViewEvent::CursorPlaced(hidden) => {
                 if let Some(editor) = this.active_editor() {
                     let text = editor.read(cx).text();
