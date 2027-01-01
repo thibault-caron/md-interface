@@ -170,6 +170,7 @@ project's `.markdownlint.json` replaces them. The source shown is `mdi`.
 | MDI002 `front-matter-lists` | Any key's list of several lines becomes `[a, b]`; quotes added where needed. Option `line_length` (0, the default: no limit): a list that would be wider stays | Not told: with comments, empty or nested items |
 | MDI003 `front-matter-quotes` | `"[T](a.md)"`, `"#tag"` | `color: #fff` (a comment, for YAML): told |
 | MDI004 `link-target-brackets` | `[T](my file.md)`, `[T](my%20file.md)` -> `[T](<my file.md>)`, in the body and the front matter. Dropped and inserted files are written so too (`lint::wants_brackets`) | URLs (`https:`, `file:`), `[1](see there)` (no folder or extension), definitions (`[a]: my%20file.md`) |
+| MDI006 `front-matter-dates` (`rules/dates.rs`) | One-line values: `2027/1/5`, `25/12/2027` -> `2027-01-05`, `2027-12-25`; the quotes and a time after stay | Told: `01/02/2027` (day or month first?), `2027-02-30`, and under `date`, `created`, `updated`, `modified`, `published`, `lastmod`, `due`, `deadline`, anything else that is no date. Not told: `{{...}}`, `1.2.3` |
 
 Each fix writes a value as all the preferences that are on want it
 (`Doc::prefers`), so one "fix all" is enough. YAML only

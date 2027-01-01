@@ -10,7 +10,7 @@
 - Front matter that is not valid YAML is underlined, with a fix where quotes
   are missing.
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
-  matter tags without spaces, lists on one line, links in quotes, and link
+  matter tags without spaces, dates as `YYYY-MM-DD`, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.
 - Visual: the front matter is edited in place: tags and other lists with `+`
   and `×`, one-line values with a click, `true` and `false` with a checkbox.

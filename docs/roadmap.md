@@ -57,7 +57,7 @@ missed.
    lint. Left: link definitions.
 3. **Visual** *(done)*: a row per key, lists as chips, links as their text
    ([features.md](features.md)). Lists, one-line
-   values and checkboxes are edited in the rows. Left: dates (a picker), adding a key; suggesting
+   values and checkboxes are edited in the rows. Left: adding a key; suggesting
    the tags used in other files; TOML.
 
 ## Spelling and grammar
@@ -72,6 +72,10 @@ Spelling is done, in Source and in Visual ([features.md](features.md),
   server by default.
 
 ## On hold
+
+- **A date picker for the front matter:** typing `YYYY-MM-DD` is easy, and MDI006
+  checks it. Cheap if missed: gpui-component's `Calendar`, no new crate to
+  build, 200-300 lines.
 
 From the core redesign (`docs/history/core-redesign.md`):
 

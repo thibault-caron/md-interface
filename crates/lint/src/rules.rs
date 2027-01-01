@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use mdi_markdown::{anchor::percent_decode, model::MarkKind};
 
+mod dates;
 mod headings;
 mod inline;
 mod links;
@@ -26,7 +27,7 @@ use super::{
     doc::{CodeBlock, Doc},
 };
 
-pub(super) static RULES: [Rule; 58] = [
+pub(super) static RULES: [Rule; 59] = [
     Rule {
         id: "MD001",
         aliases: &["heading-increment"],
@@ -435,6 +436,13 @@ pub(super) static RULES: [Rule; 58] = [
         check: yaml::mdi005,
         #[cfg(not(feature = "yaml"))]
         check: |_, _| {},
+    },
+    Rule {
+        id: "MDI006",
+        aliases: &["front-matter-dates"],
+        tags: &[crate::PREFERENCES],
+        description: "Front matter dates should be YYYY-MM-DD",
+        check: dates::mdi006,
     },
 ];
 
