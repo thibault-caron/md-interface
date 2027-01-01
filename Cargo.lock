@@ -4550,6 +4550,7 @@ name = "mdi_search"
 version = "0.2.0"
 dependencies = [
  "ignore",
+ "mdi_markdown",
  "memchr",
  "regex",
 ]

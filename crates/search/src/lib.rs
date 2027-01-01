@@ -3,6 +3,7 @@
 //! Skips what `.gitignore` lists, hidden files and binary files.
 
 mod file;
+mod front;
 mod query;
 mod replace;
 
@@ -21,6 +22,7 @@ use std::{
 
 use ignore::{WalkBuilder, WalkState};
 
+pub use front::front_values;
 pub use query::Query;
 pub use replace::{FileMatches, MAX_MATCHES, Match, Matches, find, fingerprint, replace};
 
@@ -104,12 +106,30 @@ pub fn search(
     results
 }
 
+/// Which files [`walk`] visits, and how it reads them.
+trait Files: Sync {
+    /// `relative`: the path in the folder.
+    fn allows(&self, relative: &Path) -> bool;
+    /// Reads `path` into `buffer`; false for one to skip.
+    fn read(&self, path: &Path, buffer: &mut Vec<u8>) -> io::Result<bool>;
+}
+
+/// Every text file the path filters allow.
+impl Files for Query {
+    fn allows(&self, relative: &Path) -> bool {
+        file::path_allowed(relative, self)
+    }
+
+    fn read(&self, path: &Path, buffer: &mut Vec<u8>) -> io::Result<bool> {
+        read_text(path, buffer)
+    }
+}
+
 /// Calls `visit` with the path, the path in `root` and the content of each
-/// text file the query's path filters allow, on several threads, until it
-/// returns false.
+/// of `files`, on several threads, until it returns false.
 fn walk(
     root: &Path,
-    query: &Query,
+    files: &impl Files,
     open: &HashMap<PathBuf, String>,
     cancelled: &AtomicBool,
     visit: impl Fn(&Path, &Path, &[u8]) -> bool + Sync,
@@ -143,12 +163,12 @@ fn walk(
                 }
                 let path = entry.path();
                 let relative = path.strip_prefix(root).unwrap_or(path);
-                if !file::path_allowed(relative, query) {
+                if !files.allows(relative) {
                     return WalkState::Continue;
                 }
                 let content = match open.get(path) {
                     Some(text) => text.as_bytes(),
-                    None => match read_text(path, &mut buffer) {
+                    None => match files.read(path, &mut buffer) {
                         Ok(true) => &buffer,
                         _ => return WalkState::Continue,
                     },

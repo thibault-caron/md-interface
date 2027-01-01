@@ -159,6 +159,9 @@ app ──► mdi_speech
   (`find`, then `replace` if the `fingerprint` is the same; the panel writes
   closed files, open ones go to `MainArea` as `EditOpenFiles`). Depends only on `ignore`, `regex` and
   `memchr`, never on GPUI. Time it with its example `time`.
+  `front_values` gives the values the folder's files have for a front matter
+  key (read by `mdi_markdown::front_matter::values`, passed in), most used
+  first; nothing in the app calls it yet.
 - **`mdi_spell`** (folder `crates/spell`): the spelling mistakes of a `Parsed`,
   suggestions, finding and reading Hunspell dictionaries, the user's words.
   Depends only on `mdi_markdown`, `spellbook` and `whatlang` (a test enforces this). Time

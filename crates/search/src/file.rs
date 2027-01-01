@@ -18,6 +18,11 @@ const SHORT_LEAD: (usize, usize) = (24, 12);
 /// The extensions of markdown files, as `shared::FileKind`.
 const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd"];
 
+pub(crate) fn is_markdown(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str());
+    extension.is_some_and(|e| MARKDOWN.iter().any(|m| e.eq_ignore_ascii_case(m)))
+}
+
 pub(crate) fn path_allowed(relative: &Path, query: &Query) -> bool {
     if query.path.is_empty() && query.path_excluded.is_empty() {
         return true;
@@ -53,11 +58,7 @@ pub(crate) fn search(
         .filter(|l| l.word_count() == best)
         .collect();
 
-    let markdown = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MARKDOWN.iter().any(|m| e.eq_ignore_ascii_case(m)));
-    let heading = markdown && lines.iter().any(|l| is_heading(&text[l.range.clone()]));
+    let heading = is_markdown(path) && lines.iter().any(|l| is_heading(&text[l.range.clone()]));
     Some(FileMatch {
         path: path.to_path_buf(),
         score: score(relative, query, best, heading, lines.len()),

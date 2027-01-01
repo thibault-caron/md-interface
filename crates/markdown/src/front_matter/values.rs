@@ -1,0 +1,53 @@
+//! The values a front matter gives to a key, to suggest them in other files.
+
+use super::{Value, fields, is_tags};
+
+/// Each value of `key` in the front matter `text` starts with: its one-line
+/// value, or the items of its list. Of tags, without `#`, and both keys
+/// (`tag`, `tags`). Not a template's `{{...}}`.
+pub fn values(text: &str, key: &str) -> Vec<String> {
+    let tags = is_tags(key);
+    let mut out = Vec::new();
+    for field in fields(text).unwrap_or_default() {
+        let name = &text[field.key.clone()];
+        if !(name.eq_ignore_ascii_case(key) || tags && is_tags(name)) {
+            continue;
+        }
+        let scalars = match &field.value {
+            Value::Text(scalar) => std::slice::from_ref(scalar),
+            Value::List(list) => &list.items,
+            Value::Empty | Value::Other(_) => continue,
+        };
+        // `tags: a, b`: two, for most programs.
+        let several = tags && matches!(field.value, Value::Text(_));
+        for scalar in scalars {
+            let said = scalar.text(text);
+            for value in said.split(|c| several && c == ',') {
+                let value = match tags {
+                    true => value.trim().trim_start_matches('#').trim_start(),
+                    false => value.trim(),
+                };
+                if !matches!(value, "" | "~" | "null") && !value.contains("{{") {
+                    out.push(value.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::values;
+
+    #[test]
+    fn of_a_key() {
+        let text = "---\ntags: [a, '#b', \"{{x}}\", \"c d\"]\nTag: e, f\nsubject:\n  - \"[T](a.md)\"\n  -\n  - g, h\nn: ~\no:\n  a: 1\n---\nbody\n";
+        assert_eq!(values(text, "tags"), ["a", "b", "c d", "e", "f"]);
+        assert_eq!(values(text, "Subject"), ["[T](a.md)", "g, h"]);
+        for none in ["n", "o", "a", "other"] {
+            assert!(values(text, none).is_empty(), "{none}");
+        }
+        assert!(values("tags: a\n", "tags").is_empty());
+    }
+}
