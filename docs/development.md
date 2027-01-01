@@ -54,12 +54,30 @@ While developing: `cargo run -F speech -- .`.
 the Linux one with `speech`, with the notices of the libraries' licences (`cargo-about`: `about.toml`,
 `about.hbs`). A new dependency under a licence not in `about.toml` fails it.
 
-1. Set `version` in `Cargo.toml` (then `cargo check`, for `Cargo.lock`) and
+1. Bring the dependencies up to date ([below](#updating-dependencies)).
+2. Set `version` in `Cargo.toml` (then `cargo check`, for `Cargo.lock`) and
    add its section to `CHANGELOG.md`: it becomes the release notes.
-2. Commit, push, and try the build: `gh workflow run release.yml`.
-3. `git tag -a v0.1.0 -m "md-interface 0.1.0"`, `git push origin v0.1.0`:
+3. Commit, push, and try the build: `gh workflow run release.yml`.
+4. `git tag -a v0.1.0 -m "md-interface 0.1.0"`, `git push origin v0.1.0`:
    the packages go in a draft pre-release.
-4. Try them, then `gh release edit v0.1.0 --draft=false`.
+5. Try them, then `gh release edit v0.1.0 --draft=false`.
+
+### Updating dependencies
+
+Before a release, in a commit of its own:
+
+- `cargo update`, then the tests and clippy. `cargo tree -d` must not list
+  more crates than before: no second copy of one.
+- `cargo update --dry-run --verbose` also lists the new major versions
+  (`available:`). Take one only if it adds no second copy: `dirs`, `similar`
+  and `windows-sys` stay at gpui-kit's version
+  ([architecture.md](architecture.md#external-crates)).
+- The dictionaries: if LibreOffice's are newer than
+  `app/assets/dictionaries/README.md` says, copy them, their notices, and
+  change the version and the commit there. They rarely change.
+
+Known security holes: GitHub's Dependabot alerts, if on in the repository's
+settings (no update pull requests: they don't know what we hold back).
 
 ## Disk space (`target/`)
 
