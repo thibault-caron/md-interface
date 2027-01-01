@@ -52,7 +52,7 @@ missed.
 1. **Reader** *(done for YAML)*:
    `mdi_markdown::front_matter::fields` gives keys, one-line values and lists
    with their places. The rest (nested, several lines) is `Value::Other`: shown
-   as it is, never rewritten. TOML: the same model, its own small reader.
+   as it is, never rewritten. Whether it is valid YAML: MDI005 *(done)*. TOML: the same model, its own small reader.
 2. **Fixes** *(done)*: [preferences](commands-and-lint.md#preferences) of the
    lint. Left: link definitions.
 3. **Visual** *(done)*: a row per key, lists as chips, links as their text

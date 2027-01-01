@@ -15,7 +15,7 @@ know each other.
 |---|---|---|
 | Edits: `Edit`, `Transaction`, offset mapping | `crates/text` (`mdi_text`) | Yes: no dependencies. |
 | Parser, flat block model, incremental re-parse, commands | `crates/markdown` (`mdi_markdown`) | Yes: only `mdi_text` + `pulldown-cmark` + `sum_tree` + `rayon`. |
-| Lint rules and fixes, on the parse | `crates/lint` (`mdi_lint`) | Yes: only `mdi_markdown` + `mdi_text` + `memchr`. |
+| Lint rules and fixes, on the parse | `crates/lint` (`mdi_lint`) | Yes: only `mdi_markdown` + `mdi_text` + `memchr`, and `saphyr-parser` for its `yaml` feature. |
 | The view (virtualized list of blocks) | `crates/markdown_view` (`mdi_markdown_view`) | Yes, with GPUI through `gpui-kit` (see below). |
 | Switching modes at the same place in the file | View half in `mdi_markdown_view` (`place`, `follow`, `scroll_to_offset`); editor half in `main_area/src/place.rs` | Half: ~50 lines to rewrite for the host's editor. |
 | Lint shown in the editor (underlines, `F8`, `Ctrl+.`) | `main_area` (`lint.rs`, `problems.rs`) | No: tied to gpui-component's editor. The host has its own diagnostics. |

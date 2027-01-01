@@ -146,7 +146,7 @@ app ──► mdi_speech
   it ([portability.md](portability.md)); a test enforces this.
 - **`mdi_lint`** (folder `crates/lint`): markdownlint-compatible rules
   and fixes, reading `mdi_markdown`'s `Parsed`. Depends only on
-  `mdi_markdown`, `mdi_text` and `memchr` (a test enforces this): portable too.
+  `mdi_markdown`, `mdi_text`, `memchr` and `saphyr-parser` (a test enforces this): portable too.
 - **`mdi_markdown_view`** (folder `crates/markdown_view`): the view,
   a GPUI entity (`MarkdownView`) fed text + edits, styled by a
   `ViewStyle` (no theme reads), emitting `ViewEvent`s; its actions

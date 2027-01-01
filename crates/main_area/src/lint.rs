@@ -495,7 +495,7 @@ impl Lint {
                 )
                 .with_severity(DiagnosticSeverity::Warning)
                 .with_code(format!("{}/{}", d.rule.id, d.rule.aliases[0]))
-                .with_source(if d.rule.is_preference() {
+                .with_source(if d.rule.is_ours() {
                     "mdi"
                 } else {
                     "markdownlint"

@@ -49,6 +49,11 @@ impl Rule {
             .any(|name| key.eq_ignore_ascii_case(name))
     }
 
+    /// Not one of markdownlint's.
+    pub fn is_ours(&self) -> bool {
+        self.id.starts_with("MDI")
+    }
+
     /// One of the user's preferences ([`PREFERENCES`]), not markdownlint's.
     pub fn is_preference(&self) -> bool {
         self.tags.contains(&PREFERENCES)
@@ -112,6 +117,9 @@ pub(crate) enum Detail {
     Note(&'static str),
     /// `Expected: GitHub`.
     Expected(Arc<str>),
+    /// The same, when it is not one of ours.
+    #[cfg_attr(not(feature = "yaml"), allow(dead_code))]
+    Text(Arc<str>),
     /// MD026: `Punctuation: '.'`.
     Char(char),
     /// MD010: `Column: 5`.
@@ -230,6 +238,7 @@ impl Diagnostic {
                 format!("{description} [Expected: {expected}; Actual: {actual}]")
             }
             Detail::Note(note) => format!("{description} [{note}]"),
+            Detail::Text(text) => format!("{description} [{text}]"),
             Detail::Expected(text) => format!("{description} [Expected: {text}]"),
             Detail::Char(c) => format!("{description} [Punctuation: '{c}']"),
             Detail::Column(c) => format!("{description} [Column: {c}]"),
@@ -338,6 +347,7 @@ pub fn lint_parsed(text: &str, parsed: &Parsed, config: &Config) -> Vec<Diagnost
     let on = |id| rule(id).is_some_and(|r| config.is_enabled(r));
     doc.prefers = doc::Prefers {
         tags: on("MDI001"),
+        quotes: on("MDI003"),
         brackets: on("MDI004"),
     };
     let on = config.enabled.iter().enumerate();
@@ -592,7 +602,7 @@ mod portability {
             }
             let name = line.split(['.', ' ', '=']).next().unwrap();
             assert!(
-                ["mdi_text", "mdi_markdown", "memchr"].contains(&name),
+                ["mdi_text", "mdi_markdown", "memchr", "saphyr-parser"].contains(&name),
                 "`{name}`: mdi_lint must stay free of UI crates (docs/portability.md)"
             );
         }

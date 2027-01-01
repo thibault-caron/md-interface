@@ -18,13 +18,15 @@ mod style;
 #[cfg(test)]
 mod style_tests;
 mod tables;
+#[cfg(feature = "yaml")]
+mod yaml;
 
 use super::{
     Detail, Fix, Insert, Rule, Sink,
     doc::{CodeBlock, Doc},
 };
 
-pub(super) static RULES: [Rule; 57] = [
+pub(super) static RULES: [Rule; 58] = [
     Rule {
         id: "MD001",
         aliases: &["heading-increment"],
@@ -423,6 +425,16 @@ pub(super) static RULES: [Rule; 57] = [
         tags: &[crate::PREFERENCES],
         description: "Link targets with spaces should be in <>",
         check: preferences::mdi004,
+    },
+    Rule {
+        id: "MDI005",
+        aliases: &["front-matter-yaml"],
+        tags: &["front_matter"],
+        description: "Front matter should be valid YAML",
+        #[cfg(feature = "yaml")]
+        check: yaml::mdi005,
+        #[cfg(not(feature = "yaml"))]
+        check: |_, _| {},
     },
 ];
 
@@ -1170,7 +1182,7 @@ mod tests {
         assert_eq!(found("## A\n\n# B\n\n# C\n"), []);
         // A front matter title counts as the h1.
         assert_eq!(found("---\nTitle: T\n---\n\n# A\n"), [("MD025", 5)]);
-        assert_eq!(found("---\n\"title\" = T\n---\n\n# A\n"), [("MD025", 5)]);
+        assert_eq!(found("+++\n\"title\" = T\n+++\n\n# A\n"), [("MD025", 5)]);
         assert_eq!(found("---\nsubtitle: T\n---\n\n# A\n"), []);
     }
 

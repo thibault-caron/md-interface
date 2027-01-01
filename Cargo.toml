@@ -66,6 +66,7 @@ ignore = "0.4"
 notify = "9"
 similar = "2.7"
 memchr = "2"
+saphyr-parser = "0.5"
 regex = "1"
 # Terminal: the shell's PTY and what it draws (Apache-2.0; Zed uses it too).
 alacritty_terminal = "0.26"

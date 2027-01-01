@@ -425,7 +425,8 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `"MD013": true` or an options object turns it on. `"mdi": true` turns on our
   own preferences, off by default: front matter tags without spaces, lists on
   one line, links in quotes, and `<my file.md>` rather than `my%20file.md`, for
-  dropped images too ([list](commands-and-lint.md#preferences)). `"lint": { "fix_on_save": true }`:
+  dropped images too ([list](commands-and-lint.md#preferences)). Front matter
+  that is not valid YAML is told by default (`"MDI005": false` turns it off). `"lint": { "fix_on_save": true }`:
   `Ctrl+S` first applies every fix (one undo step; lints first if the
   results are stale; typing meanwhile saves without the fixes). Saves from
   the close prompt and on quit don't fix. Unknown keys and bad values show a warning

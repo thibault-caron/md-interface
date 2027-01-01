@@ -175,6 +175,25 @@ Each fix writes a value as all the preferences that are on want it
 (`Doc::prefers`), so one "fix all" is enough. YAML only
 (`front_matter::fields`); the targets are `mdi_markdown::link_targets`.
 
+#### Valid YAML
+
+MDI005 `front-matter-yaml` (`lint/src/rules/yaml.rs`), ours too but **on by
+default**, as an error is no preference: `"MDI005": false` turns it off. With a
+project's `.markdownlint.json` it is on unless that says `"default": false` or
+`"MDI005": false`.
+
+- `saphyr-parser` (MIT or Apache-2.0) checks the front matter; it stops at the
+  first error, so one is told at a time. Also told: no `key: value` at all, a
+  top-level key there twice. A tab in the indentation and a `[` not closed
+  are told where they are: the parser blames another line.
+- Fixed: quotes around a link or a text on one line with a `: ` in it
+  (`title: Notes: part 2`) or a first `@`, `%`..., if the line is then valid.
+  Not with a ` #` in it (a comment?) nor `{{...}}`.
+- Measured 2027-01-01: 6 µs for a usual front matter, 0.4 ms with 2000 tags;
+  under 0.1 MB in the binary. Cargo feature `yaml` of `mdi_lint`, on by
+  default; without it the rule tells nothing.
+- TOML is not checked.
+
 #### Comments that turn rules off
 
 `lint/src/comments.rs`, as in markdownlint: `<!-- markdownlint-disable -->`

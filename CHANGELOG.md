@@ -7,6 +7,8 @@
 
 - Visual shows YAML front matter as rows, lists as chips and links as their
   text. Its source shows when the cursor is in it.
+- Front matter that is not valid YAML is underlined, with a fix where quotes
+  are missing.
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.

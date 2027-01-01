@@ -10,3 +10,9 @@ rust-version.workspace = true
 mdi_text.workspace = true
 mdi_markdown.workspace = true
 memchr.workspace = true
+saphyr-parser = { workspace = true, optional = true }
+
+[features]
+default = ["yaml"]
+# MDI005: whether the front matter is valid YAML. Without it, never told.
+yaml = ["dep:saphyr-parser"]

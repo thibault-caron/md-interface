@@ -49,6 +49,9 @@ pub(super) struct Doc<'a> {
 pub(super) struct Prefers {
     /// MDI001.
     pub tags: bool,
+    /// MDI003.
+    #[cfg_attr(not(feature = "yaml"), allow(dead_code))]
+    pub quotes: bool,
     /// MDI004.
     pub brackets: bool,
 }

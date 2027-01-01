@@ -153,6 +153,31 @@ fn is_maybe_comment(doc: &Doc, field: &Field, item: &Scalar) -> bool {
     !item.valid && doc.text[item.range.clone()].starts_with('#') && !is_tags(doc, field)
 }
 
+/// Has a link without quotes: not YAML (a `#tag` is a comment there).
+#[cfg(feature = "yaml")]
+pub(super) fn has_invalid(field: &Field) -> bool {
+    scalars(field).0.iter().any(|item| !item.valid)
+}
+
+/// The value of `field` with quotes around each link that needs them.
+#[cfg(feature = "yaml")]
+pub(super) fn requoted(doc: &Doc, field: &Field) -> Option<(Range<usize>, String)> {
+    let (items, inline) = scalars(field);
+    let whole = items.first()?.range.start..items.last()?.range.end;
+    let mut new = String::new();
+    let mut done = whole.start;
+    for item in items.iter().filter(|item| !item.valid) {
+        if is_maybe_comment(doc, field, item) {
+            return None;
+        }
+        new.push_str(&doc.text[done..item.range.start]);
+        new.push_str(&item.rewritten(doc.text, &wanted(doc, field, item), inline));
+        done = item.range.end;
+    }
+    new.push_str(&doc.text[done..whole.end]);
+    Some((whole, new))
+}
+
 /// Links and tags without quotes: not YAML, or nothing for it.
 pub(super) fn mdi003(doc: &Doc, sink: &mut Sink) {
     for field in &fields(doc) {
