@@ -1,0 +1,11 @@
+[package]
+name = "mdi_spell"
+description = "Spelling mistakes of a markdown text, read from mdi_markdown's parse, with Hunspell dictionaries. No UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mdi_markdown.workspace = true
+spellbook.workspace = true

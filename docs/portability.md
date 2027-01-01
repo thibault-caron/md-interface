@@ -29,7 +29,7 @@ Decided 2026-12-21. `mdi_text`, `mdi_markdown`, `mdi_lint` (split out of
 `mdi_markdown` on 2026-12-25) and `mdi_markdown_view`:
 **GPL-3.0-or-later, or a paid commercial licence** from the copyright
 holder (for closed-source users). Everything else (app, `mdi_core`,
-`mdi_search`, `shared`, `main_area`, `panel_*`) is GPL-3.0-or-later only, so it may
+`mdi_search`, `mdi_spell`, `shared`, `main_area`, `panel_*`) is GPL-3.0-or-later only, so it may
 reuse Zed's GPL code. The whole app is usable by anyone under GPL-3.0.
 `Cargo.toml` keeps `GPL-3.0-or-later` for all crates: the commercial
 licence is granted separately, not through crates.io.

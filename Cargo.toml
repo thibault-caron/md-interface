@@ -68,6 +68,8 @@ similar = "2.7"
 memchr = "2"
 saphyr-parser = "0.5"
 regex = "1"
+# Spelling, with Hunspell dictionaries (MPL-2.0). Alpha: only `mdi_spell` sees it.
+spellbook = "0.4.2"
 # Terminal: the shell's PTY and what it draws (Apache-2.0; Zed uses it too).
 alacritty_terminal = "0.26"
 # Sound for reading aloud (feature `speech`); on Linux it needs ALSA's headers.

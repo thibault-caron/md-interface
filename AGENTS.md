@@ -31,14 +31,14 @@ French): read those two only when asked.
 ## Layout & rules
 
 - `app/` = binary `mdi` and the only place crates are wired together.
-- `crates/{shared,text,core,markdown,lint,search,speech,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
-  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`, `search` = `mdi_search`, `speech` = `mdi_speech`.
+- `crates/{shared,text,core,markdown,lint,search,spell,speech,markdown_view,main_area,panel_*}`. Folder `core` = crate `mdi_core`
+  (a crate named `core` shadows Rust's `core`); `markdown` = `mdi_markdown`, `lint` = `mdi_lint`, `search` = `mdi_search`, `spell` = `mdi_spell`, `speech` = `mdi_speech`.
 - Dependencies: `app` -> feature crates -> `mdi_core` -> `shared` -> `gpui-kit`.
   `mdi_markdown`, `mdi_core` -> `mdi_text` (no deps). Feature crates never
   depend on each other. `shared` knows nothing of the app.
 - Import GPUI only through the facade: `use gpui_kit::*;`, components via
   `gpui_kit::component::...`. Never add `gpui` directly.
-- `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search` and `mdi_speech` never depend on GPUI or `mdi_core`;
+- `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search`, `mdi_spell` and `mdi_speech` never depend on GPUI or `mdi_core`;
   `mdi_markdown_view` (the view) only on `gpui-kit` + `mdi_markdown` (+ `image`)
   (reusable outside the app; `docs/portability.md`).
 - Panels are Cargo features of `app` (`file-tree`, `search`, `outline`, `git`, `terminal`);

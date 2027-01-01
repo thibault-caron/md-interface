@@ -111,6 +111,7 @@ md-interface/
     ├── lint/               # crate `mdi_lint`: lint rules + fixes on the parse
     ├── markdown_view/      # crate `mdi_markdown_view`: the view (GPUI)
     ├── search/             # crate `mdi_search`: folder search, no index (no UI)
+    ├── spell/              # crate `mdi_spell`: spelling mistakes (no UI)
     ├── speech/             # crate `mdi_speech`: reading aloud, dictation (no UI)
     ├── panel_search/       # its panel
     ├── panel_tree/         # folder tree
@@ -130,6 +131,7 @@ panel_outline ──► mdi_markdown
 mdi_core ──► mdi_text
 panel_search ──► mdi_search
 app ──► mdi_speech
+mdi_spell ──► mdi_markdown   (nothing uses it yet)
 ```
 
 - **`shared`** knows nothing about the app. Generic, reusable code only: pure
@@ -157,6 +159,10 @@ app ──► mdi_speech
   (`find`, then `replace` if the `fingerprint` is the same; the panel writes
   closed files, open ones go to `MainArea` as `EditOpenFiles`). Depends only on `ignore`, `regex` and
   `memchr`, never on GPUI. Time it with its example `time`.
+- **`mdi_spell`** (folder `crates/spell`): the spelling mistakes of a `Parsed`,
+  suggestions, finding and reading Hunspell dictionaries, the user's words.
+  Depends only on `mdi_markdown` and `spellbook` (a test enforces this). Time
+  it with its example `time`.
 - **`mdi_speech`** (folder `crates/speech`): runs the speech programs,
   plays what they make, gives them what the microphone hears
   ([speech.md](speech.md)). Knows nothing of the app or GPUI.
@@ -176,12 +182,13 @@ alone use, or a second version of one, adds build time and size.
 
 | Crate | Used by | Why | Also in gpui-kit's tree |
 |---|---|---|---|
-| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search`, `mdi_speech` | UI | - |
+| `gpui-kit` | all but `mdi_markdown`, `mdi_lint`, `mdi_text`, `mdi_search`, `mdi_spell`, `mdi_speech` | UI | - |
 | `pulldown-cmark` | `mdi_markdown` | markdown parser | no (only ours) |
 | `sum_tree` (`gpui_sum_tree`) | `mdi_markdown`, `main_area` | block tree | yes, same crate |
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `image` | `mdi_markdown_view` | decodes the view's images at the size shown | yes |
 | `ignore`, `regex`, `memchr` | `mdi_search` (`memchr`: `mdi_lint` too) | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
+| `spellbook` | `mdi_spell` | reads Hunspell dictionaries; alpha, seen only there; MPL-2.0 | no |
 | `serde_json` | `app`, `mdi_core`, `main_area`, `mdi_speech`, `shared` (tests) | settings (`preserve_order`) | yes |
 | `anyhow` | `app`, `main_area` | `main` errors; the editor's hover trait returns it | yes |
 | `futures` | `app`, `mdi_core`, `main_area`, `panel_tree`, `panel_git`, `panel_search`, `panel_terminal` | channels to the UI thread; `Shared`: several waiters on one save | yes |
@@ -203,7 +210,7 @@ Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
 duplicates); don't reach into gpui-kit's hidden re-exports
 (`gpui::private`); `mdi_markdown` and `mdi_text` keep their own short
 list ([portability.md](portability.md)). Licences: all MIT and/or
-Apache-2.0, but some under `ureq` (`ring`, `rustls-webpki`, `untrusted`: ISC;
+Apache-2.0, but `spellbook` (MPL-2.0) and some under `ureq` (`ring`, `rustls-webpki`, `untrusted`: ISC;
 `webpki-roots`: CDLA-Permissive-2.0), which only `app` uses; all compatible with our GPL-3.0-or-later and with the
 markdown crates' dual licence ([portability.md](portability.md)).
 
