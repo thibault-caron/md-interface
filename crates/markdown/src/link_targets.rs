@@ -71,21 +71,30 @@ pub(crate) fn target_len(s: &str) -> Option<usize> {
             b'(' => depth += 1,
             b')' if depth == 0 => break i,
             b')' => depth -= 1,
-            // A title: what follows is not the target's.
-            b'"' | b'\'' if i > 0 && b[i - 1] == b' ' => {
-                let quote = b[i] as char;
-                let after = &s[i + 1..];
-                if let Some(close) = after.find(quote)
-                    && after[close + 1..].trim_start().starts_with(')')
-                {
-                    break i;
-                }
-            }
+            b' ' | b'\t' if title_follows(s, i) => break i,
             _ => {}
         }
         i += 1;
     };
     Some(s[..end].trim_end().len()).filter(|&len| len > 0)
+}
+
+/// Whether from the space at `at` on, `s` is a link's title and its `)`:
+/// `"T")`, `'T')`. Also `(T))`, if no space is before: `a (1)` may be a name.
+fn title_follows(s: &str, at: usize) -> bool {
+    let title = s[at..].trim_start_matches([' ', '\t']);
+    let close = match title.bytes().next() {
+        Some(quote @ (b'"' | b'\'')) => quote,
+        Some(b'(') if !s[..at].contains([' ', '\t']) => b')',
+        _ => return false,
+    };
+    let b = title.as_bytes();
+    let mut i = 1;
+    while i < b.len() && b[i] != close {
+        i += 1 + usize::from(b[i] == b'\\');
+    }
+    // (A byte of ASCII: the next one starts a character.)
+    i < b.len() && title[i + 1..].trim_start().starts_with(')')
 }
 
 /// Has a folder or an extension.
@@ -138,6 +147,7 @@ mod tests {
             "b c.md=<b c.md>|e%20f.png=<e f.png>"
         );
         assert_eq!(fix("[a](b (1).md)"), "b (1).md=<b (1).md>");
+        assert_eq!(fix("[a](d/my b (1))"), "d/my b (1)=<d/my b (1)>");
         assert_eq!(fix("[a](it's here.md)"), "it's here.md=<it's here.md>");
         assert_eq!(
             fix("[![i](a%20b.png)](c%20d.md)"),
@@ -147,6 +157,9 @@ mod tests {
             "[a](b.md \"T u.md\")",
             "[a](<b c.md>)",
             "[a](see there)",
+            "[a](dir/b.md (My title))",
+            r#"[a](dir/b.md "a \"b\" c")"#,
+            "[a](dir/a.md\t\"t u\")",
             "a](b c.md)",
             r"[a\](b c.md)",
             "[a](b c.md",

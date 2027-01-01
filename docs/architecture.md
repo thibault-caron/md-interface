@@ -188,6 +188,7 @@ alone use, or a second version of one, adds build time and size.
 | `rayon` | `mdi_markdown` | parallel first parse | yes |
 | `image` | `mdi_markdown_view` | decodes the view's images at the size shown | yes |
 | `ignore`, `regex`, `memchr` | `mdi_search` (`memchr`: `mdi_lint` too) | file walk with `.gitignore`, matching | yes (`ignore` only at build time) |
+| `saphyr-parser` | `mdi_lint` (feature `yaml`) | whether front matter is valid YAML | no (only ours) |
 | `spellbook` | `mdi_spell` | reads Hunspell dictionaries; alpha, seen only there; MPL-2.0 | no |
 | `whatlang` 0.16 | `mdi_spell` | the language of a text | no (0.17 and later would add a copy of `hashbrown`) |
 | `serde_json` | `app`, `mdi_core`, `main_area`, `mdi_speech`, `shared` (tests) | settings (`preserve_order`) | yes |
@@ -211,8 +212,8 @@ Rules: prefer the version gpui-kit already uses (`cargo tree -d` lists
 duplicates); don't reach into gpui-kit's hidden re-exports
 (`gpui::private`); `mdi_markdown` and `mdi_text` keep their own short
 list ([portability.md](portability.md)). Licences: all MIT and/or
-Apache-2.0, but `spellbook` (MPL-2.0) and some under `ureq` (`ring`, `rustls-webpki`, `untrusted`: ISC;
-`webpki-roots`: CDLA-Permissive-2.0), which only `app` uses; all compatible with our GPL-3.0-or-later and with the
+Apache-2.0, but `spellbook` (MPL-2.0, only in `mdi_spell`) and, only in `app`, some under `ureq` (`ring`, `rustls-webpki`, `untrusted`: ISC;
+`webpki-roots`: CDLA-Permissive-2.0); all compatible with our GPL-3.0-or-later and with the
 markdown crates' dual licence ([portability.md](portability.md)).
 
 ### Settings
@@ -261,7 +262,7 @@ live only in `app/src/workspace.rs` (creating them) and `app/src/keymap.rs`
 (their keys), plus `main.rs` for the modules of `speech` and the UI tests of the panels (`app/src/ui_tests.rs`), which is why feature crates must never depend on each other.
 Library crates have their own features: `mdi_markdown`'s `gfm` (tables,
 task lists, strikethrough, footnotes) and `html` (`<details>`, `<kbd>`,
-`<a id>`..., comments hidden), both on by default.
+`<a id>`..., comments hidden), `mdi_lint`'s `yaml` (MDI005), all on by default.
 
 Leaving panels out saves little: most of the build time and binary size is
 GPUI. Only the terminal brings a crate of its own (`alacritty_terminal`). Further markdown extensions will be

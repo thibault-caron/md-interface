@@ -1,4 +1,4 @@
-//! The lint problems of one tab, as byte ranges in its current text, in a
+//! The lint problems, or the spelling mistakes, of one tab, as byte ranges in its current text, in a
 //! sum tree: each item holds its start relative to the previous item's,
 //! so an edit rewrites only the items it touched and the first one after
 //! them, whatever their number (O(log n) per edit). A clone shares it all.

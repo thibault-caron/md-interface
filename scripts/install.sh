@@ -11,13 +11,20 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 entry=$data/applications/md-interface.desktop
 icons=$data/icons/hicolor
 
-cargo build --release -p md-interface -F speech "$@"
+# Cargo tells where the program is: its options and settings can move it.
+built=$(cargo build --release -p md-interface -F speech \
+    --message-format=json-render-diagnostics "$@")
+program=$(printf '%s\n' "$built" | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1)
+if [ ! -x "$program" ]; then
+    echo "cargo built no program" >&2
+    exit 1
+fi
 
 # The program and its files. Never emptied first: a `settings.json` there is
 # the user's (portable mode). `install` makes a new file, so an mdi that is
 # running goes on with the old one.
 mkdir -p "$app" "$bin"
-install -m755 "${CARGO_TARGET_DIR:-target}/release/mdi" "$app/mdi"
+install -m755 "$program" "$app/mdi"
 cp -r app/assets/dictionaries "$app/"
 
 # The command: a link, replaced if it was a copy.
@@ -27,11 +34,14 @@ if [ -d "$bin/mdi" ] && [ ! -L "$bin/mdi" ]; then
 fi
 ln -sfn "$app/mdi" "$bin/mdi"
 
-# The menu entry (one changed by hand is kept) and the icon.
-if [ -e "$entry" ] && ! cmp -s app/assets/md-interface.desktop "$entry"; then
+# The menu entry and the icon. An entry changed by hand is kept: it is neither
+# the new one nor the one installed last time, of which a copy is kept.
+ours=app/assets/md-interface.desktop
+if [ -e "$entry" ] && ! cmp -s "$ours" "$entry" && ! cmp -s "$app/md-interface.desktop" "$entry"; then
     echo "Kept your menu entry, which is not ours: $entry"
 else
-    install -Dm644 app/assets/md-interface.desktop "$entry"
+    install -Dm644 "$ours" "$entry"
+    install -m644 "$ours" "$app/md-interface.desktop"
 fi
 install -Dm644 app/assets/md-interface.svg "$icons/scalable/apps/md-interface.svg"
 

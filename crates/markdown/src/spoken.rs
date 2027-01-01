@@ -39,28 +39,36 @@ impl Parsed {
         self.languages().into_iter().next()
     }
 
-    /// All of them: `lang: [en, fr]`, or one `- en` per line.
+    /// All of them: a list of them in YAML or TOML. Not what can't be one
+    /// (`null`, a template's `{{lang}}`): as if none was given.
     pub fn languages(&self) -> Vec<String> {
-        let first = self.block(0).map(|b| b.block);
-        let front = first.filter(|b| matches!(b.kind, BlockKind::FrontMatter { .. }));
-        let mut lines = front.map_or("", |b| &b.inlines.text).lines();
-        let value = lines.find_map(|line| {
-            let value = line.strip_prefix("lang")?.trim_start();
-            let value = value.strip_prefix([':', '='])?;
-            Some(value.split(" #").next().unwrap_or(value).trim())
-        });
-        let items: Vec<_> = match value {
-            None => vec![],
-            Some("") => lines.map_while(|l| l.trim().strip_prefix('-')).collect(),
-            Some(value) => {
-                let list = value.strip_prefix('[').and_then(|v| v.strip_suffix(']'));
-                list.map_or(vec![value], |list| list.split(',').collect())
+        let Some(front) = self.block(0).map(|b| b.block) else {
+            return vec![];
+        };
+        let given: Vec<&str> = match &front.kind {
+            BlockKind::FrontMatter { toml: true, .. } => {
+                let value = front.inlines.text.lines().find_map(|line| {
+                    let value = line.strip_prefix("lang")?.trim_start();
+                    Some(value.strip_prefix('=')?.split(" #").next()?.trim())
+                });
+                let list = value.unwrap_or("").trim_matches(['[', ']']).split(',');
+                list.map(|one| one.trim().trim_matches(['"', '\'']))
+                    .collect()
+            }
+            _ => {
+                let mut rows = front.properties().iter();
+                let row = rows.find(|row| &*row.cells[0].text == "lang");
+                let values = row.map_or(&[][..], |row| &row.cells[1..]);
+                values.iter().map(|value| &*value.text).collect()
             }
         };
-        let items = items
-            .into_iter()
-            .map(|i| i.trim().trim_matches(['"', '\'']));
-        items.filter(|i| !i.is_empty()).map(Into::into).collect()
+        let is_tag = |one: &&str| {
+            let mut chars = one.chars();
+            chars.next().is_some_and(char::is_alphabetic)
+                && chars.all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+                && *one != "null"
+        };
+        given.into_iter().filter(is_tag).map(Into::into).collect()
     }
 }
 
@@ -142,8 +150,17 @@ mod tests {
         assert_eq!(language("+++\nlang = \"en-GB\"\n+++\n").unwrap(), "en-GB");
         assert_eq!(language("---\nlanguages: 2\nlang:\n---\n"), None);
         assert_eq!(language("lang: fr\n"), None);
+        for none in ["null", "~", "{{lang}}", "", "[]"] {
+            assert_eq!(
+                language(&format!("---\nlang: {none}\n---\n")),
+                None,
+                "{none}"
+            );
+        }
         for text in [
             "---\nlang: [en, 'fr']\n---\n",
+            "---\nlang: [\n  en,\n  fr\n]\n---\n",
+            "---\n\"lang\":\n\n  # two\n  - en # x\n  - fr\n---\n",
             "---\nlang: # two\n  - en\n  - \"fr\"\ntitle: x\n---\n",
             "+++\nlang = [\"en\", \"fr\"]\n+++\n",
         ] {

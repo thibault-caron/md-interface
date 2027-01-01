@@ -189,8 +189,12 @@ impl Render for MarkdownView {
                             // Each click folds: a second one selects no word.
                             event.click_count = 1;
                         }
-                        this.update(cx, |this, cx| this.mouse_down(pos, &event, window, cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.mouse_down(pos, &event, window, cx);
+                            // After: it may change the text clicked.
+                            this.leave_field(window, cx);
+                        })
+                        .ok();
                     }
                 })
                 .on_mouse_down(MouseButton::Right, {

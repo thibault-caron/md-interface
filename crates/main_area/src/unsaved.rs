@@ -43,8 +43,9 @@ impl MainArea {
         let Some(ix) = ix else {
             return;
         };
+        let typed = self.add_typed(ix, window, cx);
         let tab = &self.tabs[ix];
-        if !tab.is_unsaved() && !tab.document.is_saving() {
+        if !typed && !tab.is_unsaved() && !tab.document.is_saving() {
             return self.close_tabs(&[which], window, cx);
         }
         let editor = tab.document.editor.clone();
@@ -136,6 +137,12 @@ impl MainArea {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        for ix in 0..self.tabs.len() {
+            let editor = &self.tabs[ix].document.editor;
+            if only.as_ref().is_none_or(|only| only.contains(editor)) {
+                self.add_typed(ix, window, cx);
+            }
+        }
         cx.spawn_in(window, async move |this, cx| {
             let mut then = Some(then);
             // The editors whose changes the user gave up.
@@ -277,6 +284,15 @@ impl MainArea {
     /// `Ctrl+S`: saves the active tab, first fixing its lint problems with
     /// `"lint": { "fix_on_save": true }`.
     pub fn save_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.add_typed(self.active, window, cx) {
+            // Once the document knows.
+            cx.spawn_in(window, async move |this, cx| {
+                this.update_in(cx, |this, window, cx| this.save_active(window, cx))
+                    .ok();
+            })
+            .detach();
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };

@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use mdi_markdown::front_matter::{self, Field, Quotes, Scalar, Value};
+use mdi_markdown::front_matter::{self, Field, Value, body};
 use saphyr_parser::{Event, Parser};
 
 use super::preferences::{has_invalid, requoted};
@@ -43,6 +43,21 @@ struct Error {
 
 /// Whether `yaml` has keys, or nothing at all.
 fn check(yaml: &str) -> Result<bool, Error> {
+    let found = parse(yaml, yaml);
+    // A `]` at the start of a line, after a value in quotes: the parser
+    // refuses it, though not after one without. Programs read both.
+    match &found {
+        Err(error) if error.message == "invalid indentation" => {
+            let moved = yaml.replace("\n]", "\n ]").replace("\n}", "\n }");
+            parse(&moved, yaml)
+        }
+        _ => found,
+    }
+}
+
+/// `written`: `yaml` as it is in the file, with the same lines, for the place of
+/// an error.
+fn parse(yaml: &str, written: &str) -> Result<bool, Error> {
     let mut first = None;
     for event in Parser::new_from_str(yaml) {
         match event {
@@ -55,24 +70,20 @@ fn check(yaml: &str) -> Result<bool, Error> {
             Err(error) => {
                 let place = error.marker();
                 // (Its index counts characters.)
-                let lines = yaml.split_inclusive('\n');
+                let lines = written.split_inclusive('\n');
                 let line: usize = lines.take(place.line().max(1) - 1).map(str::len).sum();
-                let mut chars = yaml[line..].char_indices();
+                let mut chars = written[line..].char_indices();
                 return Err(Error {
-                    at: line + chars.nth(place.col()).map_or(yaml.len() - line, |(i, _)| i),
+                    at: line
+                        + chars
+                            .nth(place.col())
+                            .map_or(written.len() - line, |(i, _)| i),
                     message: error.info().to_string(),
                 });
             }
         }
     }
     Ok(first.unwrap_or(true))
-}
-
-/// Between the `---` lines.
-fn body(front: &str) -> Range<usize> {
-    let start = front.find('\n').map_or(front.len(), |i| i + 1);
-    let close = front.trim_end().rfind('\n').map_or(start, |i| i + 1);
-    start..close.max(start)
 }
 
 fn report(doc: &Doc, front: &str, at: usize, message: String, fields: &[Field], sink: &mut Sink) {
@@ -147,15 +158,15 @@ fn quoted(doc: &Doc, front: &str, field: &Field) -> Option<(Range<usize>, String
     };
     let text = &front[range.clone()];
     let other = text.starts_with(['"', '\'', '[', '{', '}', '&', '*', '!', '|', '>', '-', '?']);
-    if other || text.contains('\n') || text.contains(" #") || text.contains("{{") {
+    if other
+        || text.contains('\n')
+        || text.contains(" #")
+        || text.contains("\t#")
+        || text.contains("{{")
+    {
         return None;
     }
-    let scalar = Scalar {
-        range: range.clone(),
-        quotes: Quotes::None,
-        valid: false,
-    };
-    Some((range.clone(), scalar.rewritten(front, text, false)))
+    Some((range.clone(), front_matter::written(text, false)))
 }
 
 /// Keys written more than once: programs refuse the file or keep one.
@@ -214,6 +225,7 @@ mod tests {
             "{ a: 1 }\n",
             "color: #fff\n",
             "a: \"[T](<b c.md>)\"\n",
+            "tags: [\n  'a',\n  \"b\",\n]\no: {\n  \"a\": 'b'\n}\nz: 1\n",
         ] {
             assert_eq!(found(yaml, &Config::default()), [], "{yaml}");
         }
@@ -259,6 +271,9 @@ mod tests {
         assert_eq!(one("a: 1\ntags: [a, b\nz: 1\n").0, "[a, b");
         assert_eq!(one("tags: [a, b\n").0, "[a, b");
         assert_eq!(one("title: \"abc\nz: 1\n").0, "\"abc");
+        // The `]` is fine, what follows is not.
+        assert_eq!(one("t: [\n  'a'\n]\nby: @me\n").0, "@me");
+        assert_eq!(one("a: 'b'\n]\n").0, "]");
         let tab = "indented with a tab, not spaces".to_string();
         assert_eq!(one("a:\n  é: 1\n\tb: 1\n"), ("b: 1".into(), tab.clone()));
         assert_eq!(one("a:\n\tb: 1\n"), ("b: 1".into(), tab));

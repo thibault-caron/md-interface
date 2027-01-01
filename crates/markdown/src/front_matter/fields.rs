@@ -95,7 +95,7 @@ impl Scalar {
 }
 
 /// The source for a new value, with quotes if it needs some.
-pub(crate) fn written(value: &str, inline: bool) -> String {
+pub fn written(value: &str, inline: bool) -> String {
     match is_plain(value, inline) && !is_typed(value) {
         true => value.into(),
         false => double_quoted(value),
@@ -110,10 +110,26 @@ fn is_plain(value: &str, inline: bool) -> bool {
         && plain_len(value, inline) == Some((value.len(), true))
 }
 
-/// YAML takes it for a number, a boolean or nothing if it has no quotes.
+/// YAML takes it for a number, a date, a boolean or nothing if it has no
+/// quotes.
 fn is_typed(value: &str) -> bool {
     let words = ["true", "false", "null", "yes", "no", "on", "off", "~"];
-    value.parse::<f64>().is_ok() || words.iter().any(|w| value.eq_ignore_ascii_case(w))
+    let number = value.trim_start_matches(['+', '-']);
+    let digits = number.trim_start_matches('.');
+    let dated = digits.starts_with(|c: char| c.is_ascii_digit())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_digit() || "_:.+-TZ".contains(c));
+    let based = number.strip_prefix("0x").or(number.strip_prefix("0o"));
+    let based = based.is_some_and(|n| n.chars().all(|c| c.is_ascii_hexdigit()));
+    let special = [".inf", ".nan"]
+        .iter()
+        .any(|n| number.eq_ignore_ascii_case(n));
+    dated
+        || based
+        || special
+        || value.parse::<f64>().is_ok()
+        || words.iter().any(|w| value.eq_ignore_ascii_case(w))
 }
 
 fn double_quoted(value: &str) -> String {
@@ -139,8 +155,8 @@ pub fn fields(text: &str) -> Option<Vec<Field>> {
     if !text.starts_with("---") {
         return None;
     }
-    let close = text[..end].trim_end().rfind('\n')? + 1;
-    let mut at = text.find('\n')? + 1;
+    let std::ops::Range { start, end: close } = super::body(&text[..end]);
+    let mut at = start;
     let mut fields: Vec<Field> = Vec::new();
     while at < close {
         let next = line_end(text, at);

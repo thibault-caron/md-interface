@@ -23,8 +23,7 @@ fn fields(doc: &Doc) -> Vec<Field> {
 }
 
 fn is_tags(doc: &Doc, field: &Field) -> bool {
-    let key = &doc.text[field.key.clone()];
-    key.eq_ignore_ascii_case("tags") || key.eq_ignore_ascii_case("tag")
+    front_matter::is_tags(&doc.text[field.key.clone()])
 }
 
 /// The value, or those of the list. `true`: in `[a, b]`.

@@ -3,6 +3,7 @@
 //! are added: nothing written is changed.
 
 use super::*;
+use crate::front_matter;
 use mdi_text::Edit;
 
 /// `{{title}}`, `{{date}}` and `{{time}}` replaced, as Obsidian does. Any
@@ -56,7 +57,7 @@ pub fn insert_template(
     } else if !new.is_empty() {
         let missing = missing_keys(old, new)?;
         if !missing.is_empty() {
-            let close = closing_line(old);
+            let close = front_matter::body(old).end;
             edits.push(Edit::new(close..close, missing));
         }
     }
@@ -107,11 +108,6 @@ pub fn insert_template(
     Ok(tx.with_selection(cursor..cursor))
 }
 
-/// Where the last line of a front matter starts.
-fn closing_line(front: &str) -> usize {
-    front.trim_end().rfind('\n').map_or(0, |at| at + 1)
-}
-
 /// The lines of `new`'s keys that `old` does not have.
 fn missing_keys(old: &str, new: &str) -> Result<String, &'static str> {
     if !old.starts_with("---") || !new.starts_with("---") {
@@ -130,11 +126,10 @@ fn missing_keys(old: &str, new: &str) -> Result<String, &'static str> {
 /// its value, and the comments just above it. `None`: not written as one key
 /// per line.
 fn entries(front: &str) -> Option<Vec<(&str, String)>> {
-    let from = front.find('\n')? + 1;
     let mut entries: Vec<(&str, String)> = Vec::new();
     // Comments and blank lines: of the next key, unless this one goes on.
     let mut above = String::new();
-    for line in front[from..closing_line(front).max(from)].split_inclusive('\n') {
+    for line in front[front_matter::body(front)].split_inclusive('\n') {
         if line.trim().is_empty() || line.starts_with('#') {
             above.push_str(line);
         } else if let Some((key, _)) = crate::front_matter::key(line) {

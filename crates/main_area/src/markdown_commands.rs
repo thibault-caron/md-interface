@@ -119,9 +119,6 @@ impl MainArea {
     ) {
         self.end_deletes(cx);
         let tab = &self.tabs[ix];
-        if !tab.edits_visual() {
-            return;
-        }
         let editor = tab.document.editor.clone();
         let tx = {
             let state = editor.read(cx);
@@ -142,6 +139,24 @@ impl MainArea {
         if ix == self.active {
             self.visual_reselect(false, cx);
         }
+    }
+
+    /// Adds what is typed in the field of tab `ix`'s front matter, if any: it
+    /// is not in the text yet. True if so; the document knows once this update
+    /// ends.
+    pub(crate) fn add_typed(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let view = self.tabs.get(ix).and_then(|tab| tab.view.as_ref());
+        let view = view.map(|view| view.entity.clone());
+        let typed = view.and_then(|v| v.update(cx, |v, cx| v.take_typed(window, cx)));
+        if let Some((key, edit)) = &typed {
+            self.edit_front_list(ix, key, edit, window, cx);
+        }
+        typed.is_some()
     }
 
     /// Needs every heading: sees the whole document.

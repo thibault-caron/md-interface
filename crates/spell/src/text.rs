@@ -25,8 +25,9 @@ pub fn mistakes(parsed: &Parsed, speller: &Speller) -> Vec<Mistake> {
     let mut known = HashMap::new();
     let mut out = vec![];
     for (start_of_block, inlines) in prose(parsed) {
-        words(inlines, |at, word| {
-            if *known.entry(word).or_insert_with(|| speller.check(word)) {
+        words(inlines, |at, word, whole| {
+            let mut is_right = |word| *known.entry(word).or_insert_with(|| speller.check(word));
+            if is_right(word) || whole != word && is_right(whole) {
                 return;
             }
             let start = inlines.source_at(at, Side::After);
@@ -63,8 +64,9 @@ pub(crate) fn prose(parsed: &Parsed) -> impl Iterator<Item = (usize, &Inlines)> 
     })
 }
 
-/// Calls `found` with each word to check, and where it is in the text.
-fn words<'a>(inlines: &'a Inlines, mut found: impl FnMut(usize, &'a str)) {
+/// Calls `found` with each word to check, where it is in the text, and what it
+/// is a part of: `week` of `week-end`, which may be right as a whole.
+fn words<'a>(inlines: &'a Inlines, mut found: impl FnMut(usize, &'a str, &'a str)) {
     let unread = Style::CODE.0 | Style::HTML.0 | Style::KBD.0 | Style::SCRIPT.0 | Style::SMALL.0;
     let spans = inlines.spans.iter();
     let spans = spans.filter(|s| s.style.0 & unread != 0).map(|s| &s.range);
@@ -80,15 +82,11 @@ fn words<'a>(inlines: &'a Inlines, mut found: impl FnMut(usize, &'a str)) {
             if run.is_empty() || skipped.iter().any(|s| s.start < end && at < s.end) {
                 continue;
             }
-            found_in(at, run, &mut found);
+            for part in run.split('-').filter(|p| is_checked(p)) {
+                let start = part.as_ptr() as usize - run.as_ptr() as usize;
+                found(at + start, part, run);
+            }
         }
-    }
-}
-
-/// The parts of `well-known`, each a word.
-fn found_in<'a>(at: usize, run: &'a str, found: &mut impl FnMut(usize, &'a str)) {
-    for part in run.split('-').filter(|p| is_checked(p)) {
-        found(at + (part.as_ptr() as usize - run.as_ptr() as usize), part);
     }
 }
 
@@ -103,8 +101,11 @@ fn is_address(chunk: &str) -> bool {
     chunk.contains("://") || chunk.contains(['@', '\\', '_']) || dotted()
 }
 
+/// Where a word may be cut at the end of a line; not drawn.
+pub(crate) const SOFT_HYPHEN: char = '\u{AD}';
+
 fn in_word(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '\'' | '’' | '-') || is_combining(c)
+    c.is_alphanumeric() || matches!(c, '\'' | '’' | '-' | SOFT_HYPHEN) || is_combining(c)
 }
 
 /// An accent apart from its letter.
@@ -153,6 +154,20 @@ mod tests {
         assert_eq!(words(text), all);
         // Each is where it says.
         assert!(found(text).iter().all(|(word, source)| word == source));
+    }
+
+    /// `week-end` is in the dictionary, `week` is not. A soft hyphen is not
+    /// read.
+    #[test]
+    fn right_as_a_whole() {
+        let words = "3\nweek-end\nhello\nfoo\n";
+        let speller = Speller {
+            dictionaries: vec![Dictionary::new("SET UTF-8\n", words).unwrap().into()],
+            ..Default::default()
+        };
+        let found = mistakes(&parse("week-end foo-baz he\u{ad}llo week"), &speller);
+        let found: Vec<_> = found.iter().map(|m| &*m.word).collect();
+        assert_eq!(found, ["baz", "week"]);
     }
 
     #[test]

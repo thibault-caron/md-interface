@@ -15,7 +15,7 @@ use std::{
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::*;
-use mdi_core::actions::{AddWord, Correct};
+use mdi_core::actions::{AddToDictionary, Correct};
 use mdi_core::{Edit, SpellingSettings, Transaction, TransactionExt as _};
 use mdi_markdown::Parsed;
 use mdi_markdown_view::Misspelled;
@@ -46,6 +46,16 @@ struct Loaded {
     dictionaries: Mutex<HashMap<PathBuf, Weak<Dictionary>>>,
     /// The errors shown, each only once.
     told: Mutex<HashSet<String>>,
+}
+
+/// Those of `errors` not shown yet, which now are.
+pub(crate) fn to_tell(mut errors: Vec<String>, cx: &App) -> Vec<String> {
+    if let Some(spelling) = cx.try_global::<Spelling>() {
+        let told = spelling.loaded.told.lock();
+        let mut told = told.unwrap_or_else(|e| e.into_inner());
+        errors.retain(|e| told.insert(e.clone()));
+    }
+    errors
 }
 
 impl Global for Spelling {}
@@ -115,8 +125,8 @@ pub(crate) fn job(cx: &App) -> Option<Job> {
 }
 
 impl Job {
-    /// The mistakes, and an error to show, if it was not yet.
-    pub(crate) fn run(self, parsed: &Parsed) -> (Spelled, Option<String>) {
+    /// The mistakes, and the errors met ([`to_tell`]).
+    pub(crate) fn run(self, parsed: &Parsed) -> (Spelled, Vec<String>) {
         // What the text says it is in goes first: nothing to guess.
         let mut languages = parsed.languages();
         // Of one nobody asked for, a missing dictionary is no error.
@@ -141,10 +151,7 @@ impl Job {
             user_words,
         };
         let mistakes = mistakes(parsed, &speller);
-        let mut told = self.loaded.told.lock().unwrap_or_else(|e| e.into_inner());
-        errors.retain(|e| told.insert(e.clone()));
-        let error = (!errors.is_empty()).then(|| errors.join("; "));
-        (Spelled::new(Arc::new(speller), mistakes), error)
+        (Spelled::new(Arc::new(speller), mistakes), errors)
     }
 
     fn dictionary(&self, language: &str, errors: &mut Vec<String>) -> Option<Arc<Dictionary>> {
@@ -242,13 +249,13 @@ impl MainArea {
             return menu;
         };
         // Not with markup in it (`**b**old`), which a correction would drop.
-        let plain = editor.read(cx).text().slice(range.clone()) == word;
+        let plain = reads(editor.read(cx).text(), &range, word);
         let guesses = match plain {
             true => suggest(spelled.speller.clone(), word.to_string()),
             false => vec![],
         };
         let word = SharedString::from(word.to_string());
-        let add = || Box::new(AddWord(word.clone()));
+        let add = || Box::new(AddToDictionary);
         let menu = match guesses.is_empty() {
             true => menu.menu_with_disabled("No Suggestions", true, add()),
             false => guesses.into_iter().fold(menu, |menu, guess| {
@@ -276,7 +283,7 @@ impl MainArea {
             return;
         };
         let text = editor.read(cx).text();
-        if text.len() < range.end || text.slice(range.clone()) != word.as_ref() {
+        if !reads(text, range, word) {
             return;
         }
         let end = range.start + guess.len();
@@ -285,26 +292,19 @@ impl MainArea {
             .apply(editor, window, cx);
     }
 
-    /// Adds the misspelled word at the cursor.
+    /// The misspelled word at the cursor is right from now on, in every text.
     pub(crate) fn add_word_at_cursor(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let cursor = tab.document.editor.read(cx).selected_range().end;
         let word = tab.lint.spelled.within(cursor..cursor).next();
-        if let Some(word) = word.map(|(_, word)| word.to_string()) {
-            self.add_word(&word, cx);
-        }
-    }
-
-    /// `word` is right from now on, in every text.
-    pub(crate) fn add_word(&mut self, word: &str, cx: &mut Context<Self>) {
-        if !cx.has_global::<Spelling>() {
+        let Some(word) = word.map(|(_, word)| word.to_string()) else {
             return;
-        }
+        };
         // Tells every window ([`Self::spelling_changed`]).
         let path = cx.global_mut::<Spelling>().words.clone();
-        let added = UserWords::load(&path).and_then(|mut words| words.add(word, &path));
+        let added = UserWords::load(&path).and_then(|mut words| words.add(&word, &path));
         if let Err(err) = added {
             self.error = Some(format!("{}: {err}", path.display()).into());
             cx.notify();
@@ -317,6 +317,12 @@ impl MainArea {
             self.schedule_lint(ix, false, cx);
         }
     }
+}
+
+/// Whether `range` is still `word` in `text`, which may have changed: a place
+/// past its end or inside a character would panic.
+fn reads(text: &gpui_kit::component::input::Rope, range: &Range<usize>, word: &str) -> bool {
+    text.try_slice(range.clone()).is_ok_and(|it| it == word)
 }
 
 /// The best corrections; none if they take too long. On another thread, as

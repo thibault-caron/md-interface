@@ -17,7 +17,9 @@
 - Spelling, in the language of each file (guessed, or its `lang`; `"spelling":
   false` turns it off): right-click a word for
   corrections, or to add it to your dictionary. English (US) and French come
-  with the app; others are two files to add.
+  with the app, in the `dictionaries` folder, which has to stay beside `mdi`
+  (on Linux, put a link to `mdi` on your `PATH`, not a copy); others are two
+  files to add.
 - Right-clicking a table in Visual offers its "Table" commands the first time
   too.
 

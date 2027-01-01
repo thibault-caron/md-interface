@@ -27,7 +27,7 @@
 For all users, the same are in `/opt` or `/usr/bin`, `/usr/share/applications`
 and `/usr/share/icons`. Settings are apart (`~/.config/md-interface`),
 so an update never touches them. The script keeps a menu entry changed by
-hand, and never empties the folder: a `settings.json` in it is the user's
+hand (it compares with a copy of the last one, beside the program), and never empties the folder: a `settings.json` in it is the user's
 (portable mode).
 
 To remove mdi, delete these four; look first for a `settings.json` in the folder.

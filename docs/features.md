@@ -366,7 +366,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+F8`: the previous one; both wrap around, and switch from
   Visual to Source.
 - **Lint (Source view, markdown files):** markdownlint-compatible rules
-  (`mdi_lint`, all 53 rules, with their options) run off the UI thread when a file
+  (`mdi_lint`, all 53 of markdownlint's rules, with their options, and five of ours) run off the UI thread when a file
   opens and 400 ms after typing stops (2 s for files over 1 MB). Problems are underlined (warning
   color) with the rule and message on hover; they stay while typing,
   moved with the text (those the edit touched are hidden until the next
@@ -413,7 +413,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   folders and dock sizes are kept there too; folders on the program's drive
   are found again if it is mounted elsewhere, but not if the program alone is
   moved),
-  has fourteen keys (`"lint"` has its own: see below). `"theme": "dark" | "light" | "system"`; `system` follows
+  has these keys. `"theme": "dark" | "light" | "system"`; `system` follows
   the desktop and switches live. `"ui_font_size"` (px, default 16): panels,
   tabs, popups, and every UI spacing (they are in `rem`).
   `"ui_font"`, `"text_font"` (Visual), `"code_font"` (Source, and
@@ -477,12 +477,12 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   matter (YAML `---` or TOML `+++`, only at the very start of the file,
   `mdi_markdown::front_matter`) is colored as code
   in Source, left out of the outline and of lint (but for
-  [our preferences](commands-and-lint.md#preferences)). In Visual, YAML is a
+  [our own rules](commands-and-lint.md#preferences)). In Visual, YAML is a
   row per key: lists (and `tags`) as chips, Markdown links as their text, web
   addresses clickable, no quotes; nested values as they are written, comments
   not shown. Unlocked, the lists are edited there, the cursor staying where it is:
-  `×` (mouse on a chip) removes it, `+` opens a field (`Enter` adds and waits for another,
-  a click elsewhere adds, `Escape` closes; tags can be typed with commas between), one undo step each.
+  `×` (mouse on a chip) removes it, `+` opens a field (`Enter` adds and waits for another;
+  a click elsewhere, saving, closing or locking adds, `Escape` closes; tags can be typed with commas between), one undo step each.
   Only the item changes in the source: layout, quotes and comments stay. A key with one value or none has them
   if it is `tags`, `aliases`, `categories` or `keywords`. With the cursor in it, its source shows as a code block (not when
   a file has just opened, with the cursor at its very start). TOML, and YAML

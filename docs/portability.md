@@ -40,7 +40,7 @@ Dual licensing only works while we own every line of these four crates:
   Zed, not from anywhere). Write it ourselves, or take MIT/Apache/BSD code
   and keep its notice. Ports from Zed go in the GPL-only crates.
 - **Dependencies: permissive only** (MIT, Apache-2.0, BSD, Zlib, ISC);
-  today `pulldown-cmark` (MIT), `rayon`, `image`, `gpui_sum_tree`,
+  today `pulldown-cmark` (MIT), `rayon`, `memchr`, `saphyr-parser`, `image`, `gpui_sum_tree`,
   `gpui-kit` (Apache-2.0). The dependency tests below must stay on purpose.
 - **Outside contributions** to these crates need a contributor licence
   agreement (or copyright assignment) first; without one, merge nothing.
@@ -77,7 +77,7 @@ Split out of `main_area` after roadmap step 4, before Visual mode reuses it.
    plus `image` (MIT/Apache-2.0, already built by GPUI: decodes images at
    the size shown) (test `no_app_dependencies`). It never knows `MainArea`, `TabItem`,
    `Document` or the editor.
-6. **No theme reads:** colors, fonts and the text size come in a
+6. **No theme reads**, but by two widgets of gpui-component ([below](#left-to-do)): colors, fonts and the text size come in a
    `ViewStyle` (the app
    maps its theme to it in `main_area::view_style`). Those of code too, as
    `CodeColors`, made by the host from its `HighlightTheme`.
@@ -100,17 +100,22 @@ it emits `ViewEvent::LinkClicked(url)` and the host opens the link, and
 `Moved` when `current_offset()` (the block being read) changes.
 To edit in it (Visual mode), the host gives the cursor (`set_cursor`, and
 `set_composed` for an input method), moves it on `CursorPlaced`, and
-changes the table on `TableEdited`; the text stays the host's.
+changes the table on `TableEdited` and front matter's lists on `ListEdited`
+(`commands::edit_list`); the text stays the host's. While `is_adding`, the host's editing keys must not run;
+before it saves, closes or locks, it takes what is in that field (`take_typed`).
+`set_misspelled` gives the words to underline.
 Its image viewer covers the window by itself; the host only binds its keys
 (`VIEWER_KEY_CONTEXT`).
 
-Left to do: the scrollbar is gpui-component's (`Scrollbar` reads
-gpui-component's theme), and the column width, indents and text sizes are
+### Left to do
+
+The scrollbar and the field for a new item of a list (`properties.rs`) are gpui-component's
+(they read its theme), and the column width, indents and text sizes are
 constants, not in `ViewStyle`.
 
 ### What Zed would have to do
 
-- Replace the scrollbar (or init gpui-component: our only use of it there).
+- Replace the scrollbar and the field for a new item, or init gpui-component.
 - Map its theme to `ViewStyle`.
 - Feed buffer edits to `SharedParse::note_edit` + `sync`, with a
   `TextSource` over its rope.

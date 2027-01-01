@@ -15,11 +15,6 @@ pub struct Correct {
     pub guess: gpui_kit::SharedString,
 }
 
-/// Adds this word to the user's dictionary: for a menu.
-#[derive(Clone, PartialEq, gpui_kit::Action)]
-#[action(namespace = mdi, no_json)]
-pub struct AddWord(pub gpui_kit::SharedString);
-
 gpui_kit::actions!(
     mdi,
     [

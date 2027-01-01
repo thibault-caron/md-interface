@@ -83,6 +83,8 @@ are allowed; every key is optional. Read again when saved.
   },
   // false turns linting off
   "lint": { "fix_on_save": false, "rules": { "MD013": false, "MD033": false } },
+  // false turns spelling off. Your languages: a file's is guessed among them
+  "spelling": { "languages": ["en-US", "fr"] },
 }
 ```
 
@@ -132,6 +134,8 @@ crates/markdown/      parser, model, markdown commands
 crates/lint/          lint rules and fixes
 crates/markdown_view/ draws the page of Visual mode
 crates/search/        folder search engine
+crates/spell/         spelling mistakes
+crates/speech/        reading aloud, dictation
 crates/panel_tree/    folder tree
 crates/panel_search/  folder search panel
 crates/panel_outline/ outline

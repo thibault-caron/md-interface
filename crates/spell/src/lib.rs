@@ -37,21 +37,22 @@ impl Speller {
         if self.user_words.knows(&word) {
             return true;
         }
-        let latin = is_latin(&word);
-        let mut judges = self
-            .dictionaries
-            .iter()
-            .filter(|d| d.is_latin() == latin)
-            .peekable();
+        let mut judges = self.judges(&word).peekable();
         judges.peek().is_none() || judges.any(|d| d.check(&word))
+    }
+
+    /// The dictionaries for the script of `word`.
+    fn judges(&self, word: &str) -> impl Iterator<Item = &Arc<Dictionary>> {
+        let latin = is_latin(word);
+        let all = self.dictionaries.iter();
+        all.filter(move |d| d.is_latin() == latin)
     }
 
     /// What `word` may have been meant to be, the best guesses first. Slow
     /// (up to 0.2 s): only when asked, not on the UI thread.
     pub fn suggest(&self, word: &str) -> Vec<String> {
         let plain = plain(word);
-        let latin = is_latin(&plain);
-        let judges = self.dictionaries.iter().filter(|d| d.is_latin() == latin);
+        let judges = self.judges(&plain);
         let mut lists: Vec<_> = judges.map(|d| d.suggest(&plain).into_iter()).collect();
         // The best of each dictionary, then the second ones...
         let (mut out, mut seen) = (vec![], HashSet::new());
@@ -71,7 +72,7 @@ impl Speller {
 
 /// With the apostrophe dictionaries use.
 fn plain(word: &str) -> String {
-    word.replace('’', "'")
+    word.replace('’', "'").replace(text::SOFT_HYPHEN, "")
 }
 
 /// Whether its first letter is a Latin one.

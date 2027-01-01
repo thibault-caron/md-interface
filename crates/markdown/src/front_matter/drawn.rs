@@ -17,7 +17,8 @@ pub(crate) fn properties(text: &str) -> Box<[Property]> {
     fields.iter().map(|field| property(text, field)).collect()
 }
 
-pub(crate) fn is_tags(key: &str) -> bool {
+/// Whether `key` is for tags.
+pub fn is_tags(key: &str) -> bool {
     key.eq_ignore_ascii_case("tags") || key.eq_ignore_ascii_case("tag")
 }
 
@@ -74,6 +75,10 @@ fn value(text: &str, scalar: &Scalar) -> Inlines {
         false => Origin::Replaced(inner.clone()),
     };
     let mut buf = InlinesBuf::default();
+    if s.is_empty() {
+        // `''`: the cursor goes between them.
+        buf.note(from(0));
+    }
     let link = |buf: &mut InlinesBuf, label: Range<usize>, url: &str| {
         let start = buf.text.len();
         buf.push(&s[label.clone()], Style::LINK, from(label.start));

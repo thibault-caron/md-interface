@@ -21,6 +21,8 @@ const CHIP_GROUP: &str = "property";
 pub(crate) struct Adding {
     key: SharedString,
     input: Entity<InputState>,
+    /// Its right-click menu opens, and takes the keyboard for a while.
+    menu: bool,
 }
 
 impl MarkdownView {
@@ -32,47 +34,70 @@ impl MarkdownView {
     }
 
     fn add_to_list(&mut self, key: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        self.add_typed(cx);
+        self.leave_field(window, cx);
         let input = cx.new(|cx| InputState::new(window, cx));
         input.update(cx, |input, cx| input.focus(window, cx));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             // Not one there was before.
-            if this.adding.as_ref().is_none_or(|a| a.input != *input) {
+            let Some(adding) = this.adding.as_mut().filter(|a| a.input == *input) else {
                 return;
-            }
+            };
             match event {
                 // Stays open for the next one; empty, it closes.
-                InputEvent::PressEnter { .. } => match this.add_typed(cx) {
-                    true => input.update(cx, |input, cx| input.set_value("", window, cx)),
-                    false => this.stop_adding(window, cx),
-                },
+                InputEvent::PressEnter { .. } => {
+                    if !this.add_typed(window, cx) {
+                        this.stop_adding(window, cx);
+                    }
+                }
                 InputEvent::Blur if window.is_window_active() => {
-                    this.add_typed(cx);
-                    this.adding = None;
-                    cx.notify();
+                    let menu = std::mem::take(&mut adding.menu);
+                    // Scrolled out of view, it still has the keyboard.
+                    if !menu && !input.focus_handle(cx).is_focused(window) {
+                        this.leave_field(window, cx);
+                    }
                 }
                 _ => {}
             }
         })
         .detach();
-        self.adding = Some(Adding { key, input });
+        self.adding = Some(Adding {
+            key,
+            input,
+            menu: false,
+        });
         cx.notify();
     }
 
-    /// Adds what is in the field. False: nothing.
-    fn add_typed(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(Adding { key, input }) = &self.adding else {
-            return false;
-        };
+    /// What is typed in the field and not added yet, with the list's key; the
+    /// field is emptied. For the host, before it saves or closes the document
+    /// or changes its mode.
+    pub fn take_typed(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(SharedString, ListEdit)> {
+        let Adding { key, input, .. } = self.adding.as_ref()?;
         let typed = input.read(cx).value();
         if typed.trim().is_empty() {
-            return false;
+            return None;
         }
-        cx.emit(ViewEvent::ListEdited(
-            key.clone(),
-            ListEdit::Add(typed.to_string()),
-        ));
-        true
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+        Some((key.clone(), ListEdit::Add(typed.to_string())))
+    }
+
+    /// False: nothing was typed.
+    fn add_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let typed = self.take_typed(window, cx);
+        let added = typed.map(|(key, edit)| cx.emit(ViewEvent::ListEdited(key, edit)));
+        added.is_some()
+    }
+
+    /// Adds what is typed and closes the field, if one is open.
+    pub(crate) fn leave_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_typed(window, cx);
+        if self.adding.take().is_some() {
+            cx.notify();
+        }
     }
 
     fn stop_adding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -90,7 +115,11 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
         let mut cells = property.cells.iter();
         let key = cells.next().map(|key| t.styled(key));
         let first = t.cell;
-        let is_list = property.kind == PropertyKind::List;
+        // A key written twice: which one to edit can't be told.
+        let same = properties
+            .iter()
+            .filter(|p| p.cells[0].text == property.cells[0].text);
+        let edits = t.with_cursor && same.count() == 1;
         let values = cells.enumerate().map(|(i, value)| {
             let cell = first + i;
             let value = div().min_w_0().max_w_full().child(t.styled(value));
@@ -101,7 +130,7 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
                     .px_2()
                     .rounded(p.font_size * 0.6)
                     .bg(p.code_background)
-                    .when(t.with_cursor, |d| {
+                    .when(edits, |d| {
                         d.relative()
                             .group(CHIP_GROUP)
                             .child(remove_button(cell, &name, i, t))
@@ -112,7 +141,7 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
             }
         });
         let values: Vec<_> = values.collect();
-        let add = (is_list && t.with_cursor).then(|| match &t.adding {
+        let add = (edits && property.kind == PropertyKind::List).then(|| match &t.adding {
             Some(adding) if adding.key == name => field(adding, t),
             _ => add_button(&name, t),
         });
@@ -203,12 +232,25 @@ fn add_button(key: &SharedString, t: &Texts) -> AnyElement {
 }
 
 fn field(adding: &Adding, t: &Texts) -> AnyElement {
-    let (this, p) = (t.this.clone(), t.p);
+    let (this, right, p) = (t.this.clone(), t.this.clone(), t.p);
     div()
         .debug_selector(|| "new-item".into())
         .w(p.font_size * 10.)
         .rounded(p.font_size * 0.6)
         .bg(p.code_background)
+        // Linux's is drawn in the window; elsewhere it is the system's.
+        .when(cfg!(target_os = "linux"), |d| {
+            d.capture_any_mouse_down(move |event, _, cx| {
+                let menu = event.button == MouseButton::Right;
+                right
+                    .update(cx, |this, _| {
+                        if let Some(adding) = &mut this.adding {
+                            adding.menu = menu;
+                        }
+                    })
+                    .ok();
+            })
+        })
         // Not the page's, which would place its cursor.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

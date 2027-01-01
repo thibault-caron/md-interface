@@ -1243,3 +1243,81 @@ fn visual_front_matter_list_of_another_tab(cx: &mut TestAppContext) {
         ["---\ntags: [a, b]\n---\n\nx\n", "---\ntags: [z]\n---\n"]
     );
 }
+
+/// Typed in the field and not added with `Enter`: not lost, whatever comes
+/// next.
+#[gpui_kit::test]
+fn visual_front_matter_typed_then_left(cx: &mut TestAppContext) {
+    let text = "---\ntags: [a]\n---\n\nx\n";
+    let added = "---\ntags: [a, b]\n---\n\nx\n";
+    for keys in ["ctrl-s", "ctrl-1", "ctrl-2", "ctrl-w"] {
+        let mut visual = VisualMode::new(text, cx);
+        visual.activate();
+        visual.click("add-item-tags");
+        visual.typed("b");
+        assert_eq!(visual.keys(keys).replace('|', ""), added, "{keys}");
+        match keys {
+            "ctrl-s" => {
+                let saved = std::fs::read_to_string(&visual._file.0).unwrap();
+                assert_eq!(saved, added);
+                // Still open, for another.
+                visual.typed("c");
+                let text = visual.keys("enter").replace('|', "");
+                assert!(text.contains("[a, b, c]"), "{text}");
+            }
+            "ctrl-w" => {
+                assert!(visual.cx.has_pending_prompt(), "not closed without asking");
+                visual.cx.simulate_prompt_answer("Cancel");
+                visual.draw();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Its right-click menu pastes in it.
+#[gpui_kit::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws this menu")]
+fn visual_front_matter_field_menu(cx: &mut TestAppContext) {
+    let mut visual = VisualMode::new("---\ntags: [a]\n---\n\nx\n", cx);
+    visual.activate();
+    visual.click("add-item-tags");
+    visual.typed("b");
+    let mut window = gpui_kit::VisualTestContext::from_window(visual.window.into(), visual.cx);
+    let at = window.debug_bounds("new-item").unwrap().center();
+    let (right, none) = (gpui_kit::MouseButton::Right, gpui_kit::Modifiers::none());
+    window.simulate_mouse_down(at, right, none);
+    window.simulate_mouse_up(at, right, none);
+    visual.draw();
+    // Nothing chosen.
+    visual.keys("escape");
+    visual.typed("c");
+    let text = visual.keys("enter");
+    assert!(text.contains("[a, bc]"), "{text}");
+}
+
+/// Scrolled out of view, the field keeps what is typed.
+#[gpui_kit::test]
+fn visual_front_matter_field_scrolled_away(cx: &mut TestAppContext) {
+    let text = format!("---\ntags: [a]\n---\n{}", "\npara\n".repeat(300));
+    let mut visual = VisualMode::new(&text, cx);
+    visual.activate();
+    visual.click("add-item-tags");
+    visual.typed("b");
+    let view = visual
+        .main()
+        .read_with(visual.cx, |m, _| m.shown_view().unwrap());
+    let scroll = |visual: &mut VisualMode, to: usize| {
+        view.update(visual.cx, |v, cx| {
+            v.scroll_to_offset(to);
+            cx.notify();
+        });
+        visual.draw();
+        visual.draw();
+    };
+    scroll(&mut visual, text.len() - 2);
+    assert!(visual.text().contains("[a]"));
+    scroll(&mut visual, 0);
+    let text = visual.keys("enter");
+    assert!(text.contains("[a, b]"), "{text}");
+}

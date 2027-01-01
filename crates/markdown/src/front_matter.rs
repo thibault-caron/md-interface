@@ -1,6 +1,7 @@
 //! Front matter: a YAML (`---`) or TOML (`+++`) block at the very start of
 //! the text, as Jekyll, Hugo, Obsidian... write. It is not markdown: the
-//! parser makes it one `FrontMatter` block, lint skips it.
+//! parser makes it one `FrontMatter` block. markdownlint's rules skip it, our
+//! own read it.
 //!
 //! Only at byte 0, like markdownlint: pulldown-cmark's own option also
 //! takes `---` / text / `---` in the middle of a document, so it stays off.
@@ -10,9 +11,12 @@
 mod drawn;
 mod fields;
 
-pub(crate) use drawn::{is_tags, properties};
-pub use fields::{Field, List, Quotes, Scalar, Value, fields};
-pub(crate) use fields::{key, written};
+pub use drawn::is_tags;
+pub(crate) use drawn::properties;
+pub(crate) use fields::key;
+pub use fields::{Field, List, Quotes, Scalar, Value, fields, written};
+
+use std::ops::Range;
 
 use crate::incremental::TextSource;
 
@@ -39,6 +43,13 @@ pub fn end(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Between the opening and closing lines of `front`, which is all of it.
+pub fn body(front: &str) -> Range<usize> {
+    let start = front.find('\n').map_or(front.len(), |i| i + 1);
+    let close = front.trim_end().rfind('\n').map_or(start, |i| i + 1);
+    start..close.max(start)
 }
 
 /// Whether `text` starts with a front matter's opening line, closed or not.

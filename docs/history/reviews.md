@@ -20,3 +20,4 @@ How to run one: [code-review.md](../code-review.md).
 | 2026-12-30 | ~57,600 | Folding, find, the kit's diff, dictation: `checkpoint-report-2026-12-30.md`. |
 | 2026-12-31 | ~62,200 | File tree, sections, web images, code colors: `checkpoint-report-2026-12-31.md`. |
 | 2026-12-31 | ~64,300 | Before 0.2.0, only what changed since the last: dropped images, inserted links, default mode, Page Up. 13 findings, all fixed; no report. |
+| 2027-01-01 | ~68,900 | Front matter, spelling, install script: `checkpoint-report-2027-01-01.md`. |

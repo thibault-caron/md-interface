@@ -117,7 +117,7 @@ pub(crate) enum Detail {
     Note(&'static str),
     /// `Expected: GitHub`.
     Expected(Arc<str>),
-    /// The same, when it is not one of ours.
+    /// As `Note`, with a text made at run time: the YAML parser's message.
     #[cfg_attr(not(feature = "yaml"), allow(dead_code))]
     Text(Arc<str>),
     /// MD026: `Punctuation: '.'`.

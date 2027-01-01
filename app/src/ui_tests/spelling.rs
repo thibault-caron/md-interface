@@ -192,3 +192,31 @@ fn guesses_the_language(cx: &mut TestAppContext) {
     let (_file, window) = spelled(cx, &format!("---\nlang: [en]\n---\n\n{french}"));
     assert!(unknown(told(window, cx)) > 10);
 }
+
+/// The menu stays open while another program changes the file.
+#[gpui_kit::test]
+#[cfg_attr(windows, ignore = "the system draws this menu: no simulated keys")]
+fn a_correction_for_a_text_that_changed(cx: &mut TestAppContext) {
+    let (_file, window) = spelled(cx, "# world helo\n");
+    right_click_line(window, cx);
+    // The word's end is inside a `€`.
+    let new = "# world €€€\n".to_string();
+    let editor = main_area(window, cx).read_with(cx, |m, _| m.active_editor().unwrap().clone());
+    cx.update_window(window.into(), |_, window, cx| {
+        editor.update(cx, |state, cx| state.set_value(new.clone(), window, cx))
+    })
+    .unwrap();
+    choose(window, cx, 1);
+    assert_eq!(active_text(window, cx).unwrap(), new);
+}
+
+/// Both are told, and again only after the setting changes.
+#[gpui_kit::test]
+fn errors_of_the_lint_and_of_the_spelling(cx: &mut TestAppContext) {
+    let (file, window) = spelled(cx, "# Hello\n");
+    std::fs::write(file.0.with_file_name(".markdownlint.json"), "{ nope").unwrap();
+    set(window, cx, |s| s.spelling.languages = vec!["xx".into()]);
+    let error = main_area(window, cx).read_with(cx, |m, _| m.error().unwrap().to_string());
+    assert!(error.contains("Lint config: "), "{error}");
+    assert!(error.contains("no dictionary for “xx”"), "{error}");
+}

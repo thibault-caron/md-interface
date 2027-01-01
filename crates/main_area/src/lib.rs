@@ -474,6 +474,7 @@ impl MainArea {
             && mode.available_for(tab.document.kind)
         {
             if mode != tab.mode {
+                self.add_typed(self.active, window, cx);
                 self.carry_place(window, cx);
                 self.drop_replays(window, cx);
                 // Selected before: the cursor may be elsewhere now.
@@ -506,6 +507,10 @@ impl MainArea {
         let changes = |tab: &TabItem| tab.mode == ViewMode::Visual && tab.locked != locked;
         if !self.tabs.get(self.active).is_some_and(changes) {
             return;
+        }
+        if self.add_typed(self.active, window, cx) {
+            // The field goes.
+            self.focus_active(window, cx);
         }
         self.end_deletes(cx);
         // An undo asked for just before must not wait for the unlocking.

@@ -257,8 +257,8 @@ regex options (`front_matter_title`, MD043's `%` patterns and `^` loops),
 MD054's fix, headings/lists inside block quotes and list items
 for MD022/MD023/MD031/MD032,
 `.markdownlint.yaml` and `extends`. Then rumdl's own rules (MD057, MD061 and
-up). Front matter is skipped, as in markdownlint (B13, 2026-12-19), but by the
-[preferences](#preferences).
+up). Front matter is skipped, as in markdownlint (B13, 2026-12-19), but by our
+own rules ([preferences](#preferences), MDI005).
 
 ### Spelling
 

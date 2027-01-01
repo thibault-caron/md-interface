@@ -1,10 +1,12 @@
 //! Adds and removes items of a front matter's lists (YAML), touching only
 //! the item: quotes, comments and layout around it stay as written.
 
+use std::ops::Range;
+
 use mdi_text::{Edit, Transaction};
 
 use crate::{
-    front_matter::{Field, List, Value, fields, is_tags, written},
+    front_matter::{Field, List, Scalar, Value, fields, is_tags, written},
     lines,
 };
 
@@ -21,6 +23,11 @@ pub enum ListEdit {
 pub fn edit_list(text: &str, key: &str, edit: &ListEdit) -> Option<Transaction> {
     let fields = fields(text)?;
     let field = fields.iter().find(|f| text[f.key.clone()] == *key)?;
+    // Written twice: which one is meant is not known.
+    let same = fields.iter().filter(|f| text[f.key.clone()] == *key);
+    if same.count() > 1 {
+        return None;
+    }
     let edit = match edit {
         ListEdit::Add(typed) => add(text, field, &wanted(typed, is_tags(key)))?,
         ListEdit::Remove(item) => remove(text, field, *item)?,
@@ -45,6 +52,7 @@ fn wanted(typed: &str, tags: bool) -> Vec<&str> {
 fn add(text: &str, field: &Field, new: &[&str]) -> Option<Edit> {
     let there = match &field.value {
         Value::Empty => &[],
+        Value::Text(scalar) if is_null(text, scalar) => &[],
         Value::Text(scalar) => std::slice::from_ref(scalar),
         Value::List(list) => &list.items[..],
         Value::Other(_) => return None,
@@ -57,6 +65,9 @@ fn add(text: &str, field: &Field, new: &[&str]) -> Option<Edit> {
     let inline: Vec<String> = new.iter().map(|new| written(new, true)).collect();
     let inline = inline.join(", ");
     Some(match &field.value {
+        Value::Text(scalar) if is_null(text, scalar) => {
+            Edit::new(scalar.range.clone(), format!("[{inline}]"))
+        }
         Value::Text(scalar) => {
             let old = scalar.rewritten(text, &scalar.text(text), true);
             Edit::new(scalar.range.clone(), format!("[{old}, {inline}]"))
@@ -83,6 +94,11 @@ fn add(text: &str, field: &Field, new: &[&str]) -> Option<Edit> {
     })
 }
 
+/// `null`, `~`: no value, written out.
+fn is_null(text: &str, scalar: &Scalar) -> bool {
+    matches!(&text[scalar.range.clone()], "null" | "~")
+}
+
 fn remove(text: &str, field: &Field, item: usize) -> Option<Edit> {
     let list = match &field.value {
         Value::Text(scalar) if item == 0 => {
@@ -91,7 +107,7 @@ fn remove(text: &str, field: &Field, item: usize) -> Option<Edit> {
         Value::List(list) => list,
         _ => return None,
     };
-    let drawn = |(_, item): &(usize, &crate::front_matter::Scalar)| !item.range.is_empty();
+    let drawn = |(_, item): &(usize, &Scalar)| !item.range.is_empty();
     let (at, item) = list.items.iter().enumerate().filter(drawn).nth(item)?;
     let item = item.range.clone();
     if !list.inline {
@@ -100,27 +116,26 @@ fn remove(text: &str, field: &Field, item: usize) -> Option<Edit> {
         let end = lines::next(text, start).unwrap_or(text.len());
         return Some(Edit::new(start..end, ""));
     }
-    let range = match (list.items.get(at + 1), at.checked_sub(1)) {
-        (Some(next), _) => {
-            let gap = &text[item.end..next.range.start];
-            match gap.contains('\n') {
-                false => item.start..next.range.start,
-                // Not what is between them, which may be a comment.
-                true => {
-                    let comma = gap.len() - gap.trim_start().len();
-                    gap[comma..].starts_with(',').then_some(())?;
-                    item.start..item.end + comma + 1
-                }
+    // With the comma on one side, and the space up to the item there. Not if a
+    // comment is between: the item alone then, and the comma after it.
+    let comment = |range: Range<usize>| text[range].contains('#');
+    let next = list.items.get(at + 1).map(|next| next.range.start);
+    let before = at.checked_sub(1).map(|ix| list.items[ix].range.end);
+    let range = match (next, before) {
+        (Some(next), _) if !comment(item.end..next) => item.start..next,
+        (None, Some(before)) if !comment(before..item.start) => before..item.end,
+        // The only one: `[]`, on one line.
+        (None, None) if !comment(list.range.clone()) => list.range.start + 1..list.range.end - 1,
+        _ => {
+            let rest = &text[item.end..next.unwrap_or(list.range.end - 1)];
+            let space = rest.len() - rest.trim_start().len();
+            match rest[space..].starts_with(',') {
+                true => item.start..item.end + space + 1,
+                // Maybe after the comment.
+                false if rest.contains(',') => return None,
+                false => item,
             }
         }
-        (None, Some(before)) => {
-            let before = list.items[before].range.end;
-            match text[before..item.start].contains('\n') {
-                false => before..item.end,
-                true => item, // `[a,]` is right.
-            }
-        }
-        (None, None) => item,
     };
     Some(Edit::new(range, ""))
 }
@@ -183,6 +198,13 @@ mod tests {
             added("tags:\n  - a", "x: y").unwrap(),
             "tags:\n  - a\n  - \"x: y\""
         );
+        for typed in ["2024-01-01", "0x1F", "1_000", "12:30", ".inf", "-.5", "no"] {
+            let quoted = format!("tags: [\"{typed}\"]");
+            assert_eq!(added("tags:", typed).unwrap(), quoted);
+        }
+        for text in ["2nd", "3d-print", "v1.2", "a-b"] {
+            assert_eq!(added("tags:", text).unwrap(), format!("tags: [{text}]"));
+        }
         let add = |new: &str| edited("aliases: [a]", "aliases", ListEdit::Add(new.into()));
         assert_eq!(add("b, c").unwrap(), "aliases: [a, \"b, c\"]");
         assert_eq!(add("[T](t.md)").unwrap(), "aliases: [a, \"[T](t.md)\"]");
@@ -221,6 +243,22 @@ mod tests {
         ] {
             assert_eq!(removed(front, item).as_deref(), Some(out), "{front}");
         }
+        for (front, item, out) in [
+            ("tags: [a,]", 0, "tags: []"),
+            ("tags: [\n  a,\n]", 0, "tags: []"),
+            ("tags: [a, b,]", 1, "tags: [a,]"),
+            ("tags: [\n  a,\n  b,\n]", 1, "tags: [\n  a,\n]"),
+            ("tags: [\n  a,\n  b,\n]", 0, "tags: [\n  b,\n]"),
+            (
+                "tags: [\n  a, # 1\n  b, # 2\n]",
+                1,
+                "tags: [\n  a, # 1\n   # 2\n]",
+            ),
+        ] {
+            assert_eq!(removed(front, item).as_deref(), Some(out), "{front}");
+        }
         assert_eq!(removed("tags: [a]", 1), None);
+        assert_eq!(removed("tags: [\n  a # 1\n  ,\n]", 0), None);
+        assert_eq!(removed("tags: [a]\ntags: [b]", 0), None, "which one?");
     }
 }

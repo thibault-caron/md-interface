@@ -68,7 +68,7 @@ struct Outcome {
     /// `.markdownlint.json` could not be read: linted with the defaults.
     config_error: Option<String>,
     /// And an error. `None`: not checked.
-    spelled: Option<(Spelled, Option<String>)>,
+    spelled: Option<(Spelled, Vec<String>)>,
 }
 
 /// Parsed `.markdownlint.json(c)` files by path, shared by every tab and
@@ -199,9 +199,12 @@ impl MainArea {
             return;
         }
         let showed = !tab.lint.shows_nothing();
-        if !spelling_enabled(cx) && !tab.lint.spelled.shown.is_empty() {
+        if !spelling_enabled(cx) {
+            if !tab.lint.spelled.shown.is_empty() {
+                cx.notify();
+            }
+            // Its dictionaries too.
             tab.lint.spelled = Spelled::default();
-            cx.notify();
         }
         if !lint_enabled(cx) && !spelling_enabled(cx) {
             // Turned off: drop what an earlier run showed.
@@ -268,18 +271,18 @@ impl MainArea {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.document.editor == editor) else {
             return;
         };
-        if let Some(err) = outcome.config_error {
-            self.error = Some(format!("Lint config: {err}").into());
-            cx.notify();
-        }
-        if let Some((spelled, error)) = outcome.spelled {
+        let config = outcome.config_error.map(|e| format!("Lint config: {e}"));
+        let mut errors = Vec::from_iter(config);
+        if let Some((spelled, met)) = outcome.spelled {
             tab.lint.spelled = spelled;
             // Visual draws them too.
             cx.notify();
-            if let Some(err) = error {
-                self.error = Some(format!("Spelling: {err}").into());
-                cx.notify();
-            }
+            let met = spelling::to_tell(met, cx).into_iter();
+            errors.extend(met.map(|e| format!("Spelling: {e}")));
+        }
+        if !errors.is_empty() {
+            self.error = Some(errors.join("; ").into());
+            cx.notify();
         }
         // `lint` sorts by start.
         tab.lint.shown = Problems::new(outcome.diagnostics.iter().map(|d| d.range.clone()));

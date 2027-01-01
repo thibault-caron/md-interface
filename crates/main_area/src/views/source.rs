@@ -4,9 +4,9 @@
 use gpui_kit::component::input::{Editor, Enter, IndentInline, OutdentInline};
 use gpui_kit::*;
 use mdi_core::actions::{
-    AddToDictionary, AddWord, Correct, DeleteTableColumn, DeleteTableRow, DemoteSection,
-    FixAllLint, FixLintProblem, FoldAll, FormatTable, HeadingDown, HeadingUp, InsertFootnote,
-    InsertImage, InsertLink, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
+    AddToDictionary, Correct, DeleteTableColumn, DeleteTableRow, DemoteSection, FixAllLint,
+    FixLintProblem, FoldAll, FormatTable, HeadingDown, HeadingUp, InsertFootnote, InsertImage,
+    InsertLink, InsertTableColumnLeft, InsertTableColumnRight, InsertTableRowAbove,
     InsertTableRowBelow, InsertTemplate, InsertToc, MoveSectionDown, MoveSectionUp, PromoteSection,
     ToggleBold, ToggleCode, ToggleFold, ToggleItalic, ToggleStrikethrough, ToggleTask,
     ToggleWhitespace, UnfoldAll,
@@ -144,6 +144,5 @@ pub(super) fn markdown_actions(el: Div, cx: &mut Context<MainArea>) -> Div {
     .on_action(cx.listener(|_, _: &InsertTemplate, _, cx| cx.emit(mdi_core::TemplateWanted)))
     .on_action(cx.listener(|this, _: &FixAllLint, window, cx| this.fix_all_lint(window, cx)))
     .on_action(cx.listener(|this, correct: &Correct, window, cx| this.correct(correct, window, cx)))
-    .on_action(cx.listener(|this, AddWord(word): &AddWord, _, cx| this.add_word(word, cx)))
     .on_action(cx.listener(|this, _: &AddToDictionary, _, cx| this.add_word_at_cursor(cx)))
 }

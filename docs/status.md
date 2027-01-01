@@ -14,11 +14,13 @@ _Last updated: 2027-01-01_
 
 ## Next step
 
-The roadmap's ten steps are done. Use the app for a while (release build,
-[development.md](development.md#a-release-copy-for-daily-use)), then
-[what is left](roadmap.md#left): writing is wanted fairly soon. Suggested first:
+The roadmap's ten steps are done. In this order, then
+[what is left](roadmap.md#left):
 
-1. Lint marks beside the scrollbar
+1. Front matter rows in Visual: one-line values, then dates, then suggesting
+   tags ([roadmap.md](roadmap.md#front-matter)).
+2. Spelling by the keyboard ([roadmap.md](roadmap.md#spelling-and-grammar)).
+3. Lint marks beside the scrollbar
    ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).
 
 Put off: rumdl's own rules, a language server for the lint.
@@ -38,5 +40,5 @@ On gpui-kit 1.2.0: has our fixes for re-wrapping (#4920) and zooming
 
 ## Next review
 
-At ~67,300 lines of Rust ([code-review.md](code-review.md)). Last:
-2026-12-31, all fixed.
+At ~72,100 lines of Rust ([code-review.md](code-review.md)). Last:
+2027-01-01, all fixed.
