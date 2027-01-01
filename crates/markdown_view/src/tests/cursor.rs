@@ -38,6 +38,7 @@ pub(super) fn with_cursor<'a>(
             | ViewEvent::TableEdited(_)
             | ViewEvent::PropertyEdited(..)
             | ViewEvent::ValuesWanted(_)
+            | ViewEvent::KeysWanted
             | ViewEvent::ImagesFound => {}
         })
         .detach();

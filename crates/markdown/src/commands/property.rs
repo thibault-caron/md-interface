@@ -7,7 +7,7 @@ use std::ops::Range;
 use mdi_text::{Edit, Transaction};
 
 use crate::{
-    front_matter::{Field, List, Quotes, Scalar, Value, fields, is_tags, retyped, written},
+    front_matter::{self, Field, List, Quotes, Scalar, Value, fields, is_tags, retyped, written},
     lines,
 };
 
@@ -22,12 +22,17 @@ pub enum PropertyEdit {
     Set(String),
     /// `true` to `false`, and back.
     Toggle,
+    /// The key itself, not there yet: last, with no value. `list`: with `[]`.
+    New { list: bool },
 }
 
 /// Edits the value of `key` in the front matter `text` starts with; for a list
 /// edit, one value counts as a list of it. `None`: nothing to change, or not
 /// such a field.
 pub fn edit_property(text: &str, key: &str, edit: &PropertyEdit) -> Option<Transaction> {
+    if let PropertyEdit::New { list } = edit {
+        return new_key(text, key, *list);
+    }
     let fields = fields(text)?;
     let field = fields.iter().find(|f| text[f.key.clone()] == *key)?;
     // Written twice: which one is meant is not known.
@@ -40,8 +45,78 @@ pub fn edit_property(text: &str, key: &str, edit: &PropertyEdit) -> Option<Trans
         PropertyEdit::Remove(item) => remove(text, field, *item)?,
         PropertyEdit::Set(typed) => set(text, field, typed)?,
         PropertyEdit::Toggle => toggle(text, field)?,
+        PropertyEdit::New { .. } => return None,
     };
     Some(Transaction::new(vec![edit]))
+}
+
+fn new_key(text: &str, key: &str, list: bool) -> Option<Transaction> {
+    let there = fields(text)?;
+    let key = key.trim();
+    let same = |f: &Field| text[f.key.clone()].eq_ignore_ascii_case(key);
+    // No escapes in a key: they are not read.
+    if key.is_empty() || key.contains(['"', '\\']) || there.iter().any(same) {
+        return None;
+    }
+    let close = front_matter::body(&text[..front_matter::end(text)?]).end;
+    let value = if list { " []" } else { "" };
+    let line = format!("{}:{value}\n", written(key, false));
+    Some(Transaction::new(vec![Edit::new(close..close, line)]))
+}
+
+const UNREADABLE: &str = "Only YAML front matter with a key per line can be completed";
+
+/// Makes sure `text` starts with a front matter, empty if it had none, and
+/// that the cursor is below it, as its rows are only drawn then: with the
+/// edits to make, if any, where it goes. The error is for the user.
+pub fn ensure_front_matter(
+    text: &str,
+    cursor: usize,
+) -> Result<(Transaction, usize), &'static str> {
+    const EMPTY: &str = "---\n---\n";
+    let (end, added) = match front_matter::end(text) {
+        None if text.starts_with('\n') => (0, EMPTY.to_string()),
+        None => (0, format!("{EMPTY}\n")),
+        Some(_) if fields(text).is_none() => return Err(UNREADABLE),
+        Some(end) => {
+            let has_break = text[..end].ends_with('\n');
+            let added = match text[end..].starts_with('\n') {
+                true => "",
+                false if has_break => "\n",
+                false => "\n\n",
+            };
+            // Nothing to move out of it.
+            if cursor > end {
+                return Ok((Transaction::new(Vec::new()), cursor));
+            }
+            let below = end + usize::from(!has_break) + 1;
+            let edits = match added {
+                "" => Vec::new(),
+                _ => vec![Edit::new(end..end, added)],
+            };
+            return Ok((Transaction::new(edits), below));
+        }
+    };
+    let cursor = (cursor + added.len()).max(EMPTY.len() + 1);
+    let edit = Edit::new(end..end, added);
+    Ok((
+        Transaction::new(vec![edit]).with_selection(cursor..cursor),
+        cursor,
+    ))
+}
+
+/// An empty line at the end of the front matter, made if there is none, with
+/// the cursor in it.
+pub fn front_matter_line(text: &str) -> Result<Transaction, &'static str> {
+    let (at, added) = match front_matter::end(text) {
+        None if text.starts_with('\n') => (0, "---\n\n---\n"),
+        None => (0, "---\n\n---\n\n"),
+        Some(_) if fields(text).is_none() => return Err(UNREADABLE),
+        Some(end) => (front_matter::body(&text[..end]).end, "\n"),
+    };
+    let cursor = at + if added.len() > 1 { 4 } else { 0 };
+    let tx = Transaction::new(vec![Edit::new(at..at, added)]);
+    Ok(tx.with_selection(cursor..cursor))
 }
 
 fn set(text: &str, field: &Field, typed: &str) -> Option<Edit> {
@@ -239,6 +314,71 @@ mod tests {
         ] {
             assert_eq!(added(front, "new").as_deref(), Some(out), "{front}");
         }
+    }
+
+    #[test]
+    fn new_keys() {
+        let new = |front: &str, key: &str, list| edited(front, key, PropertyEdit::New { list });
+        assert_eq!(new("a: 1", "b", false).unwrap(), "a: 1\nb:");
+        assert_eq!(
+            new("a:\n  c: 1", " b c ", true).unwrap(),
+            "a:\n  c: 1\nb c: []"
+        );
+        for quoted in ["x: y", "#x", "- x", "2027", "[x]", "a #b"] {
+            let out = new("a: 1", quoted, false).unwrap();
+            assert_eq!(out, format!("a: 1\n\"{quoted}\":"));
+            assert_eq!(new(&out, quoted, false), None, "there now");
+        }
+        for not in ["a", "A", " ", "x\"y", "x\\y"] {
+            assert_eq!(new("a: 1", not, false), None, "{not}");
+        }
+        let tx = edit_property("---\n---\n", "a", &PropertyEdit::New { list: false });
+        let (range, text) = tx.unwrap().compose("---\n---\n").unwrap();
+        assert_eq!((range, &*text), (4..4, "a:\n"));
+    }
+
+    /// `|`: the cursor, before and after.
+    #[test]
+    fn makes_a_front_matter() {
+        for (before, after) in [
+            ("|", "---\n---\n\n|"),
+            ("a|b\n", "---\n---\n\na|b\n"),
+            ("|\na\n", "---\n---\n\n|a\n"),
+            ("---\na: 1\n---\n\nb|\n", "---\na: 1\n---\n\nb|\n"),
+            ("---\na|: 1\n---\n\nb\n", "---\na: 1\n---\n\n|b\n"),
+            ("---\na|: 1\n---\nb\n", "---\na: 1\n---\n\n|b\n"),
+            ("---\na: 1\n---\n|", "---\na: 1\n---\n\n|"),
+            ("---\na: 1\n---|", "---\na: 1\n---\n\n|"),
+            ("---\n---\n\n|", "---\n---\n\n|"),
+        ] {
+            let at = before.find('|').unwrap();
+            let text = before.replace('|', "");
+            let (tx, cursor) = ensure_front_matter(&text, at).unwrap();
+            let mut out = match tx.compose(&text) {
+                Some((r, new)) => format!("{}{new}{}", &text[..r.start], &text[r.end..]),
+                None => text,
+            };
+            out.insert(cursor, '|');
+            assert_eq!(out, after, "{before}");
+        }
+        assert!(ensure_front_matter("+++\na = 1\n+++\n", 0).is_err());
+        assert!(ensure_front_matter("---\nno key\n---\n", 0).is_err());
+    }
+
+    #[test]
+    fn a_line_for_a_key() {
+        for (text, after) in [
+            ("a\n", "---\n|\n---\n\na\n"),
+            ("\na\n", "---\n|\n---\n\na\n"),
+            ("---\na: 1\n---\nb\n", "---\na: 1\n|\n---\nb\n"),
+        ] {
+            let tx = front_matter_line(text).unwrap();
+            let (r, new) = tx.compose(text).unwrap();
+            let mut out = format!("{}{new}{}", &text[..r.start], &text[r.end..]);
+            out.insert(tx.selection.as_ref().unwrap().start, '|');
+            assert_eq!(out, after);
+        }
+        assert!(front_matter_line("+++\n+++\n").is_err());
     }
 
     #[test]

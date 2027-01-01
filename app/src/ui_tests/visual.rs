@@ -1462,3 +1462,91 @@ fn visual_front_matter_suggestions(cx: &mut TestAppContext) {
     visual.draw();
     assert_eq!(shown(&mut visual), 0);
 }
+
+/// `+ key`: the name, then its value, a list if it is one elsewhere.
+#[gpui_kit::test]
+fn visual_front_matter_new_key(cx: &mut TestAppContext) {
+    let mut visual = VisualMode::new("---\ntitle: T\n---\n\nx\n", cx);
+    let folder = visual._file.0.parent().unwrap().to_path_buf();
+    std::fs::write(folder.join("1.md"), "---\ntitle: U\nsubject: [s]\n---\n").unwrap();
+    visual.keys("ctrl-end");
+    visual.activate();
+    let front = |text: String| {
+        assert!(
+            text.ends_with("---\n\nx|\n") || text.ends_with("x\n|"),
+            "{text}"
+        );
+        text.split("\n---").next().unwrap()["---\n".len()..].to_string()
+    };
+    visual.click("add-key");
+    visual.typed("status");
+    assert_eq!(front(visual.keys("enter")), "title: T\nstatus:");
+    visual.typed("draft");
+    assert_eq!(front(visual.keys("enter")), "title: T\nstatus: draft");
+    // Suggested, as a list.
+    visual.click("add-key");
+    visual.draw();
+    assert_eq!(
+        front(visual.keys("down enter")),
+        "title: T\nstatus: draft\nsubject: []"
+    );
+    visual.typed("a");
+    visual.keys("enter");
+    // Nothing chosen nor typed (the first closes what is suggested).
+    visual.keys("escape escape");
+    let all = "title: T\nstatus: draft\nsubject: [a]";
+    assert_eq!(front(visual.text()), all);
+    // There already: its value.
+    visual.click("add-key");
+    visual.typed("Title");
+    assert_eq!(front(visual.keys("enter")), all);
+    visual.keys("end");
+    visual.typed("2");
+    let all = all.replace("T", "T2");
+    assert_eq!(front(visual.keys("enter")), all);
+    // Left by a click elsewhere: added.
+    visual.click("add-key");
+    visual.typed("tags");
+    assert_eq!(front(visual.click("value-title")), format!("{all}\ntags:"));
+    visual.keys("escape");
+    let undone = visual.keys("ctrl-z").replace('|', "");
+    assert_eq!(undone, format!("---\n{all}\n---\n\nx\n"));
+}
+
+/// The command makes a front matter where there is none, even with the cursor
+/// at the top.
+#[gpui_kit::test]
+fn visual_front_matter_from_nothing(cx: &mut TestAppContext) {
+    for (text, rest) in [("", ""), ("a\n", "a\n"), ("\na\n", "a\n")] {
+        let mut visual = VisualMode::new(text, cx);
+        visual.activate();
+        visual.keys("alt-shift-p");
+        // Given up: an empty one, whose row still takes a key.
+        let empty = visual.keys("escape").replace('|', "");
+        assert_eq!(empty, format!("---\n---\n\n{rest}"));
+        visual.click("add-key");
+        visual.typed("due");
+        visual.keys("enter");
+        visual.typed("2027-01-05");
+        let written = visual.keys("enter").replace('|', "");
+        assert_eq!(written, format!("---\ndue: 2027-01-05\n---\n\n{rest}"));
+        // Again, in it: the cursor leaves it, and the rows show.
+        visual.keys("ctrl-home down alt-shift-p");
+        visual.draw();
+        visual.typed("b");
+        let written = visual.keys("enter");
+        assert!(
+            written.starts_with("---\ndue: 2027-01-05\nb:\n---\n"),
+            "{written}"
+        );
+        visual.keys("escape escape");
+    }
+}
+
+/// In Source: a line to write it in.
+#[gpui_kit::test]
+fn source_front_matter_key(cx: &mut TestAppContext) {
+    let mut visual = VisualMode::new("a\n", cx);
+    visual.keys("ctrl-2 alt-shift-p");
+    assert_eq!(visual.typed("k: 1"), "---\nk: 1|\n---\n\na\n");
+}

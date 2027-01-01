@@ -197,6 +197,12 @@ pub(crate) struct Revealed {
     parsed: Rc<Parsed>,
 }
 
+impl Revealed {
+    pub(crate) fn block(&self) -> usize {
+        self.what.block
+    }
+}
+
 impl MarkdownView {
     /// The parse drawn: with the markup at the cursor, if any.
     pub(crate) fn parsed(&self) -> Rc<Parsed> {

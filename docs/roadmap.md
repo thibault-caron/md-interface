@@ -32,8 +32,6 @@ missed.
 **Panels**
 - Git: stage some lines. Branches: from the terminal.
 - Terminal: two panels stacked on the right, "Move terminal" in a menu.
-- Templates: complete TOML front matter; suggest keys and values used in the
-  folder's files.
 - Speech: choose the microphone, our own reading speed, mark the sentence
   read ([speech.md](speech.md)).
 
@@ -52,13 +50,13 @@ missed.
 1. **Reader** *(done for YAML)*:
    `mdi_markdown::front_matter::fields` gives keys, one-line values and lists
    with their places. The rest (nested, several lines) is `Value::Other`: shown
-   as it is, never rewritten. Whether it is valid YAML: MDI005 *(done)*. TOML: the same model, its own small reader.
+   as it is, never rewritten. Whether it is valid YAML: MDI005 *(done)*.
 2. **Fixes** *(done)*: [preferences](commands-and-lint.md#preferences) of the
    lint. Left: link definitions.
 3. **Visual** *(done)*: a row per key, lists as chips, links as their text
    ([features.md](features.md)). Lists, one-line
    values and checkboxes are edited in the rows, with the values of the folder's
-   other files suggested. Left: adding a key; TOML.
+   other files suggested, and keys added.
 
 ## Spelling and grammar
 
@@ -73,6 +71,9 @@ Spelling is done, in Source and in Visual ([features.md](features.md),
 
 ## On hold
 
+- **TOML front matter as rows:** the same model, its own small reader. Until
+  then it is a code block, edited as it is written, and templates don't
+  complete it.
 - **A date picker for the front matter:** typing `YYYY-MM-DD` is easy, and MDI006
   checks it. Cheap if missed: gpui-component's `Calendar`, no new crate to
   build, 200-300 lines.

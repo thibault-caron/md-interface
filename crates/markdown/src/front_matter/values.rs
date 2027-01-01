@@ -1,6 +1,22 @@
-//! The values a front matter gives to a key, to suggest them in other files.
+//! A front matter's keys, and its values for one, to suggest them in other
+//! files.
 
 use super::{Value, fields, is_tags};
+
+/// Each key of the front matter `text` starts with, and whether its value is
+/// a list; `None` if it has none, or a nested one.
+pub fn keys(text: &str) -> Vec<(String, Option<bool>)> {
+    let fields = fields(text).unwrap_or_default();
+    let keys = fields.iter().map(|field| {
+        let list = match field.value {
+            Value::List(_) => Some(true),
+            Value::Text(_) => Some(false),
+            Value::Empty | Value::Other(_) => None,
+        };
+        (text[field.key.clone()].to_string(), list)
+    });
+    keys.collect()
+}
 
 /// Each value of `key` in the front matter `text` starts with: its one-line
 /// value, or the items of its list. Of tags, without `#`, and both keys
@@ -38,7 +54,21 @@ pub fn values(text: &str, key: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::values;
+    use super::{keys, values};
+
+    #[test]
+    fn of_a_file() {
+        let text = "---\na: 1\n\"b c\": [x]\nd:\ne:\n  f: 1\n---\n";
+        let found = keys(text);
+        let found: Vec<_> = found.iter().map(|(k, list)| (&**k, *list)).collect();
+        let expected = [
+            ("a", Some(false)),
+            ("b c", Some(true)),
+            ("d", None),
+            ("e", None),
+        ];
+        assert_eq!(found, expected);
+    }
 
     #[test]
     fn of_a_key() {

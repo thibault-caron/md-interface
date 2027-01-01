@@ -12,11 +12,11 @@ mod drawn;
 mod fields;
 mod values;
 
-pub use drawn::is_tags;
 pub(crate) use drawn::properties;
+pub use drawn::{is_list, is_tags};
 pub use fields::{Field, List, Quotes, Scalar, Value, fields, written};
 pub(crate) use fields::{key, retyped};
-pub use values::values;
+pub use values::{keys, values};
 
 use std::ops::Range;
 

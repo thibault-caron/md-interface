@@ -10,9 +10,9 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use mdi_markdown::front_matter;
 
-use crate::MarkdownView;
 #[cfg(doc)]
 use crate::ViewEvent;
+use crate::{MarkdownView, properties::name};
 
 /// Offered at once: typing narrows them.
 const MAX_SHOWN: usize = 8;
@@ -174,7 +174,7 @@ impl MarkdownView {
         cx: &mut Context<Self>,
     ) {
         let there = self.values_of(key);
-        let Some(field) = self.open_field.as_mut().filter(|f| f.key == key) else {
+        let Some(field) = self.open_field.as_mut().filter(|f| f.is_of(key)) else {
             return;
         };
         match field.replaces {
@@ -186,6 +186,40 @@ impl MarkdownView {
         let values = values.into_iter().map(|(v, n)| (v.into(), n)).collect();
         field.suggestions.update(cx, |list, cx| {
             list.delegate_mut().set(values);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// The keys of the other files, with how many files have each and whether a
+    /// new one starts a list, most used first: the host's answer to
+    /// [`ViewEvent::KeysWanted`].
+    pub fn set_key_suggestions(
+        &mut self,
+        keys: Vec<(String, usize, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        let there: Vec<SharedString> = match self.parsed().block(0) {
+            Some(front) => front.properties().iter().map(name).collect(),
+            None => Vec::new(),
+        };
+        let Some(field) = self.open_field.as_mut() else {
+            return;
+        };
+        let Some(lists) = &mut field.new_key else {
+            return;
+        };
+        let keys = keys
+            .into_iter()
+            .map(|(k, n, list)| (SharedString::from(k), n, list));
+        let keys: Vec<_> = keys
+            .filter(|(key, ..)| !there.iter().any(|t| t.eq_ignore_ascii_case(key)))
+            .collect();
+        *lists = keys.iter().filter(|k| k.2).map(|k| k.0.clone()).collect();
+        field.offer = !keys.is_empty();
+        let keys = keys.into_iter().map(|(key, n, _)| (key, n)).collect();
+        field.suggestions.update(cx, |list, cx| {
+            list.delegate_mut().set(keys);
             cx.notify();
         });
         cx.notify();

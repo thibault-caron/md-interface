@@ -101,6 +101,7 @@ impl Render for MarkdownView {
         let count = folds.rows();
         let images = self.images.clone();
         let open_field = self.open_field.clone();
+        let revealed = self.revealed.as_ref().map(|r| r.block());
         let on_page = !self.is_in_field(window, cx);
         let items = list(list_state.clone(), move |row, window, cx| {
             // The list has `count` rows, one per block shown.
@@ -135,6 +136,7 @@ impl Render for MarkdownView {
                 },
                 images: shown,
                 with_cursor,
+                revealed: revealed == Some(ix),
                 open_field: open_field.clone(),
                 over: over.filter(|o| o.block == ix).map(|o| o.cell),
                 composed,
@@ -475,6 +477,8 @@ pub(crate) struct Texts<'a> {
     images: Vec<Shown>,
     /// With a cursor (Visual mode).
     pub(crate) with_cursor: bool,
+    /// The block shows its source, for the cursor in it.
+    revealed: bool,
     pub(crate) open_field: Option<OpenField>,
     /// For a table in Visual mode: the cell under the mouse.
     over: Option<usize>,
@@ -746,6 +750,7 @@ fn note_card(blocks: &[Block], style: &ViewStyle, this: &WeakEntity<MarkdownView
         align: TextAlign::Left,
         tail: (0, 0),
         images: Vec::new(),
+        revealed: false,
         with_cursor: false,
         open_field: None,
         over: None,
@@ -951,7 +956,16 @@ fn block_element(block: &Block, t: &mut Texts) -> AnyElement {
             .child(t.styled(&block.inlines))
             .into_any_element(),
         BlockKind::FrontMatter { properties, .. } if !properties.is_empty() => {
-            properties_element(properties, t)
+            properties_element(properties, None, t)
+        }
+        // Empty: room for a key.
+        BlockKind::FrontMatter { toml: false, .. }
+            if t.with_cursor
+                && !t.revealed
+                && block.inlines.text.lines().all(|l| matches!(l.trim_end(), "" | "---" | "...")) =>
+        {
+            let source = t.code(block);
+            properties_element(&[], Some(source), t)
         }
         BlockKind::CodeBlock { .. } | BlockKind::Html | BlockKind::FrontMatter { .. } => div()
             .mb_3()

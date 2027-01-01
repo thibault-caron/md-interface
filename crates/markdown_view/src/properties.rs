@@ -10,6 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mdi_markdown::{
     commands::PropertyEdit,
+    front_matter,
     model::{Property, PropertyKind},
 };
 
@@ -28,6 +29,9 @@ pub(crate) struct OpenField {
     pub(crate) input: Entity<InputState>,
     /// The value it replaces, as last sent. `None`: for a new item.
     pub(crate) replaces: Option<SharedString>,
+    /// For the name of a new key, `key` being empty: the keys whose value is a
+    /// list in the other files.
+    pub(crate) new_key: Option<Vec<SharedString>>,
     pub(crate) suggestions: Entity<ListState<Suggestions>>,
     /// They just came: to show when the field is drawn.
     pub(crate) offer: bool,
@@ -35,7 +39,70 @@ pub(crate) struct OpenField {
     menu: bool,
 }
 
+impl OpenField {
+    /// Whether it is for a value of `key`.
+    pub(crate) fn is_of(&self, key: &str) -> bool {
+        self.new_key.is_none() && self.key == key
+    }
+}
+
+pub(crate) fn name(property: &Property) -> SharedString {
+    SharedString::from(property.cells[0].text.to_string())
+}
+
 impl MarkdownView {
+    /// Opens the field for a new key of the front matter, which must be there.
+    pub fn add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_field(SharedString::default(), None, window, cx);
+        if let Some(field) = &mut self.open_field {
+            field.new_key = Some(Vec::new());
+        }
+        cx.emit(ViewEvent::KeysWanted);
+    }
+
+    /// The key typed: adds it, or finds the one there is, and goes on to its
+    /// value. False: nothing was typed.
+    fn key_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(field) = &self.open_field else {
+            return false;
+        };
+        let typed = SharedString::from(field.input.read(cx).value().trim().to_string());
+        if typed.is_empty() {
+            return false;
+        }
+        let parsed = self.parsed();
+        let front = parsed.block(0);
+        let there = front.as_ref().and_then(|front| {
+            let mut all = front.properties().iter();
+            all.find(|p| name(p).eq_ignore_ascii_case(&typed))
+        });
+        let (key, list, said) = match there {
+            Some(property) => {
+                let list = match property.kind {
+                    PropertyKind::List => true,
+                    PropertyKind::Text => false,
+                    // No field for these.
+                    PropertyKind::Checkbox(_) | PropertyKind::Raw => return false,
+                };
+                (name(property), list, property.said.to_string())
+            }
+            None => {
+                let Some((key, PropertyEdit::New { list })) = self.take_typed(window, cx) else {
+                    return false;
+                };
+                cx.emit(ViewEvent::PropertyEdited(
+                    key.clone(),
+                    PropertyEdit::New { list },
+                ));
+                let list = list || front_matter::is_list(&key);
+                (key, list, String::new())
+            }
+        };
+        self.open_field = None;
+        self.open_field(key, (!list).then(|| said.into()), window, cx);
+        true
+    }
+
     /// Whether a field of the page has the keyboard: the host's keys that
     /// edit the document must not run.
     pub fn is_in_field(&self, window: &Window, cx: &App) -> bool {
@@ -66,6 +133,12 @@ impl MarkdownView {
             match event {
                 // For a new item, stays open for the next one; empty, it closes.
                 InputEvent::PressEnter { .. } => {
+                    if open_field.new_key.is_some() {
+                        if !this.key_typed(window, cx) {
+                            this.close_field(window, cx);
+                        }
+                        return;
+                    }
                     let replaces = open_field.replaces.is_some();
                     if !this.add_typed(window, cx) || replaces {
                         this.close_field(window, cx);
@@ -85,8 +158,11 @@ impl MarkdownView {
         let original = replaces.clone().unwrap_or_default();
         let suggestions = Suggestions::new(cx.weak_entity(), &key, original);
         let suggestions = cx.new(|cx| ListState::new(suggestions, window, cx));
-        cx.emit(ViewEvent::ValuesWanted(key.clone()));
+        if !key.is_empty() {
+            cx.emit(ViewEvent::ValuesWanted(key.clone()));
+        }
         self.open_field = Some(OpenField {
+            new_key: None,
             suggestions,
             offer: false,
             key,
@@ -118,13 +194,20 @@ impl MarkdownView {
             return None;
         }
         let input = field.input.clone();
-        let key = field.key.clone();
+        let (key, edit) = match &field.new_key {
+            Some(lists) => {
+                let key = SharedString::from(typed.trim().to_string());
+                let list = lists.contains(&key);
+                (key, PropertyEdit::New { list })
+            }
+            None => (field.key.clone(), PropertyEdit::Add(typed.to_string())),
+        };
         input.update(cx, |input, cx| input.set_value("", window, cx));
         field.suggestions.update(cx, |list, cx| {
             list.delegate_mut().added(&typed);
             cx.notify();
         });
-        Some((key, PropertyEdit::Add(typed.to_string())))
+        Some((key, edit))
     }
 
     /// False: nothing was typed.
@@ -140,7 +223,12 @@ impl MarkdownView {
             return;
         };
         let (input, replaces) = (field.input.clone(), field.replaces.is_some());
+        let new_key = field.new_key.is_some();
         input.update(cx, |input, cx| input.set_value(text, window, cx));
+        if new_key {
+            self.key_typed(window, cx);
+            return;
+        }
         self.add_typed(window, cx);
         if replaces {
             self.close_field(window, cx);
@@ -162,11 +250,16 @@ impl MarkdownView {
     }
 }
 
-/// The front matter: a row per key, lists as chips.
-pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyElement {
+/// The front matter: a row per key, lists as chips. `source`: of an empty one,
+/// laid out but not seen.
+pub(crate) fn properties_element(
+    properties: &[Property],
+    source: Option<AnyElement>,
+    t: &mut Texts,
+) -> AnyElement {
     let p = t.p;
     let rows = properties.iter().map(|property| {
-        let name = SharedString::from(property.cells[0].text.to_string());
+        let name = name(property);
         let mut cells = property.cells.iter();
         let key = cells.next().map(|key| t.styled(key));
         let first = t.cell;
@@ -196,7 +289,7 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
             }
         });
         let mut values: Vec<_> = values.collect();
-        let open = t.open_field.as_ref().filter(|f| edits && f.key == name);
+        let open = t.open_field.as_ref().filter(|f| edits && f.is_of(&name));
         let add = (edits && property.kind == PropertyKind::List).then(|| match open {
             Some(open) => field(open, t),
             _ => add_button(&name, t),
@@ -235,7 +328,15 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
             )
     });
     let rows: Vec<_> = rows.collect();
+    let new_key = t.with_cursor.then(|| match &t.open_field {
+        Some(open) if open.new_key.is_some() => field(open, t),
+        _ => add_key_button(t),
+    });
+    // The page looks for places in every text.
+    let hidden = div().absolute().inset_0().overflow_hidden().opacity(0.);
     div()
+        .relative()
+        .children(source.map(|source| hidden.child(source)))
         .debug_selector(|| "properties".into())
         .mb_3()
         .px_3()
@@ -245,6 +346,7 @@ pub(crate) fn properties_element(properties: &[Property], t: &mut Texts) -> AnyE
         .border_color(p.border)
         .text_size(p.font_size * 0.9375)
         .children(rows)
+        .children(new_key.map(|new| div().flex().py_0p5().child(new)))
         .into_any_element()
 }
 
@@ -377,6 +479,25 @@ fn add_button(key: &SharedString, t: &Texts) -> AnyElement {
             .ok();
         })
         .child("+")
+        .into_any_element()
+}
+
+fn add_key_button(t: &Texts) -> AnyElement {
+    let (this, p) = (t.this.clone(), t.p);
+    div()
+        .id("add-key")
+        .debug_selector(|| "add-key".into())
+        .px_2()
+        .rounded(p.font_size * 0.6)
+        .text_color(p.muted_text)
+        .hover(|d| d.bg(p.code_background).text_color(p.text))
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            this.update(cx, |this, cx| this.add_key(window, cx)).ok();
+        })
+        .child("+ key")
         .into_any_element()
 }
 

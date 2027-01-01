@@ -488,7 +488,11 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Ctrl`+click follows a link), with quotes added if YAML needs them; emptied, the key stays. `true` and `false`
   have a box to click. Under an open field, the values the folder's files have for that key (any key), most
   used first, 8 at most: typing narrows them, `Down`/`Up` and `Enter` or a click choose, `Enter` with none chosen
-  keeps what is typed, `Escape` closes them, then the field. For a one-line value, only those of two files or more. With the cursor in it (arrows, or a click on a key), its source shows as a code block (not when
+  keeps what is typed, `Escape` closes them, then the field. For a one-line value, only those of two files or more.
+  `+ key`, last, adds a key at the end, its name suggested in the same way, then opens its value: a list (`[]`) if it
+  mostly is one in the other files; a name already there opens its value. `Alt+Shift+P` ("Add front matter key") does it from
+  anywhere in the file, making an empty front matter if there is none (it stays if given up: `Ctrl+Z`); in Source, it makes a line to type the key in.
+  Renaming or deleting a key: in the source (a click on its name). With the cursor in it (arrows, or a click on a key), its source shows as a code block (not when
   a file has just opened, with the cursor at its very start). TOML, and YAML
   that does not start with a key, are always a code block. The first
   parse runs off the UI thread above 256 KB, on all cores (8.5 MB novel:

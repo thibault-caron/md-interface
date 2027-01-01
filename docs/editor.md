@@ -260,7 +260,7 @@ Its parts:
   keyboard (`MarkdownView::is_in_field`), neither the view nor
   `views/visual.rs` has its key context and actions. As it opens, `ViewEvent::ValuesWanted`
   makes the host (`main_area/src/front_values.rs`) look for the values of that key in the
-  folder, for `set_suggestions` (`markdown_view/src/suggestions.rs`, on `Input::list`).
+  folder, for `set_suggestions` (`KeysWanted` and `set_key_suggestions` for a new key's name) (`markdown_view/src/suggestions.rs`, on `Input::list`).
 
 - Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
   of a selection, with the delimiters, fence or table header it cuts off;

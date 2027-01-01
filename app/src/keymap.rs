@@ -193,6 +193,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-t", InsertToc, Some(MARKDOWN)),
         KeyBinding::new("ctrl-alt-f", InsertFootnote, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-i", InsertTemplate, Some(MARKDOWN)),
+        KeyBinding::new("alt-shift-p", AddFrontMatterKey, Some(MARKDOWN)),
         KeyBinding::new("alt-shift-l", FixAllLint, Some(MARKDOWN)),
         KeyBinding::new("ctrl-.", FixLintProblem, Some(MARKDOWN_SOURCE)),
         // As in VS Code and Zed.

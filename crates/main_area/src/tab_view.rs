@@ -57,6 +57,7 @@ impl MainArea {
             ViewEvent::Moved => this.update_section(cx),
             ViewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
             ViewEvent::ValuesWanted(key) => this.find_values(key.clone(), view, cx),
+            ViewEvent::KeysWanted => this.find_keys(view, cx),
             ViewEvent::PropertyEdited(key, edit) => {
                 // Maybe not the active one any more: a field left by going to
                 // another tab.

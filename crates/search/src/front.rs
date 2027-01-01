@@ -4,6 +4,7 @@
 use std::{
     collections::{BTreeSet, HashMap},
     fs::File,
+    hash::Hash,
     io::{self, Read as _},
     path::{Path, PathBuf},
     sync::{Mutex, atomic::AtomicBool},
@@ -35,19 +36,19 @@ impl Files for FrontMatters {
 /// after it. `open`: texts to read instead of the files on disk. Blocks: call
 /// it off the UI thread. Once `cancelled` is set, returns soon, with results
 /// to throw away.
-pub fn front_values(
+pub fn front_values<T: Ord + Hash + Send>(
     root: &Path,
     open: &HashMap<PathBuf, String>,
     cancelled: &AtomicBool,
-    values: impl Fn(&str) -> Vec<String> + Sync,
-) -> Vec<(String, usize)> {
-    let counts: Mutex<HashMap<String, usize>> = Mutex::default();
+    values: impl Fn(&str) -> Vec<T> + Sync,
+) -> Vec<(T, usize)> {
+    let counts: Mutex<HashMap<T, usize>> = Mutex::default();
     walk(root, &FrontMatters, open, cancelled, |_, _, content| {
         let Ok(text) = std::str::from_utf8(without_mark(content)) else {
             return true;
         };
         // Twice in a file counts once.
-        let found: BTreeSet<String> = match text.starts_with("---") {
+        let found: BTreeSet<T> = match text.starts_with("---") {
             true => values(text).into_iter().collect(),
             false => return true,
         };

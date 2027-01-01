@@ -245,6 +245,7 @@ fn markdown_items(menu: NativeMenu, table: bool) -> NativeMenu {
         .menu("Image…", Box::new(InsertImage))
         .menu("Footnote", Box::new(InsertFootnote))
         .menu("Table of Contents", Box::new(InsertToc))
+        .menu("Front Matter Key…", Box::new(AddFrontMatterKey))
         .menu("Template…", Box::new(InsertTemplate));
     let menu = menu
         .separator()

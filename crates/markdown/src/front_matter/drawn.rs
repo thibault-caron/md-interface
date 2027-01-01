@@ -22,10 +22,15 @@ pub fn is_tags(key: &str) -> bool {
     key.eq_ignore_ascii_case("tags") || key.eq_ignore_ascii_case("tag")
 }
 
+/// Whether `key` is for a list, even with one value or none.
+pub fn is_list(key: &str) -> bool {
+    let lists = ["aliases", "categories", "keywords"];
+    is_tags(key) || lists.iter().any(|l| key.eq_ignore_ascii_case(l))
+}
+
 /// How none or one value of `key` is drawn.
 fn one_value(key: &str) -> PropertyKind {
-    let lists = ["aliases", "categories", "keywords"];
-    match is_tags(key) || lists.iter().any(|l| key.eq_ignore_ascii_case(l)) {
+    match is_list(key) {
         true => PropertyKind::List,
         false => PropertyKind::Text,
     }

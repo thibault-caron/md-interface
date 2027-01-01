@@ -239,6 +239,9 @@ pub enum ViewEvent {
     /// A field opened for this front matter key: the host looks for the values
     /// other files have for it, for [`MarkdownView::set_suggestions`].
     ValuesWanted(SharedString),
+    /// The same for a new key: the host looks for those of other files, for
+    /// [`MarkdownView::set_key_suggestions`].
+    KeysWanted,
     /// [`MarkdownView::image_folders`] changed: images were found.
     ImagesFound,
 }

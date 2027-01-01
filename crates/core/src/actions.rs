@@ -107,6 +107,7 @@ gpui_kit::actions!(
         InsertLink,
         InsertImage,
         InsertTemplate,
+        AddFrontMatterKey,
         // Lint (key context `MarkdownEditor`)
         /// The misspelled word at the cursor.
         AddToDictionary,
