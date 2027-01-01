@@ -107,8 +107,7 @@ our lint took 48 ms on 8 MB. Measured before the `memchr` searches of
   2026-12-31): **~19 s** at ~15 % of a core as `.md`, ~9 s at ~35 % as
   `.txt` (was ~103 s with 1.1). Plain ASCII is faster still: ~1 s for
   9 MB of made-up prose, ~6 s with curly quotes.
-  Private memory (1.1): 108 MB in Visual, 147 MB in Source, flat
-  through the wrap (fix 8). The old freeze and 1.8 GB peak:
+  Memory: fix 8. The old freeze and 1.8 GB peak:
   `history/performance-fixes.md`.
 
 ## Open fixes
@@ -119,16 +118,36 @@ Many images (2026-12-26, dev, 1.4 MB file, 256 images, scrolled through):
 its buffers come on top, in system memory: ~105 MB idle, 140-240 MB while
 scrolling images.
 
-### 8. Big-file memory: baseline and the Source uptick [ ]
+### 8. Big-file memory: what holds it [x]
 
-Small files idle at 58 MB private (README, dev build); the 9 MB book
-sits at 108 MB in Visual and 147 MB in Source (release, gpui-kit
-`main`). To find: what the extra ~50 MB in Visual holds (parse model,
-Visual layout), and what the +39 MB on switching to Source holds
-(rope, wrap row tree, line layouts, highlight spans, our lint store).
-Likely needs reading gpui-kit's editor (`crates/base/src/input/`) for
-caches that could be dropped or shrunk; any fix there goes upstream
-([gpui-kit.md](gpui-kit.md)).
+Measured 2027-01-01, 9 MB book (61k blocks, 123k lines). Real app, release,
+private memory: README 16 MB, the book as `.txt` (Source) 47 MB, as `.md`
+(Visual) 69 MB, of which 19 MB freed but kept by glibc. The trim after peaks
+(`app/src/memory.rs`) missed a file opened at the start: its first look came
+once the peak had passed. It now looks at the start too: the book in Visual
+80 -> 64 MB (dev build). Nothing leaks: back from Source, memory is as it was
+there (59 MB live).
+
+In use for the book (a counting allocator in a throwaway UI test; the other
+~4 MB is the empty app):
+
+| What | MB | Whose |
+|---|---|---|
+| The text (rope) | 10 | editor |
+| Visual's text and styles (`Inlines`) | 10 | `mdi_markdown` |
+| The blocks, 112 bytes each | 7 | `mdi_markdown` |
+| Row heights of Visual's list | 4.5 | GPUI |
+| Once Source was shown: wrapped rows, ~120 bytes a line | 15 | gpui-kit |
+| Source's other wrap data | ~2 | gpui-kit |
+
+What could still shrink, none worth it now: the wrapped rows (smaller
+summaries, upstream, perhaps 5 MB); dropping them on leaving Source would
+mean wrapping again for ~19 s. UI tests use a fake font: the real
+app's Source may hold a few MB more of measured widths (4 MB of text at most).
+
+To measure again: run the app in `gamescope --backend headless` with
+throwaway `XDG_*` folders and no `DISPLAY`/`WAYLAND_DISPLAY`; a preloaded
+library calling `mallinfo2` tells memory in use from memory kept.
 
 ### Not planned
 
@@ -138,8 +157,6 @@ caches that could be dropped or shrunk; any fix there goes upstream
   next to the rest. The slow first switch to Source is the editor's first
   soft-wrap layout of every line, not its construction
   ([status.md](status.md#known-problems)).
-- Most of the remaining idle memory is probably the editor (soft wrap and
-  layout caches), not our code: measure before acting.
 
 ## Fast code and its readable alternative
 

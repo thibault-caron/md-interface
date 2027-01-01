@@ -9,6 +9,7 @@
   text. Its source shows when the cursor is in it.
 - Front matter that is not valid YAML is underlined, with a fix where quotes
   are missing.
+- A big file opened at the start takes less memory (a 9 MB one: about 10 MB less).
 - Marks beside Source's scrollbar show where the lint's problems are.
 - New fixes, off by default (`"lint": { "rules": { "mdi": true } }`): front
   matter tags without spaces, dates as `YYYY-MM-DD`, lists on one line, links in quotes, and link

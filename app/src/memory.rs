@@ -25,8 +25,10 @@ pub fn return_big_blocks() {
 /// for ~30 ms on such a heap, hence not while it still grows.
 pub fn trim_after_peaks(cx: &App) {
     let executor = cx.background_executor().clone();
+    // Now, not at the first look: a file opened at the start has peaked by then.
+    let mut peaks = Peaks::default();
+    peaks.settled_after_one(private_memory().unwrap_or(0));
     let task = cx.background_executor().spawn(async move {
-        let mut peaks = Peaks::default();
         loop {
             executor.timer(EVERY).await;
             let Some(used) = private_memory() else { return };

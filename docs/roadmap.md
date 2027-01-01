@@ -35,9 +35,6 @@ missed.
 - Speech: choose the microphone, our own reading speed, mark the sentence
   read ([speech.md](speech.md)).
 
-**Big files**
-- Memory in Source and Visual ([performance.md](performance.md#open-fixes)).
-
 **Windows** (builds and tests in CI, not yet run by hand)
 - Run the app and review: window, IME, dialogs, DPI scaling, the shell the
   terminal starts, speech.

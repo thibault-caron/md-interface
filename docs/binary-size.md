@@ -72,8 +72,8 @@ use throwaway `XDG_*` folders (`XDG_RUNTIME_DIR` too), and look at a
 
 The rest of the resident memory is mostly the binary's code and the graphics
 driver, which the system can take back or share: a smaller binary lowers it
-(74 and 125 MB at 36 MB), never the private part. Only the ~50 MB a huge file
-adds could still shrink ([performance.md](performance.md#open-fixes), 8).
+(74 and 125 MB at 36 MB), never the private part. What a huge file adds:
+[performance.md](performance.md#open-fixes), 8.
 Measure from a disk, not from `/tmp`: in a tmpfs the code counts as private.
 
 ## Left to gain
