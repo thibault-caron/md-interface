@@ -57,8 +57,8 @@ missed.
    lint. Left: link definitions.
 3. **Visual** *(done)*: a row per key, lists as chips, links as their text
    ([features.md](features.md)). Lists, one-line
-   values and checkboxes are edited in the rows. Left: adding a key; suggesting
-   the tags used in other files; TOML.
+   values and checkboxes are edited in the rows, with the values of the folder's
+   other files suggested. Left: adding a key; TOML.
 
 ## Spelling and grammar
 

@@ -13,7 +13,8 @@
   matter tags without spaces, dates as `YYYY-MM-DD`, lists on one line, links in quotes, and link
   targets with spaces in `<>`, for dropped images too.
 - Visual: the front matter is edited in place: tags and other lists with `+`
-  and `×`, one-line values with a click, `true` and `false` with a checkbox.
+  and `×`, one-line values with a click, `true` and `false` with a checkbox. Values used
+  in the folder's other files are suggested.
 - Spelling, in the language of each file (guessed, or its `lang`; `"spelling":
   false` turns it off): right-click a word for
   corrections, or to add it to your dictionary. English (US) and French come

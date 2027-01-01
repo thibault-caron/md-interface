@@ -17,9 +17,8 @@ _Last updated: 2027-01-01_
 The roadmap's ten steps are done. In this order, then
 [what is left](roadmap.md#left):
 
-1. Front matter rows in Visual: suggesting tags ([roadmap.md](roadmap.md#front-matter)).
-2. Spelling by the keyboard ([roadmap.md](roadmap.md#spelling-and-grammar)).
-3. Lint marks beside the scrollbar
+1. Spelling by the keyboard ([roadmap.md](roadmap.md#spelling-and-grammar)).
+2. Lint marks beside the scrollbar
    ([gpui-kit.md](gpui-kit.md#kit-features-to-switch-on)).
 
 Put off: rumdl's own rules, a language server for the lint.

@@ -11,6 +11,7 @@ mod dropped;
 mod file_info;
 mod find;
 mod folding;
+mod front_values;
 mod guest;
 mod insert_link;
 mod links;
@@ -153,6 +154,8 @@ struct TabView {
 }
 
 pub struct MainArea {
+    folder: PathBuf,
+    finding_values: Option<front_values::Finding>,
     /// Files dragged over the text, which it can take.
     dragged: Option<ExternalPaths>,
     /// A dialog asks for the file of a link.
@@ -233,9 +236,12 @@ impl EventEmitter<mdi_core::SectionChanged> for MainArea {}
 impl EventEmitter<mdi_core::TemplateWanted> for MainArea {}
 
 impl MainArea {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    /// `folder`: the one that is open.
+    pub fn new(folder: PathBuf, cx: &mut Context<Self>) -> Self {
         let this = cx.weak_entity();
         Self {
+            folder,
+            finding_values: None,
             problem_count: cx.new(|_| ProblemCount::new(this)),
             file_info: cx.new(|_| FileInfo::default()),
             focus: cx.focus_handle(),

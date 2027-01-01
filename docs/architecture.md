@@ -128,6 +128,7 @@ main_area ──► mdi_markdown_view ──► mdi_markdown ──► mdi_text
 main_area ──► mdi_markdown   └──► gpui-kit
 main_area ──► mdi_lint ──► mdi_markdown, mdi_text
 main_area ──► mdi_spell ──► mdi_markdown
+main_area ──► mdi_search
 panel_outline ──► mdi_markdown
 mdi_core ──► mdi_text
 panel_search ──► mdi_search
@@ -161,7 +162,7 @@ app ──► mdi_speech
   `memchr`, never on GPUI. Time it with its example `time`.
   `front_values` gives the values the folder's files have for a front matter
   key (read by `mdi_markdown::front_matter::values`, passed in), most used
-  first; nothing in the app calls it yet.
+  first: `main_area` offers them in Visual.
 - **`mdi_spell`** (folder `crates/spell`): the spelling mistakes of a `Parsed`,
   suggestions, finding and reading Hunspell dictionaries, the user's words.
   Depends only on `mdi_markdown`, `spellbook` and `whatlang` (a test enforces this). Time

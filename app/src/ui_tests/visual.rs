@@ -1385,3 +1385,80 @@ fn visual_front_matter_field_scrolled_away(cx: &mut TestAppContext) {
     let text = visual.keys("enter");
     assert!(text.contains("[a, b]"), "{text}");
 }
+
+/// Values of the folder's other files are offered under an open field, most
+/// used first.
+#[gpui_kit::test]
+fn visual_front_matter_suggestions(cx: &mut TestAppContext) {
+    let text = "---\ntags: [rust]\nstatus: draft\ntitle: T\n---\n\nx\n";
+    let mut visual = VisualMode::new(text, cx);
+    let folder = visual._file.0.parent().unwrap().to_path_buf();
+    for (name, front) in [
+        (
+            "1.md",
+            "tags: [rust, gpui, old-gpui]\nstatus: done\ntitle: U",
+        ),
+        ("2.md", "tags: [gpui, \"#parser\"]\nstatus: done\ntitle: V"),
+        ("3.md", "tags: [gpui, parser]\nstatus: alone\ntitle: W"),
+    ] {
+        std::fs::write(folder.join(name), format!("---\n{front}\n---\n")).unwrap();
+    }
+    visual.activate();
+    let front = |text: String| {
+        let text = text.replace('|', "");
+        text.split("\ntitle").next().unwrap()["---\n".len()..].to_string()
+    };
+    let shown = |visual: &mut VisualMode| {
+        let mut cx = gpui_kit::VisualTestContext::from_window(visual.window.into(), visual.cx);
+        let rows = [
+            "suggestion-0",
+            "suggestion-1",
+            "suggestion-2",
+            "suggestion-3",
+        ];
+        rows.iter()
+            .filter(|row| cx.debug_bounds(row).is_some())
+            .count()
+    };
+
+    // Shown at once, without the tag that is there: gpui, parser, old-gpui.
+    visual.click("add-item-tags");
+    visual.draw();
+    assert_eq!(shown(&mut visual), 3);
+    visual.keys("down down");
+    assert_eq!(
+        front(visual.keys("enter")),
+        "tags: [rust, parser]\nstatus: draft"
+    );
+    // Nothing chosen: what is typed, as it is.
+    visual.typed("GP");
+    assert_eq!(shown(&mut visual), 2);
+    assert_eq!(
+        front(visual.keys("enter")),
+        "tags: [rust, parser, GP]\nstatus: draft"
+    );
+    // By a click, after another one typed.
+    visual.typed("a, gp");
+    assert_eq!(
+        front(visual.click("suggestion-0")),
+        "tags: [rust, parser, GP, a, gpui]\nstatus: draft"
+    );
+    // `Escape` closes the list, then the field.
+    visual.typed("o");
+    assert_eq!(shown(&mut visual), 1);
+    visual.keys("escape");
+    assert_eq!(shown(&mut visual), 0);
+    visual.keys("escape");
+
+    // One value: those of two files or more. It takes its place.
+    visual.click("value-status");
+    visual.draw();
+    assert_eq!(shown(&mut visual), 1);
+    assert_eq!(
+        front(visual.keys("down enter")),
+        "tags: [rust, parser, GP, a, gpui]\nstatus: done"
+    );
+    visual.click("value-title");
+    visual.draw();
+    assert_eq!(shown(&mut visual), 0);
+}

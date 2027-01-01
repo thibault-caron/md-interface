@@ -56,6 +56,7 @@ impl MainArea {
             ViewEvent::ImagesFound => this.watch_folders(cx),
             ViewEvent::Moved => this.update_section(cx),
             ViewEvent::TableEdited(edit) => this.edit_table(*edit, window, cx),
+            ViewEvent::ValuesWanted(key) => this.find_values(key.clone(), view, cx),
             ViewEvent::PropertyEdited(key, edit) => {
                 // Maybe not the active one any more: a field left by going to
                 // another tab.

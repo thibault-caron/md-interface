@@ -4,6 +4,7 @@
 use gpui_kit::component::{
     Sizable as _,
     input::{Escape, Input, InputEvent, InputState},
+    list::ListState,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -12,17 +13,24 @@ use mdi_markdown::{
     model::{Property, PropertyKind},
 };
 
-use crate::{MarkdownView, ViewEvent, render::Texts};
+use crate::{
+    MarkdownView, ViewEvent,
+    render::Texts,
+    suggestions::{Suggestions, offer},
+};
 
 const CHIP_GROUP: &str = "property";
 
 /// The field open after a list, for a new item, or in place of a value.
 #[derive(Clone)]
 pub(crate) struct OpenField {
-    key: SharedString,
-    input: Entity<InputState>,
+    pub(crate) key: SharedString,
+    pub(crate) input: Entity<InputState>,
     /// The value it replaces, as last sent. `None`: for a new item.
-    replaces: Option<SharedString>,
+    pub(crate) replaces: Option<SharedString>,
+    pub(crate) suggestions: Entity<ListState<Suggestions>>,
+    /// They just came: to show when the field is drawn.
+    pub(crate) offer: bool,
     /// Its right-click menu opens, and takes the keyboard for a while.
     menu: bool,
 }
@@ -74,7 +82,13 @@ impl MarkdownView {
             }
         })
         .detach();
+        let original = replaces.clone().unwrap_or_default();
+        let suggestions = Suggestions::new(cx.weak_entity(), &key, original);
+        let suggestions = cx.new(|cx| ListState::new(suggestions, window, cx));
+        cx.emit(ViewEvent::ValuesWanted(key.clone()));
         self.open_field = Some(OpenField {
+            suggestions,
+            offer: false,
             key,
             input,
             replaces,
@@ -106,6 +120,10 @@ impl MarkdownView {
         let input = field.input.clone();
         let key = field.key.clone();
         input.update(cx, |input, cx| input.set_value("", window, cx));
+        field.suggestions.update(cx, |list, cx| {
+            list.delegate_mut().added(&typed);
+            cx.notify();
+        });
         Some((key, PropertyEdit::Add(typed.to_string())))
     }
 
@@ -114,6 +132,19 @@ impl MarkdownView {
         let typed = self.take_typed(window, cx);
         let added = typed.map(|(key, edit)| cx.emit(ViewEvent::PropertyEdited(key, edit)));
         added.is_some()
+    }
+
+    /// Puts `text`, a suggestion chosen, in place of what is typed.
+    pub(crate) fn choose(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = &self.open_field else {
+            return;
+        };
+        let (input, replaces) = (field.input.clone(), field.replaces.is_some());
+        input.update(cx, |input, cx| input.set_value(text, window, cx));
+        self.add_typed(window, cx);
+        if replaces {
+            self.close_field(window, cx);
+        }
     }
 
     /// Adds what is typed and closes the field, if one is open.
@@ -379,6 +410,12 @@ fn field(open_field: &OpenField, t: &Texts) -> AnyElement {
             this.update(cx, |this, cx| this.close_field(window, cx))
                 .ok();
         })
-        .child(Input::new(&open_field.input).xsmall().appearance(false))
+        .when(open_field.offer, |d| d.child(offer(t.this.clone())))
+        .child(
+            Input::new(&open_field.input)
+                .xsmall()
+                .appearance(false)
+                .list(&open_field.suggestions),
+        )
         .into_any_element()
 }

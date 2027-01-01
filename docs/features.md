@@ -486,7 +486,9 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   Only the item changes in the source: layout, quotes and comments stay. A key with one value or none has them
   if it is `tags`, `aliases`, `categories` or `keywords`. One-line values too: a click opens a field (`Enter` or a click elsewhere keeps the change, `Escape` cancels;
   `Ctrl`+click follows a link), with quotes added if YAML needs them; emptied, the key stays. `true` and `false`
-  have a box to click. With the cursor in it (arrows, or a click on a key), its source shows as a code block (not when
+  have a box to click. Under an open field, the values the folder's files have for that key (any key), most
+  used first, 8 at most: typing narrows them, `Down`/`Up` and `Enter` or a click choose, `Enter` with none chosen
+  keeps what is typed, `Escape` closes them, then the field. For a one-line value, only those of two files or more. With the cursor in it (arrows, or a click on a key), its source shows as a code block (not when
   a file has just opened, with the cursor at its very start). TOML, and YAML
   that does not start with a key, are always a code block. The first
   parse runs off the UI thread above 256 KB, on all cores (8.5 MB novel:

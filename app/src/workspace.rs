@@ -46,7 +46,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let main = cx.new(MainArea::new);
+        let main = cx.new(|cx| MainArea::new(root.clone(), cx));
         main.update(cx, |main, cx| main.watch_files(window, cx));
         let left = cx.new(|cx| Dock::new(DockPosition::Left, cx));
         let right = cx.new(|cx| Dock::new(DockPosition::Right, cx));

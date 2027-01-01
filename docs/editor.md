@@ -258,7 +258,9 @@ Its parts:
   `ViewEvent::PropertyEdited`, the host runs `commands::edit_property` on the tab of
   that view, and keeps the cursor. While the field for a value or a new item has the
   keyboard (`MarkdownView::is_in_field`), neither the view nor
-  `views/visual.rs` has its key context and actions.
+  `views/visual.rs` has its key context and actions. As it opens, `ViewEvent::ValuesWanted`
+  makes the host (`main_area/src/front_values.rs`) look for the values of that key in the
+  folder, for `set_suggestions` (`markdown_view/src/suggestions.rs`, on `Input::list`).
 
 - Copy and cut (`mdi_markdown`'s `copy.rs`): `copy_between` gives the source
   of a selection, with the delimiters, fence or table header it cuts off;

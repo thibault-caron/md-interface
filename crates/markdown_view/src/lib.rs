@@ -35,6 +35,7 @@ pub use images::{WebImages, is_image};
 mod line_numbers;
 mod properties;
 mod render;
+mod suggestions;
 mod viewer;
 
 use std::{
@@ -235,6 +236,9 @@ pub enum ViewEvent {
     /// the host makes the change ([`mdi_markdown::commands::edit_property`]). The
     /// cursor stays where it is.
     PropertyEdited(SharedString, PropertyEdit),
+    /// A field opened for this front matter key: the host looks for the values
+    /// other files have for it, for [`MarkdownView::set_suggestions`].
+    ValuesWanted(SharedString),
     /// [`MarkdownView::image_folders`] changed: images were found.
     ImagesFound,
 }

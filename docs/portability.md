@@ -103,6 +103,7 @@ To edit in it (Visual mode), the host gives the cursor (`set_cursor`, and
 changes the table on `TableEdited` and front matter's values on `PropertyEdited`
 (`commands::edit_property`); the text stays the host's. While `is_in_field`, the host's editing keys must not run;
 before it saves, closes or locks, it takes what is in that field (`take_typed`).
+It may answer `ValuesWanted(key)` with values to suggest (`set_suggestions`).
 `set_misspelled` gives the words to underline.
 Its image viewer covers the window by itself; the host only binds its keys
 (`VIEWER_KEY_CONTEXT`).
