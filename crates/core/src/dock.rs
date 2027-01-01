@@ -9,6 +9,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::{DockState, UiState};
@@ -85,6 +86,11 @@ pub trait Panel: Render {
     fn move_action(&self) -> Option<Box<dyn Action>> {
         None
     }
+    /// Whether its header names what it shows, as tabs do: its title is then only
+    /// there to switch between the dock's panels, not when it is alone.
+    fn has_tabs(&self) -> bool {
+        false
+    }
     /// What the dock's header shows next to its title, while it is shown.
     fn header(&mut self, _cx: &mut Context<Self>) -> Option<AnyElement> {
         None
@@ -104,6 +110,7 @@ pub trait PanelHandle: 'static {
     fn toggle_action(&self, cx: &App) -> Box<dyn Action>;
     fn keyboard_focus(&self, cx: &App) -> Option<FocusHandle>;
     fn has_keyboard(&self, window: &Window, cx: &App) -> bool;
+    fn has_tabs(&self, cx: &App) -> bool;
     fn header(&self, cx: &mut App) -> Option<AnyElement>;
     fn running(&self, cx: &App) -> Vec<String>;
     fn side_width(&self, cx: &App) -> Option<(&'static str, f32)>;
@@ -129,6 +136,9 @@ impl<T: Panel> PanelHandle for Entity<T> {
     }
     fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.read(cx).has_keyboard(window, cx)
+    }
+    fn has_tabs(&self, cx: &App) -> bool {
+        self.read(cx).has_tabs()
     }
     fn header(&self, cx: &mut App) -> Option<AnyElement> {
         self.update(cx, |panel, cx| panel.header(cx))
@@ -438,6 +448,8 @@ impl Render for Dock {
         }
 
         let more = self.panels[self.active].header(cx);
+        let tabs = self.panels[self.active].has_tabs(cx);
+        let titles = self.panels.len() > 1 || !tabs;
         let theme = cx.theme();
         let (border_color, bg) = (theme.border, theme.background);
 
@@ -448,17 +460,28 @@ impl Render for Dock {
             .py_0p5()
             .border_b_1()
             .border_color(border_color)
-            .children(self.panels.iter().enumerate().map(|(ix, panel)| {
-                Button::new(("dock-panel", ix))
-                    .ghost()
-                    .xsmall()
-                    .label(panel.title(cx))
-                    .selected(ix == self.active)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.active = ix;
-                        cx.notify();
-                    }))
-            }))
+            .children(
+                self.panels
+                    .iter()
+                    .enumerate()
+                    .filter(|_| titles)
+                    .map(|(ix, panel)| {
+                        let title = panel.title(cx);
+                        Button::new(("dock-panel", ix))
+                            .debug_selector(move || format!("dock-title-{title}"))
+                            .ghost()
+                            .xsmall()
+                            .label(panel.title(cx))
+                            .selected(ix == self.active)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.active = ix;
+                                cx.notify();
+                            }))
+                    }),
+            )
+            .when(titles && tabs, |d| {
+                d.child(div().w_px().h_4().flex_shrink_0().bg(border_color))
+            })
             .children(more)
             .children(self.panels[self.active].move_action(cx).map(|action| {
                 let (icon, tooltip) = match self.position {

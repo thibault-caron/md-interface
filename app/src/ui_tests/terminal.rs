@@ -268,6 +268,28 @@ fn moved_to_the_right(cx: &mut TestAppContext) {
     assert_eq!(right(first, cx), (false, false));
 }
 
+/// The only one has its tab too; "Terminal" is there only to choose between
+/// the dock's panels.
+#[cfg(feature = "outline")]
+#[gpui_kit::test]
+fn tabs_in_the_header(cx: &mut TestAppContext) {
+    use_sh(cx);
+    let file = TempFile::named("a.txt", "abc\n");
+    let window = window(cx, &file, true);
+    let drawn = |cx: &mut TestAppContext| {
+        draw(window, cx);
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        let all = ["dock-title-Terminal", "terminal-tab-0", "terminal-tab-1"];
+        all.map(|what| cx.debug_bounds(what).is_some())
+    };
+    keys(window, cx, "ctrl-`");
+    assert_eq!(drawn(cx), [false, true, false]);
+    keys(window, cx, "ctrl-shift-t");
+    assert_eq!(drawn(cx), [false, true, true]);
+    keys(window, cx, "ctrl-shift-j");
+    assert_eq!(drawn(cx), [true, true, true]);
+}
+
 /// Several shells, one per tab, each going on while another is shown.
 #[gpui_kit::test]
 fn tabs(cx: &mut TestAppContext) {

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _,
+    Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
 };
 use gpui_kit::*;
@@ -259,11 +259,12 @@ impl Panel for TerminalPanel {
         tabs.filter_map(|t| t.terminal.read(cx).running()).collect()
     }
 
-    /// The tabs, if there are several, and a button for a new one.
+    fn has_tabs(&self) -> bool {
+        true
+    }
+    /// The tabs, and a button for a new one.
     fn header(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let several = self.tabs.len() > 1;
-        let tabs = self.tabs.iter().enumerate().filter(|_| several);
-        let tabs = tabs.map(|(ix, tab)| {
+        let tabs = self.tabs.iter().enumerate().map(|(ix, tab)| {
             let id = tab.terminal.entity_id();
             let title = tab.terminal.read(cx).title();
             let close = Button::new(("close-terminal", id))
@@ -289,6 +290,7 @@ impl Panel for TerminalPanel {
                     }
                 }));
             div()
+                .debug_selector(move || format!("terminal-tab-{ix}"))
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -312,9 +314,6 @@ impl Panel for TerminalPanel {
             .min_w_0()
             .items_center()
             .gap_1()
-            .pl_1()
-            .border_l_1()
-            .border_color(cx.theme().border)
             .child(
                 div()
                     .id("terminal-tabs")

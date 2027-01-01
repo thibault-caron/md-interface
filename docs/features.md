@@ -163,7 +163,7 @@ a limit goes away. Next step and known problems: [status.md](status.md).
   `Shift+Enter` from `Enter`; for others the two are the same. Closing the
   window, quitting or changing folder asks first if a program is running
   (not on Windows, nor for one put in the background with `&`). Several
-  shells, one per tab in the panel's header: `Ctrl+Shift+T` or `+` opens one,
+  shells, one per tab in the panel's header, also when there is only one: `Ctrl+Shift+T` or `+` opens one,
   `Ctrl+PageDown`/`PageUp` go through them, `Ctrl+Shift+W`, a middle click or
   `exit` closes one (asking first if a program runs in it); closing the last
   hides the panel. A tab takes the name its program gives it. Tabs are not
