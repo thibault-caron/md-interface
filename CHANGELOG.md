@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The message about a file or link that can't be opened goes away after 8
   seconds, or with its close button; that of a failed save can be closed.
@@ -24,6 +24,7 @@
   with the app, in the `dictionaries` folder, which has to stay beside `mdi`
   (on Linux, put a link to `mdi` on your `PATH`, not a copy); others are two
   files to add.
+- The terminal has a tab when there is only one too.
 - Right-clicking a table in Visual offers its "Table" commands the first time
   too.
 
